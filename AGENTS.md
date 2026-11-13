@@ -11,7 +11,9 @@ follows, what runs and what is planned. Read it first.
   AshStateMachine; Step, run by its AshOban trigger; Artifact), the tool runner
   in `platform/lib/uplift_factory/runner/`, and the operator commands
   `mix uplift_factory.skill_check`, `mix uplift_factory.eval_check`,
-  `mix uplift_factory.agree` and `mix uplift_factory.report`. Only operators
+  `mix uplift_factory.environment_check`, `mix uplift_factory.agree`,
+  `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
+  `mix uplift_factory.rerun` and `mix uplift_factory.report`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
   reach any of it.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from
@@ -22,14 +24,20 @@ follows, what runs and what is planned. Read it first.
   report on its own. Add a step the same way.
 - Each line is its own chain of `Job` states and actions on the one engine: the
   Skills line `open_skill`, `agree_skill`, `baseline`, `improvement`,
-  `final_test`; the Evals line `open_eval`, `agree_eval`, `build`,
-  `eval_baseline`. `Job.Material` and `Job.Line` keep each action to its own
+  `final_test`; the Evals line `open_eval`, `agree_eval`, `review_cases`,
+  `build`, `eval_baseline` and, on a reported job, `rerun`; the Environments
+  line `open_environment`, `agree_environment`, `supply_tasks`, `accept_tasks`
+  and `refuse_tasks`. `Job.Material` and `Job.Line` keep each action to its own
   line's projects and jobs. Add a line the same way: its own states, actions and
   step kinds, never a branch inside another line's.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
   `Success`: statement, pass bar, repeats, who agreed) and never changes; a
   changed agreement is a new job. An eval's is agreed only on cases its intake
-  found usable (`Job.UsableCases`). A Skill job agrees two task sets with it
+  found usable (`Job.UsableCases`), and its cases are reviewed once
+  (`Review`: who, when, notes, rejected case ids); the build leaves the
+  rejected cases out and the report lists them. An environment's coverage
+  (`Coverage`) is agreed only on material its source check found usable
+  (`Job.UsableSource`). A Skill job agrees two task sets with it
   (`SkillTasks`): the learning tasks, the only ones the improvement step is ever
   given, and the unseen tasks, which only the baseline and the final test
   read. Keep it so: never pass the unseen tasks to an improvement tool.
@@ -61,15 +69,28 @@ follows, what runs and what is planned. Read it first.
   `mix test --include ollama` runs the real Skill and eval chains, to their
   reports, after `uv sync --frozen` in `runners/measure`,
   `runners/skill_improvement` and `runners/eval_build` and
-  `ollama pull nemotron-3-nano:4b`, with Ollama running.
+  `ollama pull nemotron-3-nano:4b`, with Ollama running; the eval chain
+  includes its review and its rerun. `mix test --include environment_check`
+  runs the Environments line's real source and task checks, after
+  `uv sync --frozen` in `runners/environment_check`. A test that holds its
+  sandbox connection while a real tool runs checks it out with an
+  `ownership_timeout` that covers the run.
 - An eval's package is built and checked, never published: `prime env push`
   needs a Prime Intellect account. Score by exact match; a judge model may be
   added only on the same local model and recorded as such in the report.
-- Every measurement goes through `runners/measure/measure.py` and is read by
-  `Measurement`: each task asked `repeats` times in every arm at the model's own
+- Every measurement goes through `runners/measure/measure.py`, or an eval's
+  rerun through `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the
+  same harness and settings), and is read by `Measurement`: each task asked `repeats` times in every arm at the model's own
   sampling, arms compared with the Cochran-Mantel-Haenszel test (p from
   `statistics.NormalDist`, within chance at 0.05 or more). Never compare two
   arms by their scores alone.
+- The Environments line takes tasks in Harbor's format (Harbor 0.24.0) and
+  checks them with Harbor's own loader, offline. Nothing runs a Harbor task
+  yet: Docker is unreachable inside the factory's sandbox, and the sandbox is
+  never widened for it, so a job stops in `awaiting_soundness`. Neither
+  Skill2Env (Codex login, internet, Linux) nor Repo2RLEnv (containers on
+  Docker's default network) can run under the factory's rules; an operator
+  supplies the tasks (`supply_tasks`) instead.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

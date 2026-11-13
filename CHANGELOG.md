@@ -10644,3 +10644,36 @@ needs his own named go.
   `mix test --include ollama`.
 - Not done: prime-rl's full evaluation (it needs an NVIDIA GPU), the one command that
   reruns the suite, Harbor, and Hub publishing.
+
+## 2026-11-13 — Factory phase five: eval review and rerun, the Environments line's intake
+
+- An eval's cases are reviewed between its agreement and its build. `agree_eval` now
+  leaves the job in the new `awaiting_review` state; `review_cases` records a `Review`
+  (who, when, optional notes, rejected case ids, each one of the intake's cases, with at
+  least ten left) and queues the build. The build leaves the rejected cases out
+  (`build.py --reject`) and the report gains a Review section listing them.
+  `mix uplift_factory.agree` stops at the review; `mix uplift_factory.review` records it
+  and prints the build and baseline.
+- `mix uplift_factory.rerun <job> [--model <name>]` measures a reported eval's package
+  again as a new `eval_rerun` step with its own files, through Verifiers 0.4.1's own run
+  command (`vf-run`, `runners/measure/rerun.py`), and prints its score beside the
+  baseline with the chance test and both models' weights. The job is `rerun` while it
+  runs and `reported` again afterwards, whether the step ran or failed. `measure.py`'s
+  `p_value` now takes per-task solved and asked counts.
+- The Environments line's first steps: `open_environment` copies a Skill or repository
+  folder in (refused first when it holds a file whose name says it keeps a secret) and
+  runs the source check (`:source_check`, `runners/environment_check/source.py`);
+  `agree_environment` records a `Coverage` (statement, task count, sound bar, repeats,
+  who agreed) and leaves the job in `awaiting_tasks`; `supply_tasks` copies an operator's
+  Harbor tasks into `intake/tasks-<n>` and runs the task check (`:task_check`, Harbor
+  0.24.0's own loader, `runners/environment_check/tasks.py`), which moves the job to
+  `awaiting_soundness` or back to `awaiting_tasks`. New commands
+  `mix uplift_factory.environment_check` and `mix uplift_factory.supply_tasks`;
+  `mix uplift_factory.agree` takes `--task-count` and `--sound-bar` for an environment job.
+- Public sample `samples/environments/csv-dedupe/`: a Skill and three Harbor tasks.
+  Tests: `environment_job_test.exs`; `environment_chain_test.exs` with
+  `mix test --include environment_check`; the eval tests cover the review and the rerun.
+- Not done: task generation (Skill2Env needs a Codex login, the internet and Linux;
+  Repo2RLEnv starts its containers on Docker's default network), and the soundness
+  check, baseline and report (Docker is refused inside the factory's sandbox). Still not
+  done from before: prime-rl's full evaluation and Hub publishing.

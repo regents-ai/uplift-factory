@@ -383,7 +383,8 @@ lib/uplift_factory/       Ash domains: accounts, sign-in, legal documents, and
                           the factory (factory/, runner/; the root README)
 lib/uplift_factory_web/   Endpoint, router, live pages, controllers, components
 lib/mix/tasks/          Local setup, contract sync and route-handoff checks, and
-                        the factory's Skill check (uplift_factory.skill_check)
+                        the factory's operator commands (uplift_factory.*;
+                        the root README)
 test/                   The sign-in, agent, Points and factory tests (see Checks)
 contracts/              The OpenAPI contract
 config/                 Compile-time and runtime configuration

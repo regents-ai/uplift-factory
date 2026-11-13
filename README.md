@@ -18,9 +18,12 @@ public sample material and its test is in this repository.
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
 | Skills | Success, baseline, improvement, final test and report: a person records what success means, the tasks the improvement may learn from and the unseen tasks kept for the final test; Prime Intellect's Verifiers measures both sets without the Skill and with it, each task asked the agreed number of times; one round of Microsoft's SkillOpt proposes a candidate Skill from the learning tasks alone; Verifiers then measures the original and the candidate on the unseen tasks, and the job ends with a report that says whether the difference is more than asking again alone produces. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
-| Evals | Intake, agreement, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; the cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
-| Evals | The full evaluation with prime-rl, and the one command that reruns the suite | Planned |
-| Environments | NVIDIA's Skill2Env and Hugging Face's Repo2RLEnv generating Harbor tasks from a sample, then the checks that the tests accept good work and reject bad work | Planned |
+| Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
+| Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
+| Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
+| Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs (`platform/test/uplift_factory/factory/environment_chain_test.exs`) |
+| Environments | **Task generation** with NVIDIA's Skill2Env or Hugging Face's Repo2RLEnv, which the public Environments page promises | **Does not run**: neither runs free, local and offline (see [What does not run](#what-does-not-run)); the job waits for supplied tasks instead |
+| Environments | **Soundness, baseline and report**: each task passing with its known-good solution and failing with an empty or wrong one, the kept tasks run against the model, and a report, which the public Environments page promises | **Does not run**: nothing that runs a Harbor task keeps the factory's network rule (see [What does not run](#what-does-not-run)); the job waits in `awaiting_soundness` |
 | Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
 
 The website, sign-in and API this repository started with (from ash-template)
@@ -63,10 +66,14 @@ is read and where its job goes next. Every job goes from `intake` to
 `awaiting_success`; once a person agrees what success means, it goes on by
 itself: each step, once it has run, moves the job on and queues the next. A
 Skill job goes to `baseline`, `improvement`, `final_test` and `reported`; an
-eval job to `build`, `eval_baseline` and `reported`. Each line has its own open
-and agree actions on the job, and the engine (the state machine, the step
-queue, the runner) is the same for both. At any point a job may end as
-`failed` or `cancelled`. Every step so far is free; a step that costs money
+eval job waits in `awaiting_review` for a person to review its cases, then goes
+to `build`, `eval_baseline` and `reported`, and a reported eval job can be
+measured again (`rerun`, then `reported` again). An environment job waits in
+`awaiting_tasks` for an operator to supply its tasks, has them checked in
+`task_check`, and waits in `awaiting_soundness`, where it stops for now. Each
+line has its own open and agree actions on the job, and the engine (the state
+machine, the step queue, the runner) is the same for all of them. At any
+point a job may end as `failed` or `cancelled`. Every step so far is free; a step that costs money
 would start only within its project's spend cap.
 
 ## Skill check
@@ -284,80 +291,259 @@ two cases, and that there are at least ten usable cases:
 ```text
 Project       support-triage (eval)
 Workspace     /Users/sean/uplift-factory-workspaces/support-triage
-Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, awaiting_success
+Job           27185d20-a550-4472-9880-29f8643b0389, awaiting_success
 Check         uplift-factory-eval-build 0.1.0, exit status 0
 Cases         12, at least 10 needed
 Usable        yes
 Findings      0
-Report        jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/5aa61fd3-344f-4d26-89f4-ac505e098854/intake.json
-Next          A person agrees what a pass is: mix uplift_factory.agree 0b23dcc6-7965-4296-b87c-da5335d6c48e
+Report        jobs/27185d20-a550-4472-9880-29f8643b0389/steps/5e6ea7ce-0917-494c-a310-f8202c1512ee/intake.json
+Next          A person agrees what a pass is: mix uplift_factory.agree 27185d20-a550-4472-9880-29f8643b0389
 ```
 
 Material with findings is a finished check that lists each finding and the
 cases it names; its success cannot be agreed, and the fixed material is taken
 in as a new job.
 
-## Eval agreement to report
+## Eval agreement and review
 
 With Verifiers and the model set up as for the [Skills
 line](#agreement-to-report), agree what a pass is for the job the check
 printed:
 
 ```sh
-mix uplift_factory.agree 0b23dcc6-7965-4296-b87c-da5335d6c48e \
+mix uplift_factory.agree 27185d20-a550-4472-9880-29f8643b0389 \
   --statement "The reply is exactly the label the team gave the message, and nothing else." \
   --pass-bar 0.9 --repeats 3 --agreed-by "Techtree operator (sample)"
 ```
 
 The pass bar is the share of the model's attempts at the cases that must pass.
+The job then waits for a person to review its cases:
+
+```text
+Project       support-triage (eval)
+Job           27185d20-a550-4472-9880-29f8643b0389
+A pass        The reply is exactly the label the team gave the message, and nothing else.
+Pass bar      90.0% of the attempts at the cases passed
+Repeats       each case asked 3 times
+Agreed        Techtree operator (sample), 2026-11-13 20:55 UTC
+Next          A person reviews the cases: mix uplift_factory.review 27185d20-a550-4472-9880-29f8643b0389
+```
+
+The review records who reviewed the cases, when, their notes if any, and each
+case they reject, by its id (the case file's name without `.json`). At least ten
+cases must be left. Once recorded, the review does not change:
+
+```sh
+mix uplift_factory.review 27185d20-a550-4472-9880-29f8643b0389 \
+  --reviewed-by "Techtree operator (sample)" \
+  --notes "The office-hours question could fairly be account or feature." \
+  --reject office-hours
+```
+
 The job then runs its two steps one after another:
 
-1. **Build**: the cases packaged as a Verifiers environment, `<project>-eval`,
-   in the package shape Verifiers documents and its Environments Hub takes
-   (`pyproject.toml` with Hatchling as its build backend, a README, and
-   `src/<module>/` exporting the taskset with its cases). An attempt passes when
-   its reply, trimmed, is exactly the case's answer; no judge model scores
-   anything. Verifiers' own model-free check (`vf-validate`) must pass on every
-   case: the known-good answer passes and an empty attempt fails. Hatchling
-   builds the wheel. Nothing is published: the Hub's `prime env push` needs a
-   Prime Intellect account and is not run.
+1. **Build**: the cases the review kept, packaged as a Verifiers environment,
+   `<project>-eval`, in the package shape Verifiers documents and its
+   Environments Hub takes (`pyproject.toml` with Hatchling as its build
+   backend, a README, and `src/<module>/` exporting the taskset with its
+   cases). An attempt passes when its reply, trimmed, is exactly the case's
+   answer; no judge model scores anything. Verifiers' own model-free check
+   (`vf-validate`) must pass on every case: the known-good answer passes and an
+   empty attempt fails. Hatchling builds the wheel. Nothing is published: the
+   Hub's `prime env push` needs a Prime Intellect account and is not run.
 2. **Baseline**: the package, loaded by its name as an installed environment
    would be, run through the same measuring tool as the Skills line, each case
    asked `repeats` times; then the report.
 
 ```text
 Project       support-triage (eval)
-Job           0b23dcc6-7965-4296-b87c-da5335d6c48e
-A pass        The reply is exactly the label the team gave the message, and nothing else.
-Pass bar      90.0% of the attempts at the cases passed
-Repeats       each case asked 3 times
-Agreed        Techtree operator (sample), 2026-11-13 20:05 UTC
+Job           27185d20-a550-4472-9880-29f8643b0389
+Reviewed      Techtree operator (sample), 2026-11-13 20:55 UTC
+Rejected      1: office-hours
+Notes         The office-hours question could fairly be account or feature.
 
 Build         verifiers 0.4.1, exit status 0
-Package       support-triage-eval 0.1.0, 12 cases
-Validation    12 of 12 cases: known-good answer passes, empty attempt fails
-Environment   jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/environment
-Wheel         jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/dist/support_triage_eval-0.1.0-py3-none-any.whl
+Package       support-triage-eval 0.1.0, 11 cases
+Validation    11 of 11 cases: known-good answer passes, empty attempt fails
+Environment   jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
+Wheel         jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
 
 Baseline      verifiers 0.4.1, exit status 0
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
-Passed        33 of 36 attempts (91.7%)
+Passed        31 of 33 attempts (93.9%)
 Pass bar      met
-Report        jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/00fa4c3b-06bf-47e1-a759-1fd6bd0e074f/report.md
-Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, reported
+Report        jobs/27185d20-a550-4472-9880-29f8643b0389/steps/1ed2ba59-7baa-4d04-badd-2a89226a2551/report.md
+Job           27185d20-a550-4472-9880-29f8643b0389, reported
 ```
 
 The whole run took under a minute. The report (`report.md`) is written for the
-customer: the work, what a pass was agreed to be, the suite and its scoring,
-the baseline, each case that did not pass every time with one of its replies
-(here the model once labelled the office-hours question "feature", an expired
-reset link "bug" and a VAT receipt "account"), the versions and settings, and
+customer: the work, what a pass was agreed to be, the review with its notes and
+the rejected cases, the suite and its scoring, the baseline, each case that did
+not pass every time with one of its replies, the versions and settings, and
 that it is a Techtree-run evaluation, not an independent audit.
 
+## Eval rerun
+
+A reported eval job's package can be measured again, from `platform/`:
+
+```sh
+mix uplift_factory.rerun 27185d20-a550-4472-9880-29f8643b0389
+mix uplift_factory.rerun 27185d20-a550-4472-9880-29f8643b0389 --model <another model Ollama serves>
+```
+
+The rerun is a step of its own (`eval_rerun`), with its own files: each case
+asked as many times as in the baseline, with the settings every measurement
+shares, through Verifiers 0.4.1's own run command (`vf-run`, run in the tool's
+process inside the sandbox, which lets it reach only this machine). It was
+checked against Verifiers' installed source before use: it loads the package
+by its name, takes the one-reply harness, the sampling settings and the
+repeats as options, needs no key, and writes every attempt with its reward to
+`runs/rerun/traces.jsonl`, which the step reads back with Verifiers' own
+reader. The rerun is compared with the baseline by the same chance test as
+every other comparison. The job is `rerun` while it runs and `reported` again
+once it has run or failed; its report is left as it was.
+
+```text
+Project       support-triage (eval)
+Job           27185d20-a550-4472-9880-29f8643b0389, reported
+Run with      verifiers 0.4.1, vf-run, exit status 0
+Baseline      nemotron-3-nano:4b: 31 of 33 attempts (93.9%)
+Rerun         nemotron-3-nano:4b: 30 of 33 attempts (90.9%)
+Difference    -1 attempt, within chance (p = 1.000)
+Weights       baseline sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754, rerun sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754
+Report        jobs/27185d20-a550-4472-9880-29f8643b0389/steps/7eb801eb-44e5-4d40-a89d-0c6f1f49cbf6/rerun.json
+```
+
+`--model` names any model Ollama serves on this machine; one it does not have
+fails the step with Ollama's answer and leaves the job reported. Only
+`nemotron-3-nano:4b` has been run so far.
+
 Not done yet: the public Evals page also promises the full evaluation with
-prime-rl, which needs an NVIDIA GPU and does not run on this Mac, and one
-command that reruns the suite. Harbor, for cases that need a working software
-environment, and the optional NeMo Fabric and NeMo Relay are not used.
+prime-rl, which needs an NVIDIA GPU and does not run on this Mac. The Evals
+line does not use Harbor, for cases that need a working software environment,
+nor the optional NeMo Fabric and NeMo Relay.
+
+## Environment check
+
+Once per machine, fetch the pinned checks and Harbor into uv's cache:
+
+```sh
+cd runners/environment_check
+uv sync --frozen
+```
+
+Then, from `platform/`:
+
+```sh
+mix uplift_factory.environment_check csv-dedupe ../samples/environments/csv-dedupe/skill
+```
+
+The folder is a Skill folder (one that holds SKILL.md) or a repository folder.
+A folder holding a file whose name says it keeps a secret (`.env` and its
+variants other than templates such as `.env.example`, `.envrc`, `.netrc`, a
+private key or certificate) is refused before anything is copied. The command
+copies the folder into the project's workspace and checks, offline, that it has
+something in it, that no link leads out of it, that it has no submodules and no
+large-file pointers (content fetched over the network):
+
+```text
+Project       csv-dedupe (environment)
+Workspace     /Users/sean/uplift-factory-workspaces/csv-dedupe
+Job           9033534e-a7fe-480d-80b1-56f8c2be2cee, awaiting_success
+Check         uplift-factory-environment-check 0.1.0, exit status 0
+Material      skill, 1 file
+Usable        yes
+Findings      0
+Report        jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/steps/a8eb7a48-1915-473c-b0b4-e4bdcad7dd16/source.json
+Next          A person agrees what the environment must cover: mix uplift_factory.agree 9033534e-a7fe-480d-80b1-56f8c2be2cee
+```
+
+## Environment agreement and tasks
+
+Agree what the environment must cover:
+
+```sh
+mix uplift_factory.agree 9033534e-a7fe-480d-80b1-56f8c2be2cee \
+  --statement "Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces." \
+  --task-count 3 --sound-bar 1.0 --repeats 3 --agreed-by "Uplift Factory sample"
+```
+
+`--task-count` is how many tasks the environment holds; `--sound-bar` the
+reward a task's known-good solution must reach, which an empty or wrong attempt
+must not; `--repeats` how many times each task is asked in its baseline.
+
+```text
+Project       csv-dedupe (environment)
+Job           9033534e-a7fe-480d-80b1-56f8c2be2cee
+Coverage      Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces.
+Tasks         3
+Sound bar     a known-good solution scores at least 1.0, an empty or wrong attempt less
+Repeats       each task asked 3 times in its baseline
+Agreed        Uplift Factory sample, 2026-11-13 20:58 UTC
+Next          An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks 9033534e-a7fe-480d-80b1-56f8c2be2cee <tasks folder>
+```
+
+No task maker runs free and offline here, so the job waits for an operator to
+supply its tasks, one folder per task in [Harbor's task
+format](https://harborframework.com) (Harbor 0.24.0, task schema 1.4):
+`instruction.md`; `task.toml`, with every network mode `"no-network"`;
+`environment/` with the task's `Dockerfile`; `tests/test.sh`, which writes the
+task's reward to `/logs/verifier/reward.txt`; and `solution/solve.sh`, a
+known-good solution. `samples/environments/csv-dedupe/tasks/` holds three,
+written for this repository.
+
+```sh
+mix uplift_factory.supply_tasks 9033534e-a7fe-480d-80b1-56f8c2be2cee ../samples/environments/csv-dedupe/tasks
+```
+
+Each supply is copied into its own folder in the job's workspace and loaded,
+task by task, with Harbor's own task loader, offline. A task Harbor refuses,
+one that asks nothing, one with no `solution/solve.sh`, one that may reach the
+network, and fewer usable tasks than agreed are findings; tasks with findings
+leave the job waiting for its tasks again.
+
+```text
+Project       csv-dedupe (environment)
+Job           9033534e-a7fe-480d-80b1-56f8c2be2cee, awaiting_soundness
+Check         harbor 0.24.0, exit status 0
+Tasks         3 supplied, 3 agreed
+Usable        dedupe-by-key, dedupe-exact, dedupe-trimmed
+Findings      0
+Copied to     jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/intake/tasks-1
+Report        jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/steps/9c55eaea-8eca-48b0-8f64-a79393225f7d/tasks.json
+Next          The soundness check, which does not run yet: no way to run a Harbor task here keeps the factory's network rule.
+```
+
+## What does not run
+
+The public Environments page promises generated tasks and checks that tell
+good work from bad. Neither runs here yet, for these reasons, each checked
+against the tool's own source:
+
+- **NVIDIA Skill2Env** (0.3.0, Apache-2.0, main at 78a8d25) needs a Linux host
+  with Docker, a Codex login (`~/.codex/auth.json`; it stops without one), its
+  default model `gpt-5.6-sol` through the Codex CLI, and the internet while it
+  generates: its containers run with web search and network access on. It
+  cannot run free, local or offline.
+- **Hugging Face Repo2RLEnv** (0.9.6, Apache-2.0 and MIT, main at 4bbee55) can
+  take a local repository and a local model with no key, but it needs Docker
+  for its set-up, its validation and every task, and it starts its containers
+  on Docker's default network, pulling their base images. The factory's network
+  rule cannot hold for the containers it starts. Its pull-request grading also
+  needs a paid judge model.
+- **Running a Harbor task at all** (the soundness check and the baseline):
+  Harbor runs each task in a container. Docker's daemon runs outside macOS's
+  sandbox, and the sandbox that keeps every factory tool off the network also
+  refuses the Docker socket (`sandbox-exec` with the factory's profile: "permission
+  denied while trying to connect to the docker API"); opening it would widen
+  the sandbox, which the factory never does. Harbor's own no-network mode
+  limits a task through a helper container, not the sandbox, and builds images
+  with the network on unless a task names a prebuilt image. Verifiers' Harbor
+  tasks need a container too.
+
+So an environment job stops in `awaiting_soundness` with its tasks checked.
+The next step is a way to run a Harbor task that the factory's sandbox itself
+keeps off the network.
 
 ## Report
 
@@ -388,14 +574,14 @@ For an eval job, where the report, the package and its wheel are:
 
 ```text
 Project       support-triage (eval)
-Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, reported
+Job           27185d20-a550-4472-9880-29f8643b0389, reported
 A pass        The reply is exactly the label the team gave the message, and nothing else.
 Repeats       each case asked 3 times
-Passed        33 of 36 attempts (91.7%)
+Passed        31 of 33 attempts (93.9%)
 Pass bar      90.0%, met
-Report        /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/00fa4c3b-06bf-47e1-a759-1fd6bd0e074f/report.md
-Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/environment
-Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/dist/support_triage_eval-0.1.0-py3-none-any.whl
+Report        /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/1ed2ba59-7baa-4d04-badd-2a89226a2551/report.md
+Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
+Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
 ```
 
 A job that is not reported yet is refused, saying which state it is in.
@@ -404,17 +590,22 @@ A job that is not reported yet is refused, saying which state it is in.
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills and Evals lines' steps
+  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills, Evals and Environments lines' steps
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.eval_check.ex
+  lib/mix/tasks/uplift_factory.environment_check.ex
   lib/mix/tasks/uplift_factory.agree.ex
+  lib/mix/tasks/uplift_factory.review.ex
+  lib/mix/tasks/uplift_factory.supply_tasks.ex
+  lib/mix/tasks/uplift_factory.rerun.ex
   lib/mix/tasks/uplift_factory.report.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, and the comparison
+  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, the comparison, and an eval's rerun
   skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check, and its package build
+  environment_check/                            Harbor 0.24.0: an environment's source check, and the check of its supplied tasks
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -443,14 +634,14 @@ process supervisor.
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
 | [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
 | [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
-| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test; an eval's environment package, its model-free check and its baseline | Yes, 0.4.1 |
+| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
 | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training; needs an NVIDIA GPU | Planned |
-| [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | Planned |
-| [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | Planned |
-| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | Packages tasks that need a working software environment | Planned |
+| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line; its own loader checks each supplied task, offline (Apache-2.0). Running a task needs Docker, which the factory's sandbox refuses | Yes, 0.24.0, for the task check |
+| [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
+| [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | No: its containers run on Docker's default network ([why](#what-does-not-run)) |
 
 ## Customer material
 
@@ -469,7 +660,9 @@ process supervisor.
 - An agreement on what success means, once recorded, never changes, and the
   tasks it names are copied into the job's workspace. An eval's cases are
   copied in when its job opens, and its package is built in the job's
-  workspace and never published. The improvement step is
+  workspace and never published. An environment's Skill or repository folder,
+  and each supply of its tasks, is copied in the same way; a folder holding a
+  file that keeps a secret is refused before anything is copied. The improvement step is
   given the learning tasks alone; the unseen tasks reach only the baseline and
   the final test.
 - Reports are kept with every path relative to the workspace, so a report can
@@ -497,9 +690,11 @@ process supervisor.
 `uv sync --frozen` in `runners/skill_evaluator`, run the Skill check's from
 `platform/` with `mix test --include skill_evaluator`; after it in
 `runners/eval_build`, the eval case check's with `mix test --include
-eval_build`. After `uv sync --frozen` in `runners/measure`,
+eval_build`; after it in `runners/environment_check`, the Environments line's
+with `mix test --include environment_check`. After `uv sync --frozen` in `runners/measure`,
 `runners/skill_improvement` and `runners/eval_build`, with Ollama running and
-its model pulled, run both chains' with `mix test --include ollama`.
+its model pulled, run the Skills and Evals chains' (the eval's review and
+rerun included) with `mix test --include ollama`.
 
 `make release` runs the checks on the committed tree, then builds and starts
 the release image; see [Release](platform/README.md#release). Nothing of the
