@@ -9,6 +9,15 @@ if config_env() != :test do
     verification_key: System.get_env("PRIVY_VERIFICATION_KEY")
 end
 
+# Each factory project keeps its customer's material and every run's files in its
+# own workspace under this folder, outside any git checkout. Tests use a temporary
+# folder (config/test.exs).
+if config_env() != :test do
+  config :uplift_factory,
+         :factory_workspaces,
+         System.get_env("UPLIFT_FACTORY_WORKSPACES", Path.expand("~/uplift-factory-workspaces"))
+end
+
 # Without its Privy settings a local server answers every page while nobody can
 # sign in, so it refuses to start. A worktree holds no settings files of its own.
 # Other mix tasks, such as migrations and code generation, run without them.

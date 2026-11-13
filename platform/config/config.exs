@@ -30,6 +30,7 @@ config :uplift_factory,
     UpliftFactory.Accounts,
     UpliftFactory.Agents,
     UpliftFactory.Dms,
+    UpliftFactory.Factory,
     UpliftFactory.Messages,
     UpliftFactory.Polls,
     UpliftFactory.Notes,
@@ -38,6 +39,10 @@ config :uplift_factory,
   ],
   ecto_repos: [UpliftFactory.Repo],
   generators: [timestamp_type: :utc_datetime]
+
+# The pinned Python environments the factory runs its tools in, one folder each
+# (UpliftFactory.Runner.Uv). Where a project's workspace lives is set at runtime.
+config :uplift_factory, :factory_runners, Path.expand("../../runners", __DIR__)
 
 config :uplift_factory, UpliftFactory.Repo,
   database: "uplift_factory_disabled",
@@ -66,7 +71,9 @@ config :uplift_factory, UpliftFactory.Agents.HostedAddress,
 # `conversations` and `labels` ask a model; `outside_calls` makes every other call
 # to another website (the notes webhook, IndexNow). `ens` keeps a crowd signing in
 # at once (one lookup each, seconds long for a name with a picture) from holding up
-# the Points chain reads. AshOban adds each trigger's sweep to `cron`.
+# the Points chain reads. `factory` runs the factory's tools on this machine, one
+# at a time, and holds no connection while a tool runs (UpliftFactory.Factory.Step).
+# AshOban adds each trigger's sweep to `cron`.
 config :uplift_factory, Oban,
   repo: UpliftFactory.Repo,
   prefix: "uplift_factory_app",
@@ -82,7 +89,8 @@ config :uplift_factory, Oban,
     chat_responses: [limit: 10],
     conversations: [limit: 10],
     labels: 3,
-    outside_calls: 3
+    outside_calls: 3,
+    factory: 1
   ],
   # Regents alone runs RegentPoints.TallyPeriods, the shared NFT bonus tally at each period end.
   cron: [

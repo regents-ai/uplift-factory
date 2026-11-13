@@ -1,0 +1,41 @@
+defmodule UpliftFactory.Factory.Workspace do
+  @moduledoc """
+  Where a project's files live: one folder per project under the workspaces
+  folder (`UPLIFT_FACTORY_WORKSPACES`, by default `~/uplift-factory-workspaces`),
+  outside any git checkout. The customer's material and everything each run
+  writes stay there; the database keeps only records of them.
+
+  Inside a workspace, each job keeps the material it took in under
+  `jobs/<job>/intake/` and each step's files under `jobs/<job>/steps/<step>/`.
+
+  A workspace's path is kept with every link in it followed, as the tools report
+  the paths they read, so their paths can be made relative to the workspace.
+  """
+
+  @doc "The workspace of the project named `name`."
+  @spec for_project(String.t()) :: Path.t()
+  def for_project(name) do
+    :uplift_factory
+    |> Application.fetch_env!(:factory_workspaces)
+    |> real_path()
+    |> Path.join(name)
+  end
+
+  @doc "`text` with every path inside `workspace` made relative to it."
+  @spec relative(String.t(), Path.t()) :: String.t()
+  def relative(text, workspace), do: String.replace(text, workspace <> "/", "")
+
+  defp real_path(path) do
+    path
+    |> Path.expand()
+    |> Path.split()
+    |> Enum.reduce(fn part, resolved -> follow(Path.join(resolved, part)) end)
+  end
+
+  defp follow(path) do
+    case File.read_link(path) do
+      {:ok, target} -> target |> Path.expand(Path.dirname(path)) |> real_path()
+      {:error, _not_a_link} -> path
+    end
+  end
+end

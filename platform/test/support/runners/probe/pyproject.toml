@@ -1,0 +1,10 @@
+# A harmless stand-in tool for the runner's tests (UpliftFactory.Runner.UvTest).
+# It has no dependencies, so running it needs only uv and a Python, never the network.
+[project]
+name = "uplift-factory-probe"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv]
+package = false

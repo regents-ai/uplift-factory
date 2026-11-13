@@ -23,6 +23,11 @@ config :uplift_factory, :payments_wallet_address, "0x000000000000000000000000000
 # Jobs are only recorded, never run, while a test holds its transaction.
 config :uplift_factory, Oban, testing: :manual
 
+# Factory workspaces live in a temporary folder each test empties after itself.
+config :uplift_factory,
+       :factory_workspaces,
+       Path.join(System.tmp_dir!(), "uplift-factory-test-workspaces")
+
 # A feed's keep-alive comes quickly enough for a test to wait for it.
 config :uplift_factory, UpliftFactoryWeb.FeedController,
   max_open: 1000,

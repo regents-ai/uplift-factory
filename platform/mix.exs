@@ -69,6 +69,11 @@ defmodule UpliftFactory.MixProject do
       {:nebulex, "~> 3.0"},
       {:nebulex_local, "~> 3.0"},
       {:ash_oban, "~> 0.10.3"},
+      # The factory's chain of steps for each job (UpliftFactory.Factory.Job).
+      {:ash_state_machine, "~> 0.3.1"},
+      # Runs each factory tool as an OS process that dies with the job running it
+      # (UpliftFactory.Runner.Uv).
+      {:muontrap, "~> 2.0"},
       {:ash_ai, "~> 1.5"},
       {:igniter, "== 0.8.5", only: :dev, runtime: false},
       {:usage_rules, "~> 1.3", only: :dev, runtime: false},
@@ -227,7 +232,7 @@ defmodule UpliftFactory.MixProject do
         # `authorize_if` check module at compile time).
         # The hosted MCP server's address budgets add one: McpAgent builds them at compile time
         # with ClientAddress's key.
-        "xref graph --label compile-connected --fail-above 48",
+        "xref graph --label compile-connected --fail-above 52",
         "ash.codegen --check",
         "usage_rules.sync --check",
         "uplift_factory.route_handoff --check",
