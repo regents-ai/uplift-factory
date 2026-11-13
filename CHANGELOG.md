@@ -10758,3 +10758,43 @@ needs his own named go.
 - Not done: an agent baseline (Harbor's Terminus-2 installs tmux over the network) and
   task generation. Two earlier development jobs stay in the removed `awaiting_soundness`
   state and no longer load.
+
+## 2026-11-13 — Factory phase seven: the Models line, to the training approval stop
+
+- A model project's job opens on an eval folder (`open_model`) or on a reported eval
+  job's cases, less those its review rejected (`open_model_from_eval`, recorded as
+  `eval_job`). Its intake is the Evals line's own check (`ModelIntake` delegates to
+  `CaseCheck`), then `:qualify` (`runners/eval_build/qualify.py`): plain facts (cases,
+  exact grading, prompt and answer lengths in characters and words, distinct answers)
+  and a yes or no with reasons, against thresholds written once in
+  `Qualify.thresholds/0` (20 training, 10 held-out, 8000-character prompts,
+  400-character one-line answers). No model is asked.
+- `agree_model` records `ModelSuccess`: the statement, the training and replacement
+  questions with their own bars, the candidate (Ollama name and Hugging Face weights),
+  the reference, repeats and who agreed, only on fit cases with enough on both sides
+  of the split and a reference other than the candidate (`Job.ModelTerms`). It splits
+  the cases once (`Job.AgreeModel`: ordered by sha256 of job and case id) into
+  `intake/training` and `intake/held-out`.
+- New states and steps: `model_baseline` (`runners/measure/models.py`: candidate and
+  reference on the held-out cases with the shared measuring settings and the
+  Cochran-Mantel-Haenszel test; a reference Ollama does not serve is recorded as "not
+  measured: no reference model on this machine", never pulled), `training_package`
+  (the Evals build on the training cases alone, `<project>-train`), `training_plan`
+  (`runners/training_plan/plan.py`: prime-rl v0.10.0 LoRA SFT settings and
+  prompt/completion rows from the training cases alone, checked with prime-rl's own
+  loader and read back with Hugging Face datasets; no training) and the stop,
+  `awaiting_training_approval`. The report says no training has run and gives no price.
+- `runners/training_plan`: prime-rl-configs from the v0.10.0 release commit 9e15490
+  (GitHub archive, sha256 in uv.lock), Verifiers 0.4.1.dev12, renderers 0.1.13.dev5,
+  prime-pydantic-config 0.4.3 (the releases of prime-rl's submodule commits), pydantic
+  2.13.4, transformers 5.6.2, datasets 4.6.1. Nemotron 3 Nano 4B uses the `nemotron-3`
+  renderer, named because renderers registers only the 30B-A3B, whose chat template is
+  the same file.
+- `mix uplift_factory.model_check`; `mix uplift_factory.agree` agrees a model job and
+  follows it to the stop; `mix uplift_factory.report` serves a model job there.
+- Public sample `samples/models/expense-categories/` (36 cases). Tests:
+  `model_job_test.exs` (states, split, held-out never given to the training steps,
+  spend-cap refusal, policies), `model_tools_test.exs` (`eval_build`, `training_plan`
+  tags), `model_chain_test.exs` (`ollama`).
+- Migration `models_line` adds `factory_jobs.model_success` and `eval_job_id`.
+- Not done: training, measuring the trained model and the handover.

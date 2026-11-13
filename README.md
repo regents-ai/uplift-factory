@@ -25,7 +25,9 @@ public sample material and its test is in this repository.
 | Environments | **Task generation** with NVIDIA's Skill2Env or Hugging Face's Repo2RLEnv, which the public Environments page promises | **Does not run**: neither runs free, local and offline (see [What does not run](#what-does-not-run)); the job waits for supplied tasks instead |
 | Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (`platform/test/uplift_factory/factory/environment_docker_test.exs`) |
 | Environments | **An agent baseline**: the model working in the task's container over several turns, as Harbor's Terminus-2 agent does | **Does not run**: Terminus-2 needs tmux in the container and installs it over the network (see [What does not run](#what-does-not-run)); the baseline is one reply per attempt instead, and the report says so |
-| Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
+| Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs (`platform/test/uplift_factory/factory/model_tools_test.exs`) |
+| Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a prime-rl fine-tuning plan, which prime-rl's own loader accepts; the job stops waiting for a person to approve training, with a report that says nothing has trained. Free and with no key | Runs (`platform/test/uplift_factory/factory/model_chain_test.exs`) |
+| Models | **Training** with prime-rl, measuring the trained model on the held-out cases, and the handover | **Does not run**: training needs an NVIDIA GPU, a person's approval and a price nobody has found out yet; nothing after the approval stop is built |
 
 The website, sign-in and API this repository started with (from ash-template)
 are unchanged. The factory has no pages yet; an operator runs it from the
@@ -74,7 +76,11 @@ measured again (`rerun`, then `reported` again). An environment job waits in
 `task_check`, then goes through `soundness` and `environment_baseline` to
 `reported`; with too few sound tasks it is `reported` from `soundness`, with no
 baseline, and tasks the soundness check refuses leave it waiting for tasks
-again. Each line has its own open and agree actions on the job, and the
+again. A model job is qualified in `qualify` before it waits in
+`awaiting_success`; once agreed it goes to `model_baseline`,
+`training_package` and `training_plan`, and stops in
+`awaiting_training_approval`, where training waits for a person's approval.
+Each line has its own open and agree actions on the job, and the
 engine (the state machine, the step queue, the runner) is the same for all of
 them. At any point a job may end as `failed` or `cancelled`. Every step so far
 is free; a step that costs money would start only within its project's spend
@@ -619,6 +625,152 @@ How the network stays off:
   Harbor then stops and removes the trial's container, and the tool is killed
   only if it has not finished within 30 seconds.
 
+## Model check
+
+Once per machine, fetch the pinned tools into uv's cache:
+
+```sh
+cd runners/eval_build && uv sync --frozen
+cd ../measure && uv sync --frozen
+cd ../training_plan && uv sync --frozen
+```
+
+Then, from `platform/`, take in an eval folder, or a reported eval job's cases
+(`--eval-job <job>`, less the cases its review rejected):
+
+```sh
+mix uplift_factory.model_check expense-categories ../samples/models/expense-categories
+```
+
+The first word names the project; the command opens it as a model project the
+first time. The Evals line's own check reads the cases, then the qualification
+records plain facts about them and says whether they are fit, with its reasons.
+No model is asked. The thresholds are written once, in
+`UpliftFactory.Factory.Qualify`: at least 20 cases to train on and 10 to hold
+out, no prompt over 8000 characters, every answer on one line and at most 400
+characters.
+
+```text
+Project       expense-categories (model)
+Workspace     /Users/sean/uplift-factory-workspaces/expense-categories
+Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting_success
+Check         uplift-factory-eval-build 0.1.0, exit status 0
+Cases         36, usable: yes
+Report        jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/0e7635be-e1dd-43de-b326-72a92e8bc91a/intake.json
+Qualify       uplift-factory-eval-build 0.1.0, exit status 0
+Grading       exact match: the reply, trimmed, is the answer; no judge model
+Prompts       207 to 238 characters (median 221), 30 to 36 words
+Answers       5 to 8 characters (median 6), 1 word each
+Distinct      6 answers
+  usable      yes: The intake check found the cases usable
+  enough      yes: 36 cases; training needs at least 20 and the held-out measurement at least 10, 30 in all
+  prompts     yes: 0 of 36 prompts are longer than 8000 characters
+  answers     yes: 0 of 36 answers run over one line or 400 characters; exact grading needs short, one-line answers
+Fit           yes
+Report        jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/599315b2-8f6f-4f12-8a64-8ae62c99697a/qualify.json
+Next          A person agrees what success means and how many cases to hold out (at least 10): mix uplift_factory.agree cdb43f19-6a0e-4766-ae45-a4de0548543e
+```
+
+Cases that are not fit are a finished step that says why; their success cannot
+be agreed, and the fixed cases are taken in as a new job.
+
+## Model agreement to training approval
+
+A person agrees both questions with their own bars, the small model (as Ollama
+serves it here, and the Hugging Face weights training would start from), the
+model it would replace, how many cases to hold out, the repeats and who agreed:
+
+```sh
+mix uplift_factory.agree cdb43f19-6a0e-4766-ae45-a4de0548543e \
+  --statement "The small model files each expense line under the same category our finance team gives it, as often as the hosted model does." \
+  --candidate-model nemotron-3-nano:4b --candidate-weights nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 \
+  --reference-model gpt-oss:120b --training-bar 0.1 --replacement-bar 0.9 --held-out 0.3 \
+  --repeats 3 --agreed-by "Sample finance team (public sample)"
+```
+
+The cases are split once, by the sha256 of the job's and each case's ids, into
+training cases and held-out cases, and the job runs on by itself:
+
+1. **Baseline.** The candidate and the reference, each asked every held-out
+   case the agreed number of times through Verifiers, as every measurement is
+   (`runners/measure/models.py`), and compared with the chance test when both
+   are measured. Only models Ollama already serves here are measured; nothing
+   is pulled. This machine serves only `nemotron-3-nano:4b`, so the reference
+   is recorded as "not measured: no reference model on this machine", with no
+   number and no comparison.
+2. **Training environment.** The training cases alone, packaged by the Evals
+   line's build as the Verifiers environment `<project>-train`, checked and
+   built into a wheel, not published.
+3. **Training plan.** From the training cases alone
+   (`runners/training_plan/plan.py`): prime-rl's settings for its `sft`
+   command (`plan/sft.toml`: LoRA rank 16, alpha 32, 8 cases a step, up to 4096
+   tokens, three passes over the cases, no validation or evaluation section)
+   and the cases as its prompt and completion rows (`plan/dataset/train.jsonl`).
+   prime-rl's own loader, which `sft` runs first, parses the settings; the rows
+   are read back with Hugging Face datasets as its trainer reads them. Nothing
+   trains.
+4. **Report.** `report.md`, for the customer: the qualification, what was
+   agreed, the split, the baseline, the training environment and plan, what
+   must still be decided (GPU type and count, hours, learning rate, who
+   approves; no price), and what is still to do. It says that no training has
+   run and answers neither question.
+
+The job then stops in `awaiting_training_approval`. Nothing after it is
+built, and a step that costs money queued for it is refused by the spend cap.
+
+```text
+Project       expense-categories (model)
+Job           cdb43f19-6a0e-4766-ae45-a4de0548543e
+Success       The small model files each expense line under the same category our finance team gives it, as often as the hosted model does.
+Candidate     nemotron-3-nano:4b, from the weights nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
+Reference     gpt-oss:120b
+Training bar  10.0% more of the held-out attempts solved after training, by more than chance
+Replace bar   90.0% of the held-out attempts solved
+Split         25 training cases, 11 held out
+Held out      expense-02, expense-04, expense-11, expense-14, expense-16, expense-18, expense-19, expense-21, expense-22, expense-25, expense-32
+Repeats       each case asked 3 times in every measurement
+Agreed        Sample finance team (public sample), 2026-11-13 23:19 UTC
+
+Baseline      verifiers 0.4.1, exit status 0
+Candidate     29 of 33 attempts (87.9%) at the held-out cases
+Reference     not measured: no reference model on this machine
+
+Training env  verifiers 0.4.1, exit status 0
+Package       expense-categories-train 0.1.0, 25 training cases
+Wheel         jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/bab55963-ce04-44aa-a24d-45e73e0707e6/dist/expense_categories_train-0.1.0-py3-none-any.whl
+
+Training plan prime-rl 0.10.0, exit status 0
+Settings      jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/sft.toml
+Data          jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/dataset/train.jsonl, 25 rows
+Loader        prime-rl's own loader accepts the settings
+Steps         10 planned; nothing has trained
+Report        jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/report.md
+Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting training approval
+```
+
+The held-out cases reach only the baseline: the training environment and the
+plan are given the training folder alone, and a test checks their inputs and
+arguments for every held-out case.
+
+### prime-rl
+
+prime-rl v0.10.0 (release commit `9e15490dcab1d506ce3462e69b8aa5dde45c6b3a`,
+Apache-2.0) is not on PyPI. Its slim package `packages/prime-rl-configs` holds
+the settings classes and the `cli` loader its `sft` command parses settings
+with; it needs no GPU. `runners/training_plan` takes it from GitHub's archive of
+that commit, pinned by sha256 in `uv.lock`, with the companions pinned to the
+releases of the commits prime-rl builds against (Verifiers 0.4.1.dev12,
+renderers 0.1.13.dev5, prime-pydantic-config 0.4.3) and pydantic, transformers
+and datasets at the versions its own `uv.lock` pins. The full `sft` command,
+whose `dry_run` would check more, needs torch and the Linux GPU packages, so the
+plan is checked with the loader and schema, not a dry run.
+
+prime-rl refuses a model without a renderer matching its chat template.
+renderers registers `nemotron-3` for Nemotron 3 Nano 30B-A3B, not the 4B; the
+4B's `chat_template.jinja` on Hugging Face is the same file (sha256
+`ab7813c3abdd9cb655905a410728b26c7884eca45ddfab8d9f931553485a7862`), so the plan names that renderer and the report says why.
+Weights with no match are recorded as refused by the loader, with its message.
+
 ## What does not run
 
 The public Environments page promises generated tasks, checks that tell good
@@ -662,7 +814,8 @@ do not, for these reasons, each checked against the tool's own source:
 
 ## Report
 
-Once a job is reported, from `platform/`:
+Once a job is reported, or a model job waits for training approval, from
+`platform/`:
 
 ```sh
 mix uplift_factory.report 234caad4-fbb1-4b4d-8c54-dd3184043735
@@ -713,17 +866,37 @@ Baseline      1 of 9 attempts (11.1%) passed, one reply each, not an agent run
 Report        /Users/sean/uplift-factory-workspaces/csv-dedupe/jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
 ```
 
-A job that is not reported yet is refused, saying which state it is in.
+For a model job, at its training approval stop:
+
+```text
+Project       expense-categories (model)
+Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting training approval
+Success       The small model files each expense line under the same category our finance team gives it, as often as the hosted model does.
+Candidate     nemotron-3-nano:4b, from the weights nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
+Training bar  10.0% more, not yet measured
+Replace bar   90.0%, not yet measured
+Split         25 training cases, 11 held out
+Before        29 of 33 attempts (87.9%) at the held-out cases
+Reference     gpt-oss:120b, not measured: no reference model on this machine
+Training      none has run; it waits for a person's approval
+Report        /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/report.md
+Environment   /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/bab55963-ce04-44aa-a24d-45e73e0707e6/environment
+Settings      /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/sft.toml
+Loader        prime-rl's own loader accepts the settings
+```
+
+Any other job that is not reported yet is refused, saying which state it is in.
 
 ## Layout
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills, Evals and Environments lines' steps
+  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills, Evals, Environments and Models lines' steps
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.eval_check.ex
   lib/mix/tasks/uplift_factory.environment_check.ex
+  lib/mix/tasks/uplift_factory.model_check.ex
   lib/mix/tasks/uplift_factory.agree.ex
   lib/mix/tasks/uplift_factory.review.ex
   lib/mix/tasks/uplift_factory.supply_tasks.ex
@@ -731,10 +904,11 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.report.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, the comparison, and an eval's rerun
+  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, the comparison, an eval's rerun and a model job's baseline of two models
   skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
-  eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check, and its package build
+  eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
   environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
+  training_plan/                                prime-rl v0.10.0's configuration package (prime-rl-configs, commit 9e15490), renderers and Hugging Face datasets: a model job's training plan, checked with prime-rl's own loader, never run
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -766,8 +940,10 @@ process supervisor.
 | [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
-| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
-| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training; needs an NVIDIA GPU | Planned |
+| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too, and the sample model job's candidate (NVIDIA Open Model License); its weights' digest is kept with each step. Its Hugging Face weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`, are what a training plan names; they are not downloaded | Yes |
+| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Its configuration package (`prime-rl-configs`, from the v0.10.0 release commit 9e15490, Apache-2.0) and the loader its `sft` command reads its settings with: writes and checks a model job's fine-tuning plan. Training itself needs an NVIDIA GPU and does not run | Yes, configuration only |
+| [renderers](https://pypi.org/project/renderers/) | Prime Intellect | The chat formats prime-rl's settings name; pinned to the release prime-rl v0.10.0 builds against | Yes, 0.1.13.dev5 (Apache-2.0) |
+| [Hugging Face datasets](https://github.com/huggingface/datasets) | Hugging Face | Reads a training plan's rows back as prime-rl's trainer does | Yes, 4.6.1 (Apache-2.0) |
 | [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.24.0 |
 | [Docker Desktop](https://docs.docker.com/desktop/) | Docker | Runs each task's container, with no network, from an image already on the machine | Yes, Engine 29.9.2 |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
@@ -795,19 +971,23 @@ process supervisor.
   and each supply of its tasks, is copied in the same way; a folder holding a
   file that keeps a secret is refused before anything is copied. The improvement step is
   given the learning tasks alone; the unseen tasks reach only the baseline and
-  the final test.
+  the final test. A model job's cases are split once, when its success is
+  agreed; the training environment and the training plan are given the
+  training cases alone, and the held-out cases reach only the baseline.
 - Reports are kept with every path relative to the workspace, so a report can
   leave the machine without naming its folders.
 - A step that costs money must say what it expects to cost, and starts only
   while its project's spend cap covers what the project has spent, what its
   unfinished steps may still spend, and this estimate. The cap starts at
-  nothing. No step costs money yet, and no command raises a cap yet.
+  nothing. No step costs money yet, and no command raises a cap yet: a model
+  job stops before training, and a costly step queued for it is refused.
 
 ## Rules
 
 - Python, managed with `uv`, each tool pinned to exact wheels by sha256.
 - One changed thing per comparison. Everything else is pinned and recorded.
-- The improvement step never reads the final test's cases.
+- The improvement step never reads the final test's cases, and nothing that
+  prepares training reads a model job's held-out cases.
 - Results from our own runs are a Techtree-run evaluation, not an independent
   audit, and every report says so.
 
@@ -822,10 +1002,14 @@ process supervisor.
 `platform/` with `mix test --include skill_evaluator`; after it in
 `runners/eval_build`, the eval case check's with `mix test --include
 eval_build`; after it in `runners/environment_check`, the Environments line's
-with `mix test --include environment_check`. After `uv sync --frozen` in
-`runners/measure`, `runners/skill_improvement` and `runners/eval_build`, with
-Ollama running and its model pulled, run the Skills and Evals chains' (the
-eval's review and rerun included) with `mix test --include ollama`. With
+with `mix test --include environment_check`; after it in
+`runners/training_plan`, the training plan's, with prime-rl's own loader, with
+`mix test --include training_plan` (the Models line's qualification runs with
+`eval_build`). After `uv sync --frozen` in `runners/measure`,
+`runners/skill_improvement`, `runners/eval_build` and `runners/training_plan`,
+with Ollama running and its model pulled, run the Skills, Evals and Models
+chains' (the eval's review and rerun included, the model job to its training
+approval stop) with `mix test --include ollama`. With
 Docker running, the sample tasks' image pulled by digest and Ollama running
 with its model, run the Environments chain on Docker, to its report, with
 `mix test --include docker`; no other program may start a container

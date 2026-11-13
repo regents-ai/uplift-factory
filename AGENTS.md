@@ -11,7 +11,8 @@ follows, what runs and what is planned. Read it first.
   AshStateMachine; Step, run by its AshOban trigger; Artifact), the tool runner
   in `platform/lib/uplift_factory/runner/`, and the operator commands
   `mix uplift_factory.skill_check`, `mix uplift_factory.eval_check`,
-  `mix uplift_factory.environment_check`, `mix uplift_factory.agree`,
+  `mix uplift_factory.environment_check`, `mix uplift_factory.model_check`,
+  `mix uplift_factory.agree`,
   `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
   `mix uplift_factory.rerun` and `mix uplift_factory.report`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
@@ -31,7 +32,14 @@ follows, what runs and what is planned. Read it first.
   `finish_soundness`, `stop_soundness` (too few sound tasks: reported, no
   baseline) and `finish_environment_baseline`, through the states
   `awaiting_tasks`, `task_check`, `soundness`, `environment_baseline` and
-  `reported`. `Job.Material` and `Job.Line` keep each action to its own
+  `reported`; the Models line `open_model` (an eval folder) or
+  `open_model_from_eval` (a reported eval job's cases, less those its review
+  rejected; `Job.EvalSource`), `finish_model_intake`, `finish_qualify`,
+  `agree_model`, `finish_model_baseline`, `finish_training_package` and
+  `finish_training_plan`, through the states `qualify`, `model_baseline`,
+  `training_package`, `training_plan` and `awaiting_training_approval`, where
+  it stops: nothing after training's approval is built. `Job.Material` and
+  `Job.Line` keep each action to its own
   line's projects and jobs. Add a line the same way: its own states, actions and
   step kinds, never a branch inside another line's.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
@@ -45,6 +53,33 @@ follows, what runs and what is planned. Read it first.
   (`SkillTasks`): the learning tasks, the only ones the improvement step is ever
   given, and the unseen tasks, which only the baseline and the final test
   read. Keep it so: never pass the unseen tasks to an improvement tool.
+  A model job's agreement (`ModelSuccess`: two questions with their own bars,
+  the candidate model and its Hugging Face weights, the reference model,
+  repeats, who agreed) is made only on cases its qualification found fit and
+  with a split leaving enough on both sides (`Job.ModelTerms`). It splits the
+  cases once (`Job.AgreeModel`: ordered by the sha256 of the job's and the
+  case's ids) into `intake/training` and `intake/held-out`; the training
+  environment and the training plan are given the training folder alone, and
+  only the baseline reads the held-out cases. Keep it so.
+- The Models line's qualification thresholds are written once, in
+  `Qualify.thresholds/0`, and passed to `runners/eval_build/qualify.py`; the
+  split's minimums are the same numbers. Its intake and training environment
+  reuse the Evals line's check and build (`ModelIntake` delegates to
+  `CaseCheck`, `TrainingPackage` to `EvalBuild`); never copy them.
+- The training plan (`runners/training_plan/plan.py`) writes prime-rl's SFT
+  settings and data and checks them with prime-rl's own loader
+  (`prime_rl.utils.config.cli(SFTConfig)`, from its `prime-rl-configs`
+  package at the v0.10.0 commit 9e15490, which runs on this Mac without a
+  GPU) and with Hugging Face datasets as its trainer reads them. It trains
+  nothing. A model that renderers does not register gets a renderer only
+  from `RENDERERS` in that file, each with the evidence that its chat template
+  matches; otherwise the loader's refusal is the finding. The settings have no
+  validation or evaluation section. Never add a price or a GPU hour estimate
+  nobody has measured; the report lists them as still to decide.
+- The model baseline (`runners/measure/models.py`) measures only models
+  Ollama already serves; a reference it does not serve is recorded as "not
+  measured: no reference model on this machine", never pulled and never given
+  a number.
 - Each moving part uses its standard tool: a job's state AshStateMachine; each
   step an Oban job through its AshOban trigger (queue `factory`, one at a time,
   three tries); a tool's time limit and its stopping MuonTrap; the spend cap an
@@ -83,7 +118,10 @@ follows, what runs and what is planned. Read it first.
   reports, after `uv sync --frozen` in `runners/measure`,
   `runners/skill_improvement` and `runners/eval_build` and
   `ollama pull nemotron-3-nano:4b`, with Ollama running; the eval chain
-  includes its review and its rerun. `mix test --include environment_check`
+  includes its review and its rerun, and the model chain (after `uv sync
+  --frozen` in `runners/training_plan` too) runs to the training approval
+  stop. `mix test --include training_plan` runs prime-rl's own loader on a
+  written plan, after `uv sync --frozen` in `runners/training_plan`. `mix test --include environment_check`
   runs the Environments line's real source and task checks and the check of
   the Harbor internals below, after `uv sync --frozen` in
   `runners/environment_check`. `mix test --include docker` runs the
