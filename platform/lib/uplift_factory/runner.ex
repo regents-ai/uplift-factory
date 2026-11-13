@@ -1,10 +1,10 @@
 defmodule UpliftFactory.Runner do
   @moduledoc """
   How the factory runs one tool: as an operating-system process, in a working
-  folder, with a bare environment. The process gets only the settings the step
-  names (`allowed_env`), never the server's own keys, and it dies with the
-  Elixir process that started it: a cancelled or timed-out job leaves nothing
-  running.
+  folder, with a bare environment and only the network its tool names. The
+  process gets only the settings the step names (`allowed_env`), never the
+  server's own keys, and it dies with the Elixir process that started it: a
+  cancelled or timed-out job leaves nothing running.
 
   `UpliftFactory.Runner.Uv` runs a Python tool from its pinned environment.
   """
@@ -13,10 +13,22 @@ defmodule UpliftFactory.Runner do
     @moduledoc """
     One pinned tool: its name and version, the command it runs, the folder under
     `runners/` that pins its environment, the runner that starts it, the longest
-    a run may take, and whether a run costs money.
+    a run may take, the network it may reach, and whether a run costs money.
+
+    `network` is `:none`, nothing at all, or `:loopback`, this machine's own
+    addresses and nothing else (a model Ollama serves here, say).
     """
-    @enforce_keys [:name, :version, :command, :environment, :runner, :time_limit]
-    defstruct [:name, :version, :command, :environment, :runner, :time_limit, costs_money: false]
+    @enforce_keys [:name, :version, :command, :environment, :runner, :time_limit, :network]
+    defstruct [
+      :name,
+      :version,
+      :command,
+      :environment,
+      :runner,
+      :time_limit,
+      :network,
+      costs_money: false
+    ]
 
     @type t :: %__MODULE__{
             name: String.t(),
@@ -25,6 +37,7 @@ defmodule UpliftFactory.Runner do
             environment: String.t(),
             runner: module(),
             time_limit: pos_integer(),
+            network: :none | :loopback,
             costs_money: boolean()
           }
   end

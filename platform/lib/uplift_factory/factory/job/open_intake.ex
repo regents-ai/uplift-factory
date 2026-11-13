@@ -11,8 +11,8 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
   use Ash.Resource.Change
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Project, SkillCheck}
+  alias UpliftFactory.Factory.{Project, SkillCheck, Workspace}
+  alias UpliftFactory.Factory.Step.Kind
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -30,7 +30,7 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
     project_id = Ash.Changeset.get_attribute(changeset, :project_id)
     job_id = Ash.Changeset.get_attribute(changeset, :id)
     %Project{workspace: workspace} = Ash.get!(Project, project_id, actor: %System{})
-    copy = Path.join(workspace, skill_path(job_id))
+    copy = Path.join(workspace, Workspace.intake(job_id, "skill"))
 
     File.mkdir_p!(Path.dirname(copy))
     File.cp_r!(Ash.Changeset.get_argument(changeset, :material), copy)
@@ -38,20 +38,7 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
   end
 
   defp queue_check(_changeset, job) do
-    tool = SkillCheck.tool()
-
-    Factory.queue_step!(
-      %{
-        job_id: job.id,
-        kind: :skill_check,
-        tool: tool.name,
-        tool_version: tool.version,
-        costs_money: tool.costs_money,
-        inputs: SkillCheck.inputs(skill_path(job.id))
-      },
-      actor: %System{}
-    )
-
+    Kind.queue!(:skill_check, job.id, SkillCheck.inputs(Workspace.intake(job.id, "skill")))
     {:ok, job}
   end
 
@@ -61,7 +48,4 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
   end
 
   defp remove_unsaved(_changeset, result), do: result
-
-  # Relative to the workspace, as every path a step keeps is.
-  defp skill_path(job_id), do: Path.join(["jobs", job_id, "intake", "skill"])
 end

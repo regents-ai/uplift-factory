@@ -12,18 +12,36 @@ defmodule UpliftFactory.Runner.Uv do
   is `/usr/bin:/bin`, `HOME` is this user's home (where uv keeps its cache and
   Python), and only the settings named in `allowed_env` are passed on from the
   server's own environment.
+
+  It runs inside macOS's sandbox (`sandbox-exec`), which refuses every network
+  connection the tool's `network` does not allow: with `:none`, all of them;
+  with `:loopback`, all but those to and from this machine's own addresses. A
+  refused connection never leaves the machine, and an outside name does not
+  even resolve.
   """
 
   @behaviour UpliftFactory.Runner
 
   @path "/usr/bin:/bin"
 
+  @sandbox %{
+    none: "(version 1)(allow default)(deny network*)",
+    loopback: """
+    (version 1)(allow default)(deny network*)\
+    (allow network-bind network-inbound (local ip "localhost:*"))\
+    (allow network-outbound (remote ip "localhost:*"))\
+    """
+  }
+
   @impl true
   def run(tool, args, dir, allowed_env) do
     {output, exit_status} =
       MuonTrap.cmd(
-        uv(),
+        executable("sandbox-exec"),
         [
+          "-p",
+          Map.fetch!(@sandbox, tool.network),
+          executable("uv"),
           "run",
           "--frozen",
           "--offline",
@@ -42,10 +60,13 @@ defmodule UpliftFactory.Runner.Uv do
     %{exit_status: exit_status, output: output, files: files(dir)}
   end
 
-  defp uv, do: System.find_executable("uv") || raise("uv is not on this machine's PATH")
-
-  defp environment(tool),
+  @doc "The folder that pins `tool`'s environment."
+  @spec environment(UpliftFactory.Runner.Tool.t()) :: Path.t()
+  def environment(tool),
     do: :uplift_factory |> Application.fetch_env!(:factory_runners) |> Path.join(tool.environment)
+
+  defp executable(name),
+    do: System.find_executable(name) || raise("#{name} is not on this machine's PATH")
 
   # Every setting of the server's own environment is removed unless the step names it.
   defp env(allowed_env) do

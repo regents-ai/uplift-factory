@@ -4,7 +4,9 @@ defmodule UpliftFactory.Runner.UvTest do
   # - is stopped when the Elixir process that started it exits, as a cancelled
   #   or timed-out background job's does;
   # - sees PATH, HOME and the settings its step names, and nothing else of the
-  #   server's own environment.
+  #   server's own environment;
+  # - reaches only the network its tool names: nothing, or this machine's own
+  #   addresses; never an outside one.
   use ExUnit.Case, async: false
 
   alias UpliftFactory.Runner.{Tool, Uv}
@@ -17,7 +19,8 @@ defmodule UpliftFactory.Runner.UvTest do
     command: "python",
     environment: "probe",
     runner: Uv,
-    time_limit: :timer.seconds(30)
+    time_limit: :timer.seconds(30),
+    network: :none
   }
 
   setup do
@@ -72,6 +75,25 @@ defmodule UpliftFactory.Runner.UvTest do
     assert String.ends_with?(env["PATH"], ":/usr/bin:/bin")
     refute Map.has_key?(env, "UPLIFT_FACTORY_TEST_KEY")
     refute Map.has_key?(env, "MIX_ENV")
+  end
+
+  test "a tool reaches only the network its step names", %{dir: dir} do
+    {:ok, listener} = :gen_tcp.listen(0, ip: {127, 0, 0, 1}, active: false)
+    on_exit(fn -> :gen_tcp.close(listener) end)
+    {:ok, port} = :inet.port(listener)
+
+    reached =
+      for network <- [:none, :loopback], into: %{} do
+        assert %{exit_status: 0} =
+                 Uv.run(%{@tool | network: network}, [@probe, "net", "#{port}"], dir, [])
+
+        {network, dir |> Path.join("net.json") |> File.read!() |> Jason.decode!()}
+      end
+
+    assert reached == %{
+             none: %{"local" => "blocked", "outside" => "blocked"},
+             loopback: %{"local" => "reached", "outside" => "blocked"}
+           }
   end
 
   # The probe writes its process id once it is running; uv takes a moment to start it.

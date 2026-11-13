@@ -12,8 +12,14 @@ defmodule UpliftFactory.Factory.SkillCheck do
 
   The tool's JSON report names the files it read by their full paths; they are
   rewritten relative to the workspace before the report is kept.
+
+  Once it has run, its job waits for a person to agree what success means.
   """
 
+  @behaviour UpliftFactory.Factory.Step.Kind
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Workspace
   alias UpliftFactory.Runner.Tool
 
@@ -23,23 +29,22 @@ defmodule UpliftFactory.Factory.SkillCheck do
     command: "skillevaluator",
     environment: "skill_evaluator",
     runner: UpliftFactory.Runner.Uv,
-    time_limit: :timer.minutes(5)
+    time_limit: :timer.minutes(5),
+    network: :none
   }
 
   # The score SkillEvaluator itself passes a Skill at.
   @min_score 70
   @report "skillevaluator-quality.json"
 
-  @doc "The pinned tool this step runs."
-  @spec tool() :: Tool.t()
+  @impl true
   def tool, do: @tool
 
   @doc "The step's inputs for the Skill at `skill`, relative to the workspace."
   @spec inputs(Path.t()) :: map()
   def inputs(skill), do: %{"skill" => skill, "min_score" => @min_score}
 
-  @doc "The tool's arguments, writing its report into `dir`."
-  @spec args(map(), Path.t(), Path.t()) :: [String.t()]
+  @impl true
   def args(%{"skill" => skill, "min_score" => min_score}, workspace, dir) do
     [
       "quality-check",
@@ -53,14 +58,11 @@ defmodule UpliftFactory.Factory.SkillCheck do
     ]
   end
 
-  @doc """
-  Reads the report the tool wrote into `dir`, rewrites it there with its paths
-  relative to `workspace`, and gives the step's summary and the report's file name.
-  """
-  @spec report(Path.t(), Path.t()) :: {:ok, map(), String.t()} | {:error, String.t()}
+  # The report is rewritten in place with its paths relative to `workspace`.
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
-  def report(dir, workspace) do
+  @impl true
+  def report(dir, workspace, _output) do
     path = Path.join(dir, @report)
 
     case File.read(path) do
@@ -78,6 +80,9 @@ defmodule UpliftFactory.Factory.SkillCheck do
         {:error, "#{@tool.name} wrote no report; its output is in output.log"}
     end
   end
+
+  @impl true
+  def finish(job), do: Factory.finish_intake!(job, actor: %System{})
 
   defp relative(%Jason.OrderedObject{values: values} = object, workspace),
     do: %{

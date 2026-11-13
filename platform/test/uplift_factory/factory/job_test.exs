@@ -61,11 +61,18 @@ defmodule UpliftFactory.Factory.JobTest do
   test "a job moves only along its transitions", %{project: project} do
     job = Factory.open_job!(project.id, @sample, actor: @actor)
 
+    assert {:error, %Ash.Error.Invalid{}} = Factory.finish_baseline(job, actor: @actor)
     assert {:ok, %Job{state: :awaiting_success} = job} = Factory.finish_intake(job, actor: @actor)
     assert {:error, %Ash.Error.Invalid{}} = Factory.finish_intake(job, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.finish_baseline(job, actor: @actor)
     assert {:ok, %Job{state: :failed} = job} = Factory.fail_job(job, actor: @actor)
 
-    for move <- [&Factory.finish_intake/2, &Factory.fail_job/2, &Factory.cancel_job/2] do
+    for move <- [
+          &Factory.finish_intake/2,
+          &Factory.finish_baseline/2,
+          &Factory.fail_job/2,
+          &Factory.cancel_job/2
+        ] do
       assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
     end
 

@@ -6,7 +6,8 @@ defmodule UpliftFactory.Factory.Workspace do
   writes stay there; the database keeps only records of them.
 
   Inside a workspace, each job keeps the material it took in under
-  `jobs/<job>/intake/` and each step's files under `jobs/<job>/steps/<step>/`.
+  `jobs/<job>/intake/` (the Skill in `skill/`, once agreed the tasks it is
+  measured on in `tasks/`) and each step's files under `jobs/<job>/steps/<step>/`.
 
   A workspace's path is kept with every link in it followed, as the tools report
   the paths they read, so their paths can be made relative to the workspace.
@@ -20,6 +21,13 @@ defmodule UpliftFactory.Factory.Workspace do
     |> real_path()
     |> Path.join(name)
   end
+
+  @doc """
+  Where the job `job_id` keeps the `material` it took in (`"skill"` or
+  `"tasks"`), relative to its workspace, as every path a step keeps is.
+  """
+  @spec intake(String.t(), String.t()) :: Path.t()
+  def intake(job_id, material), do: Path.join(["jobs", job_id, "intake", material])
 
   @doc "`text` with every path inside `workspace` made relative to it."
   @spec relative(String.t(), Path.t()) :: String.t()

@@ -44,6 +44,13 @@ config :uplift_factory,
 # (UpliftFactory.Runner.Uv). Where a project's workspace lives is set at runtime.
 config :uplift_factory, :factory_runners, Path.expand("../../runners", __DIR__)
 
+# The model a Skill's baseline is measured with, served by Ollama on this machine
+# (UpliftFactory.Factory.Baseline). The step reaches only this machine's own
+# addresses, so the address is always a local one.
+config :uplift_factory, :factory_ollama,
+  address: "http://127.0.0.1:11434",
+  model: "nemotron-3-nano:4b"
+
 config :uplift_factory, UpliftFactory.Repo,
   database: "uplift_factory_disabled",
   hostname: "127.0.0.1",

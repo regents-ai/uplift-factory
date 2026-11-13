@@ -11,11 +11,14 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
 
   A project name is lowercase letters and numbers, with single dashes between
   them. The folder holds SKILL.md. The job then waits for a person to agree
-  what success means for the Skill.
+  what success means for the Skill (`mix uplift_factory.agree`).
   """
 
   use Mix.Task
 
+  import Mix.UpliftFactory.Command, only: [exit_status: 1, line: 2, or_stop: 1]
+
+  alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Job
@@ -26,10 +29,7 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
 
   @impl Mix.Task
   def run([name, folder]) do
-    # Only warnings and errors from the running site, so its lines stay readable.
-    Mix.Task.run("app.config")
-    Logger.configure(level: :warning)
-    Mix.Task.run("app.start")
+    Command.start!()
 
     actor = %System{}
     project = name |> Factory.open_project(:skill, actor: actor) |> or_stop()
@@ -38,29 +38,12 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
     %Job{id: job_id} =
       project.id |> Factory.open_job(Path.expand(folder), actor: actor) |> or_stop()
 
-    receive do
-      %{payload: %Job{id: ^job_id}} -> :ok
-    after
-      @wait -> Mix.raise("Job #{job_id} has not finished after 30 minutes.")
-    end
-
+    Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     Mix.shell().info(Enum.join(lines(job), "\n"))
   end
 
   def run(_args), do: Mix.raise("Usage: mix uplift_factory.skill_check <project> <skill folder>")
-
-  defp or_stop({:ok, record}), do: record
-
-  # Each refusal's first line says what was wrong; where it came from and the
-  # rest are for developers.
-  defp or_stop({:error, error}) do
-    error.errors
-    |> Enum.map_join("\n", fn refusal ->
-      %{refusal | bread_crumbs: []} |> Exception.message() |> String.split("\n", parts: 2) |> hd()
-    end)
-    |> Mix.raise()
-  end
 
   defp lines(%Job{project: project, steps: [step]} = job) do
     [
@@ -68,10 +51,10 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
       line("Workspace", project.workspace),
       line("Job", "#{job.id}, #{job.state}"),
       line("Check", "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
-    ] ++ outcome(job.state, step)
+    ] ++ outcome(job, step)
   end
 
-  defp outcome(:awaiting_success, %{summary: summary} = step) do
+  defp outcome(%Job{state: :awaiting_success} = job, %{summary: summary} = step) do
     [
       line(
         "Score",
@@ -85,23 +68,19 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
       ) ++
       [
         line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
-        line("Next", "A person agrees what success means for this Skill.")
+        line("Next", "A person agrees what success means: mix uplift_factory.agree #{job.id}")
       ]
   end
 
-  defp outcome(:failed, step) do
+  defp outcome(%Job{state: :failed}, step) do
     [
       line("Error", step.summary["error"]),
       line("Output", Path.join(Run.folder(step), "output.log"))
     ]
   end
 
-  defp outcome(:cancelled, _step), do: [line("Stopped", "Someone cancelled the job.")]
-
-  defp line(label, value), do: String.pad_trailing(label, 11) <> value
-
-  defp exit_status(nil), do: ""
-  defp exit_status(status), do: ", exit status #{status}"
+  defp outcome(%Job{state: :cancelled}, _step),
+    do: [line("Stopped", "Someone cancelled the job.")]
 
   defp passed(true), do: "passed"
   defp passed(false), do: "not passed"

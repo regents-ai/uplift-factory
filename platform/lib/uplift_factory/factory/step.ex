@@ -1,8 +1,9 @@
 defmodule UpliftFactory.Factory.Step do
   @moduledoc """
-  One run of one pinned tool for a job: which step it is, the tool and version,
-  its inputs (paths relative to the workspace), when it started and finished,
-  the tool's exit status, a summary of what it found, and what it cost.
+  One run of one pinned tool for a job: which kind of step it is
+  (`UpliftFactory.Factory.Step.Kind`), the tool and version, its inputs (paths
+  relative to the workspace), when it started and finished, the tool's exit
+  status, a summary of what it found, and what it cost.
 
   Queuing a step queues its background job in the same transaction (`:run`, in
   the `factory` queue). Oban keeps one job per step while it is unfinished,
@@ -12,7 +13,7 @@ defmodule UpliftFactory.Factory.Step do
 
   A step that costs money starts only within its project's spend cap
   (`UpliftFactory.Factory.Step.WithinSpendCap`) and must say what it expects to
-  cost. Every step in phase one is free.
+  cost. No step costs money yet.
   """
 
   use Ash.Resource,
@@ -38,7 +39,7 @@ defmodule UpliftFactory.Factory.Step do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:skill_check]]
+      constraints: [one_of: [:skill_check, :baseline]]
 
     attribute :tool, :string, allow_nil?: false, public?: true
     attribute :tool_version, :string, allow_nil?: false, public?: true

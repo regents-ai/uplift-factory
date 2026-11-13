@@ -1,17 +1,18 @@
 defmodule UpliftFactory.Factory.Step.Run do
   @moduledoc """
-  Runs a step's tool and records how it went.
+  Runs a step's tool and records how it went. The step's kind
+  (`UpliftFactory.Factory.Step.Kind`) says which tool, with what arguments, how
+  to read its report and how the job moves on; this does the rest the same way
+  for every kind.
 
   The tool runs before the step's transaction opens, so no database connection
   is held while it works, in a fresh folder for the step inside the project's
   workspace, `jobs/<job>/steps/<step>/`. What it printed is kept there as it
-  printed it, in `output.log`; the report is the file meant to be read, and its
-  paths are made relative to the workspace (`UpliftFactory.Factory.SkillCheck`).
+  printed it, in `output.log`; the report is the file meant to be read.
 
   Then, in one transaction, the step keeps its result, each file in its folder
   gets an `UpliftFactory.Factory.Artifact` record with its sha256 and size, and
-  the job moves on: the quality check is a Skill's intake, so its job then
-  waits for a person to agree what success means.
+  the job moves on.
 
   A run that is stopped at its time limit or writes no report fails the attempt,
   and the step's background job tries again.
@@ -22,7 +23,7 @@ defmodule UpliftFactory.Factory.Step.Run do
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.SkillCheck
+  alias UpliftFactory.Factory.Step.Kind
 
   @output "output.log"
 
@@ -43,18 +44,19 @@ defmodule UpliftFactory.Factory.Step.Run do
     %{job: %{project: %{workspace: workspace}} = job} =
       Ash.load!(step, [job: :project], actor: %System{})
 
+    kind = Kind.module(step.kind)
+    tool = kind.tool()
     folder = folder(step)
     dir = Path.join(workspace, folder)
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
     started_at = DateTime.utc_now()
-    tool = SkillCheck.tool()
-    result = tool.runner.run(tool, SkillCheck.args(step.inputs, workspace, dir), dir, [])
+    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, [])
     File.write!(Path.join(dir, @output), result.output)
 
     with :ok <- finished(result, tool),
-         {:ok, summary, report} <- SkillCheck.report(dir, workspace) do
+         {:ok, summary, report} <- kind.report(dir, workspace, result.output) do
       artifacts =
         for file <- [@output | result.files] do
           path = Path.join(dir, file)
@@ -75,16 +77,16 @@ defmodule UpliftFactory.Factory.Step.Run do
         exit_status: result.exit_status,
         summary: summary
       })
-      |> Ash.Changeset.put_context(:run, %{job: job, artifacts: artifacts})
+      |> Ash.Changeset.put_context(:run, %{job: job, kind: kind, artifacts: artifacts})
     else
       {:error, reason} ->
         Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
     end
   end
 
-  defp record(%{context: %{run: %{job: job, artifacts: artifacts}}}, step) do
+  defp record(%{context: %{run: %{job: job, kind: kind, artifacts: artifacts}}}, step) do
     Enum.each(artifacts, &Factory.record_artifact!(&1, actor: %System{}))
-    Factory.finish_intake!(job, actor: %System{})
+    kind.finish(job)
     {:ok, step}
   end
 

@@ -23,6 +23,8 @@ defmodule UpliftFactory.Factory do
       define :open_job, action: :open, args: [:project_id, :material]
       define :get_job, action: :read, get_by: [:id]
       define :finish_intake, action: :finish_intake
+      define :agree, action: :agree
+      define :finish_baseline, action: :finish_baseline
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

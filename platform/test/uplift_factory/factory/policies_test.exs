@@ -11,6 +11,12 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
   @sample Path.expand("../../../../samples/skills/hello-world-starter-v1", __DIR__)
   @system %System{}
+  @terms %{
+    statement: "Each word gets its token.",
+    tasks: Path.expand("../../../../samples/tasks/hello-world", __DIR__),
+    pass_bar: 0.75,
+    agreed_by: "Ada"
+  }
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
@@ -32,10 +38,16 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
     assert {:ok, %Job{state: :intake}} = Factory.open_job(project.id, @sample, actor: operator)
     assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: operator)
+
+    job = Factory.finish_intake!(job, actor: @system)
+    assert {:ok, %Job{state: :baseline} = job} = Factory.agree(job, @terms, actor: operator)
+    assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_baseline(job, actor: operator)
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: operator)
   end
 
   test "anyone else is refused and changes nothing", %{did: did, project: project, job: job} do
+    waiting = Factory.finish_intake!(job, actor: @system)
+
     for actor <- [
           nil,
           %Human{human_account_id: 1},
@@ -54,14 +66,18 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
       assert {:error, %Ash.Error.Forbidden{}} = Factory.cancel_job(job, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.agree(waiting, @terms, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Step, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Artifact, actor: actor)
     end
 
     assert [%Project{id: project_id}] = Ash.read!(Project, actor: @system)
-    assert [%Job{id: job_id, state: :intake}] = Ash.read!(Job, actor: @system)
+    assert [%Job{id: job_id, state: :awaiting_success, success: nil}] =
+             Ash.read!(Job, actor: @system)
+
     assert {project_id, job_id} == {project.id, job.id}
     assert File.ls!(Path.join(project.workspace, "jobs")) == [job.id]
+    assert File.ls!(Path.join([project.workspace, "jobs", job.id, "intake"])) == ["skill"]
   end
 
   defp project do
