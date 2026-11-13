@@ -6,3 +6,12 @@ local-only-*
 !.env.example
 .envrc
 __pycache__/
+
+# The packages each pinned Python environment installs (`uv sync --frozen`).
+.venv/
+
+# Customer material and everything the factory writes about it stay outside
+# git (README.md, "Customer material"); these names catch any copied in here.
+projects/
+runs/
+uplift-factory-workspaces/
