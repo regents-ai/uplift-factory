@@ -20,13 +20,17 @@ defmodule UpliftFactory.Factory do
     end
 
     resource UpliftFactory.Factory.Job do
-      define :open_job, action: :open, args: [:project_id, :material]
+      define :open_skill, action: :open_skill, args: [:project_id, :material]
+      define :open_eval, action: :open_eval, args: [:project_id, :material]
       define :get_job, action: :read, get_by: [:id]
       define :finish_intake, action: :finish_intake
-      define :agree, action: :agree
+      define :agree_skill, action: :agree_skill
       define :finish_baseline, action: :finish_baseline
       define :finish_improvement, action: :finish_improvement
       define :finish_final_test, action: :finish_final_test
+      define :agree_eval, action: :agree_eval
+      define :finish_build, action: :finish_build
+      define :finish_eval_baseline, action: :finish_eval_baseline
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

@@ -2,11 +2,12 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   @shortdoc "Prints where a reported job's report is, and its headline numbers"
 
   @moduledoc """
-  Prints, for the reported job `<job>`, where its report and its candidate
-  Skill are in the project's workspace, what success was agreed to mean, the
-  final test's numbers, whether the difference between the original and the
-  candidate is more than asking again alone produces, and whether the pass bar
-  was met. It only reads the job's records; it runs nothing.
+  Prints, for the reported job `<job>`, where its report is in the project's
+  workspace, what success was agreed to mean, the headline numbers and whether
+  the pass bar was met. For a Skill job, also where the candidate Skill is and
+  whether the difference between the original and the candidate is more than
+  asking again alone produces; for an eval job, where the environment package
+  and its wheel are. It only reads the job's records; it runs nothing.
 
       mix uplift_factory.report <job>
   """
@@ -17,7 +18,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Job, Measurement}
+  alias UpliftFactory.Factory.{EvalBaseline, Improvement, Job, Measurement}
   alias UpliftFactory.Factory.Step.Run
 
   @usage "Usage: mix uplift_factory.report <job>"
@@ -45,7 +46,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     end)
   end
 
-  defp lines(%Job{state: :reported, project: project, success: success} = job) do
+  defp lines(%Job{state: :reported, project: %{kind: :skill} = project, success: success} = job) do
     final = step(job, :final_test)
     improvement = step(job, :improvement)
     %{summary: summary} = final
@@ -79,6 +80,28 @@ defmodule Mix.Tasks.UpliftFactory.Report do
           "SKILL.md"
         ])
       )
+    ]
+  end
+
+  defp lines(%Job{state: :reported, project: %{kind: :eval} = project, success: success} = job) do
+    baseline = step(job, :eval_baseline)
+    build = step(job, :eval_build)
+    %{summary: summary} = baseline
+    folder = Path.join(project.workspace, Run.folder(build))
+
+    [
+      line("Project", "#{project.name} (#{project.kind})"),
+      line("Job", "#{job.id}, reported"),
+      line("A pass", success.statement),
+      line("Repeats", "each case asked #{success.repeats} times"),
+      line("Passed", EvalBaseline.passed(summary)),
+      line(
+        "Pass bar",
+        "#{Measurement.percent(summary["pass_bar"])}, #{met(summary["pass_bar_met"])}"
+      ),
+      line("Report", Path.join(project.workspace, report_path(baseline))),
+      line("Environment", Path.join(folder, build.summary["environment"])),
+      line("Wheel", Path.join(folder, build.summary["wheel"]))
     ]
   end
 

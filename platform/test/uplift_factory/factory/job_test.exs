@@ -28,7 +28,7 @@ defmodule UpliftFactory.Factory.JobTest do
 
   test "opening a job copies the Skill in and queues its quality check", %{project: project} do
     assert {:ok, %Job{state: :intake} = job} =
-             Factory.open_job(project.id, @sample, actor: @actor)
+             Factory.open_skill(project.id, @sample, actor: @actor)
 
     copy = Path.join([project.workspace, "jobs", job.id, "intake", "skill", "SKILL.md"])
     assert File.read!(copy) == File.read!(Path.join(@sample, "SKILL.md"))
@@ -47,10 +47,10 @@ defmodule UpliftFactory.Factory.JobTest do
   test "a job opens only on a Skill project and a folder that holds SKILL.md", %{project: project} do
     eval = project("job-test-eval", :eval)
 
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_job(eval.id, @sample, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_skill(eval.id, @sample, actor: @actor)
 
     assert {:error, %Ash.Error.Invalid{}} =
-             Factory.open_job(project.id, Path.dirname(@sample), actor: @actor)
+             Factory.open_skill(project.id, Path.dirname(@sample), actor: @actor)
 
     assert Ash.read!(Job, actor: @actor) == []
     refute File.exists?(Path.join(project.workspace, "jobs"))
@@ -59,7 +59,7 @@ defmodule UpliftFactory.Factory.JobTest do
   end
 
   test "a job moves only along its transitions", %{project: project} do
-    job = Factory.open_job!(project.id, @sample, actor: @actor)
+    job = Factory.open_skill!(project.id, @sample, actor: @actor)
 
     assert {:error, %Ash.Error.Invalid{}} = Factory.finish_baseline(job, actor: @actor)
     assert {:ok, %Job{state: :awaiting_success} = job} = Factory.finish_intake(job, actor: @actor)
@@ -82,7 +82,7 @@ defmodule UpliftFactory.Factory.JobTest do
   end
 
   test "cancelling a job cancels its steps' background jobs", %{project: project} do
-    job = Factory.open_job!(project.id, @sample, actor: @actor)
+    job = Factory.open_skill!(project.id, @sample, actor: @actor)
     [step] = steps(job)
 
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
@@ -105,7 +105,7 @@ defmodule UpliftFactory.Factory.JobTest do
   @tag capture_log: true
   test "a step whose tool writes no report fails on its last attempt, and its job with it",
        %{project: project} do
-    job = Factory.open_job!(project.id, @sample, actor: @actor)
+    job = Factory.open_skill!(project.id, @sample, actor: @actor)
     [step] = steps(job)
     args = %{"primary_key" => %{"id" => step.id}, "job_id" => job.id}
 

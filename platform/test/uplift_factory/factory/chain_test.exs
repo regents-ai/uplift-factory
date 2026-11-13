@@ -25,6 +25,7 @@ defmodule UpliftFactory.Factory.ChainTest do
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
+  alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Measurement, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
@@ -61,7 +62,7 @@ defmodule UpliftFactory.Factory.ChainTest do
     # The Skill check has its own end-to-end test; this one starts after it.
     job =
       project.id
-      |> Factory.open_job!(@skill, actor: @actor)
+      |> Factory.open_skill!(@skill, actor: @actor)
       |> Factory.finish_intake!(actor: @actor)
 
     %{project: project, job: job}
@@ -113,7 +114,7 @@ defmodule UpliftFactory.Factory.ChainTest do
     end
 
     # The report command points at the job's report and its candidate, in full.
-    assert report_command(job) == %{
+    assert ReportCommand.paths(job.id, ["Report", "Skill"]) == %{
              "Report" => Path.join(project.workspace, report.path),
              "Skill" => candidate
            }
@@ -153,7 +154,7 @@ defmodule UpliftFactory.Factory.ChainTest do
       agreed_by: "Ada"
     }
 
-    Factory.agree!(job, terms, actor: @actor)
+    Factory.agree_skill!(job, terms, actor: @actor)
   end
 
   # Runs the job's step of `kind` as its background job would, and gives it back
@@ -223,23 +224,6 @@ defmodule UpliftFactory.Factory.ChainTest do
   defp read(project, artifact), do: File.read!(Path.join(project.workspace, artifact.path))
 
   defp args(%Step{} = step), do: %{"primary_key" => %{"id" => step.id}, "job_id" => step.job_id}
-
-  # The paths `mix uplift_factory.report` prints, by their labels.
-  defp report_command(job) do
-    level = Logger.level()
-    on_exit(fn -> Logger.configure(level: level) end)
-    Mix.shell(Mix.Shell.Process)
-    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
-
-    Mix.Tasks.UpliftFactory.Report.run([job.id])
-    assert_received {:mix_shell, :info, [output]}
-
-    for line <- String.split(output, "\n"),
-        [label, path] <- [String.split(line, ~r/\s+/, parts: 2)],
-        label in ["Report", "Skill"],
-        into: %{},
-        do: {label, path}
-  end
 
   defp put_ollama(settings) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)

@@ -13,18 +13,37 @@ defmodule UpliftFactory.Factory.Step.Kind do
     learnt from the learning tasks alone.
   - `:final_test`, `UpliftFactory.Factory.FinalTest`: the Skill and the
     candidate on the unseen tasks, and the job's report.
+  - `:case_check`, `UpliftFactory.Factory.CaseCheck`: an eval's intake.
+  - `:eval_build`, `UpliftFactory.Factory.EvalBuild`: the eval's cases
+    packaged as a Verifiers environment.
+  - `:eval_baseline`, `UpliftFactory.Factory.EvalBaseline`: the environment
+    run against the model, and the job's report.
   """
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Baseline, FinalTest, Improvement, Job, SkillCheck}
+
+  alias UpliftFactory.Factory.{
+    Baseline,
+    CaseCheck,
+    EvalBaseline,
+    EvalBuild,
+    FinalTest,
+    Improvement,
+    Job,
+    SkillCheck
+  }
+
   alias UpliftFactory.Runner.Tool
 
   @kinds %{
     skill_check: SkillCheck,
     baseline: Baseline,
     improvement: Improvement,
-    final_test: FinalTest
+    final_test: FinalTest,
+    case_check: CaseCheck,
+    eval_build: EvalBuild,
+    eval_baseline: EvalBaseline
   }
 
   @doc "The pinned tool the step runs."

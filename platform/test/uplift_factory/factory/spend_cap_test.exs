@@ -72,5 +72,5 @@ defmodule UpliftFactory.Factory.SpendCapTest do
     project
   end
 
-  defp job(project), do: Factory.open_job!(project.id, @sample, actor: @actor)
+  defp job(project), do: Factory.open_skill!(project.id, @sample, actor: @actor)
 end

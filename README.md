@@ -18,7 +18,8 @@ public sample material and its test is in this repository.
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
 | Skills | Success, baseline, improvement, final test and report: a person records what success means, the tasks the improvement may learn from and the unseen tasks kept for the final test; Prime Intellect's Verifiers measures both sets without the Skill and with it, each task asked the agreed number of times; one round of Microsoft's SkillOpt proposes a candidate Skill from the learning tasks alone; Verifiers then measures the original and the candidate on the unseen tasks, and the job ends with a report that says whether the difference is more than asking again alone produces. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
-| Evals | A reviewed suite defined with Prime Intellect's Verifiers and run with prime-rl's evaluation, with a rerun command | Planned |
+| Evals | Intake, agreement, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; the cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
+| Evals | The full evaluation with prime-rl, and the one command that reruns the suite | Planned |
 | Environments | NVIDIA's Skill2Env and Hugging Face's Repo2RLEnv generating Harbor tasks from a sample, then the checks that the tests accept good work and reject bad work | Planned |
 | Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
 
@@ -58,18 +59,21 @@ project's material through the chain; its state says which step it is on. A
 **step** is one run of one pinned tool, done as a background job, and an
 **artifact** is a file a step left, with its sha256 and size. Each kind of step
 is one module (`Step.Kind`): the tool it runs, what it is given, how its report
-is read and where its job goes next. A Skill job goes from `intake` to
-`awaiting_success`; once a person agrees what success means, to `baseline`, and
-from there on its own: each step, once it has run, moves the job on and queues
-the next, to `improvement`, `final_test` and `reported`. At any point it may end
-as `failed` or `cancelled`. Every step so far is free; a step that costs money
+is read and where its job goes next. Every job goes from `intake` to
+`awaiting_success`; once a person agrees what success means, it goes on by
+itself: each step, once it has run, moves the job on and queues the next. A
+Skill job goes to `baseline`, `improvement`, `final_test` and `reported`; an
+eval job to `build`, `eval_baseline` and `reported`. Each line has its own open
+and agree actions on the job, and the engine (the state machine, the step
+queue, the runner) is the same for both. At any point a job may end as
+`failed` or `cancelled`. Every step so far is free; a step that costs money
 would start only within its project's spend cap.
 
 ## Skill check
 
-Once per machine, fetch the pinned SkillEvaluator into uv's cache (this and
-the [chain's](#agreement-to-report) setup are the only steps that download
-anything):
+Once per machine, fetch the pinned SkillEvaluator into uv's cache (this, the
+[chain's](#agreement-to-report) and the [eval check's](#eval-check) setup are
+the only steps that download anything):
 
 ```sh
 cd runners/skill_evaluator
@@ -253,6 +257,108 @@ OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
 outside the gate.
 
+## Eval check
+
+Once per machine, fetch the pinned check, Verifiers and Hatchling into uv's
+cache:
+
+```sh
+cd runners/eval_build
+uv sync --frozen
+```
+
+Then, from `platform/`:
+
+```sh
+mix uplift_factory.eval_check support-triage ../samples/evals/support-triage
+```
+
+The first word names the project; the command opens it as an eval project the
+first time. The folder holds `description.md`, what the customer's agent does,
+and `cases/`, one `<id>.json` file per case with a `prompt` and its known-good
+`answer`. The command copies the folder into the project's workspace and checks,
+offline, that each case has that shape with neither field empty, that no answer
+has whitespace around it (no trimmed reply could match it), that no prompt is in
+two cases, and that there are at least ten usable cases:
+
+```text
+Project       support-triage (eval)
+Workspace     /Users/sean/uplift-factory-workspaces/support-triage
+Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, awaiting_success
+Check         uplift-factory-eval-build 0.1.0, exit status 0
+Cases         12, at least 10 needed
+Usable        yes
+Findings      0
+Report        jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/5aa61fd3-344f-4d26-89f4-ac505e098854/intake.json
+Next          A person agrees what a pass is: mix uplift_factory.agree 0b23dcc6-7965-4296-b87c-da5335d6c48e
+```
+
+Material with findings is a finished check that lists each finding and the
+cases it names; its success cannot be agreed, and the fixed material is taken
+in as a new job.
+
+## Eval agreement to report
+
+With Verifiers and the model set up as for the [Skills
+line](#agreement-to-report), agree what a pass is for the job the check
+printed:
+
+```sh
+mix uplift_factory.agree 0b23dcc6-7965-4296-b87c-da5335d6c48e \
+  --statement "The reply is exactly the label the team gave the message, and nothing else." \
+  --pass-bar 0.9 --repeats 3 --agreed-by "Techtree operator (sample)"
+```
+
+The pass bar is the share of the model's attempts at the cases that must pass.
+The job then runs its two steps one after another:
+
+1. **Build**: the cases packaged as a Verifiers environment, `<project>-eval`,
+   in the package shape Verifiers documents and its Environments Hub takes
+   (`pyproject.toml` with Hatchling as its build backend, a README, and
+   `src/<module>/` exporting the taskset with its cases). An attempt passes when
+   its reply, trimmed, is exactly the case's answer; no judge model scores
+   anything. Verifiers' own model-free check (`vf-validate`) must pass on every
+   case: the known-good answer passes and an empty attempt fails. Hatchling
+   builds the wheel. Nothing is published: the Hub's `prime env push` needs a
+   Prime Intellect account and is not run.
+2. **Baseline**: the package, loaded by its name as an installed environment
+   would be, run through the same measuring tool as the Skills line, each case
+   asked `repeats` times; then the report.
+
+```text
+Project       support-triage (eval)
+Job           0b23dcc6-7965-4296-b87c-da5335d6c48e
+A pass        The reply is exactly the label the team gave the message, and nothing else.
+Pass bar      90.0% of the attempts at the cases passed
+Repeats       each case asked 3 times
+Agreed        Techtree operator (sample), 2026-11-13 20:05 UTC
+
+Build         verifiers 0.4.1, exit status 0
+Package       support-triage-eval 0.1.0, 12 cases
+Validation    12 of 12 cases: known-good answer passes, empty attempt fails
+Environment   jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/environment
+Wheel         jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/dist/support_triage_eval-0.1.0-py3-none-any.whl
+
+Baseline      verifiers 0.4.1, exit status 0
+Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
+Passed        33 of 36 attempts (91.7%)
+Pass bar      met
+Report        jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/00fa4c3b-06bf-47e1-a759-1fd6bd0e074f/report.md
+Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, reported
+```
+
+The whole run took under a minute. The report (`report.md`) is written for the
+customer: the work, what a pass was agreed to be, the suite and its scoring,
+the baseline, each case that did not pass every time with one of its replies
+(here the model once labelled the office-hours question "feature", an expired
+reset link "bug" and a VAT receipt "account"), the versions and settings, and
+that it is a Techtree-run evaluation, not an independent audit.
+
+Not done yet: the public Evals page also promises the full evaluation with
+prime-rl, which needs an NVIDIA GPU and does not run on this Mac, and one
+command that reruns the suite. Harbor, for cases that need a working software
+environment, and the optional NeMo Fabric and NeMo Relay are not used.
+
 ## Report
 
 Once a job is reported, from `platform/`:
@@ -263,7 +369,7 @@ mix uplift_factory.report 234caad4-fbb1-4b4d-8c54-dd3184043735
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
 Ollama. It prints where the report and the candidate Skill are, as full paths,
-and the headline numbers:
+and the headline numbers. For a Skill job:
 
 ```text
 Project       release-slug (skill)
@@ -278,21 +384,37 @@ Report        /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-f
 Skill         /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
 ```
 
+For an eval job, where the report, the package and its wheel are:
+
+```text
+Project       support-triage (eval)
+Job           0b23dcc6-7965-4296-b87c-da5335d6c48e, reported
+A pass        The reply is exactly the label the team gave the message, and nothing else.
+Repeats       each case asked 3 times
+Passed        33 of 36 attempts (91.7%)
+Pass bar      90.0%, met
+Report        /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/00fa4c3b-06bf-47e1-a759-1fd6bd0e074f/report.md
+Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/environment
+Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/0b23dcc6-7965-4296-b87c-da5335d6c48e/steps/c6811ad7-3ae3-4372-a688-01e6143904b6/dist/support_triage_eval-0.1.0-py3-none-any.whl
+```
+
 A job that is not reported yet is refused, saying which state it is in.
 
 ## Layout
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skill line's steps
+  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills and Evals lines' steps
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
+  lib/mix/tasks/uplift_factory.eval_check.ex
   lib/mix/tasks/uplift_factory.agree.ex
   lib/mix/tasks/uplift_factory.report.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
   measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, and the comparison
   skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
+  eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check, and its package build
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -321,10 +443,11 @@ process supervisor.
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
 | [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
 | [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
-| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test | Yes, 0.4.1 |
+| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test; an eval's environment package, its model-free check and its baseline | Yes, 0.4.1 |
+| [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
-| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
-| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training | Planned |
+| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
+| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training; needs an NVIDIA GPU | Planned |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | Planned |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | Planned |
 | [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | Packages tasks that need a working software environment | Planned |
@@ -344,7 +467,9 @@ process supervisor.
   addresses. Nothing a tool does leaves the machine, and the factory's steps
   run only on macOS.
 - An agreement on what success means, once recorded, never changes, and the
-  tasks it names are copied into the job's workspace. The improvement step is
+  tasks it names are copied into the job's workspace. An eval's cases are
+  copied in when its job opens, and its package is built in the job's
+  workspace and never published. The improvement step is
   given the learning tasks alone; the unseen tasks reach only the baseline and
   the final test.
 - Reports are kept with every path relative to the workspace, so a report can
@@ -368,11 +493,13 @@ process supervisor.
 [platform README](platform/README.md#checks) explains the platform's. It needs
 `gh auth login` once, `uv` and ripgrep (`rg`).
 
-`mix test` leaves out the two end-to-end tests that run real tools. After
+`mix test` leaves out the end-to-end tests that run real tools. After
 `uv sync --frozen` in `runners/skill_evaluator`, run the Skill check's from
-`platform/` with `mix test --include skill_evaluator`. After `uv sync --frozen`
-in `runners/measure` and `runners/skill_improvement`, with Ollama running
-and its model pulled, run the chain's with `mix test --include ollama`.
+`platform/` with `mix test --include skill_evaluator`; after it in
+`runners/eval_build`, the eval case check's with `mix test --include
+eval_build`. After `uv sync --frozen` in `runners/measure`,
+`runners/skill_improvement` and `runners/eval_build`, with Ollama running and
+its model pulled, run both chains' with `mix test --include ollama`.
 
 `make release` runs the checks on the committed tree, then builds and starts
 the release image; see [Release](platform/README.md#release). Nothing of the

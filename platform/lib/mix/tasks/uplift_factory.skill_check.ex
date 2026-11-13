@@ -36,7 +36,7 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
     Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(project.id))
 
     %Job{id: job_id} =
-      project.id |> Factory.open_job(Path.expand(folder), actor: actor) |> or_stop()
+      project.id |> Factory.open_skill(Path.expand(folder), actor: actor) |> or_stop()
 
     Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)

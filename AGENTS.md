@@ -10,19 +10,26 @@ follows, what runs and what is planned. Read it first.
   `platform/lib/uplift_factory/factory/` (Project; Job, whose states are an
   AshStateMachine; Step, run by its AshOban trigger; Artifact), the tool runner
   in `platform/lib/uplift_factory/runner/`, and the operator commands
-  `mix uplift_factory.skill_check`, `mix uplift_factory.agree` and
-  `mix uplift_factory.report`. Only operators
+  `mix uplift_factory.skill_check`, `mix uplift_factory.eval_check`,
+  `mix uplift_factory.agree` and `mix uplift_factory.report`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
   reach any of it.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from
   its job, its tool, its arguments, how its report is read, where its job goes
   next), named in `Step`'s `kind` attribute and mapped to its module in
   `Step.Kind`; `Step.Run` runs them all. The `Job` action that moves a job to a
-  step queues it (`Job.QueueStep`), so a Skill job runs from its agreement to
-  its report on its own. Add a step the same way.
+  step queues it (`Job.QueueStep`), so a job runs from its agreement to its
+  report on its own. Add a step the same way.
+- Each line is its own chain of `Job` states and actions on the one engine: the
+  Skills line `open_skill`, `agree_skill`, `baseline`, `improvement`,
+  `final_test`; the Evals line `open_eval`, `agree_eval`, `build`,
+  `eval_baseline`. `Job.Material` and `Job.Line` keep each action to its own
+  line's projects and jobs. Add a line the same way: its own states, actions and
+  step kinds, never a branch inside another line's.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
   `Success`: statement, pass bar, repeats, who agreed) and never changes; a
-  changed agreement is a new job. A Skill job agrees two task sets with it
+  changed agreement is a new job. An eval's is agreed only on cases its intake
+  found usable (`Job.UsableCases`). A Skill job agrees two task sets with it
   (`SkillTasks`): the learning tasks, the only ones the improvement step is ever
   given, and the unseen tasks, which only the baseline and the final test
   read. Keep it so: never pass the unseen tasks to an improvement tool.
@@ -49,10 +56,15 @@ follows, what runs and what is planned. Read it first.
   to end on public sample material and its test is committed. Lines not built
   have no code, stubs or switches, only their "Planned" row.
 - `mix test --include skill_evaluator` runs the real SkillEvaluator, after
-  `uv sync --frozen` in `runners/skill_evaluator`. `mix test --include ollama`
-  runs the real Skill chain, baseline to report, after `uv sync --frozen` in
-  `runners/measure` and `runners/skill_improvement` and
+  `uv sync --frozen` in `runners/skill_evaluator`; `mix test --include
+  eval_build` the real eval case check, after it in `runners/eval_build`.
+  `mix test --include ollama` runs the real Skill and eval chains, to their
+  reports, after `uv sync --frozen` in `runners/measure`,
+  `runners/skill_improvement` and `runners/eval_build` and
   `ollama pull nemotron-3-nano:4b`, with Ollama running.
+- An eval's package is built and checked, never published: `prime env push`
+  needs a Prime Intellect account. Score by exact match; a judge model may be
+  added only on the same local model and recorded as such in the report.
 - Every measurement goes through `runners/measure/measure.py` and is read by
   `Measurement`: each task asked `repeats` times in every arm at the model's own
   sampling, arms compared with the Cochran-Mantel-Haenszel test (p from

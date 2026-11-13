@@ -1,24 +1,31 @@
 defmodule UpliftFactory.Factory.Job do
   @moduledoc """
-  One pass of a project's material through the chain. Its `state` says where it
-  is: `intake`, `awaiting_success`, `baseline`, `improvement`, `final_test`,
-  then `reported`; a job still under way can end as `failed` or `cancelled`.
+  One pass of a project's material through its line's chain. Its `state` says
+  where it is. Every job starts in `intake` and waits in `awaiting_success`;
+  then a Skill job goes through `baseline`, `improvement` and `final_test`, and
+  an eval job through `build` and `eval_baseline`, each to `reported`. A job
+  still under way can end as `failed` or `cancelled`.
 
-  Opening a job copies the material into the project's workspace and queues its
-  intake step in the same transaction. For a Skill, that step is the quality
-  check (`UpliftFactory.Factory.SkillCheck`); once it has run, the job waits in
-  `awaiting_success` for a person to agree what success means.
+  Opening a job (`:open_skill`, `:open_eval`) copies the material into the
+  project's workspace and queues its intake step in the same transaction: for a
+  Skill, the quality check (`UpliftFactory.Factory.SkillCheck`); for an eval,
+  the check of its cases (`UpliftFactory.Factory.CaseCheck`). Once it has run,
+  the job waits for a person to agree what success means.
 
-  Agreeing (`:agree`) records the agreement on the job (`success`,
-  `UpliftFactory.Factory.Success`, and the task sets, `skill_tasks`,
-  `UpliftFactory.Factory.SkillTasks`), takes the learning and unseen tasks into
-  the workspace and queues the baseline step (`UpliftFactory.Factory.Baseline`)
-  in the same transaction. From there the job moves itself on: each step, once
-  it has run, moves the job to the next state and queues that state's step in
-  the same transaction: the improvement (`UpliftFactory.Factory.Improvement`),
-  then the final test (`UpliftFactory.Factory.FinalTest`), whose report leaves
-  the job `reported`. Every step so far is free; a step that costs money is
-  queued only within its project's spend cap.
+  Agreeing records the agreement on the job (`success`,
+  `UpliftFactory.Factory.Success`) and queues the line's next step in the same
+  transaction. A Skill's agreement (`:agree_skill`) also takes the learning and
+  unseen tasks into the workspace (`skill_tasks`,
+  `UpliftFactory.Factory.SkillTasks`) and queues the baseline
+  (`UpliftFactory.Factory.Baseline`); an eval's (`:agree_eval`), only on cases
+  its intake found usable, queues the build (`UpliftFactory.Factory.EvalBuild`).
+  From there the job moves itself on: each step, once it has run, moves the job
+  to the next state and queues that state's step in the same transaction. For a
+  Skill: the improvement (`UpliftFactory.Factory.Improvement`), then the final
+  test (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
+  (`UpliftFactory.Factory.EvalBaseline`). The last step's report leaves the job
+  `reported`. Every step so far is free; a step that costs money is queued only
+  within its project's spend cap.
 
   Each job that finishes a step, fails or is cancelled is published on its
   project's topic (`topic/1`), so the command that started the step can wait
@@ -35,14 +42,24 @@ defmodule UpliftFactory.Factory.Job do
   alias UpliftFactory.Factory.Job.{
     AgreeSuccess,
     CancelSteps,
+    Line,
+    Material,
     OpenIntake,
     QueueStep,
-    SkillIntake,
     TakeSkillTasks,
-    TaskFiles
+    TaskFiles,
+    UsableCases
   }
 
-  @under_way [:intake, :awaiting_success, :baseline, :improvement, :final_test]
+  @under_way [
+    :intake,
+    :awaiting_success,
+    :baseline,
+    :improvement,
+    :final_test,
+    :build,
+    :eval_baseline
+  ]
 
   postgres do
     table "factory_jobs"
@@ -59,10 +76,13 @@ defmodule UpliftFactory.Factory.Job do
 
     transitions do
       transition :finish_intake, from: :intake, to: :awaiting_success
-      transition :agree, from: :awaiting_success, to: :baseline
+      transition :agree_skill, from: :awaiting_success, to: :baseline
       transition :finish_baseline, from: :baseline, to: :improvement
       transition :finish_improvement, from: :improvement, to: :final_test
       transition :finish_final_test, from: :final_test, to: :reported
+      transition :agree_eval, from: :awaiting_success, to: :build
+      transition :finish_build, from: :build, to: :eval_baseline
+      transition :finish_eval_baseline, from: :eval_baseline, to: :reported
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -85,13 +105,22 @@ defmodule UpliftFactory.Factory.Job do
   actions do
     defaults [:read]
 
-    # `material` is the folder to take in: for a Skill, the folder holding SKILL.md.
-    create :open do
+    # `material` is the folder to take in: the folder holding SKILL.md.
+    create :open_skill do
       accept [:project_id]
       argument :material, :string, allow_nil?: false
-      validate SkillIntake, only_when_valid?: true
-      change OpenIntake
+      validate {Material, kind: :skill}, only_when_valid?: true
+      change {OpenIntake, material: "skill"}
       change {QueueStep, kind: :skill_check}
+    end
+
+    # `material` is the folder to take in: the folder holding description.md and cases/.
+    create :open_eval do
+      accept [:project_id]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :eval}, only_when_valid?: true
+      change {OpenIntake, material: "eval"}
+      change {QueueStep, kind: :case_check}
     end
 
     update :finish_intake do
@@ -102,7 +131,7 @@ defmodule UpliftFactory.Factory.Job do
     # `unseen_tasks` the folder kept for the final test; `pass_bar` the share of the
     # final test's attempts on the unseen tasks the Skill must solve; `repeats` how
     # many times each task is asked in every measurement; `agreed_by` who agreed.
-    update :agree do
+    update :agree_skill do
       require_atomic? false
       argument :statement, :string, allow_nil?: false
       argument :learning_tasks, :string, allow_nil?: false
@@ -114,6 +143,7 @@ defmodule UpliftFactory.Factory.Job do
       validate attribute_equals(:state, :awaiting_success),
         message: "This job is not waiting for its agreement"
 
+      validate {Line, kind: :skill}, only_when_valid?: true
       change transition_state(:baseline), only_when_valid?: true
       validate TaskFiles, only_when_valid?: true
       change AgreeSuccess, only_when_valid?: true
@@ -137,6 +167,36 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    # `statement` says what a pass is; `pass_bar` the share of the baseline's
+    # attempts at the cases that must pass; `repeats` how many times each case is
+    # asked; `agreed_by` who agreed.
+    update :agree_eval do
+      require_atomic? false
+      argument :statement, :string, allow_nil?: false
+      argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
+      argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+      argument :agreed_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_success),
+        message: "This job is not waiting for its agreement"
+
+      validate {Line, kind: :eval}, only_when_valid?: true
+      validate UsableCases, only_when_valid?: true
+      change transition_state(:build), only_when_valid?: true
+      change AgreeSuccess, only_when_valid?: true
+      change {QueueStep, kind: :eval_build}, only_when_valid?: true
+    end
+
+    update :finish_build do
+      require_atomic? false
+      change transition_state(:eval_baseline)
+      change {QueueStep, kind: :eval_baseline}
+    end
+
+    update :finish_eval_baseline do
+      change transition_state(:reported)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -153,7 +213,7 @@ defmodule UpliftFactory.Factory.Job do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:open, :agree, :cancel]) do
+    policy action([:open_skill, :open_eval, :agree_skill, :agree_eval, :cancel]) do
       authorize_if actor_attribute_equals(:role, :system)
       authorize_if RegentAgents.Checks.Admin
     end
@@ -164,6 +224,8 @@ defmodule UpliftFactory.Factory.Job do
              :finish_baseline,
              :finish_improvement,
              :finish_final_test,
+             :finish_build,
+             :finish_eval_baseline,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
@@ -172,8 +234,8 @@ defmodule UpliftFactory.Factory.Job do
 
   # Delivered after the transaction commits, as %{topic: topic, event:
   # "finish_intake" | "finish_baseline" | "finish_improvement" |
-  # "finish_final_test" | "fail" | "cancel", payload: job}, to `topic/1` of the
-  # job's project.
+  # "finish_final_test" | "finish_build" | "finish_eval_baseline" | "fail" |
+  # "cancel", payload: job}, to `topic/1` of the job's project.
   pub_sub do
     module Phoenix.PubSub
     name UpliftFactory.PubSub
@@ -185,6 +247,8 @@ defmodule UpliftFactory.Factory.Job do
     publish :finish_baseline, [:project_id]
     publish :finish_improvement, [:project_id]
     publish :finish_final_test, [:project_id]
+    publish :finish_build, [:project_id]
+    publish :finish_eval_baseline, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end

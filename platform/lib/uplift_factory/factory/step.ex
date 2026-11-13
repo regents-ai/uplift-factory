@@ -39,7 +39,17 @@ defmodule UpliftFactory.Factory.Step do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:skill_check, :baseline, :improvement, :final_test]]
+      constraints: [
+        one_of: [
+          :skill_check,
+          :baseline,
+          :improvement,
+          :final_test,
+          :case_check,
+          :eval_build,
+          :eval_baseline
+        ]
+      ]
 
     attribute :tool, :string, allow_nil?: false, public?: true
     attribute :tool_version, :string, allow_nil?: false, public?: true

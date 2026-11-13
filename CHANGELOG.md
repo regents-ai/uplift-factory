@@ -10612,3 +10612,35 @@ needs his own named go.
   solved attempts, whether the difference is within chance, and the pass bar. It reads
   records only and starts nothing but the database connection; a job not yet reported is
   refused.
+
+## 2026-11-13 — Factory phase four: the Evals line's first chain
+
+- An eval project's job runs end to end, free and with no key: intake, agreement, build,
+  baseline, report. Its states are `intake`, `awaiting_success`, `build`, `eval_baseline`
+  and `reported`, beside the Skill line's, on the same engine.
+- `Job` actions are per line: `:open` is now `:open_skill` and `:open_eval`, `:agree` is
+  now `:agree_skill` and `:agree_eval`; new `:finish_build` and `:finish_eval_baseline`.
+  `Job.SkillIntake` is now `Job.Material`, which takes the line's kind; `Job.Line` keeps
+  each agreement to its own line's jobs. The domain's `open_job` and `agree` are now
+  `open_skill`, `open_eval`, `agree_skill` and `agree_eval`.
+- The intake step (`:case_check`, `runners/eval_build/check.py`) copies the material in
+  and checks it offline: shape, whitespace around answers, duplicate or contradicting
+  prompts, at least ten usable cases. An eval's success is agreed only on usable cases
+  (`Job.UsableCases`).
+- The build step (`:eval_build`, `runners/eval_build/build.py`) packages the cases as a
+  Verifiers 0.4.1 environment, `<project>-eval`, in the documented package shape, scored
+  by exact match with no judge model; runs Verifiers' model-free validation on every case
+  and builds the wheel with Hatchling 1.33.0. Nothing is published.
+- The baseline step (`:eval_baseline`) runs that package through `runners/measure` with
+  the agreed repeats against the local model, and writes the customer's report: the work,
+  the agreed pass, the suite and its scoring, the baseline, the cases that did not always
+  pass with one reply each, and the versions.
+- `mix uplift_factory.eval_check <project> <folder>` opens the job and prints the check;
+  `mix uplift_factory.agree` takes an eval job's agreement (no task folders) and prints its
+  build and baseline; `mix uplift_factory.report` prints an eval job's report, package and
+  wheel.
+- Public sample `samples/evals/support-triage/`. Tests: `eval_job_test.exs`;
+  `case_check_test.exs` with `mix test --include eval_build`; `eval_chain_test.exs` with
+  `mix test --include ollama`.
+- Not done: prime-rl's full evaluation (it needs an NVIDIA GPU), the one command that
+  reruns the suite, Harbor, and Hub publishing.

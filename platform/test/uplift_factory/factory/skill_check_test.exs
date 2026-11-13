@@ -43,7 +43,7 @@ defmodule UpliftFactory.Factory.SkillCheckTest do
       Factory.open_project!("skill-check-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
-    job = Factory.open_job!(project.id, Path.join(@samples, sample), actor: @actor)
+    job = Factory.open_skill!(project.id, Path.join(@samples, sample), actor: @actor)
 
     assert %{success: 1} = Oban.drain_queue(queue: :factory)
 

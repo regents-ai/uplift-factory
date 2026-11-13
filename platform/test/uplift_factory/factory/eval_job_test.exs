@@ -1,0 +1,183 @@
+defmodule UpliftFactory.Factory.EvalJobTest do
+  # Invariant: an eval job moves only along the Evals line's chain.
+  # - Opening one on an eval folder copies the folder into the project's
+  #   workspace and queues its case check in the same transaction; a refused one
+  #   leaves no job, no copy and no background job.
+  # - Its success is agreed only once its case check found the cases usable, and
+  #   only with the Evals line's agreement; a Skill job takes only the Skills
+  #   line's. A refused agreement leaves no agreement and no step.
+  # - Once agreed, each step moves the job on and queues the next in the same
+  #   transaction: build, baseline, then reported, in that order only.
+  use ExUnit.Case, async: false
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.{Job, Step}
+  alias UpliftFactory.Factory.Step.Workers.Run
+
+  @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
+  @skill Path.expand("../../../../samples/skills/release-slug", __DIR__)
+  @actor %System{}
+  @terms %{
+    statement: "The reply is exactly the label.",
+    pass_bar: 0.9,
+    agreed_by: "Ada"
+  }
+
+  setup do
+    :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
+    %{project: project("eval-job-test", :eval)}
+  end
+
+  test "opening an eval job copies the material in and queues its case check",
+       %{project: project} do
+    assert {:ok, %Job{state: :intake} = job} = Factory.open_eval(project.id, @eval, actor: @actor)
+
+    copy = Path.join([project.workspace, "jobs", job.id, "intake", "eval"])
+    assert File.read!(Path.join(copy, "description.md")) == File.read!(Path.join(@eval, "description.md"))
+    assert File.ls!(Path.join(copy, "cases")) |> Enum.sort() == File.ls!(Path.join(@eval, "cases")) |> Enum.sort()
+
+    assert [%Step{kind: :case_check, costs_money: false, finished_at: nil} = step] = steps(job)
+    assert step.inputs == %{"material" => "jobs/#{job.id}/intake/eval", "min_cases" => 10}
+
+    assert_enqueued(
+      worker: Run,
+      queue: :factory,
+      args: %{"primary_key" => %{"id" => step.id}, "job_id" => job.id}
+    )
+  end
+
+  test "an eval job opens only on an eval project and a folder with description.md and cases/",
+       %{project: project} do
+    skill = project("eval-job-test-skill", :skill)
+    no_cases = Path.join(project.workspace, "no-cases")
+    File.mkdir_p!(no_cases)
+    File.cp!(Path.join(@eval, "description.md"), Path.join(no_cases, "description.md"))
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_eval(skill.id, @eval, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_eval(project.id, @skill, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_eval(project.id, no_cases, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_skill(project.id, @skill, actor: @actor)
+
+    assert Ash.read!(Job, actor: @actor) == []
+    refute File.exists?(Path.join(project.workspace, "jobs"))
+    refute File.exists?(Path.join(skill.workspace, "jobs"))
+    refute_enqueued(worker: Run)
+  end
+
+  test "an eval's success is agreed only on cases its check found usable", %{project: project} do
+    job = Factory.open_eval!(project.id, @eval, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(job, @terms, actor: @actor)
+
+    # Its check has not written a summary, so nothing says the cases are usable.
+    job = Factory.finish_intake!(job, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(job, @terms, actor: @actor)
+
+    found(job, false)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(job, @terms, actor: @actor)
+
+    assert %Job{state: :awaiting_success, success: nil} = Factory.get_job!(job.id, actor: @actor)
+    assert [%Step{kind: :case_check}] = steps(job)
+  end
+
+  test "each line takes only its own agreement", %{project: project} do
+    eval_job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(eval_job, true)
+
+    skill = project("eval-job-test-skill", :skill)
+    skill_job = skill.id |> Factory.open_skill!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
+    skill_terms =
+      Map.merge(@terms, %{
+        learning_tasks: Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__),
+        unseen_tasks: Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
+      })
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(eval_job, skill_terms, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(skill_job, @terms, actor: @actor)
+
+    for job <- [eval_job, skill_job] do
+      assert %Job{state: :awaiting_success, success: nil} = Factory.get_job!(job.id, actor: @actor)
+    end
+  end
+
+  test "an agreed eval job queues its build, then its baseline, then is reported",
+       %{project: project} do
+    job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(job, true)
+
+    assert {:ok, %Job{state: :build, success: success} = job} =
+             Factory.agree_eval(job, @terms, actor: @actor)
+
+    assert %{statement: "The reply is exactly the label.", pass_bar: 0.9, repeats: 3} = success
+    assert [_check, %Step{kind: :eval_build} = build] = steps(job)
+    assert {build.tool, build.tool_version} == {"verifiers", "0.4.1"}
+
+    assert build.inputs == %{
+             "material" => "jobs/#{job.id}/intake/eval",
+             "package" => project.name <> "-eval",
+             "statement" => "The reply is exactly the label."
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => build.id}})
+
+    for move <- [&Factory.finish_eval_baseline/2, &Factory.finish_baseline/2] do
+      assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
+    end
+
+    # The build's summary names its package's folder, which the baseline is given.
+    summarise(build, %{"environment" => "environment"})
+
+    assert {:ok, %Job{state: :eval_baseline} = job} = Factory.finish_build(job, actor: @actor)
+    assert [_check, _build, %Step{kind: :eval_baseline} = baseline] = steps(job)
+
+    assert baseline.inputs == %{
+             "environment" => Path.join(Step.Run.folder(build), "environment"),
+             "repeats" => 3,
+             "model" => "nemotron-3-nano:4b",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => baseline.id}})
+    assert {:ok, %Job{state: :reported}} = Factory.finish_eval_baseline(job, actor: @actor)
+  end
+
+  test "only an operator or the machine opens an eval job or agrees its success",
+       %{project: project} do
+    job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(job, true)
+
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.open_eval(project.id, @eval, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.agree_eval(job, @terms, actor: actor)
+    end
+
+    assert [%Job{state: :awaiting_success, success: nil}] = Ash.read!(Job, actor: @actor)
+  end
+
+  # Records what the job's case check found, as its run would.
+  defp found(job, usable) do
+    [check] = Enum.filter(steps(job), &(&1.kind == :case_check))
+    summarise(check, %{"usable" => usable})
+  end
+
+  # Only a step's run records its summary, and running the real tools is the
+  # end-to-end tests' work (eval_chain_test.exs), so this writes it straight to
+  # the step's row.
+  defp summarise(step, summary),
+    do: UpliftFactory.Repo.update!(Ecto.Changeset.change(step, summary: summary))
+
+  defp project(prefix, kind) do
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    on_exit(fn -> File.rm_rf!(project.workspace) end)
+    project
+  end
+
+  defp steps(job) do
+    job.id
+    |> Factory.get_job!(load: :steps, actor: @actor)
+    |> Map.fetch!(:steps)
+    |> Enum.sort_by(& &1.inserted_at, DateTime)
+  end
+end

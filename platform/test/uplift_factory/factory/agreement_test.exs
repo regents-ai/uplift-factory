@@ -34,7 +34,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
       Factory.open_project!("agreement-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
-    job = Factory.open_job!(project.id, @skill, actor: @actor)
+    job = Factory.open_skill!(project.id, @skill, actor: @actor)
     %{project: project, job: job}
   end
 
@@ -43,7 +43,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
     job = Factory.finish_intake!(job, actor: @actor)
 
     assert {:ok, %Job{state: :baseline, success: %Success{} = success, skill_tasks: tasks}} =
-             Factory.agree(job, terms(), actor: @actor)
+             Factory.agree_skill(job, terms(), actor: @actor)
 
     assert %{
              statement: "Each title gets its release slug.",
@@ -82,12 +82,12 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
   test "an agreement is made once and never changes", %{project: project, job: job} do
     job = Factory.finish_intake!(job, actor: @actor)
-    agreed = Factory.agree!(job, terms(), actor: @actor)
+    agreed = Factory.agree_skill!(job, terms(), actor: @actor)
     other = task_folder(project, "other-tasks", %{"one" => {"Say yes.", "yes"}})
 
     for job <- [agreed, job] do
       assert {:error, %Ash.Error.Invalid{}} =
-               Factory.agree(
+               Factory.agree_skill(
                  job,
                  %{terms() | learning_tasks: other, statement: "Changed.", pass_bar: 0.1},
                  actor: @actor
@@ -103,7 +103,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
   test "a job agrees only while it waits, on two folders of task files that share no prompt",
        %{project: project, job: job} do
-    assert {:error, %Ash.Error.Invalid{}} = Factory.agree(job, terms(), actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(job, terms(), actor: @actor)
 
     job = Factory.finish_intake!(job, actor: @actor)
     unfinished = Path.join(project.workspace, "unfinished-tasks")
@@ -125,7 +125,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
           %{terms() | statement: nil},
           %{terms() | agreed_by: nil}
         ] do
-      assert {:error, %Ash.Error.Invalid{}} = Factory.agree(job, refused, actor: @actor)
+      assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(job, refused, actor: @actor)
     end
 
     assert %Job{state: :awaiting_success, success: nil, skill_tasks: nil} =
@@ -137,7 +137,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
   test "each step moves its job on and queues the next; the improvement never sees the unseen tasks",
        %{project: project, job: job} do
     job = Factory.finish_intake!(job, actor: @actor)
-    job = Factory.agree!(job, Map.put(terms(), :repeats, 5), actor: @actor)
+    job = Factory.agree_skill!(job, Map.put(terms(), :repeats, 5), actor: @actor)
 
     assert {:ok, %Job{state: :improvement} = job} = Factory.finish_baseline(job, actor: @actor)
     assert [_check, _baseline, %Step{kind: :improvement} = improvement] = steps(job)
@@ -191,7 +191,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
   test "a job moves along the chain only in order", %{job: job} do
     job = Factory.finish_intake!(job, actor: @actor)
-    job = Factory.agree!(job, terms(), actor: @actor)
+    job = Factory.agree_skill!(job, terms(), actor: @actor)
 
     for move <- [&Factory.finish_improvement/2, &Factory.finish_final_test/2] do
       assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)

@@ -5,7 +5,7 @@ defmodule UpliftFactory.Factory.SkillTasks do
   (relative to it): the learning tasks, the only ones the improvement may learn
   from, and the unseen tasks, kept for the baseline and the final test alone.
 
-  Kept on its job (`UpliftFactory.Factory.Job`, `:agree`) with its agreement,
+  Kept on its job (`UpliftFactory.Factory.Job`, `:agree_skill`) with its agreement,
   and like it, never changed.
   """
 

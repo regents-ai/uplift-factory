@@ -25,7 +25,7 @@ defmodule UpliftFactory.Factory.PoliciesTest do
     put_admins([did])
 
     project = project()
-    job = Factory.open_job!(project.id, @sample, actor: @system)
+    job = Factory.open_skill!(project.id, @sample, actor: @system)
     %{did: did, project: project, job: job}
   end
 
@@ -37,11 +37,11 @@ defmodule UpliftFactory.Factory.PoliciesTest do
     assert {:ok, %Job{steps: [_step]}} =
              Factory.get_job(job.id, load: [steps: :artifacts], actor: operator)
 
-    assert {:ok, %Job{state: :intake}} = Factory.open_job(project.id, @sample, actor: operator)
+    assert {:ok, %Job{state: :intake}} = Factory.open_skill(project.id, @sample, actor: operator)
     assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: operator)
 
     job = Factory.finish_intake!(job, actor: @system)
-    assert {:ok, %Job{state: :baseline} = job} = Factory.agree(job, @terms, actor: operator)
+    assert {:ok, %Job{state: :baseline} = job} = Factory.agree_skill(job, @terms, actor: operator)
 
     # Each step's move, tried by the operator while the job waits on that step.
     job =
@@ -61,7 +61,7 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
     assert job.state == :reported
 
-    other = Factory.open_job!(project.id, @sample, actor: @system)
+    other = Factory.open_skill!(project.id, @sample, actor: @system)
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(other, actor: operator)
   end
 
@@ -82,11 +82,11 @@ defmodule UpliftFactory.Factory.PoliciesTest do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.get_job(job.id, actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} =
-               Factory.open_job(project.id, @sample, actor: actor)
+               Factory.open_skill(project.id, @sample, actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} = Factory.cancel_job(job, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: actor)
-      assert {:error, %Ash.Error.Forbidden{}} = Factory.agree(waiting, @terms, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.agree_skill(waiting, @terms, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Step, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Artifact, actor: actor)
     end
