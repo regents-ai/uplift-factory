@@ -6,22 +6,24 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   Skill check has run: a short statement, the folder of learning tasks the
   improvement may learn from, the folder of unseen tasks kept for the final
   test, the pass bar (the share of the unseen tasks the Skill must solve, from
-  0 to 1) and who agreed. The tasks are copied into the project's workspace,
+  0 to 1), how many times each task is asked in every measurement (`--repeats`,
+  3 when not given) and who agreed. The tasks are copied into the project's workspace,
   and the job's steps run one after another through the factory's job queue on
   this machine, on the small open model Ollama serves here:
 
-  1. the baseline: each learning and unseen task once without the Skill and
-     once with it;
+  1. the baseline: each learning and unseen task, asked `repeats` times
+     without the Skill and as many with it;
   2. the improvement: one round of Microsoft's SkillOpt on the learning tasks
      alone, which writes a candidate Skill;
-  3. the final test: the Skill and the candidate on the unseen tasks, and the
-     job's report.
+  3. the final test: the Skill and the candidate on the unseen tasks, asked
+     `repeats` times each, and the job's report.
 
-  It prints each step's results as the step finishes, then whether the pass
+  It prints each step's results as the step finishes, with whether each
+  difference is more than asking again alone produces, then whether the pass
   bar was met and where the report is. Nothing leaves the machine and nothing
   costs money.
 
-      mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 --agreed-by "<who agreed>"
+      mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
 
   Each task file is `<id>.json`, holding a `prompt` and its `answer`; no prompt
   may be in both folders. Once recorded, the agreement does not change: a
@@ -35,20 +37,21 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Job, Step}
+  alias UpliftFactory.Factory.{Improvement, Job, Measurement, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s(Usage: mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar <0 to 1> --agreed-by "<who agreed>")
+  @usage ~s(Usage: mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar <0 to 1> [--repeats <count>] --agreed-by "<who agreed>")
   @switches [
     learning_tasks: :string,
     unseen_tasks: :string,
     statement: :string,
     pass_bar: :float,
+    repeats: :integer,
     agreed_by: :string
   ]
 
-  # Each step: three attempts of at most 45 minutes, with Oban's backoff between them.
-  @wait :timer.hours(3)
+  # Each step: three attempts of at most an hour, with Oban's backoff between them.
+  @wait :timer.hours(4)
 
   @impl Mix.Task
   def run(args) do
@@ -67,13 +70,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
     job
     |> Factory.agree(
-      %{
-        statement: options[:statement],
+      options
+      |> Map.new()
+      |> Map.merge(%{
         learning_tasks: expand(options[:learning_tasks]),
-        unseen_tasks: expand(options[:unseen_tasks]),
-        pass_bar: options[:pass_bar],
-        agreed_by: options[:agreed_by]
-      },
+        unseen_tasks: expand(options[:unseen_tasks])
+      }),
       actor: actor
     )
     |> or_stop()
@@ -92,14 +94,15 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     if state in [:improvement, :final_test], do: follow(job_id, actor)
   end
 
-  defp agreed(%Job{project: project, success: success} = job) do
+  defp agreed(%Job{project: project, success: success, skill_tasks: tasks} = job) do
     [
       line("Project", "#{project.name} (#{project.kind})"),
       line("Job", job.id),
       line("Success", success.statement),
-      line("Learning", success.learning_tasks),
-      line("Unseen", success.unseen_tasks),
-      line("Pass bar", "#{percent(success.pass_bar)} of the unseen tasks solved"),
+      line("Learning", tasks.learning),
+      line("Unseen", tasks.unseen),
+      line("Pass bar", "#{percent(success.pass_bar)} of the attempts at the unseen tasks solved"),
+      line("Repeats", "each task asked #{success.repeats} times in every measurement"),
       line(
         "Agreed",
         "#{success.agreed_by}, #{Calendar.strftime(success.agreed_at, "%Y-%m-%d %H:%M UTC")}"
@@ -115,7 +118,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       ran("Baseline", step),
       line("Model", "#{summary["model"]} (#{summary["weights"]})"),
       line("Without Skill", sets(summary, "without_skill")),
-      line("With Skill", sets(summary, "with_skill"))
+      line("With Skill", sets(summary, "with_skill")),
+      line("Difference", differences(summary, "without_skill", "with_skill"))
     ]
   end
 
@@ -140,6 +144,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       ran("Final test", step),
       line("Original", solved(summary, "original")),
       line("Candidate", solved(summary, "candidate")),
+      line("Difference", differences(summary, "original", "candidate")),
       line("Pass bar", if(summary["pass_bar_met"], do: "met", else: "not met")),
       line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
       line("Job", "#{job.id}, reported")
@@ -162,17 +167,18 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   defp ran(label, %Step{} = step),
     do: line(label, "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
 
-  defp sets(summary, arm) do
-    Enum.map_join(~w(learning unseen), ", ", fn set ->
-      %{"solved" => solved, "score" => score} = summary["arms"][arm][set]
-      "#{set} #{solved} of #{summary["tasks"][set]} (#{percent(score)})"
+  defp sets(summary, arm),
+    do: Enum.map_join(~w(learning unseen), ", ", &"#{&1} #{Measurement.solved(summary, arm, &1)}")
+
+  defp differences(summary, reference, arm) do
+    Enum.map_join(summary["tasks"] |> Map.keys() |> Enum.sort(), ", ", fn set ->
+      "#{set} " <>
+        (summary |> Measurement.comparison(set, reference, arm) |> Measurement.difference())
     end)
   end
 
-  defp solved(summary, arm) do
-    %{"solved" => solved, "score" => score} = summary["arms"][arm]["unseen"]
-    "#{solved} of #{summary["tasks"]["unseen"]} unseen tasks solved (#{percent(score)})"
-  end
+  defp solved(summary, arm),
+    do: Measurement.solved(summary, arm, "unseen") <> " at the unseen tasks"
 
   defp rounds(%{"rounds" => %{"budget" => budget, "kept" => kept}, "changed" => changed}) do
     if changed,
@@ -185,5 +191,5 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
 
-  defp percent(share), do: :erlang.float_to_binary(share * 100.0, decimals: 1) <> "%"
+  defp percent(share), do: Measurement.percent(share)
 end

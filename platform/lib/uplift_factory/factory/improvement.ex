@@ -6,8 +6,9 @@ defmodule UpliftFactory.Factory.Improvement do
   them, has the model reflect on what failed and what worked, merges what it
   proposes into at most `edit_budget` edits, and keeps the edited Skill only
   when it solves more of the learning tasks than the Skill it started from. The
-  model Ollama serves on this machine plays both parts, with the measurements'
-  settings. It needs no key and costs nothing.
+  model Ollama serves on this machine plays both parts, at temperature 0, so
+  SkillOpt's check compares the Skills and not the model's sampling. It needs
+  no key and costs nothing.
 
   The step is given the learning tasks and nothing else: its inputs and the
   tool's arguments name no other task folder, so the unseen tasks stay unseen
@@ -63,7 +64,7 @@ defmodule UpliftFactory.Factory.Improvement do
 
     %{
       "skill" => Workspace.intake(job.id, "skill"),
-      "tasks" => job.success.learning_tasks,
+      "tasks" => job.skill_tasks.learning,
       "model" => ollama[:model],
       "ollama" => ollama[:address],
       "rounds" => @rounds,

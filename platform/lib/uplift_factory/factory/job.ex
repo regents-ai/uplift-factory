@@ -10,7 +10,8 @@ defmodule UpliftFactory.Factory.Job do
   `awaiting_success` for a person to agree what success means.
 
   Agreeing (`:agree`) records the agreement on the job (`success`,
-  `UpliftFactory.Factory.Success`), takes the learning and unseen tasks into
+  `UpliftFactory.Factory.Success`, and the task sets, `skill_tasks`,
+  `UpliftFactory.Factory.SkillTasks`), takes the learning and unseen tasks into
   the workspace and queues the baseline step (`UpliftFactory.Factory.Baseline`)
   in the same transaction. From there the job moves itself on: each step, once
   it has run, moves the job to the next state and queues that state's step in
@@ -37,6 +38,7 @@ defmodule UpliftFactory.Factory.Job do
     OpenIntake,
     QueueStep,
     SkillIntake,
+    TakeSkillTasks,
     TaskFiles
   }
 
@@ -70,6 +72,8 @@ defmodule UpliftFactory.Factory.Job do
     uuid_primary_key :id
     # Unset until a person agrees what success means; then it never changes.
     attribute :success, UpliftFactory.Factory.Success, public?: true
+    # A Skill job's learning and unseen tasks, agreed with its success.
+    attribute :skill_tasks, UpliftFactory.Factory.SkillTasks, public?: true
     timestamps(public?: true)
   end
 
@@ -96,13 +100,15 @@ defmodule UpliftFactory.Factory.Job do
 
     # `learning_tasks` is the folder of task files the improvement may learn from,
     # `unseen_tasks` the folder kept for the final test; `pass_bar` the share of the
-    # unseen tasks the Skill must solve; `agreed_by` who agreed.
+    # final test's attempts on the unseen tasks the Skill must solve; `repeats` how
+    # many times each task is asked in every measurement; `agreed_by` who agreed.
     update :agree do
       require_atomic? false
       argument :statement, :string, allow_nil?: false
       argument :learning_tasks, :string, allow_nil?: false
       argument :unseen_tasks, :string, allow_nil?: false
       argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
+      argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
       argument :agreed_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_success),
@@ -111,6 +117,7 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:baseline), only_when_valid?: true
       validate TaskFiles, only_when_valid?: true
       change AgreeSuccess, only_when_valid?: true
+      change TakeSkillTasks, only_when_valid?: true
       change {QueueStep, kind: :baseline}, only_when_valid?: true
     end
 

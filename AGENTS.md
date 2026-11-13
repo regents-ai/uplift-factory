@@ -20,8 +20,9 @@ follows, what runs and what is planned. Read it first.
   step queues it (`Job.QueueStep`), so a Skill job runs from its agreement to
   its report on its own. Add a step the same way.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
-  `Success`) and never changes; a changed agreement is a new job. It names two
-  task sets: the learning tasks, the only ones the improvement step is ever
+  `Success`: statement, pass bar, repeats, who agreed) and never changes; a
+  changed agreement is a new job. A Skill job agrees two task sets with it
+  (`SkillTasks`): the learning tasks, the only ones the improvement step is ever
   given, and the unseen tasks, which only the baseline and the final test
   read. Keep it so: never pass the unseen tasks to an improvement tool.
 - Each moving part uses its standard tool: a job's state AshStateMachine; each
@@ -49,8 +50,13 @@ follows, what runs and what is planned. Read it first.
 - `mix test --include skill_evaluator` runs the real SkillEvaluator, after
   `uv sync --frozen` in `runners/skill_evaluator`. `mix test --include ollama`
   runs the real Skill chain, baseline to report, after `uv sync --frozen` in
-  `runners/skill_measure` and `runners/skill_improvement` and
+  `runners/measure` and `runners/skill_improvement` and
   `ollama pull nemotron-3-nano:4b`, with Ollama running.
+- Every measurement goes through `runners/measure/measure.py` and is read by
+  `Measurement`: each task asked `repeats` times in every arm at the model's own
+  sampling, arms compared with the Cochran-Mantel-Haenszel test (p from
+  `statistics.NormalDist`, within chance at 0.05 or more). Never compare two
+  arms by their scores alone.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

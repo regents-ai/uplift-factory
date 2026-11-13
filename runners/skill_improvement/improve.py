@@ -9,7 +9,8 @@ on the failures and successes, merges what it proposes into at most `--edit-budg
 edits, and keeps the edited Skill only when it solves more of them than the Skill it
 started the round with. The model Ollama serves at ADDRESS plays both of SkillOpt's
 parts, the target that answers the tasks and the optimiser that proposes the edits,
-with temperature 0 and thinking on, as the factory's measurements run. SkillOpt's
+with temperature 0, so its check compares the Skills and not the model's sampling,
+and thinking on. SkillOpt's
 epoch-end slow update and meta-Skill, which change the Skill outside that check, are
 off; so is its own test split.
 

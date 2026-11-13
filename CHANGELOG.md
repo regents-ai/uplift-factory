@@ -10582,3 +10582,25 @@ needs his own named go.
 - `mix ash.migrate` keeps its record of run migrations in `uplift_factory_app`, beside the
   tables, as the release and the local setup do; before, it read an empty record in
   `public` and stopped on a table that already existed.
+
+## 2026-11-13 — Factory phase four: repeats and a difference tested against chance
+
+- The agreement records `repeats`, how many times each task is asked in every
+  measurement, the same in every arm (`--repeats`, 3 when not given). `Success` now holds
+  only what every line agrees (statement, pass bar, repeats, who agreed and when); a Skill
+  job's task folders are `skill_tasks` (`SkillTasks`: `learning`, `unseen`). Migration
+  `20261113195344_agree_skill_tasks_and_repeats`.
+- Measurements sample as the model's makers publish it to (temperature 1, top p 0.95),
+  so the repeats show how much a score moves by chance; SkillOpt stays at temperature 0.
+  Scores are solved attempts: "12 of 30 attempts (40.0%)". The pass bar is the share of the
+  attempts at the unseen tasks the candidate must solve.
+- Each measurement compares its arms on each task set with the Cochran-Mantel-Haenszel
+  test, each task its own stratum (McNemar's test with one repeat), p from the Python
+  standard library's `statistics.NormalDist`; p of 0.05 or more is within chance. The
+  baseline's and the final test's summaries carry `comparisons`, and each task's result is
+  how many of its attempts each arm solved. The report and `mix uplift_factory.agree` say
+  plainly when the candidate's difference from the original is within chance, and the
+  report has a Method section.
+- `runners/skill_measure/` is now `runners/measure/` (`uplift-factory-measure`): the one-reply
+  harness is its own module (`one_reply.py`), and `measure.py` reports per-arm solved
+  attempts, the settings with the repeats, and the comparisons.

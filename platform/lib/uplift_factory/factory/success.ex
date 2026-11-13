@@ -1,28 +1,27 @@
 defmodule UpliftFactory.Factory.Success do
   @moduledoc """
   What success means for a job, as agreed with its customer before anything is
-  changed: a short statement; two sets of tasks, each a folder taken into the
-  workspace (relative to it): the learning tasks, which the improvement may
-  learn from, and the unseen tasks, kept for the final test alone; the pass bar
-  (the share of the unseen tasks the Skill must solve, from 0 to 1); who agreed
-  and when.
+  changed: a short statement; the pass bar (the share of the final measurement's
+  attempts that must pass, from 0 to 1); how many times each task is asked in
+  every measurement (`repeats`, the same in every arm); who agreed and when.
 
-  Kept on its job (`UpliftFactory.Factory.Job`, `:agree`), all of it or none of
-  it. Once recorded it never changes: a changed agreement is a new job.
+  Kept on its job (`UpliftFactory.Factory.Job`), all of it or none of it. A
+  Skill job also agrees its task sets (`UpliftFactory.Factory.SkillTasks`) at
+  the same time. Once recorded it never changes: a changed agreement is a new
+  job.
   """
 
   use Ash.Resource, data_layer: :embedded
 
   attributes do
     attribute :statement, :string, allow_nil?: false, public?: true
-    attribute :learning_tasks, :string, allow_nil?: false, public?: true
-    attribute :unseen_tasks, :string, allow_nil?: false, public?: true
 
     attribute :pass_bar, :float,
       allow_nil?: false,
       public?: true,
       constraints: [min: 0.0, max: 1.0]
 
+    attribute :repeats, :integer, allow_nil?: false, public?: true, constraints: [min: 1]
     attribute :agreed_by, :string, allow_nil?: false, public?: true
     attribute :agreed_at, :utc_datetime_usec, allow_nil?: false, public?: true
   end

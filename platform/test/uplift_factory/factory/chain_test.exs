@@ -1,13 +1,16 @@
 defmodule UpliftFactory.Factory.ChainTest do
   # Invariant: once success is agreed, a Skill job runs end to end through the
   # job queue against the model Ollama serves on this machine, to its report.
-  # - The baseline runs each learning and unseen task once without the Skill and
-  #   once with it, and keeps each arm's score on each set apart.
+  # - The baseline asks each learning and unseen task the agreed number of times
+  #   without the Skill and as many with it, keeps each arm's solved attempts on
+  #   each set apart, and compares the arms on each set.
+  # - Every measurement samples with the model's own defaults and records them,
+  #   with the repeats.
   # - The improvement runs SkillOpt on the learning tasks alone and writes a
   #   candidate Skill into its own folder; the Skill the job took in is unchanged.
   # - The final test runs the original and the candidate on the unseen tasks with
-  #   the baseline's settings, says whether the candidate met the pass bar, and
-  #   writes the report; the job is then reported.
+  #   the baseline's settings, compares them, says whether the candidate met the
+  #   pass bar, and writes the report; the job is then reported.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # Without Ollama, or without its model, the step fails naming what is missing,
@@ -15,14 +18,14 @@ defmodule UpliftFactory.Factory.ChainTest do
   #
   # Runs the real, pinned Verifiers and SkillOpt against local Ollama, so only
   # when asked for: with the wheels in this machine's uv cache (`uv sync --frozen`
-  # in `runners/skill_measure` and `runners/skill_improvement`), Ollama running
+  # in `runners/measure` and `runners/skill_improvement`), Ollama running
   # and `nemotron-3-nano:4b` pulled, `mix test --include ollama`.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.Step
+  alias UpliftFactory.Factory.{Measurement, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
 
   @moduletag :ollama
@@ -32,7 +35,14 @@ defmodule UpliftFactory.Factory.ChainTest do
   @learning Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__)
   @unseen Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
   @pass_bar 0.8
-  @settings %{"temperature" => 0.0, "max_tokens" => 4096, "thinking" => true}
+  @repeats 2
+  @settings %{
+    "temperature" => 1.0,
+    "top_p" => 0.95,
+    "max_tokens" => 4096,
+    "thinking" => true,
+    "repeats" => @repeats
+  }
   @actor %System{}
 
   setup do
@@ -68,6 +78,7 @@ defmodule UpliftFactory.Factory.ChainTest do
     ids = %{"learning" => ids(@learning), "unseen" => ids(@unseen)}
     assert baseline.summary["tasks"] == %{"learning" => 10, "unseen" => 10}
     assert_scores(baseline.summary, ~w(without_skill with_skill), ids)
+    assert_compared(baseline.summary, ~w(learning unseen), ~w(without_skill with_skill))
 
     # The improvement: the learning tasks only, a candidate beside the untouched original.
     assert %{"rounds" => %{"budget" => 1}, "tasks" => 10, "edit_budget" => 4} =
@@ -81,6 +92,7 @@ defmodule UpliftFactory.Factory.ChainTest do
     # The final test: both Skills on the unseen tasks, and the verdict.
     assert final.summary["tasks"] == %{"unseen" => 10}
     assert_scores(final.summary, ~w(original candidate), Map.take(ids, ["unseen"]))
+    assert_compared(final.summary, ~w(unseen), ~w(original candidate))
     candidate_score = final.summary["arms"]["candidate"]["unseen"]["score"]
     assert final.summary["pass_bar_met"] == candidate_score >= @pass_bar
 
@@ -130,6 +142,7 @@ defmodule UpliftFactory.Factory.ChainTest do
       learning_tasks: @learning,
       unseen_tasks: @unseen,
       pass_bar: @pass_bar,
+      repeats: @repeats,
       agreed_by: "Ada"
     }
 
@@ -164,9 +177,30 @@ defmodule UpliftFactory.Factory.ChainTest do
       assert Enum.map(results, & &1["task"]) == set_ids
 
       for arm <- arms do
-        solved = Enum.count(results, & &1[arm])
-        assert summary["arms"][arm][set] == %{"solved" => solved, "score" => solved / length(set_ids)}
+        assert Enum.all?(results, &(&1[arm] in 0..@repeats))
+        solved = results |> Enum.map(& &1[arm]) |> Enum.sum()
+        attempts = length(set_ids) * @repeats
+
+        assert summary["arms"][arm][set] ==
+                 %{"solved" => solved, "attempts" => attempts, "score" => solved / attempts}
       end
+    end
+  end
+
+  # Each set's arms are compared once, the second against the first, with the
+  # difference in solved attempts and whether it is within chance.
+  defp assert_compared(summary, sets, [reference, arm] = arms) do
+    assert length(summary["comparisons"]) == length(sets)
+
+    for set <- sets do
+      comparison = Measurement.comparison(summary, set, reference, arm)
+
+      assert comparison["difference"] ==
+               summary["arms"][arm][set]["solved"] - summary["arms"][reference][set]["solved"]
+
+      assert comparison["p_value"] >= 0 and comparison["p_value"] <= 1
+      assert comparison["within_chance"] == comparison["p_value"] >= 0.05
+      assert comparison["arms"] == arms
     end
   end
 
