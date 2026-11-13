@@ -23,7 +23,7 @@ defmodule UpliftFactory.Factory.SkillCheckTest do
   end
 
   test "a Skill's intake runs end to end and waits for a person" do
-    {step, report} = check("hello-world-starter-v1")
+    {step, report} = check("release-slug")
 
     assert %{exit_status: 0, summary: %{"passed" => true, "findings" => [_ | _]}} = step
     assert report["version"] == step.tool_version

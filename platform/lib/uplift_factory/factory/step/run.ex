@@ -7,8 +7,10 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   The tool runs before the step's transaction opens, so no database connection
   is held while it works, in a fresh folder for the step inside the project's
-  workspace, `jobs/<job>/steps/<step>/`. What it printed is kept there as it
-  printed it, in `output.log`; the report is the file meant to be read.
+  workspace, `jobs/<job>/steps/<step>/`. What it printed is kept there, with
+  every path inside the workspace made relative to it, in `output.log`; the
+  report is the file meant to be read, written by the tool or, from what the
+  tool wrote, by the step's kind.
 
   Then, in one transaction, the step keeps its result, each file in its folder
   gets an `UpliftFactory.Factory.Artifact` record with its sha256 and size, and
@@ -24,6 +26,7 @@ defmodule UpliftFactory.Factory.Step.Run do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.Workspace
 
   @output "output.log"
 
@@ -42,7 +45,7 @@ defmodule UpliftFactory.Factory.Step.Run do
   # sobelow_skip ["Traversal.FileModule"]
   defp run(%{data: step} = changeset) do
     %{job: %{project: %{workspace: workspace}} = job} =
-      Ash.load!(step, [job: :project], actor: %System{})
+      Ash.load!(step, [job: [:project, :steps]], actor: %System{})
 
     kind = Kind.module(step.kind)
     tool = kind.tool()
@@ -53,12 +56,13 @@ defmodule UpliftFactory.Factory.Step.Run do
 
     started_at = DateTime.utc_now()
     result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, [])
+    result = %{result | output: Workspace.relative(result.output, workspace)}
     File.write!(Path.join(dir, @output), result.output)
 
     with :ok <- finished(result, tool),
-         {:ok, summary, report} <- kind.report(dir, workspace, result.output) do
+         {:ok, summary, report} <- kind.report(dir, job, result.output) do
       artifacts =
-        for file <- [@output | result.files] do
+        for file <- Enum.uniq([@output, report | result.files]) do
           path = Path.join(dir, file)
 
           %{

@@ -1,9 +1,11 @@
 defmodule UpliftFactory.Factory.Success do
   @moduledoc """
   What success means for a job, as agreed with its customer before anything is
-  changed: a short statement, the tasks the Skill is measured on (the folder
-  taken into the workspace, relative to it), the pass bar (the share of those
-  tasks the Skill must solve, from 0 to 1), who agreed and when.
+  changed: a short statement; two sets of tasks, each a folder taken into the
+  workspace (relative to it): the learning tasks, which the improvement may
+  learn from, and the unseen tasks, kept for the final test alone; the pass bar
+  (the share of the unseen tasks the Skill must solve, from 0 to 1); who agreed
+  and when.
 
   Kept on its job (`UpliftFactory.Factory.Job`, `:agree`), all of it or none of
   it. Once recorded it never changes: a changed agreement is a new job.
@@ -13,7 +15,8 @@ defmodule UpliftFactory.Factory.Success do
 
   attributes do
     attribute :statement, :string, allow_nil?: false, public?: true
-    attribute :tasks, :string, allow_nil?: false, public?: true
+    attribute :learning_tasks, :string, allow_nil?: false, public?: true
+    attribute :unseen_tasks, :string, allow_nil?: false, public?: true
 
     attribute :pass_bar, :float,
       allow_nil?: false,

@@ -1,9 +1,9 @@
 defmodule UpliftFactory.Factory.Job.OpenIntake do
   @moduledoc """
   Takes a job's material in: copies the folder into the project's workspace,
-  under `jobs/<job>/intake/skill`, before the transaction opens, then queues the
-  intake step in the transaction, so the job and its step are saved together.
-  A job that is not saved leaves no copy behind.
+  under `jobs/<job>/intake/skill`, before the transaction opens. The job's
+  `:open` action queues the intake step in the same transaction, so the job and
+  its step are saved together. A job that is not saved leaves no copy behind.
 
   The step runs on the copy, so the folder it came from can change or go away.
   """
@@ -11,14 +11,12 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
   use Ash.Resource.Change
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Project, SkillCheck, Workspace}
-  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.{Project, Workspace}
 
   @impl true
   def change(changeset, _opts, _context) do
     changeset
     |> Ash.Changeset.before_transaction(&copy_in/1)
-    |> Ash.Changeset.after_action(&queue_check/2)
     |> Ash.Changeset.after_transaction(&remove_unsaved/2)
   end
 
@@ -35,11 +33,6 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
     File.mkdir_p!(Path.dirname(copy))
     File.cp_r!(Ash.Changeset.get_argument(changeset, :material), copy)
     Ash.Changeset.put_context(changeset, :job_dir, Path.join([workspace, "jobs", job_id]))
-  end
-
-  defp queue_check(_changeset, job) do
-    Kind.queue!(:skill_check, job.id, SkillCheck.inputs(Workspace.intake(job.id, "skill")))
-    {:ok, job}
   end
 
   defp remove_unsaved(%{context: %{job_dir: job_dir}}, {:error, _error} = result) do

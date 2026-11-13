@@ -1,24 +1,40 @@
 defmodule UpliftFactory.Factory.Step.Kind do
   @moduledoc """
-  What a step of each kind does: the pinned tool it runs and with what
-  arguments, how it reads what the tool wrote, and how its job moves on once it
-  has. Each kind the step's `kind` attribute allows is one module (`module/1`);
-  `UpliftFactory.Factory.Step.Run` runs any of them the same way.
+  What a step of each kind does: what it takes from its job, the pinned tool it
+  runs and with what arguments, how it reads what the tool wrote, and how its
+  job moves on once it has. Each kind the step's `kind` attribute allows is one
+  module (`module/1`); `UpliftFactory.Factory.Step.Run` runs any of them the
+  same way.
 
   - `:skill_check`, `UpliftFactory.Factory.SkillCheck`: a Skill's intake.
-  - `:baseline`, `UpliftFactory.Factory.Baseline`: the agreed tasks, without and
-    with the Skill.
+  - `:baseline`, `UpliftFactory.Factory.Baseline`: the learning and unseen
+    tasks, without and with the Skill.
+  - `:improvement`, `UpliftFactory.Factory.Improvement`: a candidate Skill,
+    learnt from the learning tasks alone.
+  - `:final_test`, `UpliftFactory.Factory.FinalTest`: the Skill and the
+    candidate on the unseen tasks, and the job's report.
   """
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Baseline, Job, SkillCheck}
+  alias UpliftFactory.Factory.{Baseline, FinalTest, Improvement, Job, SkillCheck}
   alias UpliftFactory.Runner.Tool
 
-  @kinds %{skill_check: SkillCheck, baseline: Baseline}
+  @kinds %{
+    skill_check: SkillCheck,
+    baseline: Baseline,
+    improvement: Improvement,
+    final_test: FinalTest
+  }
 
   @doc "The pinned tool the step runs."
   @callback tool() :: Tool.t()
+
+  @doc """
+  The step's inputs, taken from its job when the step is queued: paths relative
+  to the workspace, and the settings the tool runs with.
+  """
+  @callback inputs(Job.t()) :: map()
 
   @doc "The tool's arguments for the step's `inputs`, reading from `workspace` and writing into `dir`."
   @callback args(inputs :: map(), workspace :: Path.t(), dir :: Path.t()) :: [String.t()]
@@ -26,9 +42,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @doc """
   Reads the report the tool wrote into `dir` and gives the step's summary and the
   report's file name, or, when there is none, why the step failed, from the tool's
-  `output` where it says.
+  `output` where it says. `job` is the step's job, with its project and steps.
   """
-  @callback report(dir :: Path.t(), workspace :: Path.t(), output :: String.t()) ::
+  @callback report(dir :: Path.t(), job :: Job.t(), output :: String.t()) ::
               {:ok, map(), String.t()} | {:error, String.t()}
 
   @doc "Moves the step's job on, once the step has run."
@@ -37,6 +53,14 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @doc "The module of the kind named `kind`."
   @spec module(atom()) :: module()
   def module(kind), do: Map.fetch!(@kinds, kind)
+
+  @doc "The last line `tool` printed, which says why it wrote no report: what is missing, or the error it raised."
+  @spec last_line(String.t(), Tool.t()) :: String.t()
+  def last_line(output, tool) do
+    output
+    |> String.split("\n", trim: true)
+    |> List.last("#{tool.name} wrote no report and printed nothing")
+  end
 
   @doc "Queues a step of `kind` with `inputs` for the job `job_id`, as the machine."
   @spec queue!(atom(), String.t(), map()) :: UpliftFactory.Factory.Step.t()

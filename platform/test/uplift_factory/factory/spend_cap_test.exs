@@ -12,7 +12,7 @@ defmodule UpliftFactory.Factory.SpendCapTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
 
-  @sample Path.expand("../../../../samples/skills/hello-world-starter-v1", __DIR__)
+  @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @actor %System{}
 
   setup do

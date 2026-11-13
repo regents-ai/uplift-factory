@@ -21,13 +21,14 @@ defmodule Mix.UpliftFactory.Command do
 
   @doc """
   Waits up to `wait` milliseconds for the job `job_id` to finish its step, fail
-  or be cancelled. The caller subscribes to the job's project topic
-  (`UpliftFactory.Factory.Job.topic/1`) before starting the step.
+  or be cancelled, and gives the job as it was then. The caller subscribes to
+  the job's project topic (`UpliftFactory.Factory.Job.topic/1`) before starting
+  the step.
   """
-  @spec wait!(String.t(), pos_integer()) :: :ok
+  @spec wait!(String.t(), pos_integer()) :: Job.t()
   def wait!(job_id, wait) do
     receive do
-      %{payload: %Job{id: ^job_id}} -> :ok
+      %{payload: %Job{id: ^job_id} = job} -> job
     after
       wait -> Mix.raise("Job #{job_id} has not finished after #{div(wait, 60_000)} minutes.")
     end

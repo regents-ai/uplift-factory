@@ -1478,7 +1478,7 @@ wheels = [
 ]
 
 [[package]]
-name = "uplift-factory-skill-baseline"
+name = "uplift-factory-skill-measure"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

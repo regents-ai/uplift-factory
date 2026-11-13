@@ -1,8 +1,8 @@
 defmodule UpliftFactory.Factory.Job do
   @moduledoc """
   One pass of a project's material through the chain. Its `state` says where it
-  is: `intake`, `awaiting_success`, `baseline`, then `awaiting_improvement`; a
-  job still under way can end as `failed` or `cancelled`.
+  is: `intake`, `awaiting_success`, `baseline`, `improvement`, `final_test`,
+  then `reported`; a job still under way can end as `failed` or `cancelled`.
 
   Opening a job copies the material into the project's workspace and queues its
   intake step in the same transaction. For a Skill, that step is the quality
@@ -10,11 +10,14 @@ defmodule UpliftFactory.Factory.Job do
   `awaiting_success` for a person to agree what success means.
 
   Agreeing (`:agree`) records the agreement on the job (`success`,
-  `UpliftFactory.Factory.Success`), takes the agreed tasks into the workspace
-  and queues the baseline step (`UpliftFactory.Factory.Baseline`) in the same
-  transaction. Once the baseline is measured, the job waits in
-  `awaiting_improvement` for the improvement step. The chain's later states
-  (the README's Chain) are added with the steps that reach them.
+  `UpliftFactory.Factory.Success`), takes the learning and unseen tasks into
+  the workspace and queues the baseline step (`UpliftFactory.Factory.Baseline`)
+  in the same transaction. From there the job moves itself on: each step, once
+  it has run, moves the job to the next state and queues that state's step in
+  the same transaction: the improvement (`UpliftFactory.Factory.Improvement`),
+  then the final test (`UpliftFactory.Factory.FinalTest`), whose report leaves
+  the job `reported`. Every step so far is free; a step that costs money is
+  queued only within its project's spend cap.
 
   Each job that finishes a step, fails or is cancelled is published on its
   project's topic (`topic/1`), so the command that started the step can wait
@@ -28,9 +31,16 @@ defmodule UpliftFactory.Factory.Job do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshStateMachine]
 
-  alias UpliftFactory.Factory.Job.{AgreeSuccess, CancelSteps, OpenIntake, SkillIntake, TaskFiles}
+  alias UpliftFactory.Factory.Job.{
+    AgreeSuccess,
+    CancelSteps,
+    OpenIntake,
+    QueueStep,
+    SkillIntake,
+    TaskFiles
+  }
 
-  @under_way [:intake, :awaiting_success, :baseline, :awaiting_improvement]
+  @under_way [:intake, :awaiting_success, :baseline, :improvement, :final_test]
 
   postgres do
     table "factory_jobs"
@@ -48,7 +58,9 @@ defmodule UpliftFactory.Factory.Job do
     transitions do
       transition :finish_intake, from: :intake, to: :awaiting_success
       transition :agree, from: :awaiting_success, to: :baseline
-      transition :finish_baseline, from: :baseline, to: :awaiting_improvement
+      transition :finish_baseline, from: :baseline, to: :improvement
+      transition :finish_improvement, from: :improvement, to: :final_test
+      transition :finish_final_test, from: :final_test, to: :reported
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -75,18 +87,21 @@ defmodule UpliftFactory.Factory.Job do
       argument :material, :string, allow_nil?: false
       validate SkillIntake, only_when_valid?: true
       change OpenIntake
+      change {QueueStep, kind: :skill_check}
     end
 
     update :finish_intake do
       change transition_state(:awaiting_success)
     end
 
-    # `tasks` is the folder of task files the Skill is measured on; `pass_bar` the
-    # share of them it must solve; `agreed_by` who agreed.
+    # `learning_tasks` is the folder of task files the improvement may learn from,
+    # `unseen_tasks` the folder kept for the final test; `pass_bar` the share of the
+    # unseen tasks the Skill must solve; `agreed_by` who agreed.
     update :agree do
       require_atomic? false
       argument :statement, :string, allow_nil?: false
-      argument :tasks, :string, allow_nil?: false
+      argument :learning_tasks, :string, allow_nil?: false
+      argument :unseen_tasks, :string, allow_nil?: false
       argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
       argument :agreed_by, :string, allow_nil?: false
 
@@ -96,10 +111,23 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:baseline), only_when_valid?: true
       validate TaskFiles, only_when_valid?: true
       change AgreeSuccess, only_when_valid?: true
+      change {QueueStep, kind: :baseline}, only_when_valid?: true
     end
 
     update :finish_baseline do
-      change transition_state(:awaiting_improvement)
+      require_atomic? false
+      change transition_state(:improvement)
+      change {QueueStep, kind: :improvement}
+    end
+
+    update :finish_improvement do
+      require_atomic? false
+      change transition_state(:final_test)
+      change {QueueStep, kind: :final_test}
+    end
+
+    update :finish_final_test do
+      change transition_state(:reported)
     end
 
     update :fail do
@@ -124,14 +152,21 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     # Only a step's own job moves a job on or fails it.
-    policy action([:finish_intake, :finish_baseline, :fail]) do
+    policy action([
+             :finish_intake,
+             :finish_baseline,
+             :finish_improvement,
+             :finish_final_test,
+             :fail
+           ]) do
       authorize_if actor_attribute_equals(:role, :system)
     end
   end
 
   # Delivered after the transaction commits, as %{topic: topic, event:
-  # "finish_intake" | "finish_baseline" | "fail" | "cancel", payload: job}, to
-  # `topic/1` of the job's project.
+  # "finish_intake" | "finish_baseline" | "finish_improvement" |
+  # "finish_final_test" | "fail" | "cancel", payload: job}, to `topic/1` of the
+  # job's project.
   pub_sub do
     module Phoenix.PubSub
     name UpliftFactory.PubSub
@@ -141,6 +176,8 @@ defmodule UpliftFactory.Factory.Job do
 
     publish :finish_intake, [:project_id]
     publish :finish_baseline, [:project_id]
+    publish :finish_improvement, [:project_id]
+    publish :finish_final_test, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end

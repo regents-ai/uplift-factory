@@ -40,9 +40,9 @@ defmodule UpliftFactory.Factory.SkillCheck do
   @impl true
   def tool, do: @tool
 
-  @doc "The step's inputs for the Skill at `skill`, relative to the workspace."
-  @spec inputs(Path.t()) :: map()
-  def inputs(skill), do: %{"skill" => skill, "min_score" => @min_score}
+  # The Skill the job took in, relative to the workspace.
+  @impl true
+  def inputs(job), do: %{"skill" => Workspace.intake(job.id, "skill"), "min_score" => @min_score}
 
   @impl true
   def args(%{"skill" => skill, "min_score" => min_score}, workspace, dir) do
@@ -62,7 +62,7 @@ defmodule UpliftFactory.Factory.SkillCheck do
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, workspace, _output) do
+  def report(dir, %{project: %{workspace: workspace}}, _output) do
     path = Path.join(dir, @report)
 
     case File.read(path) do

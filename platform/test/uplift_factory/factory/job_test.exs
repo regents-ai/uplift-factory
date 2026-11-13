@@ -18,7 +18,7 @@ defmodule UpliftFactory.Factory.JobTest do
   alias UpliftFactory.Factory.{Job, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
 
-  @sample Path.expand("../../../../samples/skills/hello-world-starter-v1", __DIR__)
+  @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @actor %System{}
 
   setup do
@@ -70,6 +70,8 @@ defmodule UpliftFactory.Factory.JobTest do
     for move <- [
           &Factory.finish_intake/2,
           &Factory.finish_baseline/2,
+          &Factory.finish_improvement/2,
+          &Factory.finish_final_test/2,
           &Factory.fail_job/2,
           &Factory.cancel_job/2
         ] do

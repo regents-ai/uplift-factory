@@ -9,12 +9,13 @@ defmodule UpliftFactory.Factory.PoliciesTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Artifact, Job, Project, Step}
 
-  @sample Path.expand("../../../../samples/skills/hello-world-starter-v1", __DIR__)
+  @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @system %System{}
   @terms %{
-    statement: "Each word gets its token.",
-    tasks: Path.expand("../../../../samples/tasks/hello-world", __DIR__),
-    pass_bar: 0.75,
+    statement: "Each title gets its release slug.",
+    learning_tasks: Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__),
+    unseen_tasks: Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__),
+    pass_bar: 0.8,
     agreed_by: "Ada"
   }
 
@@ -41,8 +42,27 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
     job = Factory.finish_intake!(job, actor: @system)
     assert {:ok, %Job{state: :baseline} = job} = Factory.agree(job, @terms, actor: operator)
-    assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_baseline(job, actor: operator)
-    assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: operator)
+
+    # Each step's move, tried by the operator while the job waits on that step.
+    job =
+      Enum.reduce(
+        [
+          &Factory.finish_baseline/2,
+          &Factory.finish_improvement/2,
+          &Factory.finish_final_test/2
+        ],
+        job,
+        fn move, job ->
+          assert {:error, %Ash.Error.Forbidden{}} = move.(job, actor: operator)
+          assert {:ok, job} = move.(job, actor: @system)
+          job
+        end
+      )
+
+    assert job.state == :reported
+
+    other = Factory.open_job!(project.id, @sample, actor: @system)
+    assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(other, actor: operator)
   end
 
   test "anyone else is refused and changes nothing", %{did: did, project: project, job: job} do

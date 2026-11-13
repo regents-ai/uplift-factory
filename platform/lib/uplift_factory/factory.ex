@@ -25,6 +25,8 @@ defmodule UpliftFactory.Factory do
       define :finish_intake, action: :finish_intake
       define :agree, action: :agree
       define :finish_baseline, action: :finish_baseline
+      define :finish_improvement, action: :finish_improvement
+      define :finish_final_test, action: :finish_final_test
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

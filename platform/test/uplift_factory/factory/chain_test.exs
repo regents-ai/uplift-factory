@@ -1,16 +1,22 @@
-defmodule UpliftFactory.Factory.BaselineTest do
-  # Invariant: a Skill's baseline runs end to end through the job queue against
-  # the model Ollama serves on this machine. Each agreed task runs once without
-  # the Skill and once with it; the step keeps both scores and each task's result
-  # in its summary, the report and the traces are kept as artifacts with their
-  # sha256 and size, naming no folder of this machine, and the job then waits
-  # for the improvement step. Without Ollama, or without its model, the step
-  # fails naming what is missing, and its job with it.
+defmodule UpliftFactory.Factory.ChainTest do
+  # Invariant: once success is agreed, a Skill job runs end to end through the
+  # job queue against the model Ollama serves on this machine, to its report.
+  # - The baseline runs each learning and unseen task once without the Skill and
+  #   once with it, and keeps each arm's score on each set apart.
+  # - The improvement runs SkillOpt on the learning tasks alone and writes a
+  #   candidate Skill into its own folder; the Skill the job took in is unchanged.
+  # - The final test runs the original and the candidate on the unseen tasks with
+  #   the baseline's settings, says whether the candidate met the pass bar, and
+  #   writes the report; the job is then reported.
+  # - Every file a step left is kept as an artifact with its sha256 and size, and
+  #   none names a folder of this machine.
+  # Without Ollama, or without its model, the step fails naming what is missing,
+  # and its job with it.
   #
-  # Runs the real, pinned Verifiers against local Ollama, so only when asked for:
-  # with the wheels in this machine's uv cache (`uv sync --frozen` in
-  # `runners/skill_baseline`), Ollama running and `nemotron-3-nano:4b` pulled,
-  # `mix test --include ollama`.
+  # Runs the real, pinned Verifiers and SkillOpt against local Ollama, so only
+  # when asked for: with the wheels in this machine's uv cache (`uv sync --frozen`
+  # in `runners/skill_measure` and `runners/skill_improvement`), Ollama running
+  # and `nemotron-3-nano:4b` pulled, `mix test --include ollama`.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
@@ -20,17 +26,20 @@ defmodule UpliftFactory.Factory.BaselineTest do
   alias UpliftFactory.Factory.Step.Workers.Run
 
   @moduletag :ollama
-  @moduletag timeout: :timer.minutes(20)
+  @moduletag timeout: :timer.minutes(90)
 
-  @skill Path.expand("../../../../samples/skills/hello-world-starter-v1", __DIR__)
-  @tasks Path.expand("../../../../samples/tasks/hello-world", __DIR__)
+  @skill Path.expand("../../../../samples/skills/release-slug", __DIR__)
+  @learning Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__)
+  @unseen Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
+  @pass_bar 0.8
+  @settings %{"temperature" => 0.0, "max_tokens" => 4096, "thinking" => true}
   @actor %System{}
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("baseline-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("chain-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
 
@@ -43,39 +52,47 @@ defmodule UpliftFactory.Factory.BaselineTest do
     %{project: project, job: job}
   end
 
-  test "a Skill's baseline is measured without the Skill and with it",
-       %{project: project, job: job} do
-    {job, step} = run_baseline(job)
+  test "a Skill job runs from its baseline to its report", %{project: project, job: job} do
+    job = agree(job)
+    baseline = run(job, :baseline)
+    improvement = run(job, :improvement)
+    final = run(job, :final_test)
 
-    assert job.state == :awaiting_improvement
-    assert %{exit_status: 0, summary: summary} = step
-    assert summary["model"] == "nemotron-3-nano:4b"
-    assert "sha256:" <> _digest = summary["weights"]
+    assert Factory.get_job!(job.id, actor: @actor).state == :reported
 
-    task_ids = @tasks |> File.ls!() |> Enum.map(&Path.rootname/1) |> Enum.sort()
-    assert summary["tasks"] == length(task_ids)
-    assert Enum.map(summary["results"], & &1["task"]) == task_ids
+    # The baseline: both arms on both sets.
+    ids = %{"learning" => ids(@learning), "unseen" => ids(@unseen)}
+    assert baseline.summary["tasks"] == %{"learning" => 10, "unseen" => 10}
+    assert_scores(baseline.summary, ~w(without_skill with_skill), ids)
 
-    for arm <- ["without_skill", "with_skill"] do
-      solved = Enum.count(summary["results"], & &1[arm])
-      assert summary[arm] == %{"solved" => solved, "score" => solved / length(task_ids)}
+    # The improvement: the learning tasks only, a candidate beside the untouched original.
+    assert %{"rounds" => %{"budget" => 1}, "tasks" => 10, "edit_budget" => 4} =
+             improvement.summary
+
+    candidate = Path.join([project.workspace, Step.Run.folder(improvement), "candidate", "SKILL.md"])
+    original = Path.join([project.workspace, "jobs", job.id, "intake", "skill", "SKILL.md"])
+    assert File.read!(original) == File.read!(Path.join(@skill, "SKILL.md"))
+    assert (File.read!(candidate) != File.read!(original)) == improvement.summary["changed"]
+
+    # The final test: both Skills on the unseen tasks, and the verdict.
+    assert final.summary["tasks"] == %{"unseen" => 10}
+    assert_scores(final.summary, ~w(original candidate), Map.take(ids, ["unseen"]))
+    candidate_score = final.summary["arms"]["candidate"]["unseen"]["score"]
+    assert final.summary["pass_bar_met"] == candidate_score >= @pass_bar
+
+    for step <- [baseline, final] do
+      json = Enum.find(step.artifacts, &String.ends_with?(&1.path, ".json"))
+      assert read(project, json) |> Jason.decode!() |> Map.fetch!("settings") == @settings
     end
 
-    assert step.artifacts |> Enum.map(& &1.kind) |> Enum.sort() == [:file, :output, :report]
+    report = Enum.find(final.artifacts, &(&1.kind == :report))
+    assert Path.basename(report.path) == "report.md"
 
-    for artifact <- step.artifacts do
-      file = File.read!(Path.join(project.workspace, artifact.path))
+    for step <- [baseline, improvement, final], artifact <- step.artifacts do
+      file = read(project, artifact)
       assert artifact.sha256 == Base.encode16(:crypto.hash(:sha256, file), case: :lower)
       assert artifact.size_bytes == byte_size(file)
       refute file =~ project.workspace
-    end
-
-    report = Enum.find(step.artifacts, &(&1.kind == :report))
-    json = project.workspace |> Path.join(report.path) |> File.read!() |> Jason.decode!()
-    assert json["settings"] == %{"temperature" => 0.0, "max_tokens" => 512, "thinking" => false}
-
-    for result <- json["results"], arm <- ["without_skill", "with_skill"] do
-      assert is_binary(result[arm]["reply"])
     end
   end
 
@@ -103,35 +120,64 @@ defmodule UpliftFactory.Factory.BaselineTest do
     assert step.summary["error"] =~ model
   end
 
-  defp run_baseline(job) do
-    step = agree(job)
+  defp agree(job) do
+    terms = %{
+      statement: "Each title gets its release slug.",
+      learning_tasks: @learning,
+      unseen_tasks: @unseen,
+      pass_bar: @pass_bar,
+      agreed_by: "Ada"
+    }
+
+    Factory.agree!(job, terms, actor: @actor)
+  end
+
+  # Runs the job's step of `kind` as its background job would, and gives it back
+  # with its artifacts.
+  defp run(job, kind) do
+    step = step(job, kind)
     perform_job(Run, args(step))
-    finished(step)
+    finished = step(job, kind)
+    assert %{exit_status: 0, finished_at: %DateTime{}} = finished
+    finished
   end
 
   defp fail_baseline(job) do
-    step = agree(job)
+    step = job |> agree() |> step(:baseline)
 
     assert_raise Ash.Error.Unknown, fn ->
       perform_job(Run, args(step), attempt: 3, max_attempts: 3)
     end
 
-    finished(step)
+    {Factory.get_job!(job.id, actor: @actor), step(job, :baseline)}
   end
 
-  defp agree(job) do
-    terms = %{statement: "Each word gets its token.", tasks: @tasks, pass_bar: 0.75, agreed_by: "Ada"}
-    job = Factory.agree!(job, terms, actor: @actor)
-    %{steps: steps} = Factory.get_job!(job.id, load: :steps, actor: @actor)
-    Enum.find(steps, &(&1.kind == :baseline))
+  defp assert_scores(summary, arms, ids) do
+    assert summary |> Map.fetch!("arms") |> Map.keys() |> Enum.sort() == Enum.sort(arms)
+
+    for {set, set_ids} <- ids do
+      results = Enum.filter(summary["results"], &(&1["task_set"] == set))
+      assert Enum.map(results, & &1["task"]) == set_ids
+
+      for arm <- arms do
+        solved = Enum.count(results, & &1[arm])
+        assert summary["arms"][arm][set] == %{"solved" => solved, "score" => solved / length(set_ids)}
+      end
+    end
   end
+
+  defp step(job, kind) do
+    job.id
+    |> Factory.get_job!(load: [steps: :artifacts], actor: @actor)
+    |> Map.fetch!(:steps)
+    |> Enum.find(&(&1.kind == kind))
+  end
+
+  defp ids(folder), do: folder |> File.ls!() |> Enum.map(&Path.rootname/1) |> Enum.sort()
+
+  defp read(project, artifact), do: File.read!(Path.join(project.workspace, artifact.path))
 
   defp args(%Step{} = step), do: %{"primary_key" => %{"id" => step.id}, "job_id" => step.job_id}
-
-  defp finished(step) do
-    job = Factory.get_job!(step.job_id, load: [steps: :artifacts], actor: @actor)
-    {job, Enum.find(job.steps, &(&1.id == step.id))}
-  end
 
   defp put_ollama(settings) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)

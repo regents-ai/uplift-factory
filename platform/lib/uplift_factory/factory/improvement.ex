@@ -1,0 +1,119 @@
+defmodule UpliftFactory.Factory.Improvement do
+  @moduledoc """
+  A Skill's improvement step: Microsoft's SkillOpt improves the Skill on the
+  learning tasks, for a bounded number of rounds
+  (`runners/skill_improvement/improve.py`). Each round it runs the Skill on
+  them, has the model reflect on what failed and what worked, merges what it
+  proposes into at most `edit_budget` edits, and keeps the edited Skill only
+  when it solves more of the learning tasks than the Skill it started from. The
+  model Ollama serves on this machine plays both parts, with the measurements'
+  settings. It needs no key and costs nothing.
+
+  The step is given the learning tasks and nothing else: its inputs and the
+  tool's arguments name no other task folder, so the unseen tasks stay unseen
+  until the final test. The round and edit budgets are recorded in its inputs.
+
+  The candidate Skill is written into the step's own folder, `candidate/`, a
+  copy of the Skill with SKILL.md replaced by SkillOpt's best; the Skill the job
+  took in is never changed. The report (`improvement.json`) keeps SkillOpt's
+  version and source, the share of the learning tasks the original and the
+  candidate solved, how many rounds kept their edits, and the tokens used;
+  `skillopt/` keeps every round's attempts, proposed edits and Skill versions.
+  The tool reaches only this machine's own addresses; without Ollama or its
+  model the step fails saying which. Once it has run, the job moves on to the
+  final test.
+  """
+
+  @behaviour UpliftFactory.Factory.Step.Kind
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.Workspace
+  alias UpliftFactory.Runner.{Tool, Uv}
+
+  # SkillOpt from its main branch, which still calls itself 0.2.0: the 0.2.0
+  # release leaves out the prompts its optimiser reads (runners/skill_improvement).
+  @tool %Tool{
+    name: "skillopt",
+    version: "0.2.0+45f65ca",
+    command: "python",
+    environment: "skill_improvement",
+    runner: Uv,
+    time_limit: :timer.minutes(45),
+    network: :loopback
+  }
+
+  @rounds 1
+  @edit_budget 4
+  @report "improvement.json"
+
+  @doc "The folder, inside the step's own, that holds the candidate Skill."
+  @spec candidate() :: Path.t()
+  def candidate, do: "candidate"
+
+  @impl true
+  def tool, do: @tool
+
+  # The Skill the job took in and its learning tasks, relative to the workspace,
+  # the model, the address it is served at, and the budgets.
+  @impl true
+  def inputs(job) do
+    ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+
+    %{
+      "skill" => Workspace.intake(job.id, "skill"),
+      "tasks" => job.success.learning_tasks,
+      "model" => ollama[:model],
+      "ollama" => ollama[:address],
+      "rounds" => @rounds,
+      "edit_budget" => @edit_budget
+    }
+  end
+
+  # The folders are given relative to the step's own, where the tool runs, as
+  # SkillOpt records them in its files.
+  @impl true
+  def args(inputs, workspace, dir) do
+    [
+      @tool |> Uv.environment() |> Path.join("improve.py"),
+      "--tasks",
+      from(dir, Path.join(workspace, inputs["tasks"])),
+      "--skill",
+      from(dir, Path.join(workspace, inputs["skill"])),
+      "--model",
+      inputs["model"],
+      "--ollama",
+      inputs["ollama"],
+      "--rounds",
+      Integer.to_string(inputs["rounds"]),
+      "--edit-budget",
+      Integer.to_string(inputs["edit_budget"])
+    ]
+  end
+
+  # `dir` is the step's own folder, built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  @impl true
+  def report(dir, _job, output) do
+    case File.read(Path.join(dir, @report)) do
+      {:ok, json} ->
+        summary =
+          json
+          |> Jason.decode!()
+          |> Map.take(
+            ~w(skillopt model weights edit_budget rounds tasks original candidate changed)
+          )
+
+        {:ok, summary, @report}
+
+      {:error, :enoent} ->
+        {:error, Kind.last_line(output, @tool)}
+    end
+  end
+
+  @impl true
+  def finish(job), do: Factory.finish_improvement!(job, actor: %System{})
+
+  defp from(dir, path), do: Path.relative_to(path, dir, force: true)
+end

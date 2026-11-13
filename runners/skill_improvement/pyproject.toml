@@ -1,0 +1,23 @@
+# The pinned environment Uplift Factory improves a Skill in
+# (UpliftFactory.Factory.Improvement): Microsoft's SkillOpt proposes edits to the
+# Skill from scored attempts on the tasks it may learn from, against a model Ollama
+# serves on this machine.
+#
+# SkillOpt is pinned to commit 45f65ca of its main branch (10 Nov 2026) by the
+# sha256 of that commit's source archive, not to the 0.2.0 release: the 0.2.0 wheel
+# and source archive leave out the prompt files its optimiser reads (fixed on main
+# in df5bf20, "include .md prompt files in wheel", 14 Jul 2026), so 0.2.0 cannot
+# run a round. uv.lock pins every other wheel by address and sha256; the factory
+# runs it with `uv run --frozen --offline`, so a job never resolves or downloads
+# anything. `uv sync --frozen` here fetches and builds them once.
+[project]
+name = "uplift-factory-skill-improvement"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["skillopt"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+skillopt = { url = "https://github.com/microsoft/SkillOpt/archive/45f65ca04f5f6713bca7b9797b495696ba812751.tar.gz" }
