@@ -5,8 +5,9 @@ defmodule UpliftFactory.Runner.UvTest do
   #   or timed-out background job's does;
   # - sees PATH, HOME and the settings its step names, and nothing else of the
   #   server's own environment;
-  # - reaches only the network its tool names: nothing, or this machine's own
-  #   addresses; never an outside one.
+  # - reaches only the network its tool names: nothing; this machine's own
+  #   addresses; or those and Docker's own socket, through Docker's command
+  #   pointed at that one Engine. Never an outside address or another socket.
   use ExUnit.Case, async: false
 
   alias UpliftFactory.Runner.{Tool, Uv}
@@ -77,22 +78,43 @@ defmodule UpliftFactory.Runner.UvTest do
     refute Map.has_key?(env, "MIX_ENV")
   end
 
+  test "a tool that runs containers reaches Docker's own Engine, by its command", %{dir: dir} do
+    socket = Application.fetch_env!(:uplift_factory, :factory_docker)[:socket]
+
+    assert %{exit_status: 0} = Uv.run(%{@tool | network: :containers}, [@probe, "env"], dir, [])
+    env = dir |> Path.join("env.json") |> File.read!() |> Jason.decode!()
+    assert env["DOCKER_HOST"] == "unix://" <> socket
+    assert String.ends_with?(env["PATH"], Path.dirname(System.find_executable("docker")) <> ":/usr/bin:/bin")
+
+    assert %{exit_status: 0} = Uv.run(@tool, [@probe, "env"], dir, [])
+    refute dir |> Path.join("env.json") |> File.read!() |> Jason.decode!() |> Map.has_key?("DOCKER_HOST")
+  end
+
   test "a tool reaches only the network its step names", %{dir: dir} do
     {:ok, listener} = :gen_tcp.listen(0, ip: {127, 0, 0, 1}, active: false)
     on_exit(fn -> :gen_tcp.close(listener) end)
     {:ok, port} = :inet.port(listener)
 
+    # Another socket on this machine, which no tool may reach.
+    other = Path.join(dir, "other.sock")
+    {:ok, unix} = :gen_tcp.listen(0, ifaddr: {:local, other}, active: false)
+    on_exit(fn -> :gen_tcp.close(unix) end)
+    docker = Application.fetch_env!(:uplift_factory, :factory_docker)[:socket]
+
     reached =
-      for network <- [:none, :loopback], into: %{} do
+      for network <- [:none, :loopback, :containers], into: %{} do
         assert %{exit_status: 0} =
-                 Uv.run(%{@tool | network: network}, [@probe, "net", "#{port}"], dir, [])
+                 Uv.run(%{@tool | network: network}, [@probe, "net", "#{port}", docker, other], dir, [])
 
         {network, dir |> Path.join("net.json") |> File.read!() |> Jason.decode!()}
       end
 
+    blocked = %{"local" => "blocked", "outside" => "blocked", "docker" => "blocked", "socket" => "blocked"}
+
     assert reached == %{
-             none: %{"local" => "blocked", "outside" => "blocked"},
-             loopback: %{"local" => "reached", "outside" => "blocked"}
+             none: blocked,
+             loopback: %{blocked | "local" => "reached"},
+             containers: %{blocked | "local" => "reached", "docker" => "reached"}
            }
   end
 

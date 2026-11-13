@@ -15,8 +15,10 @@ defmodule UpliftFactory.Runner do
     `runners/` that pins its environment, the runner that starts it, the longest
     a run may take, the network it may reach, and whether a run costs money.
 
-    `network` is `:none`, nothing at all, or `:loopback`, this machine's own
-    addresses and nothing else (a model Ollama serves here, say).
+    `network` is `:none`, nothing at all; `:loopback`, this machine's own
+    addresses and nothing else (a model Ollama serves here, say); or
+    `:containers`, those and the socket of this machine's Docker Engine, for a
+    tool that runs task containers, each with no network of its own.
     """
     @enforce_keys [:name, :version, :command, :environment, :runner, :time_limit, :network]
     defstruct [
@@ -37,7 +39,7 @@ defmodule UpliftFactory.Runner do
             environment: String.t(),
             runner: module(),
             time_limit: pos_integer(),
-            network: :none | :loopback,
+            network: :none | :loopback | :containers,
             costs_money: boolean()
           }
   end

@@ -51,6 +51,12 @@ config :uplift_factory, :factory_ollama,
   address: "http://127.0.0.1:11434",
   model: "nemotron-3-nano:4b"
 
+# The Docker Engine an environment's soundness check and baseline start their task
+# containers on, by its socket, the one socket their tool may reach
+# (UpliftFactory.Runner.Uv, network :containers): Docker Desktop's on this Mac, as
+# `docker context inspect` gives it for its context, desktop-linux.
+config :uplift_factory, :factory_docker, socket: Path.expand("~/.docker/run/docker.sock")
+
 config :uplift_factory, UpliftFactory.Repo,
   database: "uplift_factory_disabled",
   hostname: "127.0.0.1",
