@@ -10604,3 +10604,11 @@ needs his own named go.
 - `runners/skill_measure/` is now `runners/measure/` (`uplift-factory-measure`): the one-reply
   harness is its own module (`one_reply.py`), and `measure.py` reports per-arm solved
   attempts, the settings with the repeats, and the comparisons.
+
+## 2026-11-13 — Factory phase four: the report command
+
+- `mix uplift_factory.report <job>` prints, for a reported job, where its report and its
+  candidate Skill are (full paths in the workspace), the agreement, the final test's
+  solved attempts, whether the difference is within chance, and the pass bar. It reads
+  records only and starts nothing but the database connection; a job not yet reported is
+  refused.

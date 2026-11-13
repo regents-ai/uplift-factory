@@ -10,7 +10,8 @@ follows, what runs and what is planned. Read it first.
   `platform/lib/uplift_factory/factory/` (Project; Job, whose states are an
   AshStateMachine; Step, run by its AshOban trigger; Artifact), the tool runner
   in `platform/lib/uplift_factory/runner/`, and the operator commands
-  `mix uplift_factory.skill_check` and `mix uplift_factory.agree`. Only operators
+  `mix uplift_factory.skill_check`, `mix uplift_factory.agree` and
+  `mix uplift_factory.report`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
   reach any of it.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from

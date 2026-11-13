@@ -253,6 +253,33 @@ OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
 outside the gate.
 
+## Report
+
+Once a job is reported, from `platform/`:
+
+```sh
+mix uplift_factory.report 234caad4-fbb1-4b4d-8c54-dd3184043735
+```
+
+It reads the job's records, runs nothing, and needs neither the job queue nor
+Ollama. It prints where the report and the candidate Skill are, as full paths,
+and the headline numbers:
+
+```text
+Project       release-slug (skill)
+Job           234caad4-fbb1-4b4d-8c54-dd3184043735, reported
+Success       Given a release title, the agent replies with its release slug and nothing else.
+Repeats       each task asked 3 times in every measurement
+Original      11 of 30 attempts (36.7%) at the unseen tasks
+Candidate     12 of 30 attempts (40.0%) at the unseen tasks
+Difference    +1 attempt, within chance (p = 1.000)
+Pass bar      80.0%, not met
+Report        /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/3bf250d0-1cd9-41eb-876d-9ce7e748a48f/report.md
+Skill         /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
+```
+
+A job that is not reported yet is refused, saying which state it is in.
+
 ## Layout
 
 ```text
@@ -261,6 +288,7 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.agree.ex
+  lib/mix/tasks/uplift_factory.report.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
   measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, and the comparison

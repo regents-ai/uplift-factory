@@ -13,6 +13,7 @@ defmodule UpliftFactory.Factory.ChainTest do
   #   pass bar, and writes the report; the job is then reported.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
+  # - The report command gives the report's and the candidate's full paths.
   # Without Ollama, or without its model, the step fails naming what is missing,
   # and its job with it.
   #
@@ -110,6 +111,12 @@ defmodule UpliftFactory.Factory.ChainTest do
       assert artifact.size_bytes == byte_size(file)
       refute file =~ project.workspace
     end
+
+    # The report command points at the job's report and its candidate, in full.
+    assert report_command(job) == %{
+             "Report" => Path.join(project.workspace, report.path),
+             "Skill" => candidate
+           }
   end
 
   # A failed attempt is logged as an error; the log is kept out of the test output.
@@ -216,6 +223,23 @@ defmodule UpliftFactory.Factory.ChainTest do
   defp read(project, artifact), do: File.read!(Path.join(project.workspace, artifact.path))
 
   defp args(%Step{} = step), do: %{"primary_key" => %{"id" => step.id}, "job_id" => step.job_id}
+
+  # The paths `mix uplift_factory.report` prints, by their labels.
+  defp report_command(job) do
+    level = Logger.level()
+    on_exit(fn -> Logger.configure(level: level) end)
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+
+    Mix.Tasks.UpliftFactory.Report.run([job.id])
+    assert_received {:mix_shell, :info, [output]}
+
+    for line <- String.split(output, "\n"),
+        [label, path] <- [String.split(line, ~r/\s+/, parts: 2)],
+        label in ["Report", "Skill"],
+        into: %{},
+        do: {label, path}
+  end
 
   defp put_ollama(settings) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
