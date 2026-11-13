@@ -91,10 +91,14 @@ follows, what runs and what is planned. Read it first.
 - The Environments line takes tasks in Harbor's format (Harbor 0.24.0) and
   checks them with Harbor's own loader, offline. Nothing runs a Harbor task
   yet: Docker is unreachable inside the factory's sandbox, and the sandbox is
-  never widened for it, so a job stops in `awaiting_soundness`. Neither
-  Skill2Env (Codex login, internet, Linux) nor Repo2RLEnv (containers on
-  Docker's default network) can run under the factory's rules; an operator
-  supplies the tasks (`supply_tasks`) instead.
+  never widened for it while Harbor's own Docker runner does not turn every
+  container's network off (for `no-network` it starts a probe container on
+  Docker's default network and a firewalling helper on the run's network that
+  still lets DNS and ICMP out, pulling both images when missing; README, "What
+  does not run"). A job stops in `awaiting_soundness`. Neither Skill2Env
+  (Codex login, internet, Linux) nor Repo2RLEnv (containers on Docker's
+  default network) can run under the factory's rules; an operator supplies the
+  tasks (`supply_tasks`) instead.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

@@ -10688,3 +10688,19 @@ needs his own named go.
 - The Skill check gives the tool's last line when it writes no report, as every other
   step does, instead of a sentence of its own.
 - `job_test.exs` checks that a failed step's reason is its tool's last line.
+
+## 2026-11-13 — Why the Environments line's soundness check still does not run
+
+- Checked against Harbor 0.24.0's source whether its own Docker runner can keep every
+  container it starts off the network, the condition for letting the factory's sandbox
+  reach Docker Desktop's socket (`~/.docker/run/docker.sock`, from `docker context
+  inspect`). It cannot: for a `no-network` task it runs a probe container on Docker's
+  default network, then a firewalling helper container on the run's own network that
+  the task's container shares, with DNS and ICMP let through, and pulls either image
+  when it is missing; a task's own image, unless prebuilt, is built with its network
+  on. Harbor turns a container's network off (`network_mode: none`) only on its hosted
+  providers. Harbor 0.25.0 and its main branch are the same.
+- So no network rule for containers is added, the sandbox is not widened, and the
+  soundness check, the baseline and the report are not built; an environment job still
+  stops in `awaiting_soundness`. The README's "What does not run" and AGENTS.md say
+  exactly why.

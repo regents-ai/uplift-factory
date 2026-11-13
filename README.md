@@ -23,7 +23,7 @@ public sample material and its test is in this repository.
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
 | Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs (`platform/test/uplift_factory/factory/environment_chain_test.exs`) |
 | Environments | **Task generation** with NVIDIA's Skill2Env or Hugging Face's Repo2RLEnv, which the public Environments page promises | **Does not run**: neither runs free, local and offline (see [What does not run](#what-does-not-run)); the job waits for supplied tasks instead |
-| Environments | **Soundness, baseline and report**: each task passing with its known-good solution and failing with an empty or wrong one, the kept tasks run against the model, and a report, which the public Environments page promises | **Does not run**: nothing that runs a Harbor task keeps the factory's network rule (see [What does not run](#what-does-not-run)); the job waits in `awaiting_soundness` |
+| Environments | **Soundness, baseline and report**: each task passing with its known-good solution and failing with an empty or wrong one, the kept tasks run against the model, and a report, which the public Environments page promises | **Does not run**: the factory's sandbox refuses Docker, and Harbor 0.24.0's own Docker runner does not turn off the network of every container it starts (see [What does not run](#what-does-not-run)); the job waits in `awaiting_soundness` |
 | Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
 
 The website, sign-in and API this repository started with (from ash-template)
@@ -533,19 +533,37 @@ against the tool's own source:
   on Docker's default network, pulling their base images. The factory's network
   rule cannot hold for the containers it starts. Its pull-request grading also
   needs a paid judge model.
-- **Running a Harbor task at all** (the soundness check and the baseline):
-  Harbor runs each task in a container. Docker's daemon runs outside macOS's
-  sandbox, and the sandbox that keeps every factory tool off the network also
-  refuses the Docker socket (`sandbox-exec` with the factory's profile: "permission
-  denied while trying to connect to the docker API"); opening it would widen
-  the sandbox, which the factory never does. Harbor's own no-network mode
-  limits a task through a helper container, not the sandbox, and builds images
-  with the network on unless a task names a prebuilt image. Verifiers' Harbor
-  tasks need a container too.
+- **Running a Harbor task at all** (the soundness check, the baseline and the
+  report): Harbor runs each task in a container, and two things stand in the
+  way.
+  - Docker's daemon runs outside macOS's sandbox, and the sandbox that keeps
+    every factory tool off the network also refuses Docker's socket
+    (`sandbox-exec` with the factory's profile: "permission denied while trying
+    to connect to the docker API"). Docker Desktop's socket is
+    `~/.docker/run/docker.sock` (`docker context inspect`, context
+    `desktop-linux`). Opening that one path would keep customer material on the
+    machine only if every container Docker then starts had its network off.
+  - Harbor's own Docker runner does not turn it off (Harbor 0.24.0,
+    `harbor/environments/docker/docker.py`; 0.25.0 and its main branch do the
+    same). For a task whose network mode is `no-network`, the only mode the task
+    check lets through, it first runs a probe container (`alpine:3.23.4`) on
+    Docker's default network, then builds a helper image on `gogost/gost` and
+    starts the helper on the run's own Docker network, with the task's
+    container sharing the helper's network; either image is pulled from Docker
+    Hub during the run when it is not on the machine. "No network" is then
+    firewall rules inside the helper, which refuse outgoing TCP but let DNS
+    queries (which Docker's resolver passes on off the machine) and ICMP
+    through. A task that names no prebuilt image has its image built with
+    `docker compose build`, its network on. Harbor has a setting that turns a container's network off
+    (`docker-compose-no-network.yaml`, `network_mode: none`), but uses it only
+    on its hosted providers, never with local Docker, and no setting turns the
+    probe or the helper off.
+
+  Verifiers' Harbor tasks need a container too.
 
 So an environment job stops in `awaiting_soundness` with its tasks checked.
-The next step is a way to run a Harbor task that the factory's sandbox itself
-keeps off the network.
+The next step is a way to run a Harbor task in which every container has its
+network off and comes from an image already on this machine, named by digest.
 
 ## Report
 
@@ -641,7 +659,7 @@ process supervisor.
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
 | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training; needs an NVIDIA GPU | Planned |
-| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line; its own loader checks each supplied task, offline (Apache-2.0). Running a task needs Docker, which the factory's sandbox refuses | Yes, 0.24.0, for the task check |
+| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line; its own loader checks each supplied task, offline (Apache-2.0). Running a task needs Docker, which the factory's sandbox refuses, and Harbor's Docker runner does not turn off every container's network ([why](#what-does-not-run)) | Yes, 0.24.0, for the task check |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | No: its containers run on Docker's default network ([why](#what-does-not-run)) |
 
