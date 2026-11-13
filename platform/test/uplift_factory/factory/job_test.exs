@@ -7,7 +7,7 @@ defmodule UpliftFactory.Factory.JobTest do
   #   cancelled; a stopped job stays as it stopped.
   # - Cancelling a job cancels its steps' background jobs, so none of them runs.
   # - A step whose tool writes no report is tried again; after its last attempt it
-  #   records why and fails its job.
+  #   records why, as the tool's last line, and fails its job.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
@@ -16,6 +16,7 @@ defmodule UpliftFactory.Factory.JobTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Step}
+  alias UpliftFactory.Factory.Step.Run, as: StepRun
   alias UpliftFactory.Factory.Step.Workers.Run
 
   @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
@@ -125,8 +126,12 @@ defmodule UpliftFactory.Factory.JobTest do
     assert Factory.get_job!(job.id, actor: @actor).state == :intake
 
     assert_raise Ash.Error.Unknown, fn -> perform_job(Run, args, attempt: 3, max_attempts: 3) end
-    assert [%Step{finished_at: %DateTime{}, summary: %{"error" => _why}}] = steps(job)
+    assert [%Step{finished_at: %DateTime{}, summary: %{"error" => why}} = failed] = steps(job)
     assert Factory.get_job!(job.id, actor: @actor).state == :failed
+
+    # The reason kept is the tool's own last line, and nothing of where the error was raised.
+    output = File.read!(Path.join([project.workspace, StepRun.folder(failed), "output.log"]))
+    assert why == output |> String.split("\n", trim: true) |> List.last()
   end
 
   defp project(prefix, kind \\ :skill) do

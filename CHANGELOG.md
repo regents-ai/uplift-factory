@@ -10677,3 +10677,14 @@ needs his own named go.
   Repo2RLEnv starts its containers on Docker's default network), and the soundness
   check, baseline and report (Docker is refused inside the factory's sandbox). Still not
   done from before: prime-rl's full evaluation and Hub publishing.
+
+## 2026-11-13 — A failed step's reason in one line
+
+- A step that fails on its last attempt keeps a short, plain reason in `summary.error`:
+  the first line of each error the attempt gave, which for a step that wrote no report
+  is the tool's last line, and otherwise the error's own message (`Step.Fail`). The
+  whole error, with its bread crumbs and stack trace, is no longer stored; it stays in
+  the server's log. Steps that already failed keep what they stored.
+- The Skill check gives the tool's last line when it writes no report, as every other
+  step does, instead of a sentence of its own.
+- `job_test.exs` checks that a failed step's reason is its tool's last line.

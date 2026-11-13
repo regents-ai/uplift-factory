@@ -46,6 +46,10 @@ follows, what runs and what is planned. Read it first.
   three tries); a tool's time limit and its stopping MuonTrap; the spend cap an
   Ash validation under a row lock. Never hand-build a queue, retry timer,
   polling loop or process killer.
+- A step that fails keeps why in one plain line (`Step.Fail`): the tool's last
+  line (`Step.Kind.last_line/2`, which every kind's `report/3` gives when there
+  is no report) or the error's own message, never the whole error with its
+  bread crumbs and stack trace, which stay in the server's log.
 - Each tool is pinned in its own uv project under `runners/`, every wheel by
   sha256 in `uv.lock`, and runs with `uv run --frozen --offline`. Add a tool the
   same way. Python is always `uv`.

@@ -122,7 +122,9 @@ Next          A person agrees what success means: mix uplift_factory.agree 73a9f
 The report's path is inside the workspace. A Skill below the bar (try
 `../samples/skills/unfinished-note`) is a finished check with findings, not an
 error. A check that cannot run fails its job after three tries, and the command
-prints why and where the tool's output is.
+prints why and where the tool's output is. Every failed step keeps why in a
+line: the tool's last line, or the error's own message; where the error came
+from stays in the server's log.
 
 Stop any local server (`mix phx.server`) on the same database first. Its job
 queue may take the check, and then only the server hears that it finished: the

@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.SkillCheck do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Workspace
   alias UpliftFactory.Runner.Tool
 
@@ -62,7 +63,7 @@ defmodule UpliftFactory.Factory.SkillCheck do
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, %{project: %{workspace: workspace}}, _output) do
+  def report(dir, %{project: %{workspace: workspace}}, output) do
     path = Path.join(dir, @report)
 
     case File.read(path) do
@@ -77,7 +78,7 @@ defmodule UpliftFactory.Factory.SkillCheck do
         {:ok, summary(Jason.decode!(relative)), @report}
 
       {:error, :enoent} ->
-        {:error, "#{@tool.name} wrote no report; its output is in output.log"}
+        {:error, Kind.last_line(output, @tool)}
     end
   end
 
