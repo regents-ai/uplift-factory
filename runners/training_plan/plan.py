@@ -1,0 +1,188 @@
+"""Writes a model's training plan for Prime Intellect's prime-rl, and checks it with prime-rl's own loader.
+
+    python plan.py --training DIR --model HF_REPO --run-name NAME --report FILE
+
+DIR holds the training cases alone, in the Evals case format: `description.md` and
+`cases/`, one `<id>.json` file per case with a `prompt` and its `answer`. HF_REPO is the
+Hugging Face repository of the weights training would start from. Nothing here trains,
+downloads or reaches any network.
+
+Writes, into the working folder:
+
+- `plan/dataset/train.jsonl`: one row per training case, in the prompt and completion
+  columns prime-rl's SFT trainer reads (`prompt` the case's prompt as a user message,
+  `completion` its answer as the assistant's reply);
+- `plan/sft.toml`: the settings for prime-rl's `sft` command at v0.10.0: LoRA
+  supervised fine-tuning of HF_REPO on `dataset` (the folder beside it), for EPOCHS passes
+  over the cases, with no validation or evaluation section, so the run reads nothing but
+  the training cases;
+- FILE: the plan's settings, the cases it holds, and two checks. `settings` is the
+  result of parsing `plan/sft.toml` with prime-rl's own loader
+  (`prime_rl.utils.config.cli(SFTConfig)`, which its `sft` command runs first), with the
+  loader's message when it refuses it. `dataset` is the result of reading the dataset
+  back with Hugging Face datasets as prime-rl's trainer does
+  (`load_dataset(name, None, split="train")`).
+
+prime-rl's loader takes a model only with a renderer that matches its chat template.
+When none is registered for HF_REPO, this tool names one only from `RENDERERS`, each
+with the evidence that its template is the registered model's; otherwise the loader's
+refusal is the finding.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import tempfile
+import warnings
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+# The dataset is read back from this folder only: Hugging Face's libraries must not try
+# the network for it.
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["HF_DATASETS_OFFLINE"] = "1"
+
+PRIME_RL = "v0.10.0"
+PRIME_RL_COMMIT = "9e15490dcab1d506ce3462e69b8aa5dde45c6b3a"
+LORA_RANK = 16
+LORA_ALPHA = 32.0
+BATCH_SIZE = 8
+SEQ_LEN = 4096
+EPOCHS = 3
+
+PLAN = Path("plan")
+SETTINGS = PLAN / "sft.toml"
+DATASET = PLAN / "dataset"
+ROWS = DATASET / "train.jsonl"
+
+# Renderers named for models renderers 0.1.13.dev5 does not register, each with why its
+# template is the registered model's.
+RENDERERS = {
+    "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": {
+        "name": "nemotron-3",
+        "evidence": (
+            "registered for nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16; both models' "
+            "chat_template.jinja on Hugging Face are the same file (sha256 "
+            "ab7813c3abdd9cb655905a410728b26c7884eca45ddfab8d9f931553485a7862), and both "
+            "are NemotronHForCausalLM"
+        ),
+    }
+}
+
+
+def cases(training: Path) -> list[tuple[str, dict[str, str]]]:
+    return [(path.stem, json.loads(path.read_text())) for path in sorted((training / "cases").glob("*.json"))]
+
+
+def renderer(model: str) -> dict[str, Any]:
+    from renderers.base import MODEL_RENDERER_MAP
+
+    if model in MODEL_RENDERER_MAP:
+        return {"name": MODEL_RENDERER_MAP[model], "how": "registered"}
+    if model in RENDERERS:
+        return {**RENDERERS[model], "how": "named"}
+    return {"name": None, "how": "none"}
+
+
+def toml(model: str, chosen: dict[str, Any], run_name: str, max_steps: int) -> str:
+    renderer_table = f'\n[renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
+    return (
+        f"max_steps = {max_steps}\n"
+        f'\n[model]\nname = "{model}"\n'
+        f"\n[model.lora]\nrank = {LORA_RANK}\nalpha = {LORA_ALPHA}\n"
+        f"{renderer_table}"
+        f'\n[data]\nname = "{DATASET.name}"\nbatch_size = {BATCH_SIZE}\nseq_len = {SEQ_LEN}\n'
+        f"\n[ckpt]\n"
+        f'\n[run]\nname = "{run_name}"\n'
+    )
+
+
+def check_settings() -> dict[str, Any]:
+    from prime_rl.configs.sft import SFTConfig
+    from prime_rl.utils.config import cli
+    from pydantic_config.cli import ConfigFileError
+
+    # The loader reads `data.name` relative to where it runs, as `sft` would beside it.
+    here = Path.cwd()
+    os.chdir(PLAN)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            config = cli(SFTConfig, args=["@", SETTINGS.name])
+    except ConfigFileError as refused:
+        return {"valid": False, "message": str(refused).strip()}
+    finally:
+        os.chdir(here)
+    return {
+        "valid": True,
+        "model": config.model.name,
+        "renderer": getattr(config.renderer, "name", None),
+        "lora": {"rank": config.model.lora.rank, "alpha": config.model.lora.alpha},
+        "data": config.data.name,
+        "max_steps": config.max_steps,
+        "validation": config.val is not None,
+        "evaluation": config.eval is not None,
+    }
+
+
+def check_dataset() -> dict[str, Any]:
+    from datasets import load_dataset
+
+    with tempfile.TemporaryDirectory() as cache:
+        dataset = load_dataset(str(DATASET), None, split="train", cache_dir=cache)
+        return {"rows": len(dataset), "columns": sorted(dataset.column_names)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--training", type=Path, required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--run-name", required=True)
+    parser.add_argument("--report", required=True)
+    args = parser.parse_args()
+
+    found = cases(args.training)
+    max_steps = math.ceil(EPOCHS * len(found) / BATCH_SIZE)
+    chosen = renderer(args.model)
+
+    DATASET.mkdir(parents=True)
+    with ROWS.open("w") as out:
+        for _key, case in found:
+            row = {
+                "prompt": [{"role": "user", "content": case["prompt"]}],
+                "completion": [{"role": "assistant", "content": case["answer"]}],
+            }
+            out.write(json.dumps(row) + "\n")
+    SETTINGS.write_text(toml(args.model, chosen, args.run_name, max_steps))
+
+    report = {
+        "prime_rl": {"release": PRIME_RL, "commit": PRIME_RL_COMMIT, "configs": version("prime-rl-configs")},
+        "renderers": version("renderers"),
+        "datasets": version("datasets"),
+        "model": args.model,
+        "renderer": chosen,
+        "cases": [key for key, _case in found],
+        "plan": {
+            "settings": str(SETTINGS),
+            "dataset": str(ROWS),
+            "lora_rank": LORA_RANK,
+            "lora_alpha": LORA_ALPHA,
+            "batch_size": BATCH_SIZE,
+            "seq_len": SEQ_LEN,
+            "epochs": EPOCHS,
+            "max_steps": max_steps,
+        },
+        "settings": check_settings(),
+        "dataset": check_dataset(),
+    }
+    Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
