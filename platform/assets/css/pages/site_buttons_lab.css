@@ -1,0 +1,155 @@
+/* Study 02: each site's main button today beside the template's motion, in that
+   site's own colours. Page layout lives in the product layer. */
+@layer regents-product {
+.sb { display: grid; gap: 3rem; min-width: 0; }
+.sb-index { color: var(--color-fg-muted); font: .6875rem/1.4 var(--font-family-ui); letter-spacing: .06em; text-transform: uppercase; }
+.sb-notes { max-width: 52rem; padding-top: 1.5rem; border-top: 1px solid var(--color-border); color: var(--color-fg-muted); font-size: .875rem; }
+.sb-notes strong { color: var(--color-fg); }
+
+/* Each site's colours are its own theme from the design system, which the page's script
+   puts on the site's block by its data-brand (site_buttons_lab.ts). The light behind the
+   button is the brand's accent. */
+.sb-site {
+  --sb-light: var(--brand-accent);
+  display: grid; gap: 1.5rem; min-width: 0; padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--color-border); background: var(--color-bg); color: var(--color-fg);
+}
+.sb-site-head { display: grid; gap: .5rem; }
+.sb-site-head h3 { font-size: 1.375rem; line-height: 1.2; }
+.sb-site-head p, .sb-col h4 { color: var(--color-fg-muted); font-size: .875rem; }
+.sb-col h4 { font: .6875rem/1.4 var(--font-family-ui); letter-spacing: .06em; text-transform: uppercase; }
+.sb-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.sb-col { display: grid; align-content: start; gap: .75rem; min-width: 0; }
+
+.sb-stage {
+  position: relative; isolation: isolate; display: grid; place-items: center; min-height: 13rem;
+  padding: clamp(1rem, 4vw, 2.5rem); border: 1px solid var(--color-border); background: var(--color-bg); overflow: hidden;
+}
+/* The light comes first in the stage, so the context after it stands over it. */
+.sb-light-island {
+  position: absolute; inset: 0; pointer-events: none;
+  background-color: var(--color-bg); color: var(--sb-light);
+  background-image: radial-gradient(circle at 50% 50% in oklch, color-mix(in srgb, var(--sb-light) 14%, transparent), oklch(from var(--sb-light) l c h / 0) 62%);
+}
+.sb-light-island canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 200ms cubic-bezier(.23, 1, .32, 1); }
+.sb-light-island[data-light-ready="true"] canvas { opacity: 1; }
+
+.sb-context {
+  position: relative; display: grid; gap: .75rem; width: min(100%, 26rem); min-width: 0;
+  padding: 1rem 1.25rem; border: 1px solid var(--color-border); background: var(--color-surface);
+}
+.sb-context p { color: var(--color-fg-muted); font-size: .875rem; overflow-wrap: anywhere; }
+.sb-context--form .sb-button { width: 100%; }
+.sb-context--panel p { color: var(--rg-panel-ink); font-family: var(--font-family-ui); }
+.sb-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.sb-panel-label { font-size: .75rem; letter-spacing: .1em; text-transform: uppercase; }
+.sb-context--header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.sb-preview-post { color: var(--color-fg) !important; font-size: 1rem !important; }
+.sb-context--preview .sb-button { justify-self: start; }
+
+.sb-specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.sb-specs > li { display: grid; align-content: start; gap: .625rem; min-width: 0; padding: .875rem; border: 1px solid var(--color-border); background: var(--color-surface); }
+.sb-spec-name { color: var(--color-fg-muted); font: .6875rem/1.4 var(--font-family-ui); letter-spacing: .06em; text-transform: uppercase; }
+.sb-spec-body { display: grid; justify-items: start; gap: .375rem; min-width: 0; }
+.sb-site:is([data-site="regents"], [data-site="autolaunch"]) .sb-spec-body { justify-items: stretch; }
+.sb-reason, .sb-spec-note { font-size: .8125rem; overflow-wrap: anywhere; }
+.sb-spec-note { color: var(--color-fg-muted); font-style: italic; }
+.sb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 60rem) {
+  .sb-compare { grid-template-columns: minmax(0, 1fr); }
+}
+}
+
+/* The buttons below must outrank the shared button primitive, which is not in a
+   layer; the page's id gives every rule here that weight. Both columns are the
+   shared button with the site's motion kit: the paint and words give a little on
+   press and the arrow nudges on hover. */
+
+/* One cell holds every step's words, so the button keeps its widest width. On a
+   row too narrow for the widest words, the cell takes the row's width and a long
+   step's words wrap inside it. */
+#site-buttons .sb-words { display: inline-grid; grid-template-columns: minmax(0, 1fr); max-inline-size: 100%; place-items: center; }
+#site-buttons .sb-words > [data-word] { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: .6em; white-space: normal; }
+#site-buttons .sb-button .sb-words > [data-word] { visibility: hidden; }
+#site-buttons .sb-button:is([data-state="idle"]) [data-word="idle"],
+#site-buttons .sb-button:is([data-state="wait0"]) [data-word="wait0"],
+#site-buttons .sb-button:is([data-state="wait1"]) [data-word="wait1"],
+#site-buttons .sb-button:is([data-state="done"]) [data-word="done"] { visibility: visible; }
+
+#site-buttons .sb-spinner { flex: none; display: inline-block; width: .95em; height: .95em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; }
+
+/* Each site's own button sizing and words. */
+#site-buttons .sb-site[data-site="regents"] .sb-button { letter-spacing: .1em; text-transform: uppercase; }
+#site-buttons .sb-site[data-site="autolaunch"] .sb-button { min-height: 3.5rem; font-size: 1.0625rem; }
+#site-buttons .sb-site[data-site="techtree"] .sb-button { min-height: 2.75rem; font-size: .8125rem; line-height: 1.6; }
+#site-buttons .sb-site[data-site="patchbay"] .sb-button { font-size: 18px; }
+
+/* The frozen hover and keyboard focus wear the shared button's own rules (site_buttons_lab.ts).
+   With motion, waiting and done draw the full cut outline. */
+#site-buttons .sb-motion .sb-button:not(:disabled):is([data-state="wait0"], [data-state="wait1"], [data-state="done"])::before {
+  --rg-button-edge-ink: var(--rg-button-active-border);
+  --rg-button-cut-ink: var(--rg-button-active-border);
+  --rg-button-cut-gap: 0px;
+  background-size:
+    var(--rg-cut-control) var(--rg-cut-control), var(--rg-cut-control) var(--rg-cut-control),
+    calc(100% - var(--rg-cut-control) + 1px) 1px, 1px calc(100% - var(--rg-cut-control) + 1px),
+    calc(100% - var(--rg-cut-control) + 1px) 1px, 1px calc(100% - var(--rg-cut-control) + 1px);
+}
+#site-buttons .sb-button[data-show="press"] { --rg-press-scale: .97; }
+
+/* ---- Today: the shared button as every site gets it now. ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* A spinner turns only while its words are the ones showing. */
+  #site-buttons .sb-today :is(.sb-button[data-state="wait0"] [data-word="wait0"], .sb-button[data-state="wait1"] [data-word="wait1"]) .sb-spinner { animation: sb-spin .8s linear infinite; }
+}
+
+/* ---- With motion: the light, a steady outline while waiting, and words that swap in place. ---- */
+/* Keyboard focus answers at once: the ring and the outline are simply there. */
+#site-buttons .sb-motion .sb-button:focus-visible::before { transition: none; }
+/* Done draws the outline in the words' own colour, and in dark in the theme's mark
+   colour, chosen as the shared button chooses its dark marks. */
+#site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
+  --rg-button-edge-ink: var(--rg-p-on-accent); --rg-button-cut-ink: var(--rg-p-on-accent);
+}
+:root:is([data-theme="dark"], :not([data-theme])) #site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
+  --rg-button-edge-ink: var(--color-button-mark); --rg-button-cut-ink: var(--color-button-mark);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) #site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
+    --rg-button-edge-ink: var(--rg-p-on-accent); --rg-button-cut-ink: var(--rg-p-on-accent);
+  }
+}
+/* Words change by a short fade and a small rise, in place. Keyboard presses swap them at once. */
+@media (prefers-reduced-motion: no-preference) {
+  #site-buttons .sb-motion .sb-words > [data-word] {
+    transition: opacity 200ms cubic-bezier(.23, 1, .32, 1), translate 200ms cubic-bezier(.23, 1, .32, 1), visibility 0s linear 200ms;
+  }
+  #site-buttons .sb-motion .sb-button .sb-words > [data-word] { opacity: 0; translate: 0 3px; }
+  #site-buttons .sb-motion .sb-button:is([data-state="idle"]) [data-word="idle"],
+  #site-buttons .sb-motion .sb-button:is([data-state="wait0"]) [data-word="wait0"],
+  #site-buttons .sb-motion .sb-button:is([data-state="wait1"]) [data-word="wait1"],
+  #site-buttons .sb-motion .sb-button:is([data-state="done"]) [data-word="done"] { opacity: 1; translate: none; transition-delay: 0s; }
+  #site-buttons[data-input="key"] .sb-motion .sb-words > [data-word] { transition: none; }
+  #site-buttons .sb-motion :is(.sb-button[data-state="wait0"] [data-word="wait0"], .sb-button[data-state="wait1"] [data-word="wait1"]) .sb-spinner { animation: sb-spin .7s linear infinite; }
+}
+
+/* Less motion, from the page's switch or the system: every state still reads, nothing moves. */
+.motion-lab[data-motion="reduced"] #site-buttons :is(.sb-words > [data-word], .sb-light-island canvas),
+.motion-lab[data-motion="reduced"] #site-buttons .sb-button::before { transition: none !important; }
+.motion-lab[data-motion="reduced"] #site-buttons .sb-spinner { animation: none !important; }
+.motion-lab[data-motion="reduced"] #site-buttons .sb-motion .sb-words > [data-word] { opacity: 1; translate: none; }
+.motion-lab[data-motion="reduced"] #site-buttons .sb-motion .sb-button .sb-words > [data-word] { visibility: hidden; }
+.motion-lab[data-motion="reduced"] #site-buttons .sb-button:is([data-state="idle"]) [data-word="idle"],
+.motion-lab[data-motion="reduced"] #site-buttons .sb-button:is([data-state="wait0"]) [data-word="wait0"],
+.motion-lab[data-motion="reduced"] #site-buttons .sb-button:is([data-state="wait1"]) [data-word="wait1"],
+.motion-lab[data-motion="reduced"] #site-buttons .sb-button:is([data-state="done"]) [data-word="done"] { visibility: visible; }
+.motion-lab[data-motion="reduced"] #site-buttons .sb-light-island canvas { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #site-buttons .sb-light-island canvas { display: none; }
+}
+@media (forced-colors: active) {
+  #site-buttons .sb-light-island { display: none; }
+}
+
+@keyframes sb-spin { to { rotate: 1turn; } }

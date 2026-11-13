@@ -1,0 +1,10 @@
+@layer regents-product {
+/* The stage on the crown's own page at /animations/crown: night in either
+   theme, so its colour is its own. */
+.crown-stage {
+  position: relative;
+  isolation: isolate;
+  height: clamp(22rem, 62svh, 40rem);
+  background: #0b0b0b;
+}
+}

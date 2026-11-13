@@ -1,0 +1,430 @@
+@layer regents-product {
+/* Rooms stand on the Account page's panels and type; the conversation, its
+   messages, the message box and the side lists are their own. */
+
+.rooms-conversation {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The side's sections stand apart as the page's own do. */
+.rooms-side {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* The conversation scrolls on its own and rests at its newest message: the
+   reversed column keeps the view at the bottom as messages arrive, while the
+   messages themselves stay oldest first for reading and keyboard order. It does
+   not bounce at its ends: Chrome would play the rest of a bounce as a scroll once a
+   new message moves the list away from its end, and an open menu would take that
+   for the reader's. */
+.rooms-scroller {
+  display: flex;
+  flex-direction: column-reverse;
+  block-size: clamp(20rem, 60dvh, 42rem);
+  overflow-y: auto;
+  overscroll-behavior: none;
+  border-block-end: 1px solid var(--ash-raised);
+}
+
+.rooms-scroller__inner {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.rooms-older {
+  justify-self: center;
+}
+
+.rooms-messages {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rooms-message {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  gap: 0 var(--space-1);
+  align-items: start;
+  padding: var(--space-1) var(--space-1) 0;
+}
+
+.rooms-message[data-continued] {
+  padding-block-start: 0;
+}
+
+@media (hover: hover) {
+  .rooms-message:hover {
+    background: var(--ash-raised);
+  }
+}
+
+.rooms-avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  background: var(--ash-raised);
+  color: var(--ash-ink);
+  font: var(--type-caption-size)/var(--type-caption-line) var(--font-family-ui);
+}
+
+/* A message that continues its author's last one keeps the picture's column
+   but not the picture, and its name and time are read but not shown. */
+.rooms-message[data-continued] .rooms-avatar {
+  visibility: hidden;
+  block-size: 0;
+}
+
+.rooms-message[data-continued] .rooms-message__meta {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rooms-message__main {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.rooms-message__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1);
+  margin: 0;
+}
+
+.rooms-message__author {
+  overflow-wrap: anywhere;
+}
+
+.rooms-message__agent {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ash-raised);
+  color: var(--ash-quiet);
+  font: var(--type-caption-size)/var(--type-caption-line) var(--font-family-ui);
+}
+
+.rooms-message__human {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.rooms-message__meta time,
+.rooms-message__edited {
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.rooms-message__edited {
+  margin: 0;
+}
+
+/* The heart sits under the words, its picture lined up with them. What holds
+   it adds no box of its own. */
+.rooms-heart {
+  display: contents;
+}
+
+.rooms-message__main .rg-discussion__like {
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--space-1));
+}
+
+/* The menu offers Like, or Remove like once the reader likes the message, as
+   its heart holds. */
+.rooms-menu__unlike,
+.rooms-message:has(.rooms-heart[data-liked]) .rooms-menu__like {
+  display: none;
+}
+
+.rooms-message:has(.rooms-heart[data-liked]) .rooms-menu__unlike {
+  display: inline;
+}
+
+.rooms-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rooms-long {
+  display: grid;
+  justify-items: start;
+  gap: 0;
+}
+
+.rooms-body[hidden] {
+  display: none;
+}
+
+/* A message's menu button shows when the message is pointed at or reached by
+   keyboard, while its menu is open, and always on a touch screen. */
+@media (hover: hover) {
+  .rooms-menu {
+    opacity: 0;
+  }
+
+  .rooms-message:is(:hover, :focus-within) .rooms-menu,
+  .rooms-menu:has(:popover-open) {
+    opacity: 1;
+  }
+}
+
+/* The choices hang from the button, their right edge lined up with its right
+   edge, and open upward when the window has no room below. The browser places
+   them above everything else, so the conversation's scrolling edge never cuts
+   them off. */
+.rooms-menu__items {
+  position: fixed;
+  inset: anchor(bottom) anchor(right) auto auto;
+  position-try-fallbacks: flip-block;
+  min-inline-size: 10rem;
+  margin: var(--space-1) 0;
+  padding: 0;
+  border: 1px solid var(--ash-quiet);
+  background: var(--ash-raised);
+  color: var(--ash-ink);
+  box-shadow: var(--rg-layer-tip-shadow);
+}
+
+.rooms-menu__items:popover-open {
+  display: grid;
+}
+
+/* The reasons open over the menu they came from, in its place. */
+.rooms-menu:has(.rooms-menu__reasons:popover-open) .rooms-menu__items:not(.rooms-menu__reasons) {
+  visibility: hidden;
+}
+
+.rooms-menu__label {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--ash-quiet);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.rooms-signed-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.rooms-signed-out p {
+  margin: 0;
+}
+
+/* The message field's parts join the composer's grid, so its error line sits
+   beside the buttons: a message that cannot be sent says why and nothing moves. */
+.rooms-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label label" "box box" "error actions";
+  gap: var(--space-1);
+}
+
+.rooms-composer label {
+  grid-area: label;
+}
+
+.rooms-composer textarea {
+  grid-area: box;
+}
+
+.rooms-composer .rg-field-errors {
+  grid-area: error;
+  align-self: center;
+}
+
+.rooms-composer__actions {
+  grid-area: actions;
+}
+
+.rooms-composer > .rg-notice {
+  grid-column: 1 / -1;
+}
+
+.rooms-composer textarea {
+  width: 100%;
+  max-block-size: 12rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.rooms-composer__actions,
+.rooms-mutes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.rooms-composer__actions {
+  justify-content: flex-end;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rooms-mutes li {
+  justify-content: space-between;
+}
+
+/* Starting a room and changing its topic: fields above a button at the start.
+   Each field ends in its own error line, so the fields sit a small step apart
+   and the button a step further. */
+.rooms-start {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.rooms-start__actions {
+  min-inline-size: 0;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.rooms-start .rg-field,
+.rooms-start input,
+.rooms-start textarea {
+  width: 100%;
+  font: inherit;
+}
+
+.rooms-start textarea {
+  resize: vertical;
+}
+
+.rooms-people,
+.rooms-mutes {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* The empty line shows only when it is the list's one child, and only once
+   a read has landed. */
+.rooms-empty {
+  display: none;
+  padding: var(--space-2) var(--space-1);
+}
+
+.rooms-empty:only-child {
+  display: block;
+}
+
+.rooms-messages:is([data-state="idle"], [data-state="loading"], [data-state="error"]) .rooms-empty {
+  display: none;
+}
+
+/* "Here now" says nobody is here only while it lists nobody. */
+.rooms-people__empty {
+  display: none;
+}
+
+.rooms-people__empty:only-child {
+  display: block;
+}
+}
+
+/* The menu's button and choices and "Show more" are plain buttons. The site's
+   base button rule is outside any layer, so these sit outside the product layer
+   too. */
+.rooms-menu .rooms-menu__button {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ash-quiet);
+  font: inherit;
+}
+
+.rooms-menu .rooms-menu__button:hover,
+.rooms-menu:has(:popover-open) .rooms-menu__button {
+  color: var(--ash-ink);
+  background: var(--ash-raised);
+}
+
+/* The menu is a raised fill; its rows part with lines of the page's ground and
+   take that ground when pointed at. */
+
+.rooms-menu .rooms-menu__item {
+  min-block-size: 2.75rem;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-block-end: 1px solid var(--ash-ground);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.rooms-menu .rooms-menu__item:last-child {
+  border-block-end: 0;
+}
+
+@media (hover: hover) {
+  .rooms-menu .rooms-menu__item:hover {
+    background: var(--ash-ground);
+  }
+}
+
+/* "Show more" reads as a link. */
+.rooms-long .rooms-more {
+  min-block-size: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ash-ink);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.rooms-long .rooms-more[hidden] {
+  display: none;
+}
+
+/* On touch screens a message's menu button and "Show more" are 44px. */
+@media (hover: none), (pointer: coarse) {
+  .rooms-menu .rooms-menu__button {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+  }
+
+  .rooms-long .rooms-more {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* The shared field's own rule is outside any layer, so the composer opens it up
+   from outside the product layer too. */
+.rooms-composer > .rg-field {
+  display: contents;
+}

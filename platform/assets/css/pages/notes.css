@@ -1,0 +1,105 @@
+@layer regents-product {
+/* Notes stand on the Account page's panels and type; only the form and the
+   list are their own. */
+
+/* Each field ends in its own error line, so the fields sit a small step apart
+   and the buttons a step further. */
+.notes-form {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.notes-form input,
+.notes-form textarea {
+  width: 100%;
+  font: inherit;
+}
+
+.notes-form textarea {
+  resize: vertical;
+}
+
+.notes-form__actions,
+.notes-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.notes-form__actions {
+  min-inline-size: 0;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A note's buttons are quiet; their words line up with the note's title. */
+.notes-item__actions {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+
+.notes-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes-item {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--ash-raised);
+}
+
+.notes-item h3 {
+  margin: 0;
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  overflow-wrap: anywhere;
+}
+
+.notes-item p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A note's label, and the two buttons that say whether it fits. */
+.notes-label,
+.notes-label__rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+/* The empty line shows only when it is the list's one child, and only once
+   a read has landed. */
+.notes-empty {
+  display: none;
+}
+
+.notes-empty:only-child {
+  display: block;
+}
+
+.notes-list:is([data-state="idle"], [data-state="loading"], [data-state="error"]) .notes-empty {
+  display: none;
+}
+
+/* The next page of notes, under the last one. */
+.notes-older {
+  justify-self: start;
+  margin-block-start: var(--space-2);
+}
+}
+
+/* Only failures land here. */
+.notes-notice {
+  min-block-size: 1lh;
+  margin: 0;
+  color: var(--ash-signal);
+}

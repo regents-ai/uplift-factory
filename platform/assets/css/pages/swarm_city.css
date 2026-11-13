@@ -1,0 +1,142 @@
+@layer regents-product {
+/* The swarm city at /animations/swarm-city. The stage behind the picture takes
+   the look's sky, in the page's theme for a look that follows it; the name
+   tag, the district cards and the list under it are the harbour's. */
+.swarm-city {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  background: #030208;
+}
+
+.swarm-city[data-swarm-look="blueprint"] {
+  background: #06194a;
+}
+
+.swarm-city[data-swarm-look="porcelain"] {
+  background: #e6e3dc;
+}
+
+.swarm-city[data-swarm-look="lamplight"] {
+  background: #120d0f;
+}
+
+.swarm-city[data-swarm-look="sunset"] {
+  background: #2a0636;
+}
+
+.swarm-city[data-swarm-look="hologram"] {
+  background: #000306;
+}
+
+.swarm-city[data-swarm-look="showroom"] {
+  background: #05060b;
+}
+
+.swarm-city[data-swarm-look="opal"] {
+  background: #e4e5ec;
+}
+
+.swarm-city[data-swarm-look="obsidian"] {
+  background: #030306;
+}
+
+/* A look that follows the page's theme names its ground in each. */
+.swarm-city[data-swarm-look="regents-neon"] {
+  --swarm-light: #f6f4ea;
+  --swarm-dark: #0b0b0b;
+}
+
+.swarm-city[data-swarm-look="techtree-neon"] {
+  --swarm-light: #f6f4ea;
+  --swarm-dark: #161616;
+}
+
+.swarm-city[data-swarm-look="autolaunch-neon"] {
+  --swarm-light: #e5e3d2;
+  --swarm-dark: #0e0e0e;
+}
+
+.swarm-city[data-swarm-look="patchbay-neon"] {
+  --swarm-light: #eaedf4;
+  --swarm-dark: #111726;
+}
+
+.swarm-city[data-swarm-themed] {
+  background: var(--swarm-dark);
+}
+
+:root[data-theme="light"] .swarm-city[data-swarm-themed] {
+  background: var(--swarm-light);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .swarm-city[data-swarm-themed] {
+    background: var(--swarm-light);
+  }
+}
+
+@media (max-width: 40rem) {
+  .swarm-city {
+    aspect-ratio: 5 / 4;
+  }
+}
+
+.swarm-city__stage,
+.swarm-city canvas,
+.swarm-city__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* A drag across the city turns it; a drag up or down still scrolls the page. */
+.swarm-city canvas {
+  display: block;
+  visibility: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.swarm-city__stage[data-swarm-dragging] canvas {
+  cursor: grabbing;
+}
+
+.swarm-city__still {
+  object-fit: cover;
+}
+
+/* A themed look's still picture for the theme showing. */
+.swarm-city__still--light,
+:root[data-theme="light"] .swarm-city__still--dark {
+  display: none;
+}
+
+:root[data-theme="light"] .swarm-city__still--light {
+  display: block;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .swarm-city__still--light {
+    display: block;
+  }
+
+  :root:not([data-theme]) .swarm-city__still--dark {
+    display: none;
+  }
+}
+
+.swarm-city__stage {
+  color: var(--color-fg);
+}
+
+.swarm-city[data-swarm-ready="true"] canvas {
+  visibility: visible;
+}
+
+.swarm-city[data-swarm-ready="true"] .swarm-city__still {
+  display: none;
+}
+}

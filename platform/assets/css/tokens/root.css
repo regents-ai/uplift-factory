@@ -1,0 +1,105 @@
+/* The product's whole visual vocabulary: the design system's spacing and type
+   scales, and five colours.
+
+   Spacing: --space-0 to --space-8 (0, 8, 16, 24, 32, 40, 48, 56 and 64px). Every
+   margin, padding and gap is one of them. Borders, outlines and the sizes of
+   things (icons, controls, columns) are not spacing.
+
+   Type: --type-display (40/48), --type-title (24/32), --type-headline (18/26),
+   --type-body (16/24), --type-label (14/20), --type-caption (13/18) and
+   --type-code (14/20). One weight, so hierarchy comes from size, colour and room:
+   page title, section, body, label, caption.
+
+   Colour: the five below, and no gradients. Each clears 4.5:1 for text wherever
+   it meets another, except where noted:
+     ground  the page, panels, inputs and cards
+     raised  rules, the hovered or chosen row, buttons and menus' fill
+     ink     text, icons and the focus ring
+     quiet   secondary text and the edge of every control (4.9:1 on raised)
+     signal  errors, the current page's mark and counts; ground is its text
+             (ink on signal is 2.4:1, so it is never used) */
+
+/* RegentUI states one colour scheme per product, at a weight that would
+   otherwise decide the document's for it, so the shell's own statement is made
+   at the same weight and the document agrees with what its head declares. */
+:root[data-brand="platform"][data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-brand="platform"][data-theme="dark"],
+:root[data-brand="platform"]:not([data-theme]) {
+  color-scheme: dark;
+}
+
+/* Inside the shell the visitor's choice wins on every product, not only the
+   one this palette is named for. */
+:root[data-theme="light"] #app-shell {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] #app-shell,
+:root:not([data-theme]) #app-shell {
+  color-scheme: dark;
+}
+
+/* Until the visitor chooses, a device that asks for light gets light. */
+@media (prefers-color-scheme: light) {
+  :root[data-brand="platform"]:not([data-theme]),
+  :root:not([data-theme]) #app-shell {
+    color-scheme: light;
+  }
+}
+
+:root {
+  --ash-ground: light-dark(#F6F4EA, #0B0B0B);
+  --ash-raised: light-dark(#DAD8C7, #2A2A2A);
+  --ash-ink: light-dark(var(--palette-charcoal), var(--palette-platinum));
+  --ash-quiet: light-dark(
+    color-mix(in srgb, var(--palette-charcoal) 72%, #F6F4EA),
+    color-mix(in srgb, var(--palette-platinum) 65%, #0B0B0B)
+  );
+  --ash-signal: light-dark(
+    color-mix(in oklab, var(--palette-tangerine-tango) 58%, var(--palette-charcoal)),
+    var(--palette-tangerine-tango)
+  );
+}
+
+/* The shared pieces (buttons, fields, notices, addresses, Points, the account
+   pages) read the design system's colour roles; on the product's pages every
+   role is one of the five. */
+#app-shell,
+.legal-root {
+  --color-bg: var(--ash-ground);
+  --color-surface: var(--ash-ground);
+  --color-surface-elevated: var(--ash-ground);
+  --color-border: var(--ash-raised);
+  --color-fg: var(--ash-ink);
+  --color-fg-muted: var(--ash-quiet);
+  --color-muted: var(--ash-quiet);
+  --color-accent: var(--ash-raised);
+  --color-accent-secondary: var(--ash-signal);
+  --color-fg-on-accent: var(--ash-ink);
+  --color-primary-shade: var(--ash-raised);
+  --color-success: var(--ash-ink);
+  --color-info: var(--ash-ink);
+  --color-warning: var(--ash-signal);
+  --color-error: var(--ash-signal);
+  --color-focus: var(--ash-ink);
+  --color-link: var(--ash-ink);
+  --brand-accent: var(--ash-signal);
+  --support-figure-surface: var(--ash-raised);
+  --support-figure-ink: var(--ash-ink);
+  --support-band-surface: var(--ash-signal);
+  --support-band-ink: var(--ash-ground);
+  --support-panel-surface: var(--ash-raised);
+  --support-panel-ink: var(--ash-ink);
+  --rg-button-border-color: var(--ash-signal);
+  --rg-button-mark-color: var(--ash-signal);
+  --rg-shimmer-color: var(--ash-signal);
+  /* The account pages (`.rg-utility`) set the roles above from their own palette. */
+  --utility-bg: var(--ash-ground);
+  --utility-surface: var(--ash-ground);
+  --utility-ink: var(--ash-ink);
+  --utility-muted: var(--ash-quiet);
+  --utility-rule: var(--ash-raised);
+}

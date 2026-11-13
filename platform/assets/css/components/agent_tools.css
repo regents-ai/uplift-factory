@@ -1,0 +1,66 @@
+/* How many tools agents see (`AgentTools.button`), which opens their list. A
+   phone shows only the count. */
+.agent-tools-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ash-quiet);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ash-ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .agent-tools-button:hover {
+    background: var(--ash-raised);
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .agent-tools-button__lead {
+    display: none;
+  }
+}
+
+/* The list itself wears a face's card (`code_cube.css`), which keeps its own
+   ink and accent in either theme, so its copy press and note take the card's. */
+.code-card__copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* The copy-all button and the line under it saying how the read stands. The
+   line always holds words, so nothing moves when they change. */
+.agent-tools__every-site {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.agent-tools__note {
+  margin: 0;
+  color: var(--code-card-ink);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.code-card__copy .rg-button {
+  --rg-local-fill: transparent;
+  --rg-local-ink: var(--code-card-ink);
+  min-height: 2.75rem;
+  padding: 0 var(--space-1);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.code-card__copy .rg-button:is(:hover, :focus-visible) {
+  --rg-local-ink: var(--code-card-accent);
+}

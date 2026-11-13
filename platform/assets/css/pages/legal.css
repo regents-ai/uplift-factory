@@ -1,0 +1,67 @@
+@layer regents-product {
+/* The team's Messages page (AshTemplateWeb.AdminMessagesLive). */
+
+.legal-page {
+  overflow-wrap: anywhere;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-3) var(--space-8);
+}
+
+.legal-page h1 {
+  margin: 0 0 var(--space-5);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+}
+
+@media (min-width: 48rem) {
+  .legal-page h1 {
+    font-size: var(--type-display-size);
+    line-height: var(--type-display-line);
+  }
+}
+
+.legal-page h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--type-headline-size);
+  line-height: var(--type-headline-line);
+}
+
+.legal-page h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.legal-page code {
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.legal-page p,
+.legal-page li {
+  color: var(--ash-quiet);
+}
+
+.legal-page p {
+  margin: 0 0 var(--space-2);
+}
+
+.legal-page ul,
+.legal-page ol {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-3);
+}
+
+.legal-page a {
+  color: var(--ash-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.legal-page strong {
+  color: var(--ash-ink);
+}
+
+}

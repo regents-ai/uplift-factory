@@ -1,0 +1,65 @@
+<!DOCTYPE html> <% home? = @conn.request_path == "/" %>
+<% theme = if home?, do: "dark", else: @theme %>
+<% metadata =
+  AshTemplateWeb.PublicDocuments.metadata(@conn.request_path, @page_title, @page_description) %>
+<html
+  lang="en"
+  data-brand="platform"
+  data-theme={theme}
+  data-home-theme-locked={if home?, do: "true", else: "false"}
+  data-sidebar={assigns[:sidebar]}
+>
+  <head>
+    <meta charset="utf-8" />
+    <Regent.AgentMetadata.head
+      title={metadata.title}
+      description={metadata.description}
+      canonical={metadata.canonical}
+      site_name="Ash Template"
+      site_type={metadata.site_type}
+      image={metadata.image}
+      image_width={1200}
+      image_height={630}
+      image_alt="Ash Template: a starting point for your next product."
+      twitter_site="@regents_sh"
+      markdown={metadata.markdown?}
+      agent_guide={~p"/llms.txt"}
+      sitemap={~p"/sitemap.xml"}
+      service_description={~p"/openapi.json"}
+      structured_data={
+        AshTemplateWeb.PublicDocuments.structured_data(Map.get(assigns, :page_data, []))
+      }
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content={theme || "dark light"} />
+    <meta name="csrf-token" content={get_csrf_token()} />
+    <meta :if={assigns[:session_refused]} name="session-refused" content="true" />
+    <meta name="privy-app-id" content={Application.get_env(:ash_template, :privy, [])[:app_id]} />
+    <meta name="agent-request-origin" content={AshTemplateWeb.Endpoint.url()} />
+    <meta :if={assigns[:visit]} name="regent-visit" content={assigns[:visit]} />
+    <meta
+      name="privy-bridge-src"
+      content={AshTemplateWeb.Endpoint.static_path("/assets/js/privy_bridge.js")}
+    />
+    <.live_title suffix={metadata.suffix}>{@page_title}</.live_title>
+    <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href={~p"/favicon.ico"} />
+    <link rel="icon" type="image/png" sizes="32x32" href={~p"/favicon-32.png?v=3"} />
+    <link rel="icon" type="image/svg+xml" sizes="any" href={~p"/favicon.svg?v=3"} />
+    <link rel="apple-touch-icon" href={~p"/apple-touch-icon.png"} />
+    <meta
+      :if={theme}
+      name="theme-color"
+      content={if theme == "dark", do: "#161616", else: "#e5e3d2"}
+    />
+    <meta :if={!theme} name="theme-color" media="(prefers-color-scheme: light)" content="#e5e3d2" />
+    <meta :if={!theme} name="theme-color" media="(prefers-color-scheme: dark)" content="#161616" />
+    <link phx-track-static rel="stylesheet" href={~p"/assets/js/app.css"} />
+    <script defer phx-track-static type="module" src={~p"/assets/js/app.js"}>
+    </script>
+  </head>
+  <body>
+    {@inner_content}
+    <.product_links :if={!home? and !assigns[:route_spec]} />
+    <Regent.Structure.confirm />
+  </body>
+</html>

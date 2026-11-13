@@ -1,0 +1,1333 @@
+/* The app shell: one hairline grid of top bar, rail, sidebar, page and bottom
+   bar. Whether the sidebar shows is the visitor's, on <html data-sidebar>.
+   Every colour is one of the five in tokens/root.css. */
+
+#app-shell {
+  --shell-rail: 4.25rem;
+  --shell-sidebar: 15rem;
+  /* The first row under the header: the sidebar's title and the page's tabs share
+     it, so the lines under them are one line. */
+  --shell-bar: 3rem;
+  --shell-header: 3.5rem;
+  /* Where the header's bottom line ends, below the frame's top rule; a phone's
+     menu opens here, so it never covers that line. */
+  --shell-header-end: calc(var(--rg-rule-width) + var(--shell-header) + env(safe-area-inset-top));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template:
+    "header header header" auto
+    "rail sidebar main" minmax(0, 1fr)
+    "footer footer footer" auto
+    / var(--shell-rail) var(--shell-sidebar) minmax(0, 1fr);
+  min-width: 0;
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: visible;
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+:root[data-sidebar="hidden"] #app-shell {
+  --shell-sidebar: 0px;
+}
+
+/* Unseen until a keyboard reaches it. */
+.shell-skip {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-start: var(--space-1);
+  z-index: var(--rg-layer-skip);
+  padding: var(--space-1) var(--space-2);
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+}
+
+.shell-skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+#route-content h1:focus {
+  outline: none;
+}
+
+#app-shell :focus-visible {
+  outline: 2px solid var(--ash-ink);
+  outline-offset: 2px;
+}
+
+/* The bars' presses fill their row edge to edge, and the drawer scrolls, so a
+   ring drawn outside them would be cut off: it sits just inside instead. */
+#shell-header :focus-visible,
+#shell-drawer :focus-visible,
+#shell-footer :focus-visible {
+  outline-offset: -2px;
+}
+
+/* A link drawn as a button keeps the button's own text colour. */
+#app-shell a:not(.rg-button, .shell-tool) {
+  color: inherit;
+}
+
+/* ---- Top bar ---- */
+
+#shell-header {
+  position: relative;
+  z-index: var(--rg-layer-header);
+  display: flex;
+  grid-area: header;
+  align-items: stretch;
+  min-width: 0;
+  min-height: var(--shell-header);
+  border-block-end: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+}
+
+#shell-header a {
+  text-decoration: none;
+}
+
+#shell-header .shell-spacer {
+  flex: 1;
+}
+
+.shell-brand,
+#app-shell .mobile-menu-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+  height: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-inline-start: 1px solid var(--ash-raised);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+.shell-brand {
+  margin-inline-start: -1px;
+  border-inline-end: 1px solid var(--ash-raised);
+}
+
+.shell-brand__name {
+  font-family: var(--font-family-title);
+  font-weight: 400;
+}
+
+.shell-brand__mark {
+  position: relative;
+  display: block;
+  width: 1.6rem;
+  height: 1.3rem;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.shell-brand__mark img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Dark is the default; light shows once chosen, or before any choice on a
+   device that asks for light. */
+.shell-brand__mark-light {
+  display: none;
+}
+
+:root[data-theme="light"] .shell-brand__mark-light {
+  display: block;
+}
+
+:root[data-theme="light"] .shell-brand__mark-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .shell-brand__mark-light {
+    display: block;
+  }
+
+  :root:not([data-theme]) .shell-brand__mark-dark {
+    display: none;
+  }
+}
+
+#app-shell .shell-search-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: center;
+  min-width: min(22rem, 32vw);
+  min-height: 2.5rem;
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 1px solid var(--ash-quiet);
+  border-radius: 0;
+  background: var(--ash-ground);
+  color: var(--ash-quiet);
+  font: inherit;
+}
+
+.shell-search-button__label {
+  flex: 1;
+  text-align: start;
+}
+
+.shell-search-button__keys {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ash-raised);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-inline-end: var(--space-1);
+}
+
+#app-shell .shell-tool {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ash-quiet);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.shell-icon {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+/* The nine dots sit further inside their box than the bell beside them. */
+.shell-icon--apps {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+@media (hover: hover) {
+  #app-shell .shell-tool:hover,
+  #app-shell .shell-search-button:hover,
+  .shell-brand:hover,
+  #app-shell .mobile-menu-button:hover {
+    background: var(--ash-raised);
+    color: var(--ash-ink);
+  }
+}
+
+#app-shell:has(#shell-apps:popover-open) #shell-apps-button {
+  background: var(--ash-raised);
+  color: var(--ash-ink);
+}
+
+/* A name for every icon, shown on hover and on keyboard focus. */
+.shell-tool__tip {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-start: 50%;
+  z-index: var(--rg-layer-tip);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ash-quiet);
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  box-shadow: var(--rg-layer-tip-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+:is(.shell-tool, .shell-rail__section):is(:hover, :focus-visible) > .shell-tool__tip {
+  opacity: 1;
+}
+
+/* Unread count: the one filled mark in the bar. */
+.shell-tool__count {
+  position: absolute;
+  inset-block-start: 0.2rem;
+  inset-inline-end: 0.1rem;
+  min-width: 1.125rem;
+  padding: 0;
+  background: var(--ash-signal);
+  color: var(--ash-ground);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  text-align: center;
+}
+
+.account-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* Signed in, the account's picture and name sit in the same cut-corner frame
+   as Sign in. */
+.account-chip {
+  min-width: 0;
+}
+
+.account-chip .rg-button__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A long name ends in an ellipsis on one line; Account shows it in full. */
+.account-chip .account-name {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The account control shares the icon buttons' height, not the whole header. */
+#shell-header > .account-control {
+  align-self: center;
+}
+
+/* The theme switch has a row of the account menu to itself, its words at the
+   start, so it can be larger than elsewhere and its blocks read. Its light
+   spills only above and below its own press, inside the row. */
+#account-menu .theme-switch {
+  --theme-switch-lens: var(--space-5);
+  --theme-switch-track: var(--space-4);
+  --theme-switch-travel: var(--space-4);
+  --theme-switch-press: var(--space-6);
+}
+
+.account-avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--ash-quiet);
+}
+
+/* The squares drawn from the wallet are there at once. The ENS picture lies
+   over them and, once it has arrived, takes their place, so a see-through
+   picture never shows squares behind it. */
+.account-picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.account-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-picture img + img {
+  position: absolute;
+  inset: 0;
+}
+
+.account-picture[data-shown] img:first-child {
+  visibility: hidden;
+}
+
+.account-control > .rg-button {
+  height: auto;
+  margin: var(--space-1);
+  white-space: nowrap;
+}
+
+/* Signed in, the name shares the icon buttons' 44px height, so the header keeps
+   its height. */
+.account-control > .account-chip {
+  min-height: 2.75rem;
+  margin-block: 0;
+  padding-block: 0;
+}
+
+/* ---- Regents Products ---- */
+
+/* This button sits straight in the top bar rather than in the tools group, so
+   it centres itself as the groups beside it do. */
+#app-shell #shell-apps-button {
+  align-self: center;
+  anchor-name: --shell-apps-button;
+}
+
+/* The account menu hangs from the account button. */
+#app-shell #account-chip {
+  anchor-name: --rg-account-menu;
+}
+
+/* The panel hangs from the nine-dot button: straight under it, its right edge
+   lined up with the button's. The browser places it above everything else and
+   closes it on Escape or a press outside. */
+.shell-apps {
+  position: fixed;
+  position-anchor: --shell-apps-button;
+  inset: anchor(bottom) anchor(right) auto auto;
+  width: min(21rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--ash-quiet);
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+  box-shadow: var(--rg-layer-tip-shadow);
+}
+
+.shell-apps h2 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-family-title);
+  font-size: var(--type-headline-size);
+  font-weight: 400;
+  line-height: var(--type-headline-line);
+}
+
+.shell-apps ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-apps a {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  color: inherit;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  text-align: center;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .shell-apps a:hover {
+    background: var(--ash-raised);
+  }
+}
+
+/* Every app's crown is drawn the same way; its name tells them apart. */
+.shell-apps__tile {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 1px solid var(--ash-quiet);
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+}
+
+.shell-apps__crown {
+  width: 70%;
+}
+
+/* ---- Rail and sidebar ---- */
+
+#shell-drawer {
+  display: contents;
+}
+
+.shell-menu-close,
+.shell-menu-scrim,
+#app-shell .mobile-menu-button {
+  display: none;
+}
+
+/* The close button of the pairing window, square in its top right corner, and
+   kept there while the window scrolls. Its margins give back the room it takes,
+   so what is under it keeps its place. It sits here, outside the product layer,
+   so it wins over the shared button's padding. The pad is the shared window
+   frame's own, so the button meets its corner exactly. */
+.shell-pairing-dialog {
+  --shell-dialog-pad: clamp(var(--space-2), 4vw, var(--space-4));
+}
+
+.shell-dialog-close {
+  position: sticky;
+  inset-block-start: calc(-1 * var(--shell-dialog-pad));
+  z-index: var(--rg-layer-card);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-height: 0;
+  margin-block: calc(-1 * var(--shell-dialog-pad)) calc(var(--shell-dialog-pad) - 2.75rem);
+  margin-inline: auto calc(-1 * var(--shell-dialog-pad));
+  padding: 0;
+  border: 0;
+}
+
+.shell-dialog-close svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+#shell-rail {
+  z-index: var(--rg-layer-panel);
+  display: flex;
+  grid-area: rail;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  border-inline-end: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+}
+
+#shell-rail ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-rail__section {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 3.5rem;
+  border-block-end: 1px solid var(--ash-raised);
+  color: var(--ash-quiet);
+  text-decoration: none;
+}
+
+.shell-rail__label {
+  display: none;
+}
+
+.shell-rail__section .shell-tool__tip {
+  inset-block-start: 50%;
+  inset-inline-start: calc(100% + var(--space-1));
+  transform: translateY(-50%);
+}
+
+@media (hover: hover) {
+  .shell-rail__section:hover {
+    background: var(--ash-raised);
+    color: var(--ash-ink);
+  }
+}
+
+/* The current place: a raised row with a signal bar on its start edge. The bar is
+   a border, so forced colours still draw it; the row gives the same width back at
+   its other edge or in its padding, so nothing in it moves. */
+.shell-rail__section[aria-current="page"],
+#shell-sidebar [aria-current] {
+  border-inline-start: 2px solid var(--ash-signal);
+  background: var(--ash-raised);
+  color: var(--ash-ink);
+}
+
+.shell-rail__section[aria-current="page"] {
+  padding-inline-end: 2px;
+}
+
+#shell-sidebar li > [aria-current] {
+  padding-inline-start: calc(var(--space-1) - 2px);
+}
+
+.shell-rail__you {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: var(--space-2) auto;
+  overflow: hidden;
+  border: 1px solid var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  text-decoration: none;
+}
+
+.shell-rail__you .account-picture {
+  width: 100%;
+  height: 100%;
+}
+
+/* Each scrolling panel holds its own positioned content, so nothing in it can
+   scroll the page behind the frame. */
+#shell-sidebar {
+  position: relative;
+  grid-area: sidebar;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-inline-end: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+}
+
+:root[data-sidebar="hidden"] #shell-sidebar {
+  display: none;
+}
+
+/* The group's name lines up with the rows' words below it. */
+.shell-sidebar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--shell-bar);
+  padding-inline-start: var(--space-2);
+  border-block-end: 1px solid var(--ash-raised);
+}
+
+.shell-sidebar__head h2 {
+  margin: 0;
+  color: var(--ash-quiet);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+#shell-sidebar ul {
+  display: grid;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+}
+
+#shell-sidebar li {
+  min-width: 0;
+}
+
+#shell-sidebar li > a,
+#shell-sidebar li > button,
+.shell-sidebar__new,
+.shell-sidebar__more {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ash-quiet);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  #shell-sidebar li > a:hover,
+  #shell-sidebar li > button:hover,
+  .shell-sidebar__new:hover,
+  .shell-sidebar__more:hover {
+    background: var(--ash-raised);
+    color: var(--ash-ink);
+  }
+}
+
+.shell-sidebar__page {
+  display: grid;
+}
+
+.shell-sidebar__new {
+  margin: var(--space-1) var(--space-1) 0;
+  width: auto;
+  border: 1px solid var(--ash-quiet);
+  color: var(--ash-ink);
+}
+
+/* A list's next page: one more row under its last. */
+.shell-sidebar__more {
+  margin: 0 var(--space-1) var(--space-1);
+  width: auto;
+}
+
+.shell-sidebar__empty {
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.shell-sidebar__list > .shell-sidebar__empty {
+  display: none;
+}
+
+.shell-sidebar__list > .shell-sidebar__empty:only-child {
+  display: block;
+}
+
+.shell-sidebar__list:is([data-state="idle"], [data-state="loading"], [data-state="error"])
+  > .shell-sidebar__empty {
+  display: none;
+}
+
+#app-shell .shell-sidebar-show {
+  display: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0 var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--ash-quiet);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ash-quiet);
+  font: inherit;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  cursor: pointer;
+}
+
+:root[data-sidebar="hidden"] #app-shell .shell-sidebar-show {
+  display: inline-flex;
+}
+
+/* ---- Page and tabs ---- */
+
+#app-shell-scroller {
+  position: relative;
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The tabs wrap onto a second row on a narrow screen; the strip never scrolls
+   sideways. */
+.shell-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  padding-inline: var(--space-4);
+  border-block-end: 1px solid var(--ash-raised);
+}
+
+.shell-tabs a {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: var(--shell-bar);
+  color: var(--ash-quiet);
+  text-decoration: none;
+}
+
+/* The current tab: a signal line under it, a border so forced colours still draw
+   it, with the same room above so its word stays level with the others. Its focus
+   ring sits inside the tab, clear of the rows around it. */
+.shell-tabs a[aria-current="page"] {
+  padding-block-start: 2px;
+  border-block-end: 2px solid var(--ash-signal);
+  color: var(--ash-ink);
+}
+
+#app-shell .shell-tabs a:focus-visible {
+  outline-offset: -2px;
+}
+
+#route-content {
+  width: 100%;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: var(--space-4);
+}
+
+/* ---- Bottom bar ---- */
+
+/* The 44px theme press and tool count set the bar's height; nothing pads it. */
+#shell-footer {
+  z-index: var(--rg-layer-card);
+  display: flex;
+  grid-area: footer;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  border-block-start: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+  color: var(--ash-quiet);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+#shell-footer p {
+  margin: 0;
+}
+
+.shell-footer__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.shell-footer__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ash-ink);
+}
+
+.shell-footer__status[data-healthy="false"] .shell-footer__dot {
+  background: var(--ash-signal);
+}
+
+.shell-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin-inline-start: auto;
+}
+
+#shell-footer .rl-header-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+#shell-footer .rl-header-links a {
+  display: inline-flex;
+}
+
+#shell-footer .rl-header-links svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+/* ---- Search ---- */
+
+.shell-search {
+  --rg-dialog-size: 40rem;
+  max-block-size: min(34rem, calc(100dvh - 6rem));
+  margin-block-start: 12vh;
+}
+
+.shell-search .rg-dialog__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.shell-search kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+  color: var(--ash-quiet);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+#shell-search-form {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-block-end: 1px solid var(--ash-raised);
+}
+
+.shell-search__glass {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--ash-quiet);
+}
+
+#shell-search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ash-ink);
+  font: inherit;
+}
+
+/* The field fills the top of the box, whose edge would cut a ring drawn
+   outside it, so its ring sits just inside. */
+#app-shell #shell-search-input:focus-visible {
+  outline-offset: -2px;
+}
+
+#shell-search-input::placeholder {
+  color: var(--ash-quiet);
+}
+
+#shell-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+#app-shell .shell-search__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ash-quiet);
+  font: inherit;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  cursor: pointer;
+}
+
+.shell-search__close-word {
+  display: none;
+}
+
+#shell-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-1);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#shell-search-results section + section {
+  margin-block-start: var(--space-1);
+}
+
+#shell-search-results h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--space-1) 0;
+  color: var(--ash-quiet);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+#shell-search-results [data-search-result] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-inline-start: 2px solid transparent;
+  color: var(--ash-ink);
+  text-decoration: none;
+  scroll-margin-block: var(--space-5) var(--space-1);
+}
+
+/* The chosen result: a raised row with a signal bar on its start edge. */
+#shell-search-results [data-search-result][aria-selected="true"] {
+  border-inline-start-color: var(--ash-signal);
+  background: var(--ash-raised);
+}
+
+.shell-search__kind {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+  color: var(--ash-quiet);
+}
+
+.shell-search__kind .shell-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.shell-search__kind[data-kind="action"] {
+  color: var(--ash-signal);
+}
+
+.shell-search__kind[data-kind="note"],
+.shell-search__kind[data-kind="message"] {
+  color: var(--ash-ink);
+}
+
+.shell-search__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0;
+}
+
+.shell-search__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-search__detail {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* The words that matched sit on a raised fill. */
+#shell-search-results mark {
+  background: var(--ash-raised);
+  color: inherit;
+}
+
+.shell-search__enter {
+  visibility: hidden;
+}
+
+[aria-selected="true"] > .shell-search__enter {
+  visibility: visible;
+}
+
+.shell-search__empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-3);
+  color: var(--ash-quiet);
+  text-align: center;
+}
+
+.shell-search__empty .shell-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-block-end: var(--space-1);
+}
+
+.shell-search__empty p {
+  margin: 0;
+}
+
+.shell-search__empty strong {
+  color: var(--ash-ink);
+  overflow-wrap: anywhere;
+}
+
+.shell-search__footer {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-block-start: 1px solid var(--ash-raised);
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+/* A key and its word stay apart by a step, so the key's box never touches it. */
+.shell-search__footer span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A phone has no keys to name, so the box takes the top of the screen and
+   closes with a word. */
+@media (max-width: 47.99rem) {
+  .shell-search {
+    max-block-size: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-block-start: calc(var(--space-1) + env(safe-area-inset-top));
+  }
+
+  .shell-search .shell-search__esc,
+  .shell-search .shell-search__enter,
+  .shell-search__footer {
+    display: none;
+  }
+
+  .shell-search__close-word {
+    display: inline;
+  }
+
+  #app-shell .shell-search__close {
+    min-height: 2.75rem;
+    padding-inline: var(--space-1);
+  }
+}
+
+@media (max-width: 63.99rem) {
+  #app-shell .shell-search-button {
+    min-width: 0;
+  }
+
+  .shell-brand__name,
+  .shell-search-button__keys {
+    display: none;
+  }
+}
+
+/* ---- Phones: the rail and sidebar fold into the menu drawer ---- */
+
+@media (max-width: 47.99rem) {
+  #app-shell {
+    grid-template:
+      "header" auto
+      "main" minmax(0, 1fr)
+      "footer" auto
+      / minmax(0, 1fr);
+  }
+
+  #shell-header > * {
+    min-width: 0;
+  }
+
+  #shell-header .shell-spacer,
+  .shell-brand__name,
+  .shell-search-button__label,
+  .shell-search-button__keys,
+  .shell-tool__tip {
+    display: none;
+  }
+
+  #shell-header .shell-brand {
+    flex: 0 0 auto;
+    justify-content: center;
+    min-width: 2.75rem;
+    padding-inline: var(--space-1);
+  }
+
+  #app-shell .mobile-menu-button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    justify-content: center;
+    min-width: 2.75rem;
+    padding-inline: var(--space-1);
+    font-family: var(--font-family-ui);
+    font-size: var(--type-label-size);
+    line-height: var(--type-label-line);
+  }
+
+  #app-shell .shell-search-button {
+    flex: 0 0 auto;
+    justify-content: center;
+    width: 2.75rem;
+    min-height: 2.75rem;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .shell-tools {
+    flex: 0 0 auto;
+    gap: 0;
+    margin: 0;
+  }
+
+  .account-control {
+    min-width: 0;
+  }
+
+  /* Unlike other main buttons, the name gives way when the row is short. */
+  #app-shell .account-chip {
+    flex-shrink: 1;
+    min-width: 2.75rem;
+    max-width: 6rem;
+    padding-inline: var(--space-1);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  #app-shell .account-chip .account-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* With a picture, the name is for screen readers only. */
+  #app-shell .account-chip .account-avatar + .account-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  #app-shell #shell-apps-button {
+    flex: 0 0 auto;
+  }
+
+  .account-control > .rg-button {
+    margin: var(--space-1) 0;
+    padding-inline: var(--space-1);
+    font-size: var(--type-label-size);
+    line-height: var(--type-label-line);
+  }
+
+  #shell-drawer {
+    position: fixed;
+    inset: var(--shell-header-end) auto 0 env(safe-area-inset-left);
+    z-index: var(--rg-layer-panel);
+    display: none;
+    grid-template:
+      "close close" auto
+      "rail sidebar" minmax(0, 1fr)
+      / var(--shell-rail) minmax(0, 1fr);
+    width: min(22rem, calc(100% - 3rem));
+    padding-block-end: env(safe-area-inset-bottom);
+    border-inline-end: 1px solid var(--ash-quiet);
+    background: var(--ash-ground);
+    box-shadow: var(--rg-layer-panel-shadow);
+  }
+
+  #app-shell[data-menu-open="true"] #shell-drawer {
+    display: grid;
+  }
+
+  #shell-drawer #shell-sidebar {
+    display: block;
+    border-inline-end: 0;
+    overscroll-behavior: contain;
+  }
+
+  #app-shell #shell-sidebar-button,
+  #app-shell .shell-sidebar-show,
+  :root[data-sidebar="hidden"] #app-shell .shell-sidebar-show {
+    display: none;
+  }
+
+  .shell-menu-close {
+    display: block;
+    grid-area: close;
+    width: 100%;
+    min-height: 2.75rem;
+    border: 0;
+    border-block-end: 1px solid var(--ash-raised);
+    border-radius: 0;
+    background: transparent;
+    color: var(--ash-quiet);
+    font-family: var(--font-family-ui);
+    font-size: var(--type-label-size);
+    line-height: var(--type-label-line);
+  }
+
+  /* The page stays in view beside the open menu; a press on it closes the menu. */
+  .shell-menu-scrim {
+    position: fixed;
+    inset: var(--shell-header-end) 0 0;
+    z-index: var(--rg-layer-shade);
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .shell-menu-scrim[hidden] {
+    display: none;
+  }
+
+  .shell-tabs {
+    gap: 0 var(--space-2);
+    padding-inline: var(--space-2);
+  }
+
+  #route-content {
+    padding: var(--space-2);
+  }
+
+  /* On a phone the panel spans the screen, still straight under the button. */
+  .shell-apps {
+    inset: anchor(bottom) var(--space-1) auto;
+    width: auto;
+  }
+
+  .shell-footer__links,
+  #shell-footer .rl-header-links {
+    display: none;
+  }
+
+  /* On a phone the bar's switch is its smallest, so the bar keeps one row. */
+  #shell-footer .shell-footer-theme {
+    --theme-switch-lens: var(--space-3);
+    --theme-switch-track: var(--space-2);
+    --theme-switch-travel: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  /* Status, tool count and, signed out, the theme switch share one row, at caption size. */
+  #shell-footer {
+    column-gap: var(--space-1);
+    padding-inline: var(--space-1);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+  }
+}
+
+/* The narrowest phones: the account button is its picture alone, so the whole
+   header, and the bottom bar, stay on one row at 320px. */
+@media (max-width: 23.75rem) {
+  #app-shell .account-chip {
+    max-width: 2.75rem;
+  }
+
+  #shell-footer {
+    padding-inline: var(--space-1);
+  }
+}
+
+/* On touch screens every press in the shell is at least 44px. */
+@media (hover: none), (pointer: coarse) {
+  .shell-rail__you {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  #app-shell .shell-search-button {
+    min-height: 2.75rem;
+  }
+
+  .shell-footer__links a,
+  #shell-footer .rl-header-links a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+
+  #shell-sidebar li > a,
+  #shell-sidebar li > button,
+  .shell-sidebar__new {
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-tool__tip,
+  #app-shell {
+    transition: none;
+  }
+}

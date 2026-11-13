@@ -1,0 +1,68 @@
+/* Activity: what happened for the signed-in person, newest first. */
+.activity-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Beside the button, so the list below never moves. */
+.activity-panel__failed {
+  margin: 0 0 0 auto;
+  color: var(--ash-signal);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.activity-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-list li + li {
+  border-block-start: 1px solid var(--ash-raised);
+}
+
+.activity-list a {
+  display: grid;
+  gap: 0;
+  padding: var(--space-2) var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .activity-list a:hover {
+    background: var(--ash-raised);
+  }
+}
+
+.activity-list__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* An unread row's one mark. */
+.activity-list__new {
+  padding: 0 var(--space-1);
+  background: var(--ash-signal);
+  color: var(--ash-ground);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.activity-list__body {
+  color: var(--ash-quiet);
+  overflow-wrap: anywhere;
+}
+
+.activity-list time {
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}

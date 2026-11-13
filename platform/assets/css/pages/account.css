@@ -1,0 +1,201 @@
+@layer regents-product {
+/* Utility pages use open sections and readable headings; room, not rules,
+   keeps the sections apart. */
+
+.account-page {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: 64rem;
+}
+
+.account-panel {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.account-page h2 {
+  margin: 0;
+  font-family: var(--font-family-ui);
+}
+
+.account-page p {
+  margin: 0;
+}
+
+.account-details dt {
+  color: var(--ash-quiet);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+/* Panels side by side when there is room, such as a note's form and the notes list. */
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-6) var(--space-5);
+  align-items: start;
+}
+
+/* The same size as the shared sections beside them (Agents). */
+.account-panel h2 {
+  font-size: var(--type-headline-size);
+  line-height: var(--type-headline-line);
+}
+
+/* Details: rules go between rows only. */
+
+.account-details dl {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.account-details dl > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.account-details dl > div + div {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--ash-raised);
+}
+
+.account-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-wallet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.account-wallet code {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.account-wallet-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Verified connections */
+
+.verified-connections__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.verified-connections__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--ash-raised);
+}
+
+.verified-connections__list li > div {
+  display: grid;
+  gap: 0;
+}
+
+/* Only the text cell is quiet; the row's button keeps the shared button's ink. */
+.verified-connections__list li > div span {
+  color: var(--ash-quiet);
+}
+
+.verified-connections__notice {
+  padding-inline-start: var(--space-1);
+  border-inline-start: 2px solid var(--ash-ink);
+}
+
+.verified-connections__notice--error {
+  border-inline-start-color: var(--ash-signal);
+}
+
+@media (max-width: 30rem) {
+  .verified-connections__list li {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+}
+
+/* The shared account pieces (`.rg-utility`, `.rg-account`) set their own type
+   outside any layer; the page's own title and section type win. */
+.account-page.rg-utility {
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+/* The shared look tightens its title's letters; this title keeps the face's own. */
+.account-page.rg-utility .page-head h1 {
+  margin: 0;
+  font-family: var(--font-family-title);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+  letter-spacing: normal;
+}
+
+@media (min-width: 48rem) {
+  .account-page.rg-utility .page-head h1 {
+    font-size: var(--type-display-size);
+    line-height: var(--type-display-line);
+  }
+}
+
+.account-page.rg-utility .account-panel h2 {
+  line-height: var(--type-headline-line);
+}
+
+/* Pairing: the window every Pair New Agent opens, and the pairing link's page
+   (/pair), whose box keeps the window's width and whose start page wraps rather
+   than running off a narrow screen. Unlayered, like the shared pairing box. The
+   heading keeps clear of the window's close button. */
+.shell-pairing-dialog {
+  --rg-dialog-size: 30rem;
+}
+
+.shell-pairing-dialog h2 {
+  margin: 0 0 var(--space-2);
+  padding-inline-end: var(--space-6);
+  font-family: var(--font-family-ui);
+  font-size: var(--type-headline-size);
+  line-height: var(--type-headline-line);
+}
+
+.pair-page .rg-account__pair {
+  max-inline-size: 27rem;
+}
+
+.pair-page #pair-start {
+  overflow-wrap: anywhere;
+}
+
+/* With no live connection the pairing box's agents and its new-code button are
+   disabled (AshTemplateWeb.LiveConnection), and look it: quiet words on a
+   raised fill. Unlayered, like the shared pairing box it adjusts. */
+.rg-account__choices:disabled .rg-account__choice,
+.rg-account__renew:disabled {
+  background: var(--ash-raised);
+  color: var(--ash-quiet);
+  cursor: default;
+  pointer-events: none;
+}

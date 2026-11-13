@@ -1,0 +1,265 @@
+/* The Keyfleet homepage hero in the motion lab at /animations/keyfleet:
+   Keyfleet Classic #1 with the next Key's card, the box saying how a fleet
+   runs itself, the Regents Club and what a fleet can use. The layout follows
+   Keyfleet's own homepage; the hex field, its tiles rising under a mouse, and
+   the card's turn are the lab's additions. Every move is a
+   transform or an opacity, so nothing on the page shifts. */
+@layer regents-product {
+  .kf-lab {
+    /* The colours the GPU pictures read, per theme. */
+    --kf-field-line: var(--color-fg);
+    --kf-field-deep: light-dark(
+      color-mix(in oklab, var(--color-bg) 78%, var(--palette-charcoal)),
+      color-mix(in oklab, var(--palette-charcoal) 45%, #000)
+    );
+    --kf-field-light: var(--ash-signal);
+    --kf-ease: cubic-bezier(.23, 1, .32, 1);
+    min-block-size: 100vh;
+    padding-block-end: var(--space-8);
+    background: var(--color-bg);
+    color: var(--color-fg);
+  }
+  /* The lab's Blueprint switch: the agent harbour's paper and ink, blue lines
+     on near white in light and pale blue lines on navy in dark, for the whole
+     page and the hex field on it. */
+  .kf-lab[data-palette="blueprint"] {
+    --kf-blueprint-paper: light-dark(#f2f5f7, #12264d);
+    --kf-blueprint-ink: light-dark(#1f4d9e, #a8d6ff);
+    --color-bg: var(--kf-blueprint-paper);
+    --color-fg: var(--kf-blueprint-ink);
+    --color-fg-muted: color-mix(in oklab, var(--kf-blueprint-ink) 72%, var(--kf-blueprint-paper));
+    --hairline: color-mix(in oklab, var(--kf-blueprint-ink) 28%, var(--kf-blueprint-paper));
+    --hairline-strong: color-mix(in oklab, var(--kf-blueprint-ink) 45%, var(--kf-blueprint-paper));
+    --color-surface: light-dark(#fff, color-mix(in oklab, var(--kf-blueprint-paper) 90%, var(--kf-blueprint-ink)));
+    --kf-field-line: var(--kf-blueprint-ink);
+    --kf-field-light: var(--kf-blueprint-ink);
+    --kf-field-deep: light-dark(
+      color-mix(in oklab, var(--kf-blueprint-paper) 84%, var(--kf-blueprint-ink)),
+      color-mix(in oklab, var(--kf-blueprint-paper) 62%, #000)
+    );
+  }
+
+
+  /* The lab's own bar: where this is, and the switches to try it with. */
+  .kf-lab__bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--rg-page-gutter, var(--space-3));
+    border-block-end: 1px solid var(--hairline);
+    font-size: .8125rem;
+  }
+  .kf-lab__crumb { margin: 0; color: var(--color-fg-muted); font-family: var(--font-family-ui); }
+  .kf-lab__crumb a { color: var(--color-fg); text-underline-offset: .2em; }
+  .kf-lab__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+
+  .kf-root { margin-block-start: var(--space-5); }
+  .kf-root :is(h1, h2, h3, p, figure, dl, dd) { margin: 0; }
+  .kf-root :is(h1, h2, h3) { font-weight: 400; }
+
+  .kf-eyebrow {
+    color: var(--color-fg-muted); font-size: .8125rem;
+    letter-spacing: .14em; text-transform: uppercase;
+  }
+
+  /* The hero. Wide: the headline and the instruction in the left half, the
+     Key's card centred in the right half. Narrow: the headline, then the card,
+     then the instruction. The hex field sits behind all of it. */
+  .kf-hero {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "buy" "give";
+    gap: var(--space-5) var(--space-6);
+    padding: clamp(2rem, 6svh, 4.5rem) var(--rg-panel-padding);
+    & > .kf-field { z-index: -1; }
+  }
+  .kf-hero__head { grid-area: head; display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
+  .kf-hero__title {
+    max-inline-size: 13ch; font-size: clamp(2.5rem, 1.1rem + 4.6vw, 5.25rem);
+    line-height: 1.02; letter-spacing: -.035em; text-wrap: balance; overflow-wrap: anywhere;
+  }
+  .kf-hero__accent { color: var(--ash-signal); }
+
+  /* The next Key's card. */
+  .kf-buy { grid-area: buy; display: grid; gap: var(--space-4); justify-self: center; inline-size: min(100%, 22rem); }
+  .kf-buy__card {
+    position: relative; aspect-ratio: 600 / 767; perspective: 60rem;
+    transition: transform 240ms var(--kf-ease), opacity 240ms var(--kf-ease);
+  }
+  /* The pass is cut out of its studio backdrop, so it stands on the hex field
+     itself; its shadow follows its own outline. */
+  .kf-buy__tilt { position: absolute; inset: 0; }
+  .kf-buy__tilt img {
+    display: block; inline-size: 100%; block-size: 100%;
+    filter: drop-shadow(0 .75rem 1rem rgb(0 0 0 / .32));
+  }
+  /* The price on the card itself, beside the crown in the pass's lower corner:
+     on the 714 × 913 picture the crown ends 196 across and 54 above the bottom.
+     The pass is dark in both themes, so the chip keeps light ink on charcoal in both. */
+  .kf-buy__tag {
+    position: absolute; inset-inline-start: calc(100% * 214 / 714); inset-block-end: calc(100% * 54 / 913);
+    padding: .25rem .5rem; background: rgb(22 22 22 / .82); color: var(--palette-platinum);
+    font-family: var(--font-family-ui); font-size: .75rem; font-variant-numeric: tabular-nums;
+    border: 1px solid rgb(229 227 210 / .18);
+    transition: transform 200ms var(--kf-ease), opacity 200ms var(--kf-ease);
+  }
+  /* Under a mouse the card waits a step back, with its price hidden. Pointing
+     at it brings it forward and shows its price. It only moves and fades, so
+     nothing around it shifts. A finger gets the card as it is, price showing. */
+  @media (hover: hover) and (pointer: fine) {
+    .kf-buy__card { opacity: .82; transform: scale(.97); }
+    .kf-buy__tag { opacity: 0; transform: translateY(.25rem); }
+    .kf-buy__card:hover { opacity: 1; transform: translateY(-.375rem); }
+    .kf-buy__card:hover .kf-buy__tag { opacity: 1; transform: none; }
+  }
+  @media (hover: none), (pointer: coarse) {
+    .kf-buy__tag { opacity: 1; }
+  }
+
+  .kf-give { grid-area: give; display: grid; align-content: start; gap: var(--space-1); min-width: 0; max-inline-size: 38rem; }
+  .kf-give__label { color: var(--color-fg-muted); font-size: .875rem; }
+  .kf-give__command {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    border: 1px solid var(--hairline-strong); background: var(--color-surface);
+  }
+  .kf-give__text { font-family: var(--font-family-mono); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+  /* The hex field: the stylesheet's still drawing of the tiles, and the GPU's
+     over it once its first frame has landed. The field fades out toward its
+     edges, away from the headline, so the headline always sits on the plain
+     ground. The fade is stated once, as numbers 0..1 across the field: its
+     centre, its radii, and where along them it starts and ends. The still
+     drawing is masked with it; the GPU's picture reads the same numbers and
+     fades itself the same way. */
+  .kf-field { position: absolute; inset: 0; pointer-events: none; }
+  .kf-field__still, .kf-field__canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+  .kf-field__still {
+    background: var(--kf-field-line); opacity: .16;
+    mask:
+      url("/images/lab/keyfleet/hex.svg") 0 0 / var(--kf-cell) calc(var(--kf-cell) * 1.7320508) repeat,
+      radial-gradient(
+        ellipse calc(var(--kf-fade-width) * 100%) calc(var(--kf-fade-height) * 100%)
+          at calc(var(--kf-fade-x) * 100%) calc(var(--kf-fade-y) * 100%) in oklch,
+        #000 calc(var(--kf-fade-from) * 100%), #00000000 calc(var(--kf-fade-to) * 100%)
+      );
+    mask-composite: intersect;
+    transition: opacity 240ms ease;
+  }
+  .kf-field__canvas { opacity: 0; transition: opacity 240ms ease; }
+  .kf-field[data-field-ready="true"] .kf-field__still { opacity: 0; }
+  .kf-field[data-field-ready="true"] .kf-field__canvas { opacity: 1; }
+
+  .kf-hero__field {
+    --kf-fade-x: .5; --kf-fade-y: .62; --kf-fade-width: .85; --kf-fade-height: .6;
+    --kf-fade-from: .3; --kf-fade-to: .78;
+  }
+
+  @media (min-width: 64rem) {
+    .kf-hero {
+      grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr;
+      grid-template-areas: "head buy" "give buy"; align-items: start;
+    }
+    .kf-give { align-self: end; }
+    .kf-hero__field {
+      --kf-fade-x: .75; --kf-fade-y: .5; --kf-fade-width: .6; --kf-fade-height: .95;
+      --kf-fade-from: .25; --kf-fade-to: .8;
+    }
+  }
+
+  /* The hero settles in once as the page first paints: the field, the
+     headline, the Key and the instruction, one after another.
+     It plays from the stylesheet, so it runs before the page connects and
+     never replays when the page updates; the lab's "Replay entrance" plays
+     it again. Less motion, and it is simply there. */
+  @keyframes kf-settle { from { opacity: 0; transform: translateY(.75rem); } }
+  @keyframes kf-card-settle { from { opacity: 0; transform: translateY(1rem) scale(.98); } }
+  @keyframes kf-fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .kf-lab:not([data-motion="reduced"]) .kf-hero[data-enter] :is(.kf-hero__head > *, .kf-give) {
+      animation: kf-settle 320ms var(--kf-ease) backwards;
+    }
+    .kf-lab:not([data-motion="reduced"]) .kf-hero[data-enter] .kf-buy { animation: kf-card-settle 420ms var(--kf-ease) 180ms backwards; }
+    .kf-lab:not([data-motion="reduced"]) .kf-hero[data-enter] .kf-hero__field { animation: kf-fade 600ms ease-out backwards; }
+    .kf-lab:not([data-motion="reduced"]) .kf-hero[data-enter] .kf-hero__title { animation-delay: 60ms; }
+    .kf-lab:not([data-motion="reduced"]) .kf-hero[data-enter] .kf-give { animation-delay: 240ms; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.kf-buy__card, .kf-buy__tag, .kf-field__still, .kf-field__canvas, .kf-integration-tiles > li) { transition: none; }
+  }
+  .kf-lab[data-motion="reduced"] :is(.kf-buy__card, .kf-buy__tag, .kf-field__still, .kf-field__canvas, .kf-integration-tiles > li) { transition: none; }
+
+  /* How a fleet runs itself, in a box of its own. */
+  .kf-charter { padding: var(--rg-panel-padding); }
+  .kf-charter__box {
+    padding: clamp(1.5rem, 4vw, 3rem);
+    border: 1px solid var(--hairline-strong); background: var(--color-surface);
+  }
+  .kf-charter__box p {
+    max-inline-size: 42ch; font-size: clamp(1.25rem, 1rem + 1.1vw, 1.875rem); line-height: 1.35;
+    letter-spacing: -.01em; text-wrap: pretty;
+  }
+  .kf-charter__box p::before {
+    content: ""; display: block; inline-size: .625rem; block-size: .625rem; margin-block-end: var(--space-3);
+    background: var(--ash-signal);
+  }
+
+  /* The Regents Club: its hex field beside what it is and when it opens. */
+  .kf-club {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4);
+    padding: var(--rg-panel-padding);
+  }
+  .kf-club__map {
+    position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 16 / 10; min-width: 0;
+    border: 1px solid var(--hairline-strong); background: var(--color-surface);
+    & > .kf-field { z-index: -1; }
+  }
+  .kf-club__field {
+    --kf-fade-x: .5; --kf-fade-y: .5; --kf-fade-width: .75; --kf-fade-height: .75;
+    --kf-fade-from: .35; --kf-fade-to: .9;
+  }
+  .kf-club__copy { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+  .kf-club__copy > h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.1; letter-spacing: -.03em; }
+  .kf-club__line { color: var(--color-fg-muted); }
+  .kf-club__who {
+    justify-self: start; padding: .125rem .5rem; border: 1px solid var(--hairline-strong);
+    color: var(--color-fg-muted); font-size: .8125rem;
+  }
+  @media (min-width: 64rem) {
+    .kf-club { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+  }
+
+  /* What a fleet can use: three tiles across, two on a tablet, one on a
+     phone, ruled on a shared grid. A tile under the pointer takes the panel
+     fill; nothing moves. */
+  .kf-integrations { display: grid; gap: var(--space-4); padding: var(--rg-panel-padding); }
+  .kf-integrations > h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.1; letter-spacing: -.03em; }
+  .kf-integration-tiles {
+    display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none;
+    border-block-start: 1px solid var(--hairline); border-inline-start: 1px solid var(--hairline);
+  }
+  .kf-integration-tiles > li {
+    display: grid; align-content: start; gap: var(--space-1); min-width: 0; padding: var(--space-3);
+    border-block-end: 1px solid var(--hairline); border-inline-end: 1px solid var(--hairline);
+    transition: background-color 150ms ease;
+  }
+  .kf-integration-tiles h3 { font-size: 1.25rem; line-height: 1.2; }
+  .kf-integration-tiles p { color: var(--color-fg-muted); font-size: .9375rem; line-height: 1.45; }
+  @media (hover: hover) and (pointer: fine) {
+    .kf-integration-tiles > li:hover { background-color: var(--color-surface); }
+  }
+  @media (min-width: 40rem) {
+    .kf-integration-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (min-width: 64rem) {
+    .kf-integration-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  /* On a phone the card stays small enough to leave the instruction in view. */
+  @media (max-width: 39.99rem) {
+    .kf-buy { inline-size: min(100%, 17rem); }
+  }
+
+  @media (max-width: 47.99rem) {
+    .kf-give__command { grid-template-columns: minmax(0, 1fr); justify-items: start; padding: var(--space-2); }
+    .kf-give__text { font-size: .8125rem; }
+  }
+}

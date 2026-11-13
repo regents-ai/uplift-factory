@@ -1,0 +1,7 @@
+interface:
+  display_name: "Ash Testing"
+  short_description: "Test Ash behaviour at the layer that proves it; report only checks that ran"
+  default_prompt: "Use $ash-testing to prove the changed behavior through the real Ash interfaces at the layer that observes it, and report only checks that actually ran."
+
+policy:
+  allow_implicit_invocation: true

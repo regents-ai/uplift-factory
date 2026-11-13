@@ -1,0 +1,96 @@
+@layer regents-product {
+/* The Overview: a title, then one card per place, each a name and a short line.
+   Five places sit in one column, then three, then one row, so no card is ever
+   left alone on a row. */
+
+.overview-page {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.overview-places {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+}
+
+@container (min-width: 36rem) {
+  .overview-places { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (min-width: 56rem) {
+  .overview-places { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* The Design page uses the same cards for its six pages: one column, then two
+   rows of three. */
+.design-places {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+}
+
+@container (min-width: 36rem) {
+  .design-places { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.overview-place {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-height: 7rem;
+  padding: var(--space-3);
+  border: 1px solid var(--ash-raised);
+  background: var(--ash-ground);
+  color: var(--ash-ink);
+  text-decoration: none;
+}
+
+.overview-place__title {
+  font-family: var(--font-family-title);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.overview-place__line {
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+@media (hover: hover) {
+  .overview-place:hover {
+    background: var(--ash-raised);
+  }
+}
+
+.overview-place:focus-visible {
+  outline: 2px solid var(--ash-ink);
+  outline-offset: 2px;
+}
+
+.overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  color: var(--ash-quiet);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .overview-links {
+    row-gap: 0;
+  }
+
+  .overview-links a {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+}
+
+}

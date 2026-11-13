@@ -1,0 +1,158 @@
+/* Polls. The start form wears the room start form's look (rooms.css); these
+   are the parts only polls have. */
+
+.polls-new {
+  display: block;
+  padding: var(--space-1);
+  color: var(--ash-ink);
+}
+
+/* Each poll in the sidebar: its question, then whether it is open and how many
+   voted, one line each, so every row keeps the same height. */
+/* The sidebar's own row rule lays its links out in a line; these two stack. */
+#shell-sidebar .polls-list__item {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.polls-list__question,
+.polls-list__state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.polls-list__state {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.polls-poll {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.polls-poll__meta {
+  margin: 0;
+  color: var(--ash-quiet);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  overflow-wrap: anywhere;
+}
+
+/* The choices, then the button a step further down. */
+.polls-vote {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.polls-vote > .rg-field {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Vote and End sit in their own fieldsets, which the page disables while it has
+   no live connection (AshTemplateWeb.LiveConnection). */
+.polls-vote__actions,
+.polls-poll__actions {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.polls-choices,
+.polls-counts {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.polls-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--ash-raised);
+  overflow-wrap: anywhere;
+}
+
+/* A choice to vote for is a control, so it has a control's edge. */
+label.polls-choice {
+  border-color: var(--ash-quiet);
+  cursor: pointer;
+}
+
+.polls-choice[data-mine="true"],
+.polls-count[data-mine="true"] {
+  border-color: var(--ash-ink);
+}
+
+/* A closed poll's counts: along the foot of each choice a raised track, filled
+   in ink as far as its share of the votes. The words stay on the ground. */
+.polls-count {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: 1px solid var(--ash-raised);
+  overflow-wrap: anywhere;
+}
+
+.polls-count::before,
+.polls-count::after {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  block-size: 4px;
+  content: "";
+}
+
+.polls-count::before {
+  inset-inline-end: 0;
+  background: var(--ash-raised);
+}
+
+.polls-count::after {
+  inline-size: var(--share);
+  background: var(--ash-ink);
+}
+
+.polls-count__votes {
+  flex: none;
+}
+
+.polls-poll__mine {
+  margin: 0;
+}
+
+/* On touch screens the new poll link and each choice are at least 44px tall. */
+@media (hover: none), (pointer: coarse) {
+  .polls-new,
+  label.polls-choice {
+    min-block-size: 2.75rem;
+  }
+
+  .polls-new {
+    display: flex;
+    align-items: center;
+  }
+}
+
+@media (forced-colors: active) {
+  .polls-count::after {
+    background: CanvasText;
+  }
+}

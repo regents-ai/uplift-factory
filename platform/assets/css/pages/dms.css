@@ -1,0 +1,77 @@
+/* Direct messages. The conversation itself wears the room's look (rooms.css);
+   these are the parts only messages have. */
+
+/* Each conversation in the sidebar: the other person, then their last words,
+   one line each, so every row keeps the same height. */
+/* The sidebar's own row rule lays its links out in a line; these two stack. */
+#shell-sidebar .dms-list__item {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.dms-list__name,
+.dms-list__last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dms-list__last {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+/* A person shown by their wallet: the address, with its copy icon, lies over
+   the first line of the row's link, which keeps that line's height. */
+.dms-list > li {
+  position: relative;
+}
+
+.dms-list__name {
+  min-block-size: 1lh;
+}
+
+.dms-list__address {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.75rem;
+  max-inline-size: calc(100% - 1.5rem);
+  font-size: 0.9rem;
+}
+
+.dms-blocked summary {
+  padding: var(--space-1);
+  color: var(--ash-quiet);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  cursor: pointer;
+}
+
+.dms-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dms-unblock {
+  margin-inline-start: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dms-start__link {
+  color: var(--ash-ink);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .dms-start__link {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 2.75rem;
+  }
+}
