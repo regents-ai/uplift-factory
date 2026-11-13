@@ -196,6 +196,10 @@ defmodule UpliftFactory.MixProject do
       # Packages install without running their own install scripts, as the image does.
       setup: ["deps.get", "cmd npm ci --ignore-scripts", "assets.setup", "assets.build"],
       test: ["ecto.create --quiet", "uplift_factory.setup_local_auth", "test"],
+      # The record of run migrations lives in the product's schema, where the
+      # release and the local setup keep it (UpliftFactory.Repo.migrate!/1); Ecto
+      # would otherwise read and write one in `public`, which knows none of them.
+      "ash.migrate": ["ash.migrate --prefix uplift_factory_app"],
       "assets.setup": ["esbuild.install --if-missing"],
       "assets.build": [
         "compile",
