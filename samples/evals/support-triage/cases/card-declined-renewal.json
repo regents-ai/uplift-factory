@@ -1,0 +1,4 @@
+{
+  "prompt": "Label this customer message with exactly one of these labels: billing, bug, account, feature, other. Reply with the label only, in lowercase.\n\nMessage: My card was declined when the yearly plan renewed, but the bank says it is fine. Can you retry the charge?",
+  "answer": "billing"
+}

@@ -1,0 +1,4 @@
+{
+  "prompt": "Label this customer message with exactly one of these labels: billing, bug, account, feature, other. Reply with the label only, in lowercase.\n\nMessage: The password reset link says it has expired the moment I open it. I cannot get into my account.",
+  "answer": "account"
+}

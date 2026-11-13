@@ -1,0 +1,4 @@
+{
+  "prompt": "Label this customer message with exactly one of these labels: billing, bug, account, feature, other. Reply with the label only, in lowercase.\n\nMessage: I was charged twice for my March invoice. Please refund the second payment.",
+  "answer": "billing"
+}

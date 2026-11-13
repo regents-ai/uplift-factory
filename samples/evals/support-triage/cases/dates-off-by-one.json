@@ -1,0 +1,4 @@
+{
+  "prompt": "Label this customer message with exactly one of these labels: billing, bug, account, feature, other. Reply with the label only, in lowercase.\n\nMessage: Events I create for the 14th show up on the 13th in the calendar view.",
+  "answer": "bug"
+}

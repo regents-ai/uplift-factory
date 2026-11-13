@@ -1,0 +1,4 @@
+{
+  "prompt": "Label this customer message with exactly one of these labels: billing, bug, account, feature, other. Reply with the label only, in lowercase.\n\nMessage: Could you add a dark mode? The white screen is hard on the eyes at night.",
+  "answer": "feature"
+}
