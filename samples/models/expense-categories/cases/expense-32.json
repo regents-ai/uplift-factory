@@ -1,0 +1,4 @@
+{
+  "prompt": "File this expense line under exactly one of these categories: travel, meals, lodging, software, office, other. Reply with the category only, in lowercase.\n\nExpense: Courier to send signed contracts to the lawyer, $32.80",
+  "answer": "other"
+}

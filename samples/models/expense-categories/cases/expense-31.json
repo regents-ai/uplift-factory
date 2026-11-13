@@ -1,0 +1,4 @@
+{
+  "prompt": "File this expense line under exactly one of these categories: travel, meals, lodging, software, office, other. Reply with the category only, in lowercase.\n\nExpense: Registration fee for the regional accounting conference, $495.00",
+  "answer": "other"
+}

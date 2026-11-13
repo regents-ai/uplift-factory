@@ -1,0 +1,4 @@
+{
+  "prompt": "File this expense line under exactly one of these categories: travel, meals, lodging, software, office, other. Reply with the category only, in lowercase.\n\nExpense: Ergonomic chair for the new analyst's desk, $389.00",
+  "answer": "office"
+}

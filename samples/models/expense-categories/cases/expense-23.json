@@ -1,0 +1,4 @@
+{
+  "prompt": "File this expense line under exactly one of these categories: travel, meals, lodging, software, office, other. Reply with the category only, in lowercase.\n\nExpense: Pay-as-you-go cloud database charges for March, $63.12",
+  "answer": "software"
+}
