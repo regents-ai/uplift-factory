@@ -10524,3 +10524,25 @@ needs his own named go.
   `samples/skills/`; the end-to-end test runs with `mix test --include skill_evaluator`.
 - The README and AGENTS.md describe the factory, its chain, its libraries and what runs;
   `docs/factory-plan.md` is folded into them and removed.
+
+## 2026-11-13 — Factory phase two: agreed success and the Skill's baseline
+
+- A person agrees what success means for a Skill job once its check has run: a short
+  statement, a folder of tasks (copied into the job's workspace), the pass bar and who
+  agreed, with the time. Recording it moves the job to `baseline` and queues the baseline
+  step in the same transaction; once recorded it never changes. Migration
+  `20261113182916_agree_job_success`.
+- The baseline step runs each task once without the Skill and once with it, through Prime
+  Intellect's Verifiers 0.4.1 (pinned in `runners/skill_baseline/`) against
+  `nemotron-3-nano:4b` served by Ollama on the same machine: no key, no cost. It keeps both
+  scores and each task's result on the step, the report and every message as artifacts, and
+  moves the job to `awaiting_improvement`. Without Ollama or its model it fails naming what
+  is missing. Chosen over SkillEvaluator's `evaluate`, which runs a coding agent in Docker
+  through Harbor and asks for a provider's key.
+- Every tool runs inside macOS's sandbox: no network, or only this machine's own addresses
+  for a step that talks to Ollama.
+- Each kind of step is one module (`Step.Kind`); `Step.Run` runs them all.
+- `mix uplift_factory.agree <job> <tasks> --statement … --pass-bar … --agreed-by …` records
+  the agreement, waits for the baseline and prints both scores and the report. Public
+  sample tasks under `samples/tasks/hello-world/`; the end-to-end test runs with
+  `mix test --include ollama`.
