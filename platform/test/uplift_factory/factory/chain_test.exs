@@ -36,7 +36,11 @@ defmodule UpliftFactory.Factory.ChainTest do
   @actor %System{}
 
   setup do
-    :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
+    # The test holds its connection for as long as the real tools run.
+    :ok =
+      Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo,
+        ownership_timeout: :timer.minutes(90)
+      )
 
     project =
       Factory.open_project!("chain-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
