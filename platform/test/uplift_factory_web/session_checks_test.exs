@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.SessionChecksTest do
+defmodule UpliftFactoryWeb.SessionChecksTest do
   # A page reads the sign-in once for its first answer and once as it connects,
-  # and again at every navigation and press after that (AshTemplateWeb.Live.Session),
+  # and again at every navigation and press after that (UpliftFactoryWeb.Live.Session),
   # so a sign-in revoked while the page is open stops at the person's next one.
   # The revocations here send no disconnect, as a sign-in that ends on another
   # machine of the site would not, so only the page's own check can refuse.
@@ -10,17 +10,17 @@ defmodule AshTemplateWeb.SessionChecksTest do
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
 
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-  alias AshTemplate.Activity.Notification
-  alias AshTemplate.Actors.Human
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactory.Activity.Notification
+  alias UpliftFactory.Actors.Human
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @wallet "0x" <> String.duplicate("d", 40)
   @signed_out "#account-control [data-account-target='sign-in']"
   @signed_in "#account-control[data-account-wallet='#{@wallet}']"
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     {:ok, account, []} =
@@ -44,7 +44,7 @@ defmodule AshTemplateWeb.SessionChecksTest do
     :ok =
       :telemetry.attach(
         id,
-        [:ash_template, :repo, :query],
+        [:uplift_factory, :repo, :query],
         &__MODULE__.session_read/4,
         {self(), ref}
       )

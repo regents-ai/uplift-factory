@@ -1,5 +1,5 @@
 /**
- * The particles lab's stage (`AshTemplateWeb.ParticlesLabLive`): its loop and its
+ * The particles lab's stage (`UpliftFactoryWeb.ParticlesLabLive`): its loop and its
  * controls.
  *
  * Every real control under the field, and the Amount slider below it, names the

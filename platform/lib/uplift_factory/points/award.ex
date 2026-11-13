@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.Award do
+defmodule UpliftFactory.Points.Award do
   @moduledoc """
   Offers Regent Points what may earn, inside the transaction that made it, so
   something that rolls back offers nothing. Points decides whether it earns;
@@ -6,25 +6,25 @@ defmodule AshTemplate.Points.Award do
 
     * A note an agent wrote for its person (`template.first_agent_note`, once
       per person, on whichever site copies the template), from
-      `AshTemplate.Notes.Signals`.
+      `UpliftFactory.Notes.Signals`.
     * A new Regent account (`account.activated`), from
-      `AshTemplate.Accounts.Signals`. The account is one Regents account on
+      `UpliftFactory.Accounts.Signals`. The account is one Regents account on
       every site, so every site names it "regents" and it earns once.
     * A social account linked to an account (`social.x`, `social.github`,
-      `social.farcaster`), from `AshTemplate.Accounts.Signals`, keyed by the
+      `social.farcaster`), from `UpliftFactory.Accounts.Signals`, keyed by the
       provider and its subject so one social account earns once.
     * An agent paired with its person (`agent.activated`), from
       `RegentAgents.Signals`, keyed by the pairing.
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Points,
+    domain: UpliftFactory.Points,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Actors.System
 
   signals_in do
-    from AshTemplate.Accounts.Signals do
+    from UpliftFactory.Accounts.Signals do
       on :account_registered, :account_registered
       on :social_linked, :social_linked
     end
@@ -33,14 +33,14 @@ defmodule AshTemplate.Points.Award do
       on :agent_paired, :agent_paired
     end
 
-    from AshTemplate.Notes.Signals do
+    from UpliftFactory.Notes.Signals do
       on :note_created, :agent_note
     end
   end
 
   actions do
     action :account_registered do
-      argument :signal, AshTemplate.Accounts.Signals.AccountRegistered, allow_nil?: false
+      argument :signal, UpliftFactory.Accounts.Signals.AccountRegistered, allow_nil?: false
 
       run fn %{arguments: %{signal: signal}}, _context ->
         record(%{
@@ -53,12 +53,12 @@ defmodule AshTemplate.Points.Award do
     end
 
     action :social_linked do
-      argument :signal, AshTemplate.Accounts.Signals.SocialLinked, allow_nil?: false
+      argument :signal, UpliftFactory.Accounts.Signals.SocialLinked, allow_nil?: false
 
       run fn %{arguments: %{signal: signal}}, _context ->
         record(%{
           rule_id: "social.#{signal.provider}",
-          source_app: AshTemplate.site(),
+          source_app: UpliftFactory.site(),
           source_kind: "linked_identity",
           source_event_key: "#{signal.provider}:#{signal.subject}"
         })
@@ -71,7 +71,7 @@ defmodule AshTemplate.Points.Award do
       run fn %{arguments: %{signal: signal}}, _context ->
         record(%{
           rule_id: "agent.activated",
-          source_app: AshTemplate.site(),
+          source_app: UpliftFactory.site(),
           source_kind: "pairing",
           source_event_key: signal.paired_agent_id
         })
@@ -79,7 +79,7 @@ defmodule AshTemplate.Points.Award do
     end
 
     action :agent_note do
-      argument :signal, AshTemplate.Notes.Signals.NoteCreated, allow_nil?: false
+      argument :signal, UpliftFactory.Notes.Signals.NoteCreated, allow_nil?: false
 
       run fn
         %{arguments: %{signal: %{changed_by_agent_id: nil}}}, _context ->
@@ -88,7 +88,7 @@ defmodule AshTemplate.Points.Award do
         %{arguments: %{signal: signal}}, _context ->
           record(%{
             rule_id: "template.first_agent_note",
-            source_app: AshTemplate.site(),
+            source_app: UpliftFactory.site(),
             source_kind: "note",
             source_event_key: signal.note_id
           })

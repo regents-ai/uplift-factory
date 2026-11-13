@@ -1,8 +1,8 @@
 import Config
 
 # `mix test` runs no server. Each test owns a transaction on the local test
-# database that always rolls back (AshTemplate.DatabaseConfig).
-config :ash_template, AshTemplateWeb.Endpoint,
+# database that always rolls back (UpliftFactory.DatabaseConfig).
+config :uplift_factory, UpliftFactoryWeb.Endpoint,
   url: [host: "127.0.0.1", port: 4002],
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base:
@@ -11,26 +11,26 @@ config :ash_template, AshTemplateWeb.Endpoint,
 
 # Tests read no chain: with no nodes, a chain read fails in the test instead of
 # reaching a public node. A test that needs a chain names its own lab node.
-config :ash_template, :chain_nodes, %{}
+config :uplift_factory, :chain_nodes, %{}
 
 # Every test signs in to this one Privy app, so shared profiles and sessions a
 # test writes match the app the site reads them for.
-config :ash_template, :privy, app_id: "test-app"
+config :uplift_factory, :privy, app_id: "test-app"
 
 # Paid pins are paid into this wallet.
-config :ash_template, :payments_wallet_address, "0x00000000000000000000000000000000000000a1"
+config :uplift_factory, :payments_wallet_address, "0x00000000000000000000000000000000000000a1"
 
 # Jobs are only recorded, never run, while a test holds its transaction.
-config :ash_template, Oban, testing: :manual
+config :uplift_factory, Oban, testing: :manual
 
 # A feed's keep-alive comes quickly enough for a test to wait for it.
-config :ash_template, AshTemplateWeb.FeedController,
+config :uplift_factory, UpliftFactoryWeb.FeedController,
   max_open: 1000,
   max_unpaired: 1000,
   keep_alive_ms: 300
 
-# IndexNow is answered by the test itself (AshTemplate.IndexNow).
-config :ash_template, :indexnow_req, plug: {Req.Test, AshTemplate.IndexNow}
+# IndexNow is answered by the test itself (UpliftFactory.IndexNow).
+config :uplift_factory, :indexnow_req, plug: {Req.Test, UpliftFactory.IndexNow}
 
 config :logger, level: :warning
 
@@ -41,5 +41,5 @@ config :phoenix, :plug_init_mode, :runtime
 config :ash, :missed_notifications, :raise
 
 # Each test holds a transaction, so every hook meant to run before one
-# (`AshTemplate.Limits.LimitWrites`) runs inside it.
+# (`UpliftFactory.Limits.LimitWrites`) runs inside it.
 config :ash, :warn_on_transaction_hooks?, false

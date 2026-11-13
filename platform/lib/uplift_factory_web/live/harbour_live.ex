@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.HarbourLive do
+defmodule UpliftFactoryWeb.HarbourLive do
   @moduledoc """
   The agent harbour: one ship for each agent, sailing to the island of the
   agent's last action and circling it. The inn is a chat, the forge is work and
@@ -17,9 +17,9 @@ defmodule AshTemplateWeb.HarbourLive do
   island, or its name under the harbour, follows it.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.{PublicDocuments, SampleCrew}
+  alias UpliftFactoryWeb.{PublicDocuments, SampleCrew}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -78,10 +78,10 @@ defmodule AshTemplateWeb.HarbourLive do
     <main id="harbour-lab" class="motion-lab">
       <header class="motion-lab__head">
         <p :if={!@place} class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Harbour
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Harbour
         </p>
         <p :if={@place} class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a>
+          <a href={~p"/"}>Uplift Factory</a>
           / <a href={~p"/animations"}>Motion lab</a>
           / <.link patch={~p"/animations/harbour"}>Harbour</.link>
           / {@place.name}

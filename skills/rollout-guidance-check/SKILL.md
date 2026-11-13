@@ -28,7 +28,7 @@ sign requests, publish, deploy, run migrations or contact third parties as a che
    source-only fix live, or a listed WebMCP tool successfully executed.
 
 [The surface map](references/surface-map.md) locates owners and generators. Shared
-behavior lands in the library and ash-template first; products adopt the template.
+behavior lands in the library and uplift-factory first; products adopt the template.
 Regents is one consumer, not the baseline.
 
 ## Find all affected surfaces

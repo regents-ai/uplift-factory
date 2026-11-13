@@ -1,18 +1,18 @@
-defmodule AshTemplate.Notes.LabelRequestTest do
+defmodule UpliftFactory.Notes.LabelRequestTest do
   # Invariant: a note's save never waits on the site's daily-question lock. It
   # only queues the label request, which a job makes once the save has
   # committed, as the person who saved; a note deleted first gets no question;
   # the question's job reads the note as the system; and however many requests
   # run at once, the day's number of questions is never passed.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: AshTemplate.Repo, prefix: "ash_template_app"
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   import Ecto.Query
   require Ash.Query
 
-  alias AshTemplate.{Accounts, Notes, Repo}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Notes.Decision
+  alias UpliftFactory.{Accounts, Notes, Repo}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Notes.Decision
 
   # Jev, answering every question with "task".
   defmodule Jev do
@@ -38,12 +38,12 @@ defmodule AshTemplate.Notes.LabelRequestTest do
 
   setup do
     key = Application.get_env(:regent_jev, :api_key)
-    limits = Application.fetch_env!(:ash_template, :note_labels)
+    limits = Application.fetch_env!(:uplift_factory, :note_labels)
     Application.put_env(:regent_jev, :api_key, "test-key")
 
     on_exit(fn ->
       Application.put_env(:regent_jev, :api_key, key)
-      Application.put_env(:ash_template, :note_labels, limits)
+      Application.put_env(:uplift_factory, :note_labels, limits)
     end)
 
     %{limits: limits}
@@ -104,13 +104,13 @@ defmodule AshTemplate.Notes.LabelRequestTest do
   describe "requests at once" do
     # The race needs separate connections that really commit.
     setup do
-      AshTemplate.RealCommits.start()
+      UpliftFactory.RealCommits.start()
     end
 
     test "never ask more than the day's number of questions", %{limits: limits} do
       today = DateTime.new!(Date.utc_today(), ~T[00:00:00])
       asked = Decision |> Ash.Query.filter(inserted_at >= ^today) |> Ash.count!(authorize?: false)
-      Application.put_env(:ash_template, :note_labels, Keyword.put(limits, :daily_questions, asked + 2))
+      Application.put_env(:uplift_factory, :note_labels, Keyword.put(limits, :daily_questions, asked + 2))
 
       note_ids = for _ <- 1..5, do: Notes.create_note!(%{title: "Race"}, actor: person()).id
       jobs = label_jobs(note_ids)

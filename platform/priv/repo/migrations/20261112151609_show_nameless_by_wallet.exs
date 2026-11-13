@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.ShowNamelessByWallet do
+defmodule UpliftFactory.Repo.Migrations.ShowNamelessByWallet do
   @moduledoc """
   Someone who chose no name shows by their wallet, with its copy icon (every
   wallet is public: Sean, 6 Nov 2026). Each room post, each mute of its author

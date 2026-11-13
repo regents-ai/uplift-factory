@@ -1,4 +1,4 @@
-defmodule AshTemplate.DatabaseConfig do
+defmodule UpliftFactory.DatabaseConfig do
   @moduledoc false
 
   @cluster_id "dzx6qo6xqzvojpv5"
@@ -17,7 +17,7 @@ defmodule AshTemplate.DatabaseConfig do
     @production_database_host,
     "regents-sh-web" | @production_identities
   ]
-  @deployment_role_error ~s(ASH_TEMPLATE_DEPLOYMENT_ROLE must be set to "production" or "staging")
+  @deployment_role_error ~s(UPLIFT_FACTORY_DEPLOYMENT_ROLE must be set to "production" or "staging")
   @remote_target_error "remote database access requires cluster dzx6qo6xqzvojpv5 named regents-platform-prod"
   # Serving, development and tests each hold 5 connections: the database queues
   # (`default` and `points`, config/config.exs) take 3 at most, which leaves 2 for
@@ -34,7 +34,7 @@ defmodule AshTemplate.DatabaseConfig do
   def runtime_config!(:dev, getenv) do
     case remote_target(getenv) do
       :local ->
-        partition = getenv.("ASH_TEMPLATE_DEV_PARTITION") || ""
+        partition = getenv.("UPLIFT_FACTORY_DEV_PARTITION") || ""
 
         unless Regex.match?(~r/\A[a-z0-9_]*\z/, partition),
           do: raise("invalid development partition")
@@ -44,7 +44,7 @@ defmodule AshTemplate.DatabaseConfig do
           password: nil,
           hostname: "127.0.0.1",
           port: 5432,
-          database: "ash_template#{partition}_dev",
+          database: "uplift_factory#{partition}_dev",
           pool_size: @pool_size
         ]
 
@@ -64,7 +64,7 @@ defmodule AshTemplate.DatabaseConfig do
       password: nil,
       hostname: "127.0.0.1",
       port: 5432,
-      database: "ash_template#{partition}_test",
+      database: "uplift_factory#{partition}_test",
       pool: Ecto.Adapters.SQL.Sandbox,
       pool_size: @pool_size
     ]
@@ -74,7 +74,7 @@ defmodule AshTemplate.DatabaseConfig do
   def remote?(getenv \\ &System.get_env/1), do: remote_target(getenv) == :remote
 
   @doc """
-  The one connection the site's listeners share (`AshTemplate.SharedChanges`): the
+  The one connection the site's listeners share (`UpliftFactory.SharedChanges`): the
   serving login and address, outside the pool.
   """
   def notifications_config!(environment, getenv \\ &System.get_env/1) do
@@ -82,7 +82,7 @@ defmodule AshTemplate.DatabaseConfig do
     |> runtime_config!(getenv)
     |> Keyword.drop([:pool, :pool_size, :max_lifetime, :parameters])
     |> connection_keys()
-    |> Keyword.merge(auto_reconnect: true, parameters: [application_name: "ash-template-listen"])
+    |> Keyword.merge(auto_reconnect: true, parameters: [application_name: "uplift-factory-listen"])
   end
 
   # Postgrex.Notifications takes connection keys, not the repository's URL.
@@ -113,7 +113,7 @@ defmodule AshTemplate.DatabaseConfig do
       max_lifetime: 540_000..600_000,
       show_sensitive_data_on_connection_error: false,
       parameters: [
-        application_name: "ash-template-web",
+        application_name: "uplift-factory-web",
         statement_timeout: "15000",
         lock_timeout: "5000",
         idle_in_transaction_session_timeout: "15000"
@@ -124,7 +124,7 @@ defmodule AshTemplate.DatabaseConfig do
   # No default and no fallback between roles: an unset or unrecognized role stops
   # the boot before any database URL is read.
   defp deployment_role!(getenv) do
-    case getenv.("ASH_TEMPLATE_DEPLOYMENT_ROLE") do
+    case getenv.("UPLIFT_FACTORY_DEPLOYMENT_ROLE") do
       "production" -> :production
       "staging" -> :staging
       _unset_or_unknown -> raise @deployment_role_error
@@ -208,8 +208,8 @@ defmodule AshTemplate.DatabaseConfig do
   end
 
   defp remote_target(getenv) do
-    cluster_id = getenv.("ASH_TEMPLATE_DATABASE_CLUSTER_ID")
-    cluster_name = getenv.("ASH_TEMPLATE_DATABASE_CLUSTER_NAME")
+    cluster_id = getenv.("UPLIFT_FACTORY_DATABASE_CLUSTER_ID")
+    cluster_name = getenv.("UPLIFT_FACTORY_DATABASE_CLUSTER_NAME")
 
     cond do
       production_identity?(getenv.("FLY_APP_NAME")) -> raise @remote_target_error
@@ -220,9 +220,9 @@ defmodule AshTemplate.DatabaseConfig do
   end
 
   defp require_production_target!(getenv) do
-    if getenv.("ASH_TEMPLATE_DATABASE_TARGET_MODE") == "production" and
-         getenv.("ASH_TEMPLATE_DATABASE_CLUSTER_ID") == @cluster_id and
-         getenv.("ASH_TEMPLATE_DATABASE_CLUSTER_NAME") == @cluster_name and
+    if getenv.("UPLIFT_FACTORY_DATABASE_TARGET_MODE") == "production" and
+         getenv.("UPLIFT_FACTORY_DATABASE_CLUSTER_ID") == @cluster_id and
+         getenv.("UPLIFT_FACTORY_DATABASE_CLUSTER_NAME") == @cluster_name and
          not production_identity?(getenv.("FLY_APP_NAME")) do
       :ok
     else

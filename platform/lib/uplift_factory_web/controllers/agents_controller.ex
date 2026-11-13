@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.AgentsController do
+defmodule UpliftFactoryWeb.AgentsController do
   @moduledoc """
   Agent profiles: the name and status line an agent gives itself, beside its
   wallet. Anyone may read an agent's profile by its id, the `agent_id` or
@@ -6,10 +6,10 @@ defmodule AshTemplateWeb.AgentsController do
   agent with per-request SIWA proof reads and changes its own, paired or not.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Agents
-  alias AshTemplateWeb.FormErrors
+  alias UpliftFactory.Agents
+  alias UpliftFactoryWeb.FormErrors
   alias RegentHttp.UnexpectedFailure
 
   @errors %{

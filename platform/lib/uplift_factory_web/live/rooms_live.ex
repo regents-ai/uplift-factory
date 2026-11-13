@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.RoomsLive do
+defmodule UpliftFactoryWeb.RoomsLive do
   @moduledoc """
   One chat room: its messages oldest at the top and newest at the bottom above
   the message box, a form bound to the message's own Ash actions, and below it,
@@ -39,24 +39,24 @@ defmodule AshTemplateWeb.RoomsLive do
   that count; nobody reads the message again. Whether the reader likes it
   (`liked`) changes only from their own press.
 
-  A signed-in reader sees who is here (`AshTemplateWeb.Presence`): listed by
+  A signed-in reader sees who is here (`UpliftFactoryWeb.Presence`): listed by
   name when the room opens, then each arrival at the end and each departure
   taken out, as the shell hands them on (`here: {arrived, left}`).
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.{Dms, Rooms}
-  alias AshTemplate.PublicIdentity
-  alias AshTemplate.Rooms.{Like, Message, Mute, Room}
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.{FormErrors, Presence}
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.Read
-  alias AshTemplateWeb.RoomsLive.Heart
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.{Dms, Rooms}
+  alias UpliftFactory.PublicIdentity
+  alias UpliftFactory.Rooms.{Like, Message, Mute, Room}
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.{FormErrors, Presence}
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.Read
+  alias UpliftFactoryWeb.RoomsLive.Heart
   alias Regent.Primitives
 
   @preview_lines 6
@@ -64,7 +64,7 @@ defmodule AshTemplateWeb.RoomsLive do
 
   @gone "That message is no longer here."
 
-  # Why someone may report a message (`AshTemplate.Rooms.Report`), in the menu's words.
+  # Why someone may report a message (`UpliftFactory.Rooms.Report`), in the menu's words.
   @report_reasons [
     spam: "Spam",
     abuse: "Abuse",
@@ -113,7 +113,7 @@ defmodule AshTemplateWeb.RoomsLive do
   def update(%{mutes_changed: true}, socket), do: {:ok, load(socket)}
 
   # Who arrived and who left, worked out once on this machine
-  # (`AshTemplateWeb.Presence`). A person already listed keeps their place. A
+  # (`UpliftFactoryWeb.Presence`). A person already listed keeps their place. A
   # reader whose sign-in lapsed on this page no longer sees who is here.
   def update(%{here: _here}, %{assigns: %{actor: nil}} = socket), do: {:ok, socket}
 
@@ -510,7 +510,7 @@ defmodule AshTemplateWeb.RoomsLive do
               aria-describedby={"room-message-hint #{field.described_by}"}
             >{Phoenix.HTML.Form.normalize_value("textarea", @form[:body].value)}</textarea>
           </Primitives.field>
-          <AshTemplateWeb.LiveConnection.offline
+          <UpliftFactoryWeb.LiveConnection.offline
             id="room-message-offline"
             controls="#room-message-actions"
           />
@@ -583,7 +583,7 @@ defmodule AshTemplateWeb.RoomsLive do
             phx-target={@myself}
           >
             <.topic_field form={@topic_form} id="room-topic" />
-            <AshTemplateWeb.LiveConnection.offline
+            <UpliftFactoryWeb.LiveConnection.offline
               id="room-topic-offline"
               controls="#room-topic-actions"
             />
@@ -623,7 +623,7 @@ defmodule AshTemplateWeb.RoomsLive do
               />
             </Primitives.field>
             <.topic_field form={@room_form} id="room-start-topic" />
-            <AshTemplateWeb.LiveConnection.offline
+            <UpliftFactoryWeb.LiveConnection.offline
               id="room-start-offline"
               controls="#room-start-actions"
             />

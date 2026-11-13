@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.AgentFeedTest do
+defmodule UpliftFactoryWeb.AgentFeedTest do
   # Invariant: a signed agent's feed tells it only of what it could already read
   # through the ordinary routes, the moment it is posted, never the words; one
   # feed per agent; a reconnect gets what it missed. Each feed is read through a
@@ -7,10 +7,10 @@ defmodule AshTemplateWeb.AgentFeedTest do
 
   import Plug.Conn
 
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.{Dms, Rooms}
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.{Dms, Rooms}
+  alias UpliftFactoryWeb.Plugs.AgentWallet
 
   # Each proof the stand-in sign-in service accepts, and the wallet it vouches for.
   @wallets %{
@@ -23,8 +23,8 @@ defmodule AshTemplateWeb.AgentFeedTest do
   @other "0x" <> String.duplicate("7", 40)
 
   setup do
-    :ets.delete_all_objects(AshTemplate.Accounts.RequestRateLimiter)
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    :ets.delete_all_objects(UpliftFactory.Accounts.RequestRateLimiter)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     old = Application.fetch_env(:regent_agents, :req_options)
     Application.put_env(:regent_agents, :req_options, plug: {Req.Test, RegentAgents.Broker})
     Req.Test.set_req_test_to_shared()
@@ -54,7 +54,7 @@ defmodule AshTemplateWeb.AgentFeedTest do
                 kind: "wallet",
                 wallet_address: wallet,
                 chain_id: 8453,
-                audience: "ash-template"
+                audience: "uplift-factory"
               }
             }
           })
@@ -71,7 +71,7 @@ defmodule AshTemplateWeb.AgentFeedTest do
     listener =
       start_supervised!(
         {Bandit,
-         plug: AshTemplateWeb.Endpoint, ip: :loopback, port: 0, startup_log: false}
+         plug: UpliftFactoryWeb.Endpoint, ip: :loopback, port: 0, startup_log: false}
       )
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(listener)
@@ -176,7 +176,7 @@ defmodule AshTemplateWeb.AgentFeedTest do
     :ok = RegentAgents.unpair_agent(pairing, actor: person)
     # The site hears of a pairing change through the database, as from any site.
     Phoenix.PubSub.broadcast(
-      AshTemplate.PubSub,
+      UpliftFactory.PubSub,
       RegentAgents.topic(person.privy_user_id),
       :agents_changed
     )
@@ -213,12 +213,12 @@ defmodule AshTemplateWeb.AgentFeedTest do
 
   test "past the machine's limit a feed is refused", %{url: url} do
     paired_person("did:privy:feed-full")
-    setting = Application.fetch_env!(:ash_template, AshTemplateWeb.FeedController)
-    on_exit(fn -> Application.put_env(:ash_template, AshTemplateWeb.FeedController, setting) end)
+    setting = Application.fetch_env!(:uplift_factory, UpliftFactoryWeb.FeedController)
+    on_exit(fn -> Application.put_env(:uplift_factory, UpliftFactoryWeb.FeedController, setting) end)
 
     Application.put_env(
-      :ash_template,
-      AshTemplateWeb.FeedController,
+      :uplift_factory,
+      UpliftFactoryWeb.FeedController,
       Keyword.put(setting, :max_open, 1)
     )
 
@@ -232,12 +232,12 @@ defmodule AshTemplateWeb.AgentFeedTest do
 
   test "a paired agent gets a feed while unpaired ones hold their whole share", %{url: url} do
     paired_person("did:privy:feed-share")
-    setting = Application.fetch_env!(:ash_template, AshTemplateWeb.FeedController)
-    on_exit(fn -> Application.put_env(:ash_template, AshTemplateWeb.FeedController, setting) end)
+    setting = Application.fetch_env!(:uplift_factory, UpliftFactoryWeb.FeedController)
+    on_exit(fn -> Application.put_env(:uplift_factory, UpliftFactoryWeb.FeedController, setting) end)
 
     Application.put_env(
-      :ash_template,
-      AshTemplateWeb.FeedController,
+      :uplift_factory,
+      UpliftFactoryWeb.FeedController,
       Keyword.merge(setting, max_open: 3, max_unpaired: 1)
     )
 
@@ -337,7 +337,7 @@ defmodule AshTemplateWeb.AgentFeedTest do
       wallet = "0x" <> String.duplicate(Integer.to_string(n), 40)
 
       id
-      |> AshTemplate.Accounts.register_verified!(wallet, [wallet], actor: %AshTemplate.Actors.System{})
+      |> UpliftFactory.Accounts.register_verified!(wallet, [wallet], actor: %UpliftFactory.Actors.System{})
       |> Human.for_account()
     end
   end

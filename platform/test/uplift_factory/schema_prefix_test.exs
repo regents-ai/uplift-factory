@@ -1,4 +1,4 @@
-defmodule AshTemplate.SchemaPrefixTest do
+defmodule UpliftFactory.SchemaPrefixTest do
   # Regression: ash_postgres 2.10.0 through 2.15.2 built `Ash.update_many` and upserts
   # with only the resource's own schema or tenant as the prefix, never the Repo's
   # (upserts through MERGE from 2.10.0 unless it was turned off, and always from
@@ -9,8 +9,8 @@ defmodule AshTemplate.SchemaPrefixTest do
   # transaction, which always rolls back.
   use ExUnit.Case, async: true
 
-  alias AshTemplate.Repo
-  alias AshTemplate.SchemaPrefixProbe
+  alias UpliftFactory.Repo
+  alias UpliftFactory.SchemaPrefixProbe
 
   @site Repo.default_prefix()
   @table "schema_prefix_probes"
@@ -71,7 +71,7 @@ defmodule AshTemplate.SchemaPrefixTest do
   end
 
   test "updating many records at once changes only the site's rows" do
-    # PostgreSQL 17 (`AshTemplate.Repo.min_pg_version/0`) makes this one MERGE.
+    # PostgreSQL 17 (`UpliftFactory.Repo.min_pg_version/0`) makes this one MERGE.
     assert Ash.DataLayer.data_layer_can?(SchemaPrefixProbe, :update_many)
 
     first = create("first", 1)

@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.Endpoint do
-  use Phoenix.Endpoint, otp_app: :ash_template
+defmodule UpliftFactoryWeb.Endpoint do
+  use Phoenix.Endpoint, otp_app: :uplift_factory
 
   # A connected mount reads the cookie the socket handshake carried, so the
   # transport must decode it with the same options the request plug runs with.
-  @session_options {Application, :fetch_env!, [:ash_template, :session_options]}
+  @session_options {Application, :fetch_env!, [:uplift_factory, :session_options]}
 
   # A stylesheet, an icon or an image may be opened directly, and the browser
   # then reads it as a page. These say what a page from this address may do,
@@ -29,8 +29,8 @@ defmodule AshTemplateWeb.Endpoint do
                 policy: "default",
                 limit: 120,
                 window: 60,
-                admit: &AshTemplate.Accounts.RequestRateLimiter.admit/3,
-                key: &AshTemplateWeb.ClientAddress.key/1
+                admit: &UpliftFactory.Accounts.RequestRateLimiter.admit/3,
+                key: &UpliftFactoryWeb.ClientAddress.key/1
               )
   # Page loads have a generous budget of their own: each renders the page and
   # runs its reads, and one address loading pages faster than ten a second is not
@@ -42,16 +42,16 @@ defmodule AshTemplateWeb.Endpoint do
                      policy: "page",
                      limit: 600,
                      window: 60,
-                     admit: &AshTemplate.Accounts.RequestRateLimiter.admit/3,
-                     key: &AshTemplateWeb.ClientAddress.key/1
+                     admit: &UpliftFactory.Accounts.RequestRateLimiter.admit/3,
+                     key: &UpliftFactoryWeb.ClientAddress.key/1
                    )
   # Pairing also has its own small budget, since each try spends a guess at a code.
   @pair_rate_limit RegentAgentAccess.RateLimit.init(
                      policy: "pair",
                      limit: 10,
                      window: 60,
-                     admit: &AshTemplate.Accounts.RequestRateLimiter.admit/3,
-                     key: &AshTemplateWeb.ClientAddress.key/1
+                     admit: &UpliftFactory.Accounts.RequestRateLimiter.admit/3,
+                     key: &UpliftFactoryWeb.ClientAddress.key/1
                    )
 
   # fullsweep_after: 0 has each page's connection give back what it used to send
@@ -77,24 +77,24 @@ defmodule AshTemplateWeb.Endpoint do
       max_frame_size: 262_144
     ]
 
-  plug AshTemplateWeb.Plugs.CanonicalHost
+  plug UpliftFactoryWeb.Plugs.CanonicalHost
 
   # esbuild names every file in assets/js/chunks after its contents, so a
   # changed file has a new name: a browser keeps them for a year without asking
   # again. Each page's own entry script is cached by its digest.
   plug Plug.Static,
     at: "/assets/js/chunks",
-    from: {:ash_template, "priv/static/assets/js/chunks"},
+    from: {:uplift_factory, "priv/static/assets/js/chunks"},
     gzip: not code_reloading?,
     cache_control_for_etags: "public, max-age=31536000, immutable",
     headers: @static_headers
 
   plug Plug.Static,
     at: "/",
-    from: :ash_template,
+    from: :uplift_factory,
     gzip: not code_reloading?,
-    only: AshTemplateWeb.static_paths(),
-    only_matching: AshTemplateWeb.digested_static_prefixes(),
+    only: UpliftFactoryWeb.static_paths(),
+    only_matching: UpliftFactoryWeb.digested_static_prefixes(),
     raise_on_missing_only: code_reloading?,
     headers: @static_headers
 
@@ -106,7 +106,7 @@ defmodule AshTemplateWeb.Endpoint do
 
   plug Plug.RequestId
   # Which visit, and which kind of caller, each line of this request belongs to.
-  plug AshTemplateWeb.VisitLog
+  plug UpliftFactoryWeb.VisitLog
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
   # Every answer, including the Markdown and refusals the next plug gives before
@@ -122,24 +122,24 @@ defmodule AshTemplateWeb.Endpoint do
   # document loaded. Every answer says what is left of each; past one, 429 with
   # Retry-After. The live socket's connect never reaches this plug, and behind
   # Fly its peer is the proxy, so open pages are counted per address as they join
-  # (`AshTemplateWeb.Live.OpenPages`).
+  # (`UpliftFactoryWeb.Live.OpenPages`).
   plug :limit_rate
 
   # Before the parsers, so a body they reject on an /api path or the MCP address
   # is answered in JSON like every other API error.
   plug RegentAgentAccess.Plug,
-    documents: &AshTemplateWeb.PublicDocuments.document/1,
+    documents: &UpliftFactoryWeb.PublicDocuments.document/1,
     guide: "/llms.txt",
     json_prefixes: ["api", "mcp"]
 
   # After the error format is chosen, so a slash address is answered as any
   # address that names nothing.
-  plug AshTemplateWeb.Plugs.NoTrailingSlash
+  plug UpliftFactoryWeb.Plugs.NoTrailingSlash
 
   # A body an agent signs stops at 64 KB (`read_body/2`). The rest, a connected
   # app's registration or token, a sign-in, a visit report, are a few KB; anything
   # past 256 KB is refused before it is read.
-  plug AshTemplateWeb.Plugs.Parsers,
+  plug UpliftFactoryWeb.Plugs.Parsers,
     body_reader: {__MODULE__, :read_body, []},
     parsers: [Plug.Parsers.URLENCODED, Plug.Parsers.JSON],
     pass: ["*/*"],
@@ -148,13 +148,13 @@ defmodule AshTemplateWeb.Endpoint do
 
   plug Plug.Head
   plug :runtime_session
-  plug AshTemplateWeb.Router
+  plug UpliftFactoryWeb.Router
 
   # The policy is built by ContentSecurityPolicy; Sobelow cannot evaluate its value.
   # sobelow_skip ["Config.CSP"]
   defp secure_every_answer(conn, _opts) do
     Phoenix.Controller.put_secure_browser_headers(conn, %{
-      "content-security-policy" => AshTemplateWeb.ContentSecurityPolicy.reading(),
+      "content-security-policy" => UpliftFactoryWeb.ContentSecurityPolicy.reading(),
       "permissions-policy" => "tools=(self)",
       "origin-trial" => @webmcp_origin_trial
     })
@@ -178,7 +178,7 @@ defmodule AshTemplateWeb.Endpoint do
     do: RegentAgentAccess.RateLimit.call(conn, @rate_limit)
 
   defp limit_rate(%Plug.Conn{path_info: ["mcp" | _]} = conn, _opts),
-    do: AshTemplateWeb.Plugs.McpAgent.limit_address(conn)
+    do: UpliftFactoryWeb.Plugs.McpAgent.limit_address(conn)
 
   defp limit_rate(%Plug.Conn{method: method} = conn, _opts) when method in ["GET", "HEAD"],
     do: RegentAgentAccess.RateLimit.call(conn, @page_rate_limit)
@@ -187,13 +187,13 @@ defmodule AshTemplateWeb.Endpoint do
 
   # Production sets the cookie's `secure` flag in runtime.exs, after this module compiles.
   defp runtime_session(conn, _opts) do
-    options = Application.fetch_env!(:ash_template, :session_options)
+    options = Application.fetch_env!(:uplift_factory, :session_options)
     Plug.Session.call(conn, Plug.Session.init(options))
   end
 
   # Keeps the exact bytes of every body the API and the hosted MCP server take, so
   # the sign-in service can check them against the request's signature
-  # (AshTemplateWeb.Plugs.AgentWallet, RegentAgents.HTTP): any of them may come
+  # (UpliftFactoryWeb.Plugs.AgentWallet, RegentAgents.HTTP): any of them may come
   # from an agent. The pages' own form bodies are read as before.
   def read_body(%Plug.Conn{method: method, path_info: ["api" | _rest]} = conn, opts)
       when method in ["POST", "PATCH"],

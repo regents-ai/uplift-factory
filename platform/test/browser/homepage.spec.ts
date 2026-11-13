@@ -37,7 +37,7 @@ test("the homepage is server-readable: name, line, actions and products", async 
   await page.goto("/")
 
   const glass = page.locator("#home-glass")
-  await expect(page.getByRole("heading", {level: 1})).toHaveText("Ash Template")
+  await expect(page.getByRole("heading", {level: 1})).toHaveText("Uplift Factory")
   await expect(glass.locator(".rl-statement__line")).toHaveText(
     "We build tools for people and their agents. REGENT stakers share in the revenue.",
   )

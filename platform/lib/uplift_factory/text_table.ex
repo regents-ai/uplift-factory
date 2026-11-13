@@ -1,4 +1,4 @@
-defmodule AshTemplate.TextTable do
+defmodule UpliftFactory.TextTable do
   @moduledoc "A plain text table for operator reports: a row a line, each column padded to fit."
 
   @doc """

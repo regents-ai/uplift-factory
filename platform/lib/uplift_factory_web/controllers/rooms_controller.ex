@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.RoomsController do
+defmodule UpliftFactoryWeb.RoomsController do
   @moduledoc """
   The public rooms API: the rooms, the most recently active first, and each
   room's messages newest first, each a page at a time, or one message by its
@@ -12,14 +12,14 @@ defmodule AshTemplateWeb.RoomsController do
   hourly allowance for its network.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.{Message, Refused, Report, Room}
-  alias AshTemplate.Rooms.Message.{GuestPostsLimited, PostedBeforePairing}
-  alias AshTemplateWeb.{ClientAddress, FormErrors}
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.{Message, Refused, Report, Room}
+  alias UpliftFactory.Rooms.Message.{GuestPostsLimited, PostedBeforePairing}
+  alias UpliftFactoryWeb.{ClientAddress, FormErrors}
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent when action in [:create, :topic, :update, :delete, :like, :unlike, :report]
@@ -83,7 +83,7 @@ defmodule AshTemplateWeb.RoomsController do
 
   @doc """
   The `{status, message, hint}` of the refusal `code`, for the hosted MCP
-  server's tool errors (`AshTemplateWeb.ToolErrors`).
+  server's tool errors (`UpliftFactoryWeb.ToolErrors`).
   """
   def refusal(code), do: Map.fetch!(@errors, code)
 
@@ -184,7 +184,7 @@ defmodule AshTemplateWeb.RoomsController do
   @doc """
   The code a room read answers for `error`: the action's own refusal, or the
   input it could not take. The hosted MCP server's `rooms_messages` answers the
-  same (`AshTemplateWeb.ToolErrors`), where the room is part of the input, and
+  same (`UpliftFactoryWeb.ToolErrors`), where the room is part of the input, and
   `invalid_input` for input that is not the read's: over HTTP every input is a
   named part of the address, so it answers that only through MCP.
   """
@@ -214,7 +214,7 @@ defmodule AshTemplateWeb.RoomsController do
   end
 
   # A retry with the operation_id of a post this agent already made answers that
-  # post (200), and posts nothing (`AshTemplate.Rooms.Message.AgentPost`).
+  # post (200), and posts nothing (`UpliftFactory.Rooms.Message.AgentPost`).
   def post(conn, %{"room" => slug}) do
     case Rooms.agent_post(slug, Map.take(conn.body_params, ["body", "operation_id"]),
            actor: conn.assigns.actor,

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MessagesPagesTest do
+defmodule UpliftFactoryWeb.MessagesPagesTest do
   # The pages around a message left for the site's team:
   # - /agents and the /app home carry the Agent Message dialog for their topic, with a paste-ready
   #   text for each way an agent connects, and the form only for a signed-in person
@@ -10,15 +10,15 @@ defmodule AshTemplateWeb.MessagesPagesTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Accounts, Messages}
-  alias AshTemplate.Accounts.SessionAuthority
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplateWeb.Components.AgentMessage
+  alias UpliftFactory.{Accounts, Messages}
+  alias UpliftFactory.Accounts.SessionAuthority
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactoryWeb.Components.AgentMessage
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
     :ok
   end
@@ -97,7 +97,7 @@ defmodule AshTemplateWeb.MessagesPagesTest do
   end
 
   defp put_admins(admins) do
-    for app <- [:ash_template, :regent_agents] do
+    for app <- [:uplift_factory, :regent_agents] do
       old = Application.fetch_env(app, :admins)
       Application.put_env(app, :admins, admins)
 

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Showcase.Utilities do
+defmodule UpliftFactoryWeb.Showcase.Utilities do
   @moduledoc false
 
   def privy(scenario) do
@@ -34,11 +34,11 @@ defmodule AshTemplateWeb.Showcase.Utilities do
   defp rejection(_reason), do: "it did not pass the check"
 
   def database do
-    config = AshTemplate.Repo.config()
+    config = UpliftFactory.Repo.config()
 
     if is_nil(config[:url]) and config[:hostname] in ["127.0.0.1", "localhost"] and
-         config[:database] == "ash_template_dev" do
-      case Ecto.Adapters.SQL.query(AshTemplate.Repo, "SELECT current_database(), 1", [],
+         config[:database] == "uplift_factory_dev" do
+      case Ecto.Adapters.SQL.query(UpliftFactory.Repo, "SELECT current_database(), 1", [],
              timeout: 2_000
            ) do
         {:ok, %{rows: [[name, 1]]}} -> "Reached the #{name} database. Nothing was written."

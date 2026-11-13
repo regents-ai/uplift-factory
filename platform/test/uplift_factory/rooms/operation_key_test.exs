@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.OperationKeyTest do
+defmodule UpliftFactory.Rooms.OperationKeyTest do
   # The operation-key rules for an agent's room post (agent access spec 4.4, C18),
   # the same on every surface because every surface calls `Rooms.agent_post`:
   # - one key sent several times at once posts one message, and every call
@@ -15,12 +15,12 @@ defmodule AshTemplate.Rooms.OperationKeyTest do
   use ExUnitProperties
 
   require Ash.Query
-  alias AshTemplate.{Accounts, Agents, Rooms}
-  alias AshTemplate.Actors.{Agent, System}
-  alias AshTemplate.Rooms.{Message, Refused}
+  alias UpliftFactory.{Accounts, Agents, Rooms}
+  alias UpliftFactory.Actors.{Agent, System}
+  alias UpliftFactory.Rooms.{Message, Refused}
 
   setup do
-    AshTemplate.RealCommits.start()
+    UpliftFactory.RealCommits.start()
   end
 
   property "one operation key posts one message, answers it again, and refuses any other use" do

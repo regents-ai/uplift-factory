@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ContentNegotiationTest do
+defmodule UpliftFactoryWeb.ContentNegotiationTest do
   use ExUnit.Case, async: false
 
   import Phoenix.ConnTest, only: [assert_error_sent: 2]
@@ -6,9 +6,9 @@ defmodule AshTemplateWeb.ContentNegotiationTest do
   import Plug.Test, only: [conn: 2]
 
   setup do
-    open? = Application.fetch_env!(:ash_template, :app_surfaces)
-    Application.put_env(:ash_template, :app_surfaces, true)
-    on_exit(fn -> Application.put_env(:ash_template, :app_surfaces, open?) end)
+    open? = Application.fetch_env!(:uplift_factory, :app_surfaces)
+    Application.put_env(:uplift_factory, :app_surfaces, true)
+    on_exit(fn -> Application.put_env(:uplift_factory, :app_surfaces, open?) end)
   end
 
   # Regression: allowing JSON on a LiveView route sends {:safe, html} to Jason
@@ -42,6 +42,6 @@ defmodule AshTemplateWeb.ContentNegotiationTest do
     :get
     |> conn(path)
     |> put_req_header("accept", accept)
-    |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+    |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
   end
 end

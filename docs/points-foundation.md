@@ -115,23 +115,23 @@ and conflicting source identities receive a private, durable rejection audit.
 Events save the rule's points and daily caps; delayed awards use that snapshot.
 The template configures four adapters:
 
-- A new account (`AshTemplate.Points.AccountActivated`, rule `account.activated`, source
+- A new account (`UpliftFactory.Points.AccountActivated`, rule `account.activated`, source
   `regents`/`account`, recorded by `HumanAccount` `:register_verified` only when the
   sign-in inserted the account).
-- A linked social account (`AshTemplate.Points.LinkedSocial`, rules `social.x`,
+- A linked social account (`UpliftFactory.Points.LinkedSocial`, rules `social.x`,
   `social.github` and `social.farcaster`, source `template`/`linked_identity` keyed
   `provider:subject`, recorded by `LinkedIdentity` `:upsert_verified` only for a subject new
   to the account; a sign-in with the same subject refreshes it through
   `:refresh_verified`). It earns at the link's `inserted_at`, when that subject was linked.
-- A paired agent (`AshTemplate.Points.PairedAgent`, rule `agent.activated`, source
+- A paired agent (`UpliftFactory.Points.PairedAgent`, rule `agent.activated`, source
   `template`/`pairing`, recorded by the pairing through `RegentAgents.Signals`).
-- A note an agent writes for its person (`AshTemplate.Points.AgentNote`, rule
+- A note an agent writes for its person (`UpliftFactory.Points.AgentNote`, rule
   `template.first_agent_note`, source `template`/`note`, recorded by the note's create
   action).
 
 Both agent awards read the pairing through `RegentAgents.pairing_history/1`, which keeps
 unpaired agents, and name the agent's wallet as the actor; the pairing id stays in the
-evidence. `AshTemplate.Points.Accounts.agent_names/2` names each wallet from the person's
+evidence. `UpliftFactory.Points.Accounts.agent_names/2` names each wallet from the person's
 newest pairing of it (`RegentAgents.pairing_histories/1`). The site never queries
 `regent_agents` itself.
 
@@ -140,7 +140,7 @@ See the package README for the adapter contract, actor policy and migration inst
 ## Account Points page
 
 `/account/points` is drawn with `Regent.Points` from the design system, on figures
-`AshTemplateWeb.PointsEntries` formats. It shows, in order on a phone:
+`UpliftFactoryWeb.PointsEntries` formats. It shows, in order on a phone:
 
 - **Total**, large, on the site's band colour, with what the account earned today
   and yesterday (UTC days), its rank, and one sentence saying Points are a record
@@ -159,11 +159,11 @@ See the package README for the adapter contract, actor policy and migration inst
   shows the public, the reader's row marked. A reader below the ten gets their own
   place on a row under the list. Accounts level on points share a place: one more
   than the number of totals strictly above. Inside a tie the lower account id comes
-  first, the same on every read. `AshTemplate.Points.Accounts.people/1` supplies the
+  first, the same on every read. `UpliftFactory.Points.Accounts.people/1` supplies the
   names.
 
   The board is one shared reading, the same for every signed-in reader
-  (`AshTemplate.Points.Board`, kind `points_board` in `AshTemplate.SharedReading`).
+  (`UpliftFactory.Points.Board`, kind `points_board` in `UpliftFactory.SharedReading`).
   It reads `RegentPoints.leaderboard/1` under the system actor at most once a second
   after any award, correction or period bonus on this site (`points:board`), and
   each minute from the heal line, which also catches awards made on the other
@@ -189,15 +189,15 @@ See the package README for the adapter contract, actor policy and migration inst
   (none until a start is set), what the account earned in it once it began, and the
   bonus added at its end. Seasons are the library's 30-day periods, season n being
   period n; the library counts periods without end, and the site shows as many as
-  `config :ash_template, :points_seasons` names (3), through
-  `AshTemplate.Points.Seasons`. The tip under Bonus says what a season is.
+  `config :uplift_factory, :points_seasons` names (3), through
+  `UpliftFactory.Points.Seasons`. The tip under Bonus says what a season is.
 - **Activity**: each entry with who earned it (you or the agent's name), when, and
   whether it was cut by a daily limit or is a correction.
 
 The agent tool `account_points` answers with the same figures: `points`,
 `earned_today`, `earned_yesterday`, `rank`, `to_do`, `daily_limits`, `leaderboard`,
 `entries` and `seasons`, each `to_do` item marking `at_start`. Both read
-`AshTemplate.Points.my_points/1`: the library's summary, each season with what was
+`UpliftFactory.Points.my_points/1`: the library's summary, each season with what was
 earned in it and its bonus, and before the start the start rules the account already
 meets. A site that adds an adapter shows its rule without changing the page; a start
 rule's adapter also needs `held/2`.

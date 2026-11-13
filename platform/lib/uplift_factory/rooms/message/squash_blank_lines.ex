@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.SquashBlankLines do
+defmodule UpliftFactory.Rooms.Message.SquashBlankLines do
   @moduledoc """
   Keeps at most one empty line between the lines of a message, so no message is
   mostly blank space. Line endings are stored as `\\n`.

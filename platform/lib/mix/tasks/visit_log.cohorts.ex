@@ -3,7 +3,7 @@ defmodule Mix.Tasks.VisitLog.Cohorts do
 
   @moduledoc """
   Prints weekly sign-in cohorts by source, activation, D1 and D7 return and the
-  median value steps of an activated account (`AshTemplateWeb.VisitLog.Cohorts`),
+  median value steps of an activated account (`UpliftFactoryWeb.VisitLog.Cohorts`),
   from Sentinel's day export of the site's visit lines (`GET
   /api/ops/logs/:app/day`, Sentinel's README): a file of its rows, one JSON object
   a line, or standard input when no file, or `-`, is given. It reads only the
@@ -17,7 +17,7 @@ defmodule Mix.Tasks.VisitLog.Cohorts do
 
   use Mix.Task
 
-  alias AshTemplateWeb.VisitLog.Cohorts
+  alias UpliftFactoryWeb.VisitLog.Cohorts
 
   @impl Mix.Task
   def run([path]) when path != "-", do: path |> File.stream!() |> print()

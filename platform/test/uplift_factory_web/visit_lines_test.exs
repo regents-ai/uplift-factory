@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.VisitLinesTest do
+defmodule UpliftFactoryWeb.VisitLinesTest do
   # Invariant: a crowd's second of visit lines, 1,500 written at once, reaches the
   # site's output whole, each line once; and an ordinary line is written once, by
   # the default handler.
@@ -11,7 +11,7 @@ defmodule AshTemplateWeb.VisitLinesTest do
 
   require Logger
 
-  alias AshTemplateWeb.VisitLog
+  alias UpliftFactoryWeb.VisitLog
 
   @crowd 1_500
 

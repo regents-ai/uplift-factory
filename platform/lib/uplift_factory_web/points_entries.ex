@@ -1,12 +1,12 @@
-defmodule AshTemplateWeb.PointsEntries do
+defmodule UpliftFactoryWeb.PointsEntries do
   @moduledoc """
   How the Points page and the agent's Points answer describe one account's
-  Points (`AshTemplate.Points.my_points/1` and the board every reader shares,
-  `AshTemplate.Points.Board`), so both say the same thing about each action,
+  Points (`UpliftFactory.Points.my_points/1` and the board every reader shares,
+  `UpliftFactory.Points.Board`), so both say the same thing about each action,
   entry, season and place.
   """
 
-  alias AshTemplate.Points.Seasons
+  alias UpliftFactory.Points.Seasons
   alias RegentPoints.{Amount, Rules}
 
   @doc "What became of an entry: counted, cut to nothing by a daily limit, or a correction."
@@ -78,7 +78,7 @@ defmodule AshTemplateWeb.PointsEntries do
 
   @doc """
   The shared board for one reader: `%{rows, you, rank}`. `reader` is the reader's
-  account id and `standing` their own Points (`AshTemplate.Points.my_points/1`), or
+  account id and `standing` their own Points (`UpliftFactory.Points.my_points/1`), or
   `nil` while it is not read. `you` is the reader's row when they sit below the
   listed rows, with the place and total from their summary; `rank` is their place wherever they sit. The rows'
   account ids stay here: none reaches a page or an agent. A row's `name` is `nil`

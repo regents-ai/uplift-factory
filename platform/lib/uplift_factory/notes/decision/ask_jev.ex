@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Decision.AskJev do
+defmodule UpliftFactory.Notes.Decision.AskJev do
   @moduledoc """
   Asks Jev which label fits the decision's note, before the decision is
   written and outside any transaction.
@@ -13,8 +13,8 @@ defmodule AshTemplate.Notes.Decision.AskJev do
   use Ash.Resource.Change
 
   alias Ash.Error.Unknown.UnknownError
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Notes.Labels
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Notes.Labels
   alias RegentJev.Error
 
   @impl true
@@ -22,7 +22,7 @@ defmodule AshTemplate.Notes.Decision.AskJev do
     Ash.Changeset.before_action(changeset, fn changeset ->
       pairing_id = changeset.data.pairing_id
 
-      if pairing_id && not RegentAgents.Authority.active_episode?(AshTemplate.Repo, pairing_id) do
+      if pairing_id && not RegentAgents.Authority.active_episode?(UpliftFactory.Repo, pairing_id) do
         Ash.Changeset.force_change_attributes(changeset, %{
           state: :failed,
           failure: "Agent pairing revoked"

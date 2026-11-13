@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.Components.Reading do
+defmodule UpliftFactoryWeb.Components.Reading do
   @moduledoc """
   The reading view: every reading page opens inside the shell with it (`/agents`,
   each agent's page, `/docs`, `/changelog`, `/about`, `/privacy`, `/terms` and
   `/skills`), drawn from the same committed Markdown its twin serves to agents
-  (`AshTemplateWeb.PublicDocuments`). The document's own title is the page's
+  (`UpliftFactoryWeb.PublicDocuments`). The document's own title is the page's
   title row, except on `/docs`, whose row says Docs, as its link in the menu
   does; the rest of the document follows as prose. `/agents` also holds the
   Agent Message button and its dialog.
@@ -11,10 +11,10 @@ defmodule AshTemplateWeb.Components.Reading do
 
   use Phoenix.Component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplateWeb.Components.AgentMessage
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.Components.AgentMessage
+  alias UpliftFactoryWeb.PublicDocuments
 
   @pages [:agents, :agent, :docs, :changelog, :about, :privacy, :terms, :skills]
 

@@ -1,6 +1,6 @@
 # Build skills
 
-Regent's sites are built from Ash Template, and these are the guides its builders follow: what to reach for, the rules each part keeps, and how to check the work. They are written for coding agents, and people can read every one of them here.
+Regent's sites are built from Uplift Factory, and these are the guides its builders follow: what to reach for, the rules each part keeps, and how to check the work. They are written for coding agents, and people can read every one of them here.
 
 {{skill_list}}
 

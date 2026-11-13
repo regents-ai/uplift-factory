@@ -1,6 +1,6 @@
-defmodule AshTemplate.WalkOffline do
+defmodule UpliftFactory.WalkOffline do
   @moduledoc """
-  The browser walk's server never leaves the machine. With `ASH_TEMPLATE_WALK` set
+  The browser walk's server never leaves the machine. With `UPLIFT_FACTORY_WALK` set
   (playwright.config.ts), every request the server makes through Req comes here
   first: one to this machine goes ahead, each Regent site's published tool list
   and IndexNow's receipt of the site's pages are answered here, and any other is written to the walk's list of outside
@@ -10,7 +10,7 @@ defmodule AshTemplate.WalkOffline do
 
   @this_machine ["127.0.0.1", "localhost", "::1"]
 
-  # The addresses `AshTemplate.SiteTools` reads each site's tools from.
+  # The addresses `UpliftFactory.SiteTools` reads each site's tools from.
   @tool_lists [
     "https://regents.sh/capabilities.json",
     "https://patchbay.help/forum/capabilities",
@@ -50,7 +50,7 @@ defmodule AshTemplate.WalkOffline do
     outside = "#{method |> to_string() |> String.upcase()} #{url.scheme}://#{url.host}#{url.path}"
 
     File.write!(
-      Application.fetch_env!(:ash_template, :walk_outside_file),
+      Application.fetch_env!(:uplift_factory, :walk_outside_file),
       outside <> "\n",
       [:append]
     )

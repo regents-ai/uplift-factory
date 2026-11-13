@@ -1,7 +1,7 @@
 import {existsSync, readFileSync} from "node:fs"
 import {expect, test} from "./support/test"
 
-// Where a visit came from and where it stopped (AshTemplateWeb.VisitLog): a
+// Where a visit came from and where it stopped (UpliftFactoryWeb.VisitLog): a
 // stranger who follows a link from an AI answer writes one `arrival` line naming
 // that source before its first page line, and a press on Sign in writes the
 // journey's first step. Opening another page in the same visit adds no arrival.

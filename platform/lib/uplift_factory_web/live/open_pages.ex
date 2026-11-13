@@ -1,17 +1,17 @@
-defmodule AshTemplateWeb.Live.OpenPages do
+defmodule UpliftFactoryWeb.Live.OpenPages do
   @moduledoc """
   Bounds how many live pages one internet address holds open on this machine.
 
   Each open page is two processes that keep their memory for as long as the
   browser tab stays connected, so one address opening thousands could take the
   machine's memory from everyone else. Every connected page registers under the
-  address key of the request that rendered it (`AshTemplateWeb.ClientAddress`),
+  address key of the request that rendered it (`UpliftFactoryWeb.ClientAddress`),
   and the registry forgets a page the moment its process ends, so there is
   nothing to count down or sweep. A page past the limit is sent to a plain page
   that says so.
 
-  Every LiveView runs this (`AshTemplateWeb.live_view/0`), so every
-  `live_session` passes `session: {AshTemplateWeb.Live.Session, :render_context, []}`:
+  Every LiveView runs this (`UpliftFactoryWeb.live_view/0`), so every
+  `live_session` passes `session: {UpliftFactoryWeb.Live.Session, :render_context, []}`:
   a connected socket cannot see the address header the rendering request carried.
   The error dashboard's pages are the library's own and admin-only, and are not
   counted.
@@ -40,7 +40,7 @@ defmodule AshTemplateWeb.Live.OpenPages do
   defp admit(socket, %{"client_key" => key}), do: admit_under(socket, key)
 
   defp admit(socket, session),
-    do: {:halt, AshTemplateWeb.Live.Session.render_again(socket, session)}
+    do: {:halt, UpliftFactoryWeb.Live.Session.render_again(socket, session)}
 
   # Registered first and counted after, so pages arriving together cannot all
   # read a count below the limit and pass.
@@ -49,7 +49,7 @@ defmodule AshTemplateWeb.Live.OpenPages do
 
     if Registry.count_match(__MODULE__, key, :_) > @limit do
       Registry.unregister(__MODULE__, key)
-      :telemetry.execute([:ash_template, :open_pages, :refused], %{count: 1}, %{})
+      :telemetry.execute([:uplift_factory, :open_pages, :refused], %{count: 1}, %{})
       {:halt, redirect(socket, to: "/too-many-pages")}
     else
       {:cont, socket}

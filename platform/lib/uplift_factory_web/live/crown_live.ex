@@ -1,15 +1,15 @@
-defmodule AshTemplateWeb.CrownLive do
+defmodule UpliftFactoryWeb.CrownLive do
   @moduledoc """
   The glass crown, shown by itself: the example a site copies when it wants the
   crown on a page of its own. Nothing here reads or changes anything outside
   the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, AshTemplateWeb.PublicDocuments.page("/animations/crown"))}
+    {:ok, assign(socket, UpliftFactoryWeb.PublicDocuments.page("/animations/crown"))}
   end
 
   @impl true
@@ -18,7 +18,7 @@ defmodule AshTemplateWeb.CrownLive do
     <main id="crown-lab" class="motion-lab">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Crown
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Crown
         </p>
         <h1>Crown</h1>
         <p class="motion-lab__lede">

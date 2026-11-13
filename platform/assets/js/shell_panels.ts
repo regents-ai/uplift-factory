@@ -1,7 +1,7 @@
 // The app shell's panels that the browser alone opens and closes: the section
 // sidebar, the search dialog, with the dialog's highlight, and the pairing
 // window. Whether the sidebar shows lives on <html data-sidebar>, which the server
-// first draws from the cookie written here (AshTemplateWeb.Plugs.Panels), so
+// first draws from the cookie written here (UpliftFactoryWeb.Plugs.Panels), so
 // LiveView never patches it away. The account menu and the apps menu are popovers
 // the browser opens and closes itself; only following a link inside one, or
 // pressing Sign out, is ours.
@@ -12,7 +12,7 @@ const yearInSeconds = 60 * 60 * 24 * 365
 function rememberSidebar(value: "shown" | "hidden") {
   const secure = window.location.protocol === "https:" ? "; Secure" : ""
   const age = value === "hidden" ? yearInSeconds : 0
-  document.cookie = `ash_template_sidebar=${value}; Path=/; Max-Age=${age}; SameSite=Lax${secure}`
+  document.cookie = `uplift_factory_sidebar=${value}; Path=/; Max-Age=${age}; SameSite=Lax${secure}`
 }
 
 const root = () => document.documentElement

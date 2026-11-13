@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PairingBox do
+defmodule UpliftFactoryWeb.PairingBox do
   @moduledoc """
   Pairing an agent (`RegentAgents`), in the pairing window every Pair New Agent
   opens and on the pairing link's page, in the shared pairing box
@@ -9,7 +9,7 @@ defmodule AshTemplateWeb.PairingBox do
   keeps its own code until it expires, so choosing another agent and coming back
   shows the same message. Once the agent uses the code, the box names it, and this
   site's own line for it, if it has one, is under the box
-  (`AshTemplateWeb.AccountSite`).
+  (`UpliftFactoryWeb.AccountSite`).
 
   The parent passes `account` (the signed-in account), its `session_lease` as
   `lease` and `id`, and sends `agents_changed: true` when an agent pairs, checks
@@ -17,11 +17,11 @@ defmodule AshTemplateWeb.PairingBox do
   `start`, the page on this site the agent begins on once paired; the message
   then ends by sending it there.
   """
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  alias AshTemplateWeb.AccountSite
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.VisitLog
+  alias UpliftFactoryWeb.AccountSite
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.VisitLog
   alias RegentAgents.{Harness, PairingCode, PairingMessage, Person}
 
   require Logger
@@ -77,7 +77,7 @@ defmodule AshTemplateWeb.PairingBox do
         phx-target={@myself}
         {pairing(@chosen, @codes[@chosen], @start)}
       />
-      <AshTemplateWeb.LiveConnection.offline
+      <UpliftFactoryWeb.LiveConnection.offline
         id={"#{@id}-offline"}
         controls={"##{@id} .rg-account__choices, ##{@id}-new"}
       />
@@ -113,7 +113,7 @@ defmodule AshTemplateWeb.PairingBox do
     do: %{
       chosen: to_string(harness),
       message:
-        PairingMessage.text(code.code, AshTemplateWeb.Endpoint.url(), harness, start: start),
+        PairingMessage.text(code.code, UpliftFactoryWeb.Endpoint.url(), harness, start: start),
       expires_iso: DateTime.to_iso8601(code.expires_at),
       expires: Calendar.strftime(code.expires_at, "%H:%M UTC")
     }

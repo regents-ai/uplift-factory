@@ -1,12 +1,12 @@
-defmodule AshTemplate.Notes.Note.PinBeingPaid do
+defmodule UpliftFactory.Notes.Note.PinBeingPaid do
   @moduledoc """
   Refuses to delete a note while a pin for it is on offer or paid and not yet
-  applied (`AshTemplate.Payments.NotePin`), so nobody pays for a pin that has no
+  applied (`UpliftFactory.Payments.NotePin`), so nobody pays for a pin that has no
   note left to pin.
 
   It runs inside the delete's transaction, after the note's row is locked. Pin
   terms are chosen under that same lock
-  (`AshTemplateWeb.PairedAgentController`), so of a delete and a pin asked for at
+  (`UpliftFactoryWeb.PairedAgentController`), so of a delete and a pin asked for at
   once, one sees the other: the delete is refused, or the pin finds no note.
   Terms nobody paid stop counting when they run out.
   """
@@ -15,7 +15,7 @@ defmodule AshTemplate.Notes.Note.PinBeingPaid do
 
   require Ash.Query
 
-  alias AshTemplate.Payments.NotePin
+  alias UpliftFactory.Payments.NotePin
   alias RegentPayments.PaymentIntent
 
   defmodule Refused do

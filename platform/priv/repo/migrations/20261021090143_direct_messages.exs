@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.DirectMessages do
+defmodule UpliftFactory.Repo.Migrations.DirectMessages do
   @moduledoc """
   Direct messages between two people: one conversation for each pair, the
   lower account id first, and its messages.
@@ -73,7 +73,7 @@ defmodule AshTemplate.Repo.Migrations.DirectMessages do
           column: :id,
           name: "dm_messages_conversation_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app",
+          prefix: "uplift_factory_app",
           on_delete: :delete_all
         ), null: false)
 
@@ -101,7 +101,7 @@ defmodule AshTemplate.Repo.Migrations.DirectMessages do
           column: :id,
           name: "dm_messages_via_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

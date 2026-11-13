@@ -49,7 +49,7 @@ and read the installed version's docs before relying on an option.
    three off, on a machine that serves the site. A developer's machine on the remote
    database is the one exception: `queues: false, plugins: false` (config/runtime.exs),
    so the serving machines alone run the jobs, with AshOban's `require?: false`
-   (`AshTemplate.Application.oban/1`). The baseline every site keeps:
+   (`UpliftFactory.Application.oban/1`). The baseline every site keeps:
 
    - `pruner: [max_age: {7, :days}]`. The pruner deletes completed, cancelled and
      discarded jobs older than that, up to 10,000 every 30 seconds, from the leader.
@@ -102,7 +102,7 @@ only the jobs that wait on it, never a person's other work:
   written to the database once at the start and once at the end, by each attempt to
   the answer the first attempt started (`Chat.Message.Changes.Respond`). Never one
   write per chunk: each write is a commit, and every site shares one write-ahead log.
-- Raise a limit when `[:ash_template, :jobs, :oldest_unfinished]` stays high for that
+- Raise a limit when `[:uplift_factory, :jobs, :oldest_unfinished]` stays high for that
   queue: it is the age of the oldest job not yet finished, running ones included, so
   read it with the queue's run times before deciding its jobs are waiting. Lower it
   when the other service answers 429.
@@ -122,12 +122,12 @@ notice) says what "the same" is, explicitly:
   copy in once it passes, while the first may still be running.
 - `states:`, by what a second copy would add:
   - `:incomplete` (available, scheduled, executing, retryable, suspended): one at a
-    time. Refreshes, syncs, sweeps, pruners (`AshTemplate.ErrorPruner`).
+    time. Refreshes, syncs, sweeps, pruners (`UpliftFactory.ErrorPruner`).
   - `[:available, :scheduled, :retryable]`: one waiting at a time. A notice of change:
     a copy queued while one waits adds nothing, but a change after sending began must
-    be sent again (`AshTemplate.IndexNow.submit/1`). Also a reread on a schedule,
+    be sent again (`UpliftFactory.IndexNow.submit/1`). Also a reread on a schedule,
     whose run left on a stopped machine must not hold up the next
-    (`AshTemplate.SharedReading.Heal`).
+    (`UpliftFactory.SharedReading.Heal`).
   - `:all`: once, for as long as the job's row is kept. The pruner deletes finished
     jobs after `max_age`, and the same args can then be queued again: the template's
     once-per-release sitemap goes to IndexNow again after a week on one release.
@@ -188,13 +188,13 @@ ends, and a second save queuing the same job meanwhile is told it is a duplicate
 if the first rolls back, neither is queued. Inside a transaction, a unique job's keys
 name only what that transaction alone holds: the record it creates or has locked
 (`order_id` above). A unique job whose keys other saves share, such as
-`AshTemplate.IndexNow.submit/1`'s list of addresses, is queued once the change has
+`UpliftFactory.IndexNow.submit/1`'s list of addresses, is queued once the change has
 committed, from `after_transaction` on an action that no outer transaction wraps:
 
 ```elixir
 change after_transaction(fn
   _changeset, {:ok, page}, _context ->
-    Oban.insert!(AshTemplate.IndexNow.submit([MyApp.page_url(page)]))
+    Oban.insert!(UpliftFactory.IndexNow.submit([MyApp.page_url(page)]))
     {:ok, page}
 
   _changeset, error, _context ->

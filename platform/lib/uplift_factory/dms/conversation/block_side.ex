@@ -1,4 +1,4 @@
-defmodule AshTemplate.Dms.Conversation.BlockSide do
+defmodule UpliftFactory.Dms.Conversation.BlockSide do
   @moduledoc "Sets whether the actor's side of the conversation blocks the other side (`:blocked`)."
 
   use Ash.Resource.Change

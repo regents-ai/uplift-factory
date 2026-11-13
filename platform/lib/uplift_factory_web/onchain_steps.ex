@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.OnchainSteps do
+defmodule UpliftFactoryWeb.OnchainSteps do
   @moduledoc """
   The server half of a wallet-button component. `skills/onchain-buttons` has the
-  rules; `AshTemplateWeb.OnchainExample` uses every function here.
+  rules; `UpliftFactoryWeb.OnchainExample` uses every function here.
 
   The component builds a `RegentChain.Review` for the eligible signer and hands
   it to `put_review/2`, which pushes it to the page before anyone presses. The
@@ -9,7 +9,7 @@ defmodule AshTemplateWeb.OnchainSteps do
   is then read at the latest block of the review's chain, every quarter second,
   until it lands or the page stops asking. Nothing is kept beyond the page.
   A step that lands asks every reader of its chain to read it again
-  (`AshTemplate.ChainRefresh`), so the site's shared figures show what it changed.
+  (`UpliftFactory.ChainRefresh`), so the site's shared figures show what it changed.
 
   The only wallet that may act is Privy's active wallet when it is one of the
   signed-in account's own (`signer/2`).
@@ -19,7 +19,7 @@ defmodule AshTemplateWeb.OnchainSteps do
 
   import Phoenix.LiveView, only: [push_event: 3, start_async: 3]
 
-  alias AshTemplate.{ChainClient, ChainRefresh}
+  alias UpliftFactory.{ChainClient, ChainRefresh}
   alias RegentChain.{Outcome, Presses}
 
   @recheck_ms 250

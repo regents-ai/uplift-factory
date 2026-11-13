@@ -13,7 +13,7 @@ on Autolaunch, Patchbay and Keyfleet, with as many agents.
 | --- | --- |
 | Anything that differs by viewer: balances, positions, drafts, what a person muted, anything a policy narrows | Reread under the viewer's scope when a notice arrives. The notice says "read again" and carries nothing (`forms-and-liveview.md`). This is the default and it does not change. Read only the one row the notice names and insert it into the stream, never the whole list it sits in: rereading the list made each direct message read two lists of 100 conversations on every tab. |
 | A public figure held in one saved row: an auction's raised total, a post's reply count | The row's own `pub_sub` publication carries the public fields. Pages apply the payload; nobody rereads. |
-| A public figure no saved row carries (a chain's newest block), or one built from many rows (the latest trades across a market) | `AshTemplate.SharedReading`: one producer reads it, every page fetches the one copy. |
+| A public figure no saved row carries (a chain's newest block), or one built from many rows (the latest trades across a market) | `UpliftFactory.SharedReading`: one producer reads it, every page fetches the one copy. |
 
 A notice that changes one row's public count carries the count: hold the count on
 the row, move it with `atomic_update` and a version in the action that changes it,
@@ -137,21 +137,21 @@ October 2026) are the worked example:
   receives it.
 - A reading whose figures have not moved is saved again after twenty minutes.
 
-## A shared reading: `AshTemplate.SharedReading`
+## A shared reading: `UpliftFactory.SharedReading`
 
-`platform/lib/ash_template/shared_reading.ex` is the whole of it, and
-`/showcase/figures` with `AshTemplate.ChainHead` is the worked example. A site
+`platform/lib/uplift_factory/shared_reading.ex` is the whole of it, and
+`/showcase/figures` with `UpliftFactory.ChainHead` is the worked example. A site
 copies the module as it stands and adds its own kinds.
 
 ```elixir
 def mount(_params, _session, socket) do
-  key = AshTemplate.ChainHead.key(8453)
-  if connected?(socket), do: AshTemplate.SharedReading.subscribe(key)
-  {:ok, assign(socket, head: AshTemplate.SharedReading.fetch(key))}
+  key = UpliftFactory.ChainHead.key(8453)
+  if connected?(socket), do: UpliftFactory.SharedReading.subscribe(key)
+  {:ok, assign(socket, head: UpliftFactory.SharedReading.fetch(key))}
 end
 
 def handle_info({:shared_reading, key}, socket),
-  do: {:noreply, assign(socket, head: AshTemplate.SharedReading.fetch(key))}
+  do: {:noreply, assign(socket, head: UpliftFactory.SharedReading.fetch(key))}
 ```
 
 Subscribe first, then fetch, so a reading that lands between the two still wakes
@@ -204,13 +204,13 @@ request, and `:persistent_term` for a value that changes.
 
 ### Producers
 
-A producer is a supervised process started after `AshTemplate.SharedReading` and
+A producer is a supervised process started after `UpliftFactory.SharedReading` and
 before the endpoint. Its first read happens inside its own start, with a bounded
 wait, and stores the `degraded?` mark when it fails. So the site begins serving
 with every key answered one way or the other, and a provider being down never
 keeps the site from starting. Two shapes are allowed (`elixir-stack`):
 
-- **A supervised reader of an outside clock**, such as `AshTemplate.ChainHead`.
+- **A supervised reader of an outside clock**, such as `UpliftFactory.ChainHead`.
   One that also records what it read writes its rows first and stores the
   reading after, so a page never shows a figure the database does not hold. It
   reads on a slow clock and early when `ChainRefresh` asks (`chain-events`, rule
@@ -218,11 +218,11 @@ keeps the site from starting. Two shapes are allowed (`elixir-stack`):
   `Regent.Primitives.last_read`, whose press calls `ChainRefresh.request/1`.
 - **A reread on notice**, for a reading built from the site's own rows: the
   producer subscribes to the rows' notices, rereads at most once a second however
-  many arrive, and holds nothing but "a reread is due". `AshTemplate.Rooms.Activity`
+  many arrive, and holds nothing but "a reread is due". `UpliftFactory.Rooms.Activity`
   is the worked example: each room's message count and newest message time, on
   `/showcase/figures`. Two things come with this shape:
   - **A lost notice is healed each minute.** The site's Oban schedule runs
-    `AshTemplate.SharedReading.Heal` once a minute for each such kind (one line
+    `UpliftFactory.SharedReading.Heal` once a minute for each such kind (one line
     in `cron`), which asks every machine's producer of that kind to read all
     its keys again (`SharedReading.heal/1`, heard after `subscribe_heal/1`).
     The producer never schedules this itself. A schedule line naming a kind
@@ -240,7 +240,7 @@ keeps the site from starting. Two shapes are allowed (`elixir-stack`):
 
 A producer's cost no longer grows with the pages open, but it does not stop when
 nobody is looking: it is keys times passes, every pass, with no visitor on the
-site. Bound it on purpose and say the bound beside the kind (`AshTemplate.ChainHead`
+site. Bound it on purpose and say the bound beside the kind (`UpliftFactory.ChainHead`
 makes one request for each chain it watches, on each tick).
 
 A producer reads only keys it may hold: it bounds its own pass to its kind's key
@@ -300,7 +300,7 @@ Presence uses `Phoenix.Presence` `init/1` and `handle_metas/4`: the presence
 process turns each change into who arrived and who left once on each machine,
 pages keep people in a stream, and a page that does not show presence does not
 subscribe to it. A page that listed the whole presence on each change paid
-n² log n per join, even for a hidden panel (`AshTemplateWeb.Presence`).
+n² log n per join, even for a hidden panel (`UpliftFactoryWeb.Presence`).
 
 ## Memory for each open page
 
@@ -401,8 +401,8 @@ section, not a setting to flip.
 
 ## Where the template stands
 
-`AshTemplate.Rooms.Message` is the worked example of a public row, and
-`AshTemplateWeb.RoomsLive` of a page that applies one:
+`UpliftFactory.Rooms.Message` is the worked example of a public row, and
+`UpliftFactoryWeb.RoomsLive` of a page that applies one:
 
 - `Message.public/1` names the fields; the publication and the page's own read
   both go through it, so a message read and a message published are the same
@@ -424,7 +424,7 @@ section, not a setting to flip.
   like as theirs.
 - The page's read returns `Message.public/1` maps, the keyset cursor of the
   oldest and `more?`; older messages are the next keyset page.
-- Who is here arrives from `AshTemplateWeb.Presence` as arrivals and departures
+- Who is here arrives from `UpliftFactoryWeb.Presence` as arrivals and departures
   into a stream, on a topic only a signed-in reader's page, which shows the
   panel, subscribes to.
 - The list of rooms is ordered by a time on the room's own row

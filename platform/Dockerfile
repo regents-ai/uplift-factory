@@ -58,7 +58,7 @@ RUN mix compile && mix assets.deploy && mix release
 # asserts that first and the build stops here if a base ever moves. Lifting to a
 # fixed path also keeps the runtime stage from naming a library directory that
 # differs per architecture. Outbound TLS needs no CA bundle from the image: the
-# release trusts castore's list (`AshTemplate.Application`).
+# release trusts castore's list (`UpliftFactory.Application`).
 FROM elixir AS runtime-support
 
 COPY --from=slim /etc/os-release /slim-os-release
@@ -82,7 +82,7 @@ ENV HOME=/app
 WORKDIR /app
 
 # OTP opens libsctp when it starts and prints a warning on every boot and every
-# `bin/ash_template rpc` without it, which spoils the answer `make release` reads.
+# `bin/uplift_factory rpc` without it, which spoils the answer `make release` reads.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends coreutils libsctp1 \
   && rm -rf /var/lib/apt/lists/*
@@ -92,7 +92,7 @@ COPY --from=runtime-support /runtime-support/libcrypto.so.3 /usr/lib/
 RUN groupadd --system --gid 1001 app \
   && useradd --system --uid 1001 --gid app --home-dir /app app
 
-COPY --from=build --chown=app:app /app/platform/_build/prod/rel/ash_template ./
+COPY --from=build --chown=app:app /app/platform/_build/prod/rel/uplift_factory ./
 
 # The commit this image is built from, which /capabilities.json names.
 # scripts/deploy.sh passes it; a build without it stops here.
@@ -104,4 +104,4 @@ USER app
 
 EXPOSE 4000
 
-CMD ["/app/bin/ash_template", "start"]
+CMD ["/app/bin/uplift_factory", "start"]

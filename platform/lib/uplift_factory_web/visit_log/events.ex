@@ -1,8 +1,8 @@
-defmodule AshTemplateWeb.VisitLog.Events do
+defmodule UpliftFactoryWeb.VisitLog.Events do
   @moduledoc """
   Turns the framework's own `:telemetry` events into visit lines
-  (`AshTemplateWeb.VisitLog.record/4`); a page's own `page` line comes from
-  `AshTemplateWeb.VisitLog.on_mount/4`:
+  (`UpliftFactoryWeb.VisitLog.record/4`); a page's own `page` line comes from
+  `UpliftFactoryWeb.VisitLog.on_mount/4`:
 
   - `request`: a page or file answered over HTTP, by route and outcome.
   - `tool.call`: an `/api` call or a hosted MCP call at `/mcp`, named by the tool
@@ -11,7 +11,7 @@ defmodule AshTemplateWeb.VisitLog.Events do
     program that called. The answer is read as it is sent, while a plug the
     router forwards to (`RegentAgents.HTTP`, `RegentIdentity.HTTP`, AshAi's MCP
     router) holds the request with only the rest of its path, so the call is
-    told by its whole path (`AshTemplateWeb.VisitLog.call?/1`).
+    told by its whole path (`UpliftFactoryWeb.VisitLog.call?/1`).
   - `press`: an event a page or one of its components handled, as `View:event`.
     A wallet step reports what the wallet answered: `sent`, `signed` or why
     nothing was sent.
@@ -28,8 +28,8 @@ defmodule AshTemplateWeb.VisitLog.Events do
     the account to the visit's `arrival` (docs/logging-replay-plan.md, "First
     touch").
   - `step` `note_created`: the template's value action
-    (`AshTemplateWeb.VisitLog.value/2`), from Ash's telemetry for the
-    `AshTemplate.Notes.Signals` `:note_committed` signal. Ash emits that signal
+    (`UpliftFactoryWeb.VisitLog.value/2`), from Ash's telemetry for the
+    `UpliftFactory.Notes.Signals` `:note_committed` signal. Ash emits that signal
     only after a create has committed, and only when it answered
     `{:ok, record}`; an action's own `:stop` event comes whether it succeeded or
     failed. A site maps its own value action's `:after_transaction` signal to its
@@ -41,11 +41,11 @@ defmodule AshTemplateWeb.VisitLog.Events do
 
   import Plug.Conn, only: [get_resp_header: 2]
 
-  alias AshTemplateWeb.VisitLog
+  alias UpliftFactoryWeb.VisitLog
 
   # The reasons the wallet hook reports (`Failure` in send_step.ts).
   @wallet_failures ~w(step_unknown wallet_unavailable network_mismatch wallet_declined insufficient_funds send_unconfirmed sign_unconfirmed)
-  @domain_apps [:ash_template, :regent_identity, :regent_agents, :regent_points]
+  @domain_apps [:uplift_factory, :regent_identity, :regent_agents, :regent_points]
 
   @doc "Attaches every handler; called once at start."
   def attach do
@@ -68,14 +68,14 @@ defmodule AshTemplateWeb.VisitLog.Events do
       [:ash, :signal, :emitted]
     ]
 
-    :telemetry.attach_many("ash-template-visit-log", events ++ ash, &__MODULE__.handle/4, nil)
+    :telemetry.attach_many("uplift-factory-visit-log", events ++ ash, &__MODULE__.handle/4, nil)
   end
 
   @doc false
   def handle([:phoenix, :endpoint, :stop], %{duration: duration}, %{conn: conn}, _config) do
     unless quiet?(conn) do
       Logger.metadata(actor: VisitLog.actor(requester(conn)))
-      route = VisitLog.route(AshTemplateWeb.Router, conn.method, conn.request_path, conn.host)
+      route = VisitLog.route(UpliftFactoryWeb.Router, conn.method, conn.request_path, conn.host)
 
       if VisitLog.call?(conn) do
         VisitLog.record(
@@ -128,7 +128,7 @@ defmodule AshTemplateWeb.VisitLog.Events do
   def handle(
         [:ash, :signal, :emitted],
         _measurements,
-        %{signal_module: AshTemplate.Notes.Signals, name: :note_committed, actor: actor},
+        %{signal_module: UpliftFactory.Notes.Signals, name: :note_committed, actor: actor},
         _config
       ),
       do: VisitLog.value("note_created", actor)

@@ -1,10 +1,10 @@
-defmodule AshTemplate.Chat.Message.Changes.Respond do
+defmodule UpliftFactory.Chat.Message.Changes.Respond do
   @moduledoc """
   Writes the assistant's reply to a person's message, then queues naming the
   conversation. Runs in the job the message's `:respond` trigger queues, with no
   transaction open, so the job holds a database connection only for its reads
   before the model answers and its write after. The model is the free stand-in
-  (`AshTemplate.Chat.StandIn`).
+  (`UpliftFactory.Chat.StandIn`).
 
   The reply is saved twice through `:upsert_response`: empty and unfinished when
   it starts, which every open page hears, and whole when it ends. Each piece in
@@ -46,8 +46,8 @@ defmodule AshTemplate.Chat.Message.Changes.Respond do
 
     prompt
     |> AshAi.ToolLoop.stream(
-      otp_app: :ash_template,
-      # Only the chat's own tools; the rooms tools are for agents (`AshTemplate.Rooms`).
+      otp_app: :uplift_factory,
+      # Only the chat's own tools; the rooms tools are for agents (`UpliftFactory.Rooms`).
       tools: [:chat_list_conversations, :chat_message_history],
       model: %{provider: :stand_in, id: "reply"},
       actor: context.actor,
@@ -63,7 +63,7 @@ defmodule AshTemplate.Chat.Message.Changes.Respond do
 
   # Replies that never finished hold no text, so they are left out.
   defp history(message, context) do
-    AshTemplate.Chat.Message
+    UpliftFactory.Chat.Message
     |> Ash.Query.filter(conversation_id == ^message.conversation_id)
     |> Ash.Query.filter(id != ^message.id and complete)
     |> Ash.Query.select([:text, :source])
@@ -98,7 +98,7 @@ defmodule AshTemplate.Chat.Message.Changes.Respond do
     do: reply
 
   defp collect({:content, content}, reply, message, reply_id) do
-    AshTemplateWeb.Endpoint.broadcast("chat:messages:#{message.conversation_id}", "piece", %{
+    UpliftFactoryWeb.Endpoint.broadcast("chat:messages:#{message.conversation_id}", "piece", %{
       id: reply_id,
       text: content
     })
@@ -125,7 +125,7 @@ defmodule AshTemplate.Chat.Message.Changes.Respond do
   end
 
   defp save(message, reply_id, attributes) do
-    AshTemplate.Chat.Message
+    UpliftFactory.Chat.Message
     |> Ash.Changeset.for_create(
       :upsert_response,
       Map.merge(
@@ -162,7 +162,7 @@ defmodule AshTemplate.Chat.Message.Changes.Respond do
 
   defp name_conversation(message, context) do
     conversation =
-      AshTemplate.Chat.get_conversation!(message.conversation_id,
+      UpliftFactory.Chat.get_conversation!(message.conversation_id,
         actor: context.actor,
         load: [:needs_title]
       )

@@ -1,8 +1,8 @@
-defmodule AshTemplateWeb.ChatController do
+defmodule UpliftFactoryWeb.ChatController do
   @moduledoc """
   Chat with the assistant for a paired agent, as its person has it on /chat:
   their chats, a chat's messages newest first 50 at a time, and sending a
-  message, which starts a chat when it names none (`AshTemplate.Chat`). The
+  message, which starts a chat when it names none (`UpliftFactory.Chat`). The
   assistant's reply is written after the send answers: reading the chat again
   shows it empty with `complete` false while it is being written, then whole
   with `complete` true.
@@ -12,13 +12,13 @@ defmodule AshTemplateWeb.ChatController do
   so the history's cursor travels in its signed body.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Chat
-  alias AshTemplate.Chat.{Conversation, Message}
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Chat
+  alias UpliftFactory.Chat.{Conversation, Message}
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent

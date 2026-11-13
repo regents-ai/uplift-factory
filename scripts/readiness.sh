@@ -22,7 +22,7 @@ mkdir -p _build
 
 # The debugger switch is read when the endpoint compiles, so the readiness server
 # builds into its own folder and leaves the everyday development build as it is.
-PORT="$port" ASH_TEMPLATE_DEBUG_ERRORS=off MIX_BUILD_PATH=_build/readiness mix phx.server >"$log" 2>&1 &
+PORT="$port" UPLIFT_FACTORY_DEBUG_ERRORS=off MIX_BUILD_PATH=_build/readiness mix phx.server >"$log" 2>&1 &
 server=$!
 
 stop_server() {

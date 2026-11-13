@@ -1,7 +1,7 @@
 # The hook pattern
 
 The template carries the working reference. Copy these files and replace the example's
-steps; the paths are under `platform/` in ash-template. They compile against
+steps; the paths are under `platform/` in uplift-factory. They compile against
 `regent_chain` 0.2.0 (elixir-utils 7a876e8), Phoenix LiveView 1.2 and viem 2.55, and
 were run in a browser against a lab chain at `/showcase/onchain`. The same component runs
 on a real account at `/showcase/wallet`, on Base Sepolia.
@@ -10,15 +10,15 @@ on a real account at `/showcase/wallet`, on Base Sepolia.
 
 | File | Holds |
 | --- | --- |
-| `lib/ash_template_web/components/onchain_example.ex` | The example component: builds the review, renders the buttons, owns the words |
-| `lib/ash_template_web/onchain_steps.ex` | `AshTemplateWeb.OnchainSteps`: the server half every wallet component shares |
-| `lib/ash_template/chain_client.ex` | Reads at `latest` for the review's chain: `transaction/2`, `receipt/2`, `balance/2` |
+| `lib/uplift_factory_web/components/onchain_example.ex` | The example component: builds the review, renders the buttons, owns the words |
+| `lib/uplift_factory_web/onchain_steps.ex` | `UpliftFactoryWeb.OnchainSteps`: the server half every wallet component shares |
+| `lib/uplift_factory/chain_client.ex` | Reads at `latest` for the review's chain: `transaction/2`, `receipt/2`, `balance/2` |
 | `assets/js/hooks/onchain_steps.ts` | The hook: presses, the review, reports what the wallet said |
 | `assets/js/wallet_actions/send_step.ts` | One send or signature: chain switch, account check, why it failed |
 | `assets/js/wallet_actions/connected_wallet.ts` | `activeEthereumWallet()`: Privy's active wallet in this tab |
-| `lib/ash_template/access_context.ex` | `AccessContext.linked_wallets/1`: the signed-in account's own wallets, lowercase and each once, or `nil` signed out |
-| `lib/ash_template_web/live/wallet_showcase_live.ex` | The example as a product page runs it: the real account, Privy's active wallet, the `:wallet_chain` setting (Base Sepolia) |
-| `lib/ash_template_web/live/onchain_showcase_live.ex`, `assets/js/hooks/onchain_lab.ts` | The local workshop and its stand-in wallet |
+| `lib/uplift_factory/access_context.ex` | `AccessContext.linked_wallets/1`: the signed-in account's own wallets, lowercase and each once, or `nil` signed out |
+| `lib/uplift_factory_web/live/wallet_showcase_live.ex` | The example as a product page runs it: the real account, Privy's active wallet, the `:wallet_chain` setting (Base Sepolia) |
+| `lib/uplift_factory_web/live/onchain_showcase_live.ex`, `assets/js/hooks/onchain_lab.ts` | The local workshop and its stand-in wallet |
 
 Register `OnchainSteps` in the `hooks` passed to `LiveSocket`. The hook element needs an
 `id`; LiveView skips a hook without one.

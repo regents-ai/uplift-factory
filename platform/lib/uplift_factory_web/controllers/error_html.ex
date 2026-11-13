@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.ErrorHTML do
+defmodule UpliftFactoryWeb.ErrorHTML do
   @moduledoc "Errors on HTML requests: a headline and recovery links, in the visitor's chosen theme."
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
 
   def render(template, assigns) do
     cookie = Plug.Conn.fetch_cookies(assigns.conn).req_cookies["regent_theme"]
@@ -13,7 +13,7 @@ defmodule AshTemplateWeb.ErrorHTML do
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{@title} · Ash Template</title>
+        <title>{@title} · Uplift Factory</title>
         <link rel="stylesheet" href="/assets/js/app.css" />
       </head>
       <body>
@@ -25,7 +25,7 @@ defmodule AshTemplateWeb.ErrorHTML do
           <:note>
             <nav aria-label="Recovery links">
               <ul class="rg-utility__links">
-                <li :for={{label, path} <- AshTemplateWeb.PublicDocuments.recovery_links()}>
+                <li :for={{label, path} <- UpliftFactoryWeb.PublicDocuments.recovery_links()}>
                   <a href={path}>{label}</a>
                 </li>
               </ul>

@@ -1,6 +1,6 @@
-defmodule AshTemplate.Agents.Agent do
+defmodule UpliftFactory.Agents.Agent do
   @moduledoc """
-  An agent known by the wallet it signs every request with (`AshTemplateWeb.Plugs.AgentWallet`).
+  An agent known by the wallet it signs every request with (`UpliftFactoryWeb.Plugs.AgentWallet`).
   Its first signed request adds it, and every signed request marks when it was last seen.
   It acts on the site as itself, never as a person, until a person pairs it; its pairing
   is found by the same wallet, so this record stays the agent's before and after.
@@ -18,13 +18,13 @@ defmodule AshTemplate.Agents.Agent do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Agents,
+    domain: UpliftFactory.Agents,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "agents"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     check_constraints do
       check_constraint(:world_id_human_id, "world_id_whole",

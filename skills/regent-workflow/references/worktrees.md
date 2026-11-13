@@ -24,13 +24,13 @@ owner change. Resume with the same owner; a new conversation is not a new quota.
 Inspect current ownership:
 
 ```sh
-python3 /Users/sean/Documents/regent/repos/ash-template/skills/regent-workflow/scripts/worktrees.py list
+python3 /Users/sean/Documents/regent/repos/uplift-factory/skills/regent-workflow/scripts/worktrees.py list
 ```
 
 Create only through the guarded command, using your registered owner and an explicit base:
 
 ```sh
-python3 /Users/sean/Documents/regent/repos/ash-template/skills/regent-workflow/scripts/worktrees.py add \
+python3 /Users/sean/Documents/regent/repos/uplift-factory/skills/regent-workflow/scripts/worktrees.py add \
   --owner keyfleet --repo /Users/sean/Documents/regent/repos/keyfleet \
   --name example --branch wt/example --ref origin/main --dry-run
 ```

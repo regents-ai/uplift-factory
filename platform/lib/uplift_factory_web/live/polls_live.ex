@@ -1,32 +1,32 @@
-defmodule AshTemplateWeb.PollsLive do
+defmodule UpliftFactoryWeb.PollsLive do
   @moduledoc """
-  Polls (`AshTemplate.Polls`): the newest polls in the shell's sidebar, open
+  Polls (`UpliftFactory.Polls`): the newest polls in the shell's sidebar, open
   ones first, and the one open on the page with its choices, or, on /polls, the
   form to start one. Anyone reads them; a signed-in person votes once in each
   and ends the polls they started.
 
   The page reads the list once and the poll on it once; after that the notices
   carry the changes and the page reads nothing. Each start and end is published
-  on `AshTemplate.Polls.topic/0` with what the list shows, and each vote on the
-  poll's own `AshTemplate.Polls.topic/1` with how many have voted; the shell
+  on `UpliftFactory.Polls.topic/0` with what the list shows, and each vote on the
+  poll's own `UpliftFactory.Polls.topic/1` with how many have voted; the shell
   hands them on here as `listed:` and `counted:`. A voter's own page sets its
   choice from the press. One timer wakes the page when it changes on its own: a
   poll it holds closes, or the minutes left on the open poll tick down. The
   poll on the page is read once more when it closes or ends, for its counts.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Polls
-  alias AshTemplate.Polls.Poll
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.Motion
-  alias AshTemplateWeb.Read
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Polls
+  alias UpliftFactory.Polls.Poll
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.Motion
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   @minutes [1, 5, 15, 30, 60]
@@ -273,7 +273,7 @@ defmodule AshTemplateWeb.PollsLive do
               </option>
             </select>
           </Primitives.field>
-          <AshTemplateWeb.LiveConnection.offline
+          <UpliftFactoryWeb.LiveConnection.offline
             id="poll-start-offline"
             controls="#poll-start-actions"
           />
@@ -305,7 +305,7 @@ defmodule AshTemplateWeb.PollsLive do
           · <.time_state poll={@poll.value} now={@now} /> · <.votes count={@poll.value.votes_cast} />
         </p>
 
-        <AshTemplateWeb.LiveConnection.offline
+        <UpliftFactoryWeb.LiveConnection.offline
           :if={@poll.value.open && @actor && (is_nil(@poll.value.my_choice) or @poll.value.mine)}
           id="poll-offline"
           controls="#poll-vote-actions, #poll-end-actions"

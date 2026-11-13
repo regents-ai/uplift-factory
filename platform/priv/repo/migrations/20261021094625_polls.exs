@@ -1,6 +1,6 @@
-defmodule AshTemplate.Repo.Migrations.Polls do
+defmodule UpliftFactory.Repo.Migrations.Polls do
   @moduledoc """
-  Polls and their votes (`AshTemplate.Polls`): the polls table first, since
+  Polls and their votes (`UpliftFactory.Polls`): the polls table first, since
   each vote names its poll.
   """
 
@@ -36,7 +36,7 @@ defmodule AshTemplate.Repo.Migrations.Polls do
           column: :id,
           name: "polls_via_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end
@@ -64,7 +64,7 @@ defmodule AshTemplate.Repo.Migrations.Polls do
           column: :id,
           name: "poll_votes_poll_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app",
+          prefix: "uplift_factory_app",
           on_delete: :delete_all
         ),
         null: false
@@ -87,7 +87,7 @@ defmodule AshTemplate.Repo.Migrations.Polls do
           column: :id,
           name: "poll_votes_via_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

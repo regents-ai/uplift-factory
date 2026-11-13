@@ -8,7 +8,7 @@ follows `skills/elixir-stack` (standard tool for each part) and `skills/ash-stac
 
 ## 1. Page to server to database, end to end
 
-Today: sign-in and the account page go LiveView → `AshTemplateWeb.Read` (`start_async`)
+Today: sign-in and the account page go LiveView → `UpliftFactoryWeb.Read` (`start_async`)
 → Ash code interface → AshPostgres, and the session controller goes through
 `SessionAuthority`. The showcase's `Sample` resource uses the Simple data layer, so no
 example saves anything a person types.
@@ -25,19 +25,19 @@ To do:
       so page, API and agents share one action.
 - Done when: a signed-in person creates, edits and lists their notes; another account
   cannot read them; a second open tab updates live.
-- Built 2026-10-02 on branch `feat/notes`: `AshTemplate.Notes.Note`, the `/notes` page
+- Built 2026-10-02 on branch `feat/notes`: `UpliftFactory.Notes.Note`, the `/notes` page
   (`NotesLive` inside `ShellLive`) and `/api/v1/notes` (`NotesController`), all through
   the same actions and policies.
 
 ## 2. Background jobs with Oban
 
 Today: Oban and AshOban run in the site's own schema, and saving a note posts the save
-to an address the site owner sets (`ASH_TEMPLATE_NOTES_WEBHOOK_URL`). The rules and
+to an address the site owner sets (`UPLIFT_FACTORY_NOTES_WEBHOOK_URL`). The rules and
 recipes are in `skills/elixir-stack/references/oban.md`.
 
 To do:
 - [x] Add `oban` and `ash_oban`; one Oban instance in the site's own schema
-      (`prefix: "ash_template_app"`), its migration with the same prefix, top-level
+      (`prefix: "uplift_factory_app"`), its migration with the same prefix, top-level
       `pruner:` and `lifeline:`. Queues hear of new jobs through `Oban.Notifiers.PG`.
       The template has no test environment, so there is no `testing: :manual` setting.
 - [x] One AshOban trigger on the note resource (`send_webhook`): every create and edit
@@ -46,7 +46,7 @@ To do:
       failure on the note. Each job carries the save's `revision`, so jobs are unique
       per save rather than per note, and an outcome is recorded only while the note is
       still at that save. No minute sweep: no save can lose its job.
-- [x] The call to another website (`AshTemplate.Notes.Webhook`) uses Req in a
+- [x] The call to another website (`UpliftFactory.Notes.Webhook`) uses Req in a
       `before_action` of a `transaction? false` action, so it runs outside any
       transaction. A 2xx answer is `:ok`, 429 snoozes for Retry-After up to an hour (a
       longer pause fails the try), a removed address cancels, anything else fails and
@@ -69,13 +69,13 @@ To do:
 - [x] `Message` (`room_messages`) and `Mute` (`room_mutes`) resources on AshPostgres
       with policies: anyone reads, a signed-in person posts, only the author edits or
       deletes, only the muter sees or lifts a mute. Rooms are a fixed list in
-      `AshTemplate.Rooms.Room` (decided 2026-10-03), so there is no room table or slug
+      `UpliftFactory.Rooms.Room` (decided 2026-10-03), so there is no room table or slug
       identity; a message stores its room's slug, checked against that list. Messages
       page newest first by keyset (`inserted_at`, `id`), indexed on `[room, inserted_at]`.
 - [x] A room page (`RoomsLive` inside `ShellLive`): messages as a stream through the
       shared `Regent.Discussion` posts, a post form bound to the `post` action, every
       post, edit and delete pushed to each open page of the room through the Ash
-      `pub_sub` notifier, and `Phoenix.Presence` (`AshTemplateWeb.Presence`) for who
+      `pub_sub` notifier, and `Phoenix.Presence` (`UpliftFactoryWeb.Presence`) for who
       is here, counting a person once however many tabs they have open.
 - [x] Posting limit through the existing limiter (`room_post_rate_limit`, 10 a minute),
       counted when a post is saved. Moderation is per reader, decided 2026-10-03: only
@@ -132,7 +132,7 @@ To do:
 - [x] Feedback: one "fits / doesn't fit" report per decision, stored on the row; a second
       report is refused inside the `UPDATE` (`RateOnce`, an atomic validation).
 - [x] `:telemetry` on every Jev call (duration, outcome, tokens, cost) feeding the
-      existing Prometheus reporter (`ash_template_jev_*`; cost is a histogram in
+      existing Prometheus reporter (`uplift_factory_jev_*`; cost is a histogram in
       billionths of a dollar, so its running total is exact).
 - Done when: saving a note queues exactly one Jev job, a browser agent can read the
   chosen label through WebMCP while signed in, the decision row shows the model, tokens
@@ -159,7 +159,7 @@ counts it runs on every request.
   `regent_http` (request, answer checks, telemetry); each site keeps its own jobs,
   tables and limits. Patchbay can switch to it.
 - 2026-10-02: notes are what people wrote, a protected category. If the template ever
-  runs against the shared production database, `ash_template_app.notes` goes on
+  runs against the shared production database, `uplift_factory_app.notes` goes on
   `regent_guard.protected_tables` first.
 - 2026-10-03: rooms are a fixed list the site sets; only an author removes their own
   message; any signed-in person can mute any other, hiding that person's messages in

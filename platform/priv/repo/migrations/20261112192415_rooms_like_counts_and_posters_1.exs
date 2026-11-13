@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.RoomsLikeCountsAndPosters1 do
+defmodule UpliftFactory.Repo.Migrations.RoomsLikeCountsAndPosters1 do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Decision do
+defmodule UpliftFactory.Notes.Decision do
   @moduledoc """
   One question Jev was asked about one save of a note: which label fits it.
 
@@ -18,7 +18,7 @@ defmodule AshTemplate.Notes.Decision do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Notes,
+    domain: UpliftFactory.Notes,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
@@ -26,13 +26,13 @@ defmodule AshTemplate.Notes.Decision do
 
   require Ash.Query
 
-  alias AshTemplate.Notes.Decision.{AskJev, RateOnce, RecordFailure, UnderDailyBudget}
+  alias UpliftFactory.Notes.Decision.{AskJev, RateOnce, RecordFailure, UnderDailyBudget}
 
-  alias AshTemplate.Notes.Labels
+  alias UpliftFactory.Notes.Labels
 
   postgres do
     table "note_decisions"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     # A deleted note leaves its decisions behind: they are the day's budget count
     # and the record of what each question cost.
@@ -76,16 +76,16 @@ defmodule AshTemplate.Notes.Decision do
   end
 
   relationships do
-    belongs_to :note, AshTemplate.Notes.Note
+    belongs_to :note, UpliftFactory.Notes.Note
 
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
   end
 
   signals_in do
-    from AshTemplate.Notes.Signals do
+    from UpliftFactory.Notes.Signals do
       # A job, queued in the save's transaction, so a save that rolls back asks
       # nothing, and the save never waits on the day's budget lock. Each save
       # emits its own signal, so Oban's uniqueness check has nothing to find and
@@ -96,7 +96,7 @@ defmodule AshTemplate.Notes.Decision do
            queue: :default,
            max_attempts: 3,
            unique: false,
-           actor_persister: AshTemplate.Actors.Persister}
+           actor_persister: UpliftFactory.Actors.Persister}
     end
   end
 
@@ -110,10 +110,10 @@ defmodule AshTemplate.Notes.Decision do
     # note keeps no label; a note deleted before its job runs gets no question.
     action :request_label do
       transaction? true
-      argument :signal, AshTemplate.Notes.Signals.NoteSaved, allow_nil?: false
+      argument :signal, UpliftFactory.Notes.Signals.NoteSaved, allow_nil?: false
 
       run fn %{arguments: %{signal: %{note_id: note_id}}}, context ->
-        note = Ash.Query.filter(AshTemplate.Notes.Note, id == ^note_id)
+        note = Ash.Query.filter(UpliftFactory.Notes.Note, id == ^note_id)
 
         if Ash.exists?(note, authorize?: false) do
           :ok = UnderDailyBudget.lock()
@@ -135,7 +135,7 @@ defmodule AshTemplate.Notes.Decision do
     create :ask do
       accept [:note_id]
       validate present(:note_id)
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change set_attribute(:pairing_id, actor(:pairing_id))
       change set_attribute(:human_account_id, actor(:human_account_id))
       change set_attribute(:question, Labels.instructions())
@@ -156,7 +156,7 @@ defmodule AshTemplate.Notes.Decision do
 
     update :report do
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       accept [:report]
       validate present(:report)
       validate RateOnce, always_atomic?: true
@@ -178,7 +178,7 @@ defmodule AshTemplate.Notes.Decision do
         log_final_error? false
         lock_for_update? false
         scheduler_cron false
-        worker_module_name AshTemplate.Notes.Decision.Workers.AskJev
+        worker_module_name UpliftFactory.Notes.Decision.Workers.AskJev
       end
     end
   end
@@ -190,7 +190,7 @@ defmodule AshTemplate.Notes.Decision do
 
     policy action([:request_label, :ask]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action(:ask) do
@@ -199,7 +199,7 @@ defmodule AshTemplate.Notes.Decision do
 
     policy action(:report) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :update]) do
@@ -211,7 +211,7 @@ defmodule AshTemplate.Notes.Decision do
   # | "report", payload: decision}, to the writer's notes topic.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "notes"
     broadcast_type :broadcast
     transform & &1.data

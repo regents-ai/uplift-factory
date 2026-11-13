@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.RoomListPageTest do
+defmodule UpliftFactoryWeb.RoomListPageTest do
   # The rooms page's list in the sidebar: the 50 most recently active, with More
   # for the next page. A room beyond them opens like any other, joins the end of
   # the list marked as the open room, and moves to its place when More reaches
@@ -7,29 +7,29 @@ defmodule AshTemplateWeb.RoomListPageTest do
   #
   # A shell page cannot be mounted connected in a mix test, so `Host` holds the
   # room page as the shell does: the sidebar the list is put in, and each notice
-  # on the rooms topic handed on to it (`AshTemplateWeb.ShellLive`).
+  # on the rooms topic handed on to it (`UpliftFactoryWeb.ShellLive`).
   use ExUnit.Case, async: false
 
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Accounts, Repo, Rooms}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Rooms.Room
+  alias UpliftFactory.{Accounts, Repo, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Rooms.Room
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   defmodule Host do
     use Phoenix.LiveView
 
-    alias AshTemplate.Rooms
-    alias AshTemplate.Rooms.Room
-    alias AshTemplateWeb.RoomsLive
+    alias UpliftFactory.Rooms
+    alias UpliftFactory.Rooms.Room
+    alias UpliftFactoryWeb.RoomsLive
 
     @impl true
     def mount(_params, %{"room" => slug}, socket) do
-      if connected?(socket), do: Phoenix.PubSub.subscribe(AshTemplate.PubSub, Room.topic())
+      if connected?(socket), do: Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Room.topic())
       {:ok, room} = Rooms.get_room(slug)
       {:ok, assign(socket, :room, room)}
     end
@@ -181,7 +181,7 @@ defmodule AshTemplateWeb.RoomListPageTest do
 
     :telemetry.attach(
       handler,
-      [:ash_template, :repo, :query],
+      [:uplift_factory, :repo, :query],
       fn _event, _measure, _meta, _ -> if self() == pid, do: send(test, :queried) end,
       nil
     )

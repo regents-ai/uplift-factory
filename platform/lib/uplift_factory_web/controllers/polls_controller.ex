@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.PollsController do
+defmodule UpliftFactoryWeb.PollsController do
   @moduledoc """
-  The polls API (`AshTemplate.Polls`): anyone reads the newest polls and each
+  The polls API (`UpliftFactory.Polls`): anyone reads the newest polls and each
   one, as anyone reads /polls. An agent with per-request SIWA proof and an
   active pairing starts a poll for its person, votes for them, and ends a poll
   they started.
@@ -10,13 +10,13 @@ defmodule AshTemplateWeb.PollsController do
   their own.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Polls
-  alias AshTemplate.Polls.Poll
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Polls
+  alias UpliftFactory.Polls.Poll
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent when action in [:create, :vote, :end_poll]

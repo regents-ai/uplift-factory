@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.SetAuthor do
+defmodule UpliftFactory.Rooms.Message.SetAuthor do
   @moduledoc """
   Makes the poster the message's author: a signed-in person or a signed-in agent.
   An agent the person paired posts as them, and the message names it; its pairing
@@ -14,11 +14,11 @@ defmodule AshTemplate.Rooms.Message.SetAuthor do
 
   require Ash.Query
 
-  alias AshTemplate.Actors.{Agent, Human, System}
-  alias AshTemplate.Agents
-  alias AshTemplate.Agents.Agent, as: AgentRecord
-  alias AshTemplate.Limits
-  alias AshTemplate.Rooms.Message.{GuestPostsLimited, PostedBeforePairing}
+  alias UpliftFactory.Actors.{Agent, Human, System}
+  alias UpliftFactory.Agents
+  alias UpliftFactory.Agents.Agent, as: AgentRecord
+  alias UpliftFactory.Limits
+  alias UpliftFactory.Rooms.Message.{GuestPostsLimited, PostedBeforePairing}
 
   @impl true
   def change(changeset, _opts, %{actor: %Human{} = human}) do
@@ -37,7 +37,7 @@ defmodule AshTemplate.Rooms.Message.SetAuthor do
       via_agent_id: agent.agent_id
     )
     |> author(agent.person)
-    |> RegentAgents.RequirePairing.change([repo: AshTemplate.Repo], context)
+    |> RegentAgents.RequirePairing.change([repo: UpliftFactory.Repo], context)
   end
 
   def change(changeset, _opts, %{actor: %Agent{} = agent}) do
@@ -50,7 +50,7 @@ defmodule AshTemplate.Rooms.Message.SetAuthor do
   # Anyone else is refused by the action's policy.
   def change(changeset, _opts, _context), do: changeset
 
-  # How others see the author as they post (`AshTemplate.Rooms.Message.author/1`).
+  # How others see the author as they post (`UpliftFactory.Rooms.Message.author/1`).
   defp author(changeset, person) do
     Ash.Changeset.force_change_attributes(changeset,
       author_name: person.name,

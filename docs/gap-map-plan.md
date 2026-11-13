@@ -1,8 +1,8 @@
 # Closing the gap map
 
-Sean, 20 Oct 2026 00:01Z: fix and improve everything in the ash-template gap map
-(`control/coordination/evidence/ash-template-gap-map.md`, from the regents-cli review at
-ee4525c). The rule behind it: ash-template is the golden blueprint, so every function a
+Sean, 20 Oct 2026 00:01Z: fix and improve everything in the uplift-factory gap map
+(`control/coordination/evidence/uplift-factory-gap-map.md`, from the regents-cli review at
+ee4525c). The rule behind it: uplift-factory is the golden blueprint, so every function a
 site has is either shown here as a general example, or the site changes to match.
 
 The template lead made every naming and design call below (Sean: never ask him to pick
@@ -124,4 +124,4 @@ Sent as notes through `control/coordination`, never as edits in their checkouts:
 - Every site: the rules above (names, `/api/v1/`, JSON answers), and the missing
   `about`, `docs`, `health`, `sites tools`, `siwa help` where the map lists them.
 - regents-cli: remove the `"*"` entries in `scripts/webmcp_parity.py` except `agents
-  pair`, re-pin ash-template, and make a template gap fail `make check`.
+  pair`, re-pin uplift-factory, and make a template gap fail `make check`.

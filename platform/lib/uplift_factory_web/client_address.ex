@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ClientAddress do
+defmodule UpliftFactoryWeb.ClientAddress do
   @moduledoc """
   The address a request's rate limits are keyed by. Production runs behind Fly's
   proxy, which reaches the machine over its private IPv4 address, so an IPv4 peer
@@ -19,7 +19,7 @@ defmodule AshTemplateWeb.ClientAddress do
   """
   @spec key(Plug.Conn.t()) :: {:inet.ip_address(), :client_header | :peer | :peer_fallback}
   def key(conn) do
-    if Application.fetch_env!(:ash_template, :behind_fly_proxy) and ipv4?(conn.remote_ip),
+    if Application.fetch_env!(:uplift_factory, :behind_fly_proxy) and ipv4?(conn.remote_ip),
       do: fly_client(conn),
       else: {normalized(conn.remote_ip), :peer}
   end
@@ -32,7 +32,7 @@ defmodule AshTemplateWeb.ClientAddress do
   @spec client_key(Plug.Conn.t()) :: String.t()
   def client_key(conn) do
     {address, _source} = key(conn)
-    secret = AshTemplateWeb.Endpoint.config(:secret_key_base)
+    secret = UpliftFactoryWeb.Endpoint.config(:secret_key_base)
 
     :hmac
     |> :crypto.mac(:sha256, secret, :erlang.term_to_binary(address))

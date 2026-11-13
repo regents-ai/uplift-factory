@@ -1,6 +1,6 @@
 # Wallet funds: the golden plan
 
-Plan, 5 October 2026, ash-template chief. It records Sean's decisions of 5 Oct (with the cloud agent) and how every Regent site will show, add, move and commit money. Nothing here is built yet. Production money flows, provider accounts, server spending and the Offers escrow each need their own go from Sean.
+Plan, 5 October 2026, uplift-factory chief. It records Sean's decisions of 5 Oct (with the cloud agent) and how every Regent site will show, add, move and commit money. Nothing here is built yet. Production money flows, provider accounts, server spending and the Offers escrow each need their own go from Sean.
 
 Background survey: `/Users/sean/Documents/regent/docs/handoffs/regent-credits-balances-2026-10-05.md`.
 
@@ -39,7 +39,7 @@ Worked example: someone has 200 USDC on Base and commits 60 to an Offers bid.
 |---|---|
 | Token and route registry, balance snapshots, payment readiness, provider-operation records | `RegentPayments` in elixir-utils (`ash_components/payments`), pinned by `@elixir_utils_ref` in `platform/mix.exs` |
 | Product commitment contracts | The product's own repository (Offers escrow: Patchbay; proposal in `docs/handoffs/offers-commitment-escrow-proposal-2026-10-05.md`) |
-| The panel, the dialogs, the words, the showcase and the payments skill | ash-template; each site copies the pattern and pins the library |
+| The panel, the dialogs, the words, the showcase and the payments skill | uplift-factory; each site copies the pattern and pins the library |
 
 ## Shared library additions (RegentPayments)
 
@@ -143,7 +143,7 @@ Replace "Regent never holds your money" everywhere with:
 
 Amounts are written in USDC (or USDG), with the network beside them.
 
-## The showcase (ash-template, sample figures, every money button off)
+## The showcase (uplift-factory, sample figures, every money button off)
 
 A new `/showcase/funds` page beside `/showcase/payments`, built from real components:
 
@@ -170,7 +170,7 @@ Checked at desktop and phone widths, in light and dark, and with the keyboard, a
 ## Order of work
 
 1. Done: this plan; the Offers escrow proposal goes to Sean.
-2. Done: the showcase page in ash-template, `/showcase/funds` (sample figures, every money button off).
+2. Done: the showcase page in uplift-factory, `/showcase/funds` (sample figures, every money button off).
 3. Provider checks for Sean: the Privy-managed Stripe path in the Privy dashboard, Bridge eligibility and fees, Global Wallets access.
 4. Shared library: token registry, snapshots and readiness, provider operations. These go on a Regents branch, after telling the Regents lane.
 5. A two-site wallet proof.

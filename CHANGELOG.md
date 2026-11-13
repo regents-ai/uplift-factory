@@ -10499,3 +10499,9 @@ needs his own named go.
   with 5 skipped, 282 Elixir (10 properties).
 - Live read, signed out, nobody's sign-in used: `/`, `/docs`, `/account/points` and
   `/rooms/general` answer 200.
+
+## 2026-11-13 — Renamed to Uplift Factory
+
+- Renamed the Ash Template placeholder to Uplift Factory (`uplift_factory`, `UpliftFactory`,
+  `uplift-factory`, `UPLIFT_FACTORY_`) with `scripts/init.sh`, which removed itself,
+  the template's reports on Regent's sites and its daily jobs' instructions.

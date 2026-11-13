@@ -1,7 +1,7 @@
 import type {Page} from "@playwright/test"
 import {expect, test} from "./support/test"
 
-// The value cards row at /animations/cards (AshTemplateWeb.Components.ValueCards):
+// The value cards row at /animations/cards (UpliftFactoryWeb.Components.ValueCards):
 // six cards, each a GPU panel over its still frame. The row's first version crashed
 // the browser at phone width (CHANGELOG, 12 Nov 2026), so these open it at 1280 on
 // a desktop and at 390 and 320 on a phone with the GPU on, move a pointer over

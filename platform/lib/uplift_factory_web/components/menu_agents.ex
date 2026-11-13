@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MenuAgents do
+defmodule UpliftFactoryWeb.MenuAgents do
   @moduledoc """
   The three most recently active agents paired with the person's account
   (`RegentAgents`), in the account menu every page opens from its header, in the
@@ -9,7 +9,7 @@ defmodule AshTemplateWeb.MenuAgents do
   listed.
 
   Where each agent was last active comes from its shared reading
-  (`AshTemplate.Agents.ActivityReading`), asked for only for an open menu: the
+  (`UpliftFactory.Agents.ActivityReading`), asked for only for an open menu: the
   `MenuAgents` hook asks each time the menu opens, and a request while one is
   still out is let go. Until the readings arrive the newest paired three show;
   then the three most recently active, with agents never active after those that
@@ -21,12 +21,12 @@ defmodule AshTemplateWeb.MenuAgents do
   `lease` and `id`, and sends `agents_changed: true` when an agent pairs, checks
   in or is unpaired anywhere.
   """
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
   require Logger
 
-  alias AshTemplate.Agents.ActivityReading
-  alias AshTemplateWeb.Live.Session
+  alias UpliftFactory.Agents.ActivityReading
+  alias UpliftFactoryWeb.Live.Session
   alias RegentAgents.{Activity, Person}
 
   @impl true
@@ -105,7 +105,7 @@ defmodule AshTemplateWeb.MenuAgents do
   # and its line stays empty. The reads are not linked to the page, so one that
   # crashes ends only itself.
   defp last_actions(agents) do
-    AshTemplate.Agents.Reads
+    UpliftFactory.Agents.Reads
     |> Task.Supervisor.async_stream_nolink(agents, &{&1.id, last_action(&1)},
       max_concurrency: 4,
       timeout: 8_000,

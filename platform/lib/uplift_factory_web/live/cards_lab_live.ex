@@ -1,16 +1,16 @@
-defmodule AshTemplateWeb.CardsLabLive do
+defmodule UpliftFactoryWeb.CardsLabLive do
   @moduledoc """
-  The value cards row (`AshTemplateWeb.Components.ValueCards`) with six cards
+  The value cards row (`UpliftFactoryWeb.Components.ValueCards`) with six cards
   about the template itself. A site takes the same row for its home page or any
   other section and gives it its own cards; the component's doc says how. Nothing
   here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  import AshTemplateWeb.Components.ValueCards
+  import UpliftFactoryWeb.Components.ValueCards
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   @impl true
   def mount(_params, _session, socket) do
@@ -83,7 +83,7 @@ defmodule AshTemplateWeb.CardsLabLive do
     <main id="cards-lab" class="motion-lab">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Cards
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Cards
         </p>
         <h1>Cards</h1>
       </header>

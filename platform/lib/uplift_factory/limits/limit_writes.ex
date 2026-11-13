@@ -1,8 +1,8 @@
-defmodule AshTemplate.Limits.LimitWrites do
+defmodule UpliftFactory.Limits.LimitWrites do
   @moduledoc """
-  Holds each writer to the `:allowance` named in `AshTemplate.Limits`, and, with
+  Holds each writer to the `:allowance` named in `UpliftFactory.Limits`, and, with
   `:address_allowance`, the client address the write came from as well, which
-  the caller passes as `context: %{client_key: key}` (`AshTemplateWeb.ClientAddress`).
+  the caller passes as `context: %{client_key: key}` (`UpliftFactoryWeb.ClientAddress`).
   A write counts when it is saved, not while it is typed, so checking a draft
   never uses the allowance. The count runs before the transaction opens, from the
   actor and the context the caller gave, so a refused write never holds a
@@ -16,8 +16,8 @@ defmodule AshTemplate.Limits.LimitWrites do
   use Ash.Resource.Change
 
   alias Ash.Error.Changes.InvalidAttribute
-  alias AshTemplate.Actors.{Agent, Human}
-  alias AshTemplate.Limits
+  alias UpliftFactory.Actors.{Agent, Human}
+  alias UpliftFactory.Limits
 
   @quickly "You're going quickly. Wait a moment and try again."
 

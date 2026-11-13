@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PresenceTest do
+defmodule UpliftFactoryWeb.PresenceTest do
   # Who comes and goes in a room is worked out once, as it happens, and the pages
   # that list the room's people hear just that, never the whole room:
   # - a person arrives with each tab they open, as `people/1` lists them;
@@ -6,12 +6,12 @@ defmodule AshTemplateWeb.PresenceTest do
   # - nothing is heard about other rooms.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplateWeb.Presence
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactoryWeb.Presence
 
   test "a room's pages hear each arrival, and a leave only once the person's last tab closes" do
     room = "presence-#{:erlang.unique_integer([:positive])}"
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Presence.here_topic(room))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Presence.here_topic(room))
     ada = %Human{human_account_id: 7, person: %{name: "Ada", wallet: "0x" <> String.duplicate("a", 40), ens_name: nil}}
     bea = %Human{human_account_id: 8, person: %{name: nil, wallet: "0x" <> String.duplicate("b", 40), ens_name: "bea.eth"}}
 

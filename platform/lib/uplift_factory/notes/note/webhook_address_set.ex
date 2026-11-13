@@ -1,9 +1,9 @@
-defmodule AshTemplate.Notes.Note.WebhookAddressSet do
+defmodule UpliftFactory.Notes.Note.WebhookAddressSet do
   @moduledoc "Holds when the site owner has set an address for saved notes."
 
   use Ash.Resource.Validation
 
-  alias AshTemplate.Notes.Webhook
+  alias UpliftFactory.Notes.Webhook
 
   @impl true
   def validate(_changeset, _opts, _context) do

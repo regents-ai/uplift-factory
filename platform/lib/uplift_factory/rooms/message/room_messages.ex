@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.RoomMessages do
+defmodule UpliftFactory.Rooms.Message.RoomMessages do
   @moduledoc """
   One page of a room's messages, newest first, as every surface answers it:
   `%{messages: [Message.present/1], pagination: %{has_more, next_cursor}}`. It
@@ -8,8 +8,8 @@ defmodule AshTemplate.Rooms.Message.RoomMessages do
 
   use Ash.Resource.Actions.Implementation
 
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.{Message, Refused, Room}
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.{Message, Refused, Room}
 
   @impl true
   def run(input, _opts, _context) do

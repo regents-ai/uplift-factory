@@ -1,4 +1,4 @@
-defmodule AshTemplate.IdleDisconnects do
+defmodule UpliftFactory.IdleDisconnects do
   @moduledoc """
   Logs a database connection that the database closed while it sat idle at info,
   not error. The pool opens a new one at once and nothing failed, so the line is

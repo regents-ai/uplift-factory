@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.PrivyShowcaseLive do
+defmodule UpliftFactoryWeb.PrivyShowcaseLive do
   @moduledoc """
   Working example of signing in with Privy. The header's own sign-in control
   and the site's session hook do the work; this page only watches the wallet
   the browser has active and never creates a provider, session or signature.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.OnchainSteps
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.OnchainSteps
   alias Regent.Primitives, as: P
 
   # What each part of sign-in does, for the page's own explanation.
@@ -23,9 +23,9 @@ defmodule AshTemplateWeb.PrivyShowcaseLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/privy"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/privy"))
      |> assign(
-       mode: AshTemplateWeb.Showcase.privy_mode(),
+       mode: UpliftFactoryWeb.Showcase.privy_mode(),
        parts: @parts,
        wallet: nil
      ), layout: false}
@@ -124,7 +124,7 @@ defmodule AshTemplateWeb.PrivyShowcaseLive do
               and <code>PRIVY_VERIFICATION_KEY</code>. Keep the Privy app secret off the page people load.
             </li>
             <li>
-              Create your database, then prepare sign-in with the command <code>mix ash_template.setup_local_auth</code>.
+              Create your database, then prepare sign-in with the command <code>mix uplift_factory.setup_local_auth</code>.
             </li>
             <li>
               Start the site with the commands <code>mix assets.build</code>

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddNoteDecisions do
+defmodule UpliftFactory.Repo.Migrations.AddNoteDecisions do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 
@@ -33,7 +33,7 @@ defmodule AshTemplate.Repo.Migrations.AddNoteDecisions do
           column: :id,
           name: "note_decisions_note_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app",
+          prefix: "uplift_factory_app",
           on_delete: :delete_all
         ), null: false)
 

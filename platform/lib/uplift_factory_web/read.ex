@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Read do
+defmodule UpliftFactoryWeb.Read do
   @moduledoc """
   One read a LiveView shows, owned by whoever asked for it: an account, a
   wallet or a route (`skills/ash-frontend/references/async-state.md`). Each

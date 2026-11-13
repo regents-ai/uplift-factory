@@ -1,8 +1,8 @@
-defmodule AshTemplate.TopQueries do
+defmodule UpliftFactory.TopQueries do
   @moduledoc """
   The statements on this site's own schema that took the most database time, from
   PostgreSQL's `pg_stat_statements`, as a plain text table, for
-  `mix db.top_queries` and `AshTemplate.Release.top_queries/1`. It only reads:
+  `mix db.top_queries` and `UpliftFactory.Release.top_queries/1`. It only reads:
   when the extension is not there it says so and stops, and it never creates it.
 
   Every database on the server shares one set of statistics, so only this
@@ -13,7 +13,7 @@ defmodule AshTemplate.TopQueries do
   unless it may read all statistics.
   """
 
-  alias AshTemplate.TextTable
+  alias UpliftFactory.TextTable
 
   @extension """
   SELECT n.nspname
@@ -71,11 +71,11 @@ defmodule AshTemplate.TopQueries do
   # A name as PostgreSQL quotes an identifier: in double quotes, each one inside doubled.
   defp identifier(name), do: ~s(") <> String.replace(name, ~s("), ~s("")) <> ~s(")
 
-  # A table in the schema as Ecto and Ash write it: `"ash_template_app".`.
+  # A table in the schema as Ecto and Ash write it: `"uplift_factory_app".`.
   defp quoted(prefix), do: identifier(prefix) <> "."
 
   # The same written bare, as a pattern: the name at the start of a word, then a
-  # dot, so `ash_template_app.` matches and `old_ash_template_app.` does not.
+  # dot, so `uplift_factory_app.` matches and `old_uplift_factory_app.` does not.
   defp bare(prefix), do: "\\m" <> Regex.escape(prefix) <> "\\."
 
   defp row({[calls, total, mean, rows, query], rank}),

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.AgentMessage do
+defmodule UpliftFactoryWeb.Components.AgentMessage do
   @moduledoc """
   The Agent Message button and its dialog: three texts a visitor pastes into
   their agent so it leaves a private message for the site's team under a
@@ -6,21 +6,21 @@ defmodule AshTemplateWeb.Components.AgentMessage do
   site's WebMCP tool. Each names this site's address and the command and tools
   read when this module compiles from `cli/commands.json` and
   `priv/tool_manifest.json`, the files every surface is checked against
-  (`AshTemplateWeb.Capabilities`), so the texts cannot name a command that is
+  (`UpliftFactoryWeb.Capabilities`), so the texts cannot name a command that is
   not there. `texts/1` gives them to any page or document that tells an agent
   how.
 
   Below the texts, a signed-in person leaves a message themselves
-  (`AshTemplateWeb.Components.AgentMessage.Form`); a signed-out visitor sees only
+  (`UpliftFactoryWeb.Components.AgentMessage.Form`); a signed-out visitor sees only
   the texts.
   """
 
   use Phoenix.Component
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   commands = Path.expand("../../../../cli/commands.json", __DIR__)
-  manifest = Application.app_dir(:ash_template, "priv/tool_manifest.json")
+  manifest = Application.app_dir(:uplift_factory, "priv/tool_manifest.json")
   @external_resource commands
   @external_resource manifest
 
@@ -77,7 +77,7 @@ defmodule AshTemplateWeb.Components.AgentMessage do
         id: "mcp",
         title: "MCP",
         text: """
-        Leave a message for the team at #{site} with its hosted MCP server, #{site}/mcp. Call its #{@tool} tool with this input, signed by your agent (regents mcp --site #{AshTemplate.site()} signs each call for you):
+        Leave a message for the team at #{site} with its hosted MCP server, #{site}/mcp. Call its #{@tool} tool with this input, signed by your agent (regents mcp --site #{UpliftFactory.site()} signs each call for you):
 
         #{input.(topic: topic)}
 
@@ -169,7 +169,7 @@ defmodule AshTemplateWeb.Components.AgentMessage do
           </li>
         </ol>
         <.live_component
-          module={AshTemplateWeb.Components.AgentMessage.Form}
+          module={UpliftFactoryWeb.Components.AgentMessage.Form}
           id={@form}
           topic={@topic}
           account={@account}

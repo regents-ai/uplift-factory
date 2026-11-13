@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.FirstRenderTest do
+defmodule UpliftFactoryWeb.FirstRenderTest do
   # Regression: pages read the site's own database with start_async, which never
   # runs on the first, unconnected render, so a signed-in page sent "Loading…"
   # and showed its notes or chat only once the page had connected.
@@ -7,15 +7,15 @@ defmodule AshTemplateWeb.FirstRenderTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Chat, Notes}
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-  alias AshTemplate.Actors.Human
+  alias UpliftFactory.{Chat, Notes}
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactory.Actors.Human
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @wallet "0x" <> String.duplicate("b", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     {:ok, account, []} =

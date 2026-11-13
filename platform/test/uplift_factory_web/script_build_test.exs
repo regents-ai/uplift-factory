@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ScriptBuildTest do
+defmodule UpliftFactoryWeb.ScriptBuildTest do
   # Builds the site's scripts exactly as `mix assets.build` does (after `mix
   # setup`) and reads esbuild's own account of the build.
   #
@@ -16,7 +16,7 @@ defmodule AshTemplateWeb.ScriptBuildTest do
 
   setup_all do
     metafile = Path.join(Mix.Project.build_path(), "script-build.json")
-    0 = Esbuild.run(:ash_template, ["--metafile=" <> metafile, "--log-level=warning"])
+    0 = Esbuild.run(:uplift_factory, ["--metafile=" <> metafile, "--log-level=warning"])
     outputs = (metafile |> File.read!() |> Jason.decode!())["outputs"]
     [app] = outputs |> Map.keys() |> Enum.filter(&String.ends_with?(&1, "/assets/js/app.js"))
 
@@ -31,7 +31,7 @@ defmodule AshTemplateWeb.ScriptBuildTest do
     assert Enum.all?(pieces, &String.contains?(&1, "/assets/js/chunks/"))
 
     piece = first_load |> Enum.find(&String.contains?(&1, "/chunks/")) |> Path.basename()
-    response = conn(:get, "/assets/js/chunks/" <> piece) |> AshTemplateWeb.Endpoint.call([])
+    response = conn(:get, "/assets/js/chunks/" <> piece) |> UpliftFactoryWeb.Endpoint.call([])
 
     assert response.status == 200
     assert get_resp_header(response, "cache-control") == ["public, max-age=31536000, immutable"]

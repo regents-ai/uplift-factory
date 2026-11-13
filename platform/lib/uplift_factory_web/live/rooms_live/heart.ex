@@ -1,8 +1,8 @@
-defmodule AshTemplateWeb.RoomsLive.Heart do
+defmodule UpliftFactoryWeb.RoomsLive.Heart do
   @moduledoc """
   A room message's heart and its count: the one part of a message on the page
   that changes without the message being drawn again, since the page keeps no
-  messages once it has shown them (`AshTemplateWeb.RoomsLive`).
+  messages once it has shown them (`UpliftFactoryWeb.RoomsLive`).
 
   The count comes from the message as drawn and from each like notice
   (`%{like_count, like_version}`, the message's own publication), and the
@@ -14,7 +14,7 @@ defmodule AshTemplateWeb.RoomsLive.Heart do
   message's menu offers Remove like in place of Like.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
   alias Regent.Discussion
 

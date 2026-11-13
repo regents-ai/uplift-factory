@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.LinkedIdentity.Providers do
+defmodule UpliftFactory.Accounts.LinkedIdentity.Providers do
   @moduledoc false
 
   @labels [x: "X", github: "GitHub", farcaster: "Farcaster"]

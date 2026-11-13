@@ -1,11 +1,11 @@
-defmodule AshTemplate.Rooms.Message.ForgetPoster do
+defmodule UpliftFactory.Rooms.Message.ForgetPoster do
   @moduledoc """
-  Takes a person off a room's posters (`AshTemplate.Rooms.Poster`) once their
+  Takes a person off a room's posters (`UpliftFactory.Rooms.Poster`) once their
   last message there is gone, by their own delete or the operator's removal, in
   the delete's own transaction, so a mention there no longer finds them. One
   statement removes every name they posted under in the room, and only when no
   message of theirs is left in it. Posting again records them again
-  (`AshTemplate.Rooms.Message.RecordPoster`). An agent posting as itself has no
+  (`UpliftFactory.Rooms.Message.RecordPoster`). An agent posting as itself has no
   poster to remove.
   """
 
@@ -13,9 +13,9 @@ defmodule AshTemplate.Rooms.Message.ForgetPoster do
 
   require Ash.Query
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.{Message, Poster}
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.{Message, Poster}
 
   @impl true
   def change(changeset, _opts, _context) do

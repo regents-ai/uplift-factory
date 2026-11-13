@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.HomeLive do
+defmodule UpliftFactoryWeb.HomeLive do
   @moduledoc """
   The homepage, which tracks regents.sh's: the datascape filling the window, one
   glass panel over it that holds the header, the name and its line, the actions
@@ -8,12 +8,12 @@ defmodule AshTemplateWeb.HomeLive do
   links are this site's.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.{AgentTools, RegentLinks}
-  alias AshTemplateWeb.{PublicDocuments, RouteCatalog}
+  alias UpliftFactoryWeb.Components.{AgentTools, RegentLinks}
+  alias UpliftFactoryWeb.{PublicDocuments, RouteCatalog}
 
-  @name "Ash Template"
+  @name "Uplift Factory"
 
   @staking_summary "Stake $REGENT to share in Regents Labs' USDC revenue, in proportion to how much of all REGENT you stake, plus 20% a year in REGENT, for now."
 
@@ -123,7 +123,7 @@ defmodule AshTemplateWeb.HomeLive do
     ~H"""
     <header class="rl-header" data-home-header>
       <div class="rl-header-bar">
-        <.link navigate={~p"/"} class="rl-brand" aria-label="Ash Template home">
+        <.link navigate={~p"/"} class="rl-brand" aria-label="Uplift Factory home">
           <img
             src={~p"/images/brand/mark-flat-dark-clear.svg"}
             width="252"

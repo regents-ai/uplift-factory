@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.NotesLive do
+defmodule UpliftFactoryWeb.NotesLive do
   @moduledoc """
   The signed-in person's notes: a form bound to the note's own Ash actions and a
   list every open page of theirs keeps current, each note with the label Jev
@@ -19,16 +19,16 @@ defmodule AshTemplateWeb.NotesLive do
   streams; the page keeps only where the next page starts.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Notes
-  alias AshTemplate.Notes.{Decision, Note}
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.Read
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Notes
+  alias UpliftFactory.Notes.{Decision, Note}
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   @impl true
@@ -245,7 +245,7 @@ defmodule AshTemplateWeb.NotesLive do
                 aria-describedby={field.described_by}
               >{Phoenix.HTML.Form.normalize_value("textarea", @form[:body].value)}</textarea>
             </Primitives.field>
-            <AshTemplateWeb.LiveConnection.offline
+            <UpliftFactoryWeb.LiveConnection.offline
               id="note-form-offline"
               controls="#note-form-actions"
             />

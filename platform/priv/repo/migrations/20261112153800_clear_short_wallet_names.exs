@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.ClearShortWalletNames do
+defmodule UpliftFactory.Repo.Migrations.ClearShortWalletNames do
   @moduledoc """
   A short wallet saved as a person's name is not a name, whichever wallet it was
   shortened from (decision 11a, 12 Nov 2026: "names keep their wallet").

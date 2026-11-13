@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.Showcase.Sample do
+defmodule UpliftFactoryWeb.Showcase.Sample do
   @moduledoc "Local, data-layer-less resource. Its records never reach Postgres."
   use Ash.Resource,
-    domain: AshTemplateWeb.Showcase.Domain,
+    domain: UpliftFactoryWeb.Showcase.Domain,
     data_layer: Ash.DataLayer.Simple,
     authorizers: [Ash.Policy.Authorizer]
 
@@ -32,12 +32,12 @@ defmodule AshTemplateWeb.Showcase.Sample do
   end
 end
 
-defmodule AshTemplateWeb.Showcase.Domain do
+defmodule UpliftFactoryWeb.Showcase.Domain do
   @moduledoc false
   use Ash.Domain, validate_config_inclusion?: false, extensions: [AshPhoenix]
 
   resources do
-    resource AshTemplateWeb.Showcase.Sample do
+    resource UpliftFactoryWeb.Showcase.Sample do
       define :create_sample, action: :create
     end
   end

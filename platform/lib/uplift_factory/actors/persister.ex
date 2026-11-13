@@ -1,4 +1,4 @@
-defmodule AshTemplate.Actors.Persister do
+defmodule UpliftFactory.Actors.Persister do
   @moduledoc """
   Carries a signed-in person, or the agent they paired acting for them, into a
   job, so the job acts as them: the assistant's reply reads only that person's
@@ -8,7 +8,7 @@ defmodule AshTemplate.Actors.Persister do
 
   use AshOban.ActorPersister
 
-  alias AshTemplate.Actors.{Agent, Human}
+  alias UpliftFactory.Actors.{Agent, Human}
 
   @agent_fields ~w(agent_id wallet_address name human_account_id privy_user_id pairing_id)a
 

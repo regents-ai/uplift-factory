@@ -1,26 +1,26 @@
-defmodule AshTemplateWeb.PointsLive do
+defmodule UpliftFactoryWeb.PointsLive do
   @moduledoc """
   Private Account Points presentation: the total, the actions left with where
   Points stands, the leaderboard, the NFT bonus with each season and the bonus
   added at its end, and the activity. The pieces are `Regent.Points`; this page
   supplies their words.
   """
-  use AshTemplateWeb, :html
-  import AshTemplateWeb.Components.PageHead, only: [page_head: 1]
-  import AshTemplateWeb.Components.Shell, only: [account_picture: 1]
-  alias AshTemplate.Points.Seasons
-  alias AshTemplateWeb.PointsEntries
+  use UpliftFactoryWeb, :html
+  import UpliftFactoryWeb.Components.PageHead, only: [page_head: 1]
+  import UpliftFactoryWeb.Components.Shell, only: [account_picture: 1]
+  alias UpliftFactory.Points.Seasons
+  alias UpliftFactoryWeb.PointsEntries
   alias RegentPoints.{Amount, Rules}
 
   attr :account, :map, default: nil
   attr :signed_out_reason, :atom, default: :signed_out
-  attr :points, AshTemplateWeb.Read, required: true
+  attr :points, UpliftFactoryWeb.Read, required: true
 
-  attr :board, AshTemplateWeb.Read,
+  attr :board, UpliftFactoryWeb.Read,
     required: true,
-    doc: "the board every signed-in reader shares (AshTemplate.Points.Board)"
+    doc: "the board every signed-in reader shares (UpliftFactory.Points.Board)"
 
-  attr :bonus, AshTemplateWeb.Read,
+  attr :bonus, UpliftFactoryWeb.Read,
     required: true,
     doc: "the NFT tier the account's wallets hold now"
 

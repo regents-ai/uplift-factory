@@ -1,8 +1,8 @@
-defmodule AshTemplate.Chat.Conversation.Changes.GenerateName do
+defmodule UpliftFactory.Chat.Conversation.Changes.GenerateName do
   @moduledoc """
   Names a conversation from its opening messages, in the job its
   `:name_conversation` trigger queues. The model is the free stand-in
-  (`AshTemplate.Chat.StandIn`), which streams, so the name is read from the
+  (`UpliftFactory.Chat.StandIn`), which streams, so the name is read from the
   finished stream.
   """
 
@@ -35,7 +35,7 @@ defmodule AshTemplate.Chat.Conversation.Changes.GenerateName do
   end
 
   defp opening_messages(conversation, context) do
-    AshTemplate.Chat.Message
+    UpliftFactory.Chat.Message
     |> Ash.Query.filter(conversation_id == ^conversation.id)
     |> Ash.Query.limit(10)
     |> Ash.Query.select([:text, :source])

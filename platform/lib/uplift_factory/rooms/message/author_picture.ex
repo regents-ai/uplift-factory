@@ -1,6 +1,6 @@
-defmodule AshTemplate.Rooms.Message.AuthorPicture do
+defmodule UpliftFactory.Rooms.Message.AuthorPicture do
   @moduledoc """
-  The picture the author's account shows (`AshTemplate.PublicIdentity`), as
+  The picture the author's account shows (`UpliftFactory.PublicIdentity`), as
   `%{squares: squares, picture: picture}`. A person's comes from their
   account's wallet and ENS picture, read by the site, since their account is
   private and only the picture leaves it. An agent's comes from its own wallet
@@ -11,9 +11,9 @@ defmodule AshTemplate.Rooms.Message.AuthorPicture do
 
   require Ash.Query
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Actors.System
-  alias AshTemplate.PublicIdentity
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.PublicIdentity
 
   @impl true
   def load(_query, _opts, _context), do: [:agent_wallet]

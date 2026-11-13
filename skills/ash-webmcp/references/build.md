@@ -89,8 +89,8 @@ disagree (route, signing, read-only hint, effect, missing or extra operations), 
 serves `/capabilities.json` with the build commit and each row's live gate and
 `agent_use` (`run`, `hand_to_person`, `closed`). Owner-only and wallet rows are
 never an agent's to run. The `llms.txt` and docs tables are drawn from the same
-rows. ash-template's `platform/priv/capabilities.json` and
-`AshTemplateWeb.Capabilities` are the reference; copy them.
+rows. uplift-factory's `platform/priv/capabilities.json` and
+`UpliftFactoryWeb.Capabilities` are the reference; copy them.
 
 Each manifest entry: `name`, `title`, `description`, `input_schema`, `annotations`,
 and for a tool that calls an operation, `route` and `operation_id`; signed tools also
@@ -194,7 +194,7 @@ Patchbay, relative to `repos/patchbay/platform`:
 
 | What | Where |
 | --- | --- |
-| Manifest and its Elixir reader (older shape; the capability rows are ash-template's) | `priv/tool_manifest.json`, `lib/patchbay/forum/capabilities.ex` |
+| Manifest and its Elixir reader (older shape; the capability rows are uplift-factory's) | `priv/tool_manifest.json`, `lib/patchbay/forum/capabilities.ex` |
 | Site-wide tools and executors | `assets/js/webmcp/forum_tools.js`, `forum_lifecycle.js` |
 | Scoped registration with rollback | `assets/js/webmcp/webmcpify.js` (`createToolScope`) |
 | Page-scoped tools in a LiveView hook | `assets/js/webmcp/room_hook.js`, `invocation_bridge.js` |
@@ -220,7 +220,7 @@ tools in `priv/tool_manifest.json`, read by `Techtree.Capabilities` (`manifest`,
 The template is the signed-access reference. `priv/tool_manifest.json` includes
 public discovery, signed identity and protected account, note and room operations.
 `assets/js/public_tools.ts` asks each public read at the route its manifest entry names,
-and prepares and forwards signed requests through the shared transport; `AshTemplateWeb.Plugs.AgentWallet` resolves the agent and pairing.
+and prepares and forwards signed requests through the shared transport; `UpliftFactoryWeb.Plugs.AgentWallet` resolves the agent and pairing.
 Read the current manifest for exact tool coverage, and
 `docs/signed-agent-access-release.md` for what has and has not been accepted. Historical product examples above are
 layout references, not evidence of signed-access adoption.
@@ -256,7 +256,7 @@ URLs are never accepted. Keep the product's independent proof checks on the serv
 Keep logical operation IDs across retries. Preserve harmless unrelated headers by
 ignoring them; validate every authority-bearing proof header strictly.
 
-Reference source is ash-template. Its unified integration is unreleased until the
+Reference source is uplift-factory. Its unified integration is unreleased until the
 native desktop/web-agent demonstration, shared pins and coordinated deployment
 pass. Source inspection and mocked broker tests are not native acceptance. Record
 source, released client and deployed versions separately, along with first failure,

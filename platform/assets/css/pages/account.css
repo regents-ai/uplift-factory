@@ -190,7 +190,7 @@
 }
 
 /* With no live connection the pairing box's agents and its new-code button are
-   disabled (AshTemplateWeb.LiveConnection), and look it: quiet words on a
+   disabled (UpliftFactoryWeb.LiveConnection), and look it: quiet words on a
    raised fill. Unlayered, like the shared pairing box it adjusts. */
 .rg-account__choices:disabled .rg-account__choice,
 .rg-account__renew:disabled {

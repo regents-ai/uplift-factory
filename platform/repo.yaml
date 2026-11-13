@@ -1,7 +1,7 @@
 version: 1
-repo: ash-template
-owner: ash-template
-path: ash-template/platform
+repo: uplift-factory
+owner: uplift-factory
+path: uplift-factory/platform
 owns:
   - web_app
   - web_routes
@@ -10,8 +10,8 @@ owns:
 source_of_truth:
   repo_contract: repo.yaml
   http_contracts:
-    - id: ash_template_api
-      owner: ash-template
+    - id: uplift_factory_api
+      owner: uplift-factory
       path: contracts/api-contract.openapiv3.yaml
       served_copy: priv/static/api-contract.openapiv3.yaml
   cli_contracts: []
@@ -19,15 +19,15 @@ source_of_truth:
   chain_contracts: []
 code_map:
   - id: endpoint
-    path: lib/ash_template_web/endpoint.ex
+    path: lib/uplift_factory_web/endpoint.ex
   - id: routes
-    path: lib/ash_template_web/router.ex
+    path: lib/uplift_factory_web/router.ex
   - id: accounts
-    path: lib/ash_template/accounts.ex
+    path: lib/uplift_factory/accounts.ex
 domain_interfaces:
   - id: accounts
-    owner: ash-template
-    path: lib/ash_template/accounts.ex
+    owner: uplift-factory
+    path: lib/uplift_factory/accounts.ex
 acceptance_commands:
   - cwd: platform
     command: mix precommit

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.RequestLogTest do
+defmodule UpliftFactoryWeb.RequestLogTest do
   # A request's logged parameters never carry the signed payment an agent sends to
   # pin a note, wherever it sits in the body.
   use ExUnit.Case, async: true

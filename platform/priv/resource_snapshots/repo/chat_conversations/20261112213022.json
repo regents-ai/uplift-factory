@@ -124,7 +124,7 @@
     "global": null,
     "strategy": null
   },
-  "repo": "Elixir.AshTemplate.Repo",
+  "repo": "Elixir.UpliftFactory.Repo",
   "schema": null,
   "table": "chat_conversations",
   "temporal": null

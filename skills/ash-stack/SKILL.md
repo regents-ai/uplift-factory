@@ -1,6 +1,6 @@
 ---
 name: ash-stack
-description: Entry point for Ash work on Regent's Phoenix sites. Routes a task to the right ash-* specialist and holds the rules they all share - where behaviour lives, trusted actor and tenant, version-matched APIs, and Regent's shared database and libraries. Load with regent-workflow and elixir-stack before building, refactoring or reviewing anything that touches Ash resources, actions, policies, AshPostgres, AshPhoenix forms or LiveView on Regents, Patchbay, Keyfleet, Autolaunch, Techtree or ash-template.
+description: Entry point for Ash work on Regent's Phoenix sites. Routes a task to the right ash-* specialist and holds the rules they all share - where behaviour lives, trusted actor and tenant, version-matched APIs, and Regent's shared database and libraries. Load with regent-workflow and elixir-stack before building, refactoring or reviewing anything that touches Ash resources, actions, policies, AshPostgres, AshPhoenix forms or LiveView on Regents, Patchbay, Keyfleet, Autolaunch, Techtree or uplift-factory.
 ---
 
 # Ash stack
@@ -9,7 +9,7 @@ Two things come before any Ash work on a Regent site:
 
 1. **elixir-stack's design check.** Name the standard tool (Ash, Ecto, Oban, Phoenix,
    OTP) for each moving part. Code that rebuilds one is a defect, however correct.
-2. **Template first.** Check whether `repos/ash-template` already implements the
+2. **Template first.** Check whether `repos/uplift-factory` already implements the
    feature; use that, and improve it there if it falls short. A change more than one
    site uses follows regent-workflow's "Shared changes".
 

@@ -1,15 +1,15 @@
-defmodule AshTemplate.Rooms.Message.RecordPoster do
+defmodule UpliftFactory.Rooms.Message.RecordPoster do
   @moduledoc """
-  Records the name a person posts under in the room (`AshTemplate.Rooms.Poster`),
+  Records the name a person posts under in the room (`UpliftFactory.Rooms.Poster`),
   in the post's own transaction, so a mention of them finds them from their
   first post on. A name already recorded writes nothing.
   """
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.Poster
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.Poster
 
   @impl true
   def change(changeset, _opts, _context) do

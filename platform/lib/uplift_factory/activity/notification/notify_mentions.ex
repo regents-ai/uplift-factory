@@ -1,8 +1,8 @@
-defmodule AshTemplate.Activity.Notification.NotifyMentions do
+defmodule UpliftFactory.Activity.Notification.NotifyMentions do
   @moduledoc """
   Tells each person a new message mentions, on the rooms' `:message_posted`
   signal. A mention is `@` followed by the name a person has posted under in
-  that room, in any case (`AshTemplate.Rooms.Poster`). Nobody is told about
+  that room, in any case (`UpliftFactory.Rooms.Poster`). Nobody is told about
   their own message, or about one from someone they muted. The notifications
   are written in the post's own transaction, so a post that fails tells nobody,
   and they are published once it commits. That transaction waits on this, so a
@@ -12,10 +12,10 @@ defmodule AshTemplate.Activity.Notification.NotifyMentions do
 
   require Ash.Query
 
-  alias AshTemplate.Activity.Notification
-  alias AshTemplate.Actors.System
-  alias AshTemplate.PublicIdentity
-  alias AshTemplate.Rooms.{Message, Mute, Poster}
+  alias UpliftFactory.Activity.Notification
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.PublicIdentity
+  alias UpliftFactory.Rooms.{Message, Mute, Poster}
 
   @excerpt 140
 
@@ -51,7 +51,7 @@ defmodule AshTemplate.Activity.Notification.NotifyMentions do
 
   # Everyone else who has posted in the room under a name the message mentions,
   # less anyone who muted its author. The name is the one others saw them post
-  # under (`AshTemplate.Rooms.Poster`), compared in the database's own lower case
+  # under (`UpliftFactory.Rooms.Poster`), compared in the database's own lower case
   # as mentions always were. These reads are the post's own bookkeeping, so no
   # reader's policies apply.
   defp mentioned(message) do

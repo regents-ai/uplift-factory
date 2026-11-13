@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.ErrorMD do
+defmodule UpliftFactoryWeb.ErrorMD do
   @moduledoc "Public recovery instructions without private request or exception details."
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   def render(template, _assigns) do
     links =

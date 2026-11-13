@@ -1,9 +1,9 @@
-defmodule AshTemplate.Actors.Human do
+defmodule UpliftFactory.Actors.Human do
   @moduledoc """
   A signed-in person: the account's id, every wallet it links, lowercased, and
-  how others see them beside what they write, `AshTemplate.PublicIdentity.person/1`.
+  how others see them beside what they write, `UpliftFactory.PublicIdentity.person/1`.
 
-  Agent delegation uses `AshTemplate.Actors.Agent`; it never grants this role.
+  Agent delegation uses `UpliftFactory.Actors.Agent`; it never grants this role.
   """
   @enforce_keys [:human_account_id]
   defstruct [
@@ -18,7 +18,7 @@ defmodule AshTemplate.Actors.Human do
   def for_account(account) do
     %__MODULE__{
       human_account_id: account.id,
-      person: AshTemplate.PublicIdentity.person(account),
+      person: UpliftFactory.PublicIdentity.person(account),
       wallet_addresses:
         [account.wallet_address | List.wrap(account.wallet_addresses)]
         |> Enum.filter(&is_binary/1)

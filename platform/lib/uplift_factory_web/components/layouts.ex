@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.Layouts do
+defmodule UpliftFactoryWeb.Layouts do
   @moduledoc "Root document layout for the public page and persistent shell."
 
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
 
   embed_templates("layouts/*")
 
@@ -42,10 +42,10 @@ defmodule AshTemplateWeb.Layouts do
     ~H"""
     <footer class="regent-footer">
       <div class="regent-footer__social">
-        <AshTemplateWeb.Components.RegentLinks.header_links id="footer-brand-links" />
-        <AshTemplateWeb.Components.Shell.theme_toggle id="footer-theme-control" />
+        <UpliftFactoryWeb.Components.RegentLinks.header_links id="footer-brand-links" />
+        <UpliftFactoryWeb.Components.Shell.theme_toggle id="footer-theme-control" />
       </div>
-      <nav class="regent-footer__links" aria-label="About Ash Template">
+      <nav class="regent-footer__links" aria-label="About Uplift Factory">
         <a href={@buy_regent} target="_blank" rel="noopener noreferrer">Buy $REGENT</a>
         <a href={~p"/about"}>About</a>
         <a href={~p"/docs"}>Developer docs</a>

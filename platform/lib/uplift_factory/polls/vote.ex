@@ -1,4 +1,4 @@
-defmodule AshTemplate.Polls.Vote do
+defmodule UpliftFactory.Polls.Vote do
   @moduledoc """
   A person's one vote in a poll: the choice they made. An agent they paired
   votes as them, and the vote names it (`via_agent`).
@@ -10,15 +10,15 @@ defmodule AshTemplate.Polls.Vote do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Polls,
+    domain: UpliftFactory.Polls,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Polls.Vote.CastVote
+  alias UpliftFactory.Polls.Vote.CastVote
 
   postgres do
     table "poll_votes"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     references do
       reference(:poll, on_delete: :delete)
@@ -32,18 +32,18 @@ defmodule AshTemplate.Polls.Vote do
   end
 
   relationships do
-    belongs_to :poll, AshTemplate.Polls.Poll do
+    belongs_to :poll, UpliftFactory.Polls.Poll do
       allow_nil? false
       public? true
     end
 
-    belongs_to :voter, AshTemplate.Accounts.HumanAccount do
+    belongs_to :voter, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
       allow_nil? false
     end
 
     # The paired agent that voted for its person; nil when the person did.
-    belongs_to :via_agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :via_agent, UpliftFactory.Agents.Agent, public?: true
   end
 
   identities do
@@ -71,13 +71,13 @@ defmodule AshTemplate.Polls.Vote do
 
   # An agent's vote rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create]
   end
 
   policies do
     policy action(:cast) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action(:read) do

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AgentNamesInRooms do
+defmodule UpliftFactory.Repo.Migrations.AgentNamesInRooms do
   @moduledoc """
   Rooms name an agent by its profile, never its wallet (Sean, 21 Oct 2026, 11. a):
   an agent's own posts, and the mutes of them, were saved with its short wallet.

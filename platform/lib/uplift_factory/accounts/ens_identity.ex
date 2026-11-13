@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.EnsIdentity do
+defmodule UpliftFactory.Accounts.EnsIdentity do
   @moduledoc """
   The ENS name and picture Ethereum mainnet publishes for an account's wallet.
 
@@ -16,17 +16,17 @@ defmodule AshTemplate.Accounts.EnsIdentity do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Accounts,
+    domain: UpliftFactory.Accounts,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban]
 
-  alias AshTemplate.Accounts.EnsIdentity.LookUp
+  alias UpliftFactory.Accounts.EnsIdentity.LookUp
 
   postgres do
     table "account_ens_identities"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
   end
 
   attributes do
@@ -43,7 +43,7 @@ defmodule AshTemplate.Accounts.EnsIdentity do
   end
 
   relationships do
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
@@ -91,7 +91,7 @@ defmodule AshTemplate.Accounts.EnsIdentity do
         log_final_error? false
         lock_for_update? false
         scheduler_cron false
-        worker_module_name AshTemplate.Accounts.EnsIdentity.Workers.LookUp
+        worker_module_name UpliftFactory.Accounts.EnsIdentity.Workers.LookUp
       end
     end
   end
@@ -115,7 +115,7 @@ defmodule AshTemplate.Accounts.EnsIdentity do
   # A finished lookup reaches the open pages of the account it belongs to.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "ens_identity"
     broadcast_type :broadcast
     transform & &1.data
@@ -127,5 +127,5 @@ defmodule AshTemplate.Accounts.EnsIdentity do
   def topic(human_account_id), do: "ens_identity:#{human_account_id}"
 
   @doc "The Ethereum mainnet endpoint lookups read from, or nil while the server has none."
-  def rpc_url, do: Application.get_env(:ash_template, :ethereum_read_rpc_url)
+  def rpc_url, do: Application.get_env(:uplift_factory, :ethereum_read_rpc_url)
 end

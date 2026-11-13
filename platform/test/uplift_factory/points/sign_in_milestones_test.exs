@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.SignInMilestonesTest do
+defmodule UpliftFactory.Points.SignInMilestonesTest do
   # Invariant: a new account, each social account a person links, and a
   # person's paired agents each earn their one-time award once, in one entry.
   # The offer is made inside the save that earns it, so a save that rolls back
@@ -7,9 +7,9 @@ defmodule AshTemplate.Points.SignInMilestonesTest do
 
   import Ecto.Query
   require Ash.Query
-  alias AshTemplate.{Accounts, Repo}
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.{Accounts, Repo}
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Actors.System
   alias RegentPoints.{Entry, Event, IntakeWorker, Store, Worker}
 
   @rules ["account.activated", "social.x", "agent.activated"]
@@ -124,7 +124,7 @@ defmodule AshTemplate.Points.SignInMilestonesTest do
              |> Ash.read!(actor: Store.system())
 
     assert %{name: name} = Enum.find(agents, &(&1.wallet == wallet))
-    assert {:ok, %{^wallet => ^name}} = AshTemplate.Points.Accounts.agent_names(account.id, [wallet])
+    assert {:ok, %{^wallet => ^name}} = UpliftFactory.Points.Accounts.agent_names(account.id, [wallet])
   end
 
   defp offers(rule) do

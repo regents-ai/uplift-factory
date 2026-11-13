@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bring the skills every agent loads up to the template's origin/main.
 
-Agents load the working files of the primary ash-template checkout. That checkout stays
+Agents load the working files of the primary uplift-factory checkout. That checkout stays
 behind main because it holds other sessions' work, so a pushed skill reaches nobody until
 its file is written here. Run this after pushing a change under skills/ to main.
 

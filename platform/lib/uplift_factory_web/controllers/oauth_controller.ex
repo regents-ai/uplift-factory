@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.OAuthController do
+defmodule UpliftFactoryWeb.OAuthController do
   @moduledoc "Boruta protocol routes and consent under the verified browser session and CSRF."
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
   plug :rate_limit when action in [:register, :token, :revoke, :authorize, :approve]
 
@@ -13,13 +13,13 @@ defmodule AshTemplateWeb.OAuthController do
   end
 
   defp rate_limit(conn, _opts) do
-    {address, _source} = AshTemplateWeb.ClientAddress.key(conn)
+    {address, _source} = UpliftFactoryWeb.ClientAddress.key(conn)
     action = action_name(conn)
     # Opening consent may record a new app from its published identity, as
     # registering does, so the two share the lower limit.
     limit = if action in [:register, :authorize], do: 30, else: 120
 
-    case AshTemplate.Accounts.RequestRateLimiter.admit({:oauth, action, address}, limit, 60) do
+    case UpliftFactory.Accounts.RequestRateLimiter.admit({:oauth, action, address}, limit, 60) do
       {:ok, _} ->
         conn
 

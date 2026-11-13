@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Motion do
+defmodule UpliftFactoryWeb.Motion do
   @moduledoc """
   The standard motion: the version of each kind of movement the real pages use,
   picked in the motion lab at `/animations` and shared by every Regent site. A

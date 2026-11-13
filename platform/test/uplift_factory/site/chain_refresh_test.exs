@@ -1,22 +1,22 @@
-defmodule AshTemplate.ChainRefreshTest do
+defmodule UpliftFactory.ChainRefreshTest do
   # The block reader reads on its slow clock, at once when asked after a quiet
   # spell, and only once for many asks close together. The node here refuses
   # every connection, so each read is counted by the client's failure event.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{ChainHead, ChainRefresh, SharedReading}
+  alias UpliftFactory.{ChainHead, ChainRefresh, SharedReading}
 
   @chain 900_101
   @hour 3_600_000
 
   setup do
-    nodes = Application.fetch_env!(:ash_template, :chain_nodes)
-    Application.put_env(:ash_template, :chain_nodes, Map.put(nodes, @chain, "http://127.0.0.1:1"))
+    nodes = Application.fetch_env!(:uplift_factory, :chain_nodes)
+    Application.put_env(:uplift_factory, :chain_nodes, Map.put(nodes, @chain, "http://127.0.0.1:1"))
     test = self()
 
     :telemetry.attach(
       {__MODULE__, test},
-      [:ash_template, :chain, :failure],
+      [:uplift_factory, :chain, :failure],
       fn _event, _measure, %{chain_id: chain_id, scope: scope}, _config ->
         if chain_id == @chain and scope == "chain_head", do: send(test, :read)
       end,
@@ -25,7 +25,7 @@ defmodule AshTemplate.ChainRefreshTest do
 
     on_exit(fn ->
       :telemetry.detach({__MODULE__, test})
-      Application.put_env(:ash_template, :chain_nodes, nodes)
+      Application.put_env(:uplift_factory, :chain_nodes, nodes)
       SharedReading.delete(ChainHead.key(@chain))
     end)
 

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Presence do
+defmodule UpliftFactoryWeb.Presence do
   @moduledoc """
   Who has a room open. Each signed-in person's open room pages are tracked on
   `topic/1` under their account id, so several tabs count once; visitors who
@@ -11,7 +11,7 @@ defmodule AshTemplateWeb.Presence do
   again for a change.
   """
 
-  use Phoenix.Presence, otp_app: :ash_template, pubsub_server: AshTemplate.PubSub
+  use Phoenix.Presence, otp_app: :uplift_factory, pubsub_server: UpliftFactory.PubSub
 
   @doc "The topic a room's presence is tracked on."
   def topic(room), do: "room_people:#{room}"
@@ -29,13 +29,13 @@ defmodule AshTemplateWeb.Presence do
 
   @doc """
   Everyone in `room`, as `%{id: account_id, name, wallet, ens_name}`
-  (`AshTemplate.PublicIdentity.person/1`), ordered by name.
+  (`UpliftFactory.PublicIdentity.person/1`), ordered by name.
   """
   def people(room) do
     topic(room)
     |> list()
     |> Enum.map(fn {id, %{metas: [meta | _]}} -> person(id, meta) end)
-    |> Enum.sort_by(&String.downcase(AshTemplate.PublicIdentity.words(&1)))
+    |> Enum.sort_by(&String.downcase(UpliftFactory.PublicIdentity.words(&1)))
   end
 
   @impl Phoenix.Presence
@@ -51,7 +51,7 @@ defmodule AshTemplateWeb.Presence do
     if arrived != [] or left != [],
       do:
         Phoenix.PubSub.local_broadcast(
-          AshTemplate.PubSub,
+          UpliftFactory.PubSub,
           here_topic(room),
           {:here, room, arrived, left}
         )

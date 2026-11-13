@@ -1,9 +1,9 @@
-defmodule AshTemplate.Notes.Note.AskingJev do
+defmodule UpliftFactory.Notes.Note.AskingJev do
   @moduledoc "Holds when the server can ask Jev for a note's label."
 
   use Ash.Resource.Validation
 
-  alias AshTemplate.Notes.Labels
+  alias UpliftFactory.Notes.Labels
 
   @impl true
   def validate(_changeset, _opts, _context) do

@@ -1,21 +1,21 @@
-defmodule AshTemplateWeb.AdminMessagesLive do
+defmodule UpliftFactoryWeb.AdminMessagesLive do
   @moduledoc """
-  The messages agents and people left for the site's team (`AshTemplate.Messages`),
+  The messages agents and people left for the site's team (`UpliftFactory.Messages`),
   newest first, 50 a page, for the site's admins only: the route sits behind
   the same check as the saved errors (`RegentPrivy.Owners` reading
-  `AshTemplateWeb.ErrorsAdmin`), `ErrorsAdmin` hands the page its admin actor,
+  `UpliftFactoryWeb.ErrorsAdmin`), `ErrorsAdmin` hands the page its admin actor,
   and the read's own policy asks again
   (`RegentAgents.Checks.Admin`). `?after=` holds the cursor of the page before.
   The page keeps only what it shows of each message and where the next page
   starts.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplate.Messages
-  alias AshTemplate.Messages.Message
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.Read
+  alias UpliftFactory.Messages
+  alias UpliftFactory.Messages.Message
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   @impl true

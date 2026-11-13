@@ -7,7 +7,7 @@ import {signedIn} from "./person"
 // signed-in checks timed out on a cold run (28 Oct). One signed-in room is opened
 // until its shell is wired; a page that still cannot get there fails the walk.
 export default async function warmUp() {
-  const baseURL = `http://127.0.0.1:${process.env.ASH_TEMPLATE_WALK_PORT}`
+  const baseURL = `http://127.0.0.1:${process.env.UPLIFT_FACTORY_WALK_PORT}`
   const browser = await chromium.launch()
   try {
     const context = await browser.newContext({...signedIn, baseURL})

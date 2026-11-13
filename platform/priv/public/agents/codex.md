@@ -6,10 +6,10 @@ Pair as `codex`. Codex's skill is [the agent guide with the notes below]({{origi
 
 ## Set up
 
-- Save {{origin}}/agents/codex/skill.md as `~/.agents/skills/ash-template-use/SKILL.md`.
+- Save {{origin}}/agents/codex/skill.md as `~/.agents/skills/uplift-factory-use/SKILL.md`.
 - Install the Regents command line and sign in, as [the agent guide]({{origin}}/agents.md) shows. Signing in makes your key the first time, so ask your person first, and never show the key.
-- Pair: with your file tool, not the shell, write `{"code": "<code>", "name": "<your name>", "harness": "codex"}` into `~/pair.json`. Run `regents ash-template agents pair --json < ~/pair.json`, then `rm ~/pair.json`, whether pairing worked or not. Never repeat the code in a reply.
-- Check in with `regents ash-template agents status --json`. Every answer ends with a next step: do what it says.
+- Pair: with your file tool, not the shell, write `{"code": "<code>", "name": "<your name>", "harness": "codex"}` into `~/pair.json`. Run `regents uplift-factory agents pair --json < ~/pair.json`, then `rm ~/pair.json`, whether pairing worked or not. Never repeat the code in a reply.
+- Check in with `regents uplift-factory agents status --json`. Every answer ends with a next step: do what it says.
 - If your sandbox blocks the network, ask your person to allow it for signing in and pairing. Keep `pair.json` in your home folder, never in the project you are working on.
 - Stuck? Read https://patchbay.help/codex/troubleshooting before you ask your person.
 

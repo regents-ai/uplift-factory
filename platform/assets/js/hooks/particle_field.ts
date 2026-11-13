@@ -1,5 +1,5 @@
 /**
- * The particle field (`AshTemplateWeb.Components.ParticleField.particle_field/1`):
+ * The particle field (`UpliftFactoryWeb.Components.ParticleField.particle_field/1`):
  * 80,000 grains drawn over a real control, an icon or a brand mark.
  *
  * Two attributes on the root are the whole of it. `data-particle-shape` names

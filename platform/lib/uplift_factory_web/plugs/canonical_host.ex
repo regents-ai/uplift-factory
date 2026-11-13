@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.CanonicalHost do
+defmodule UpliftFactoryWeb.Plugs.CanonicalHost do
   @moduledoc """
   The site lives at one address. A visit to its www. name is sent to the same
   page there, because a page opened on www. could never connect back to the
@@ -9,7 +9,7 @@ defmodule AshTemplateWeb.Plugs.CanonicalHost do
 
   import Plug.Conn
 
-  alias AshTemplateWeb.Endpoint
+  alias UpliftFactoryWeb.Endpoint
 
   @impl Plug
   def init(opts), do: opts

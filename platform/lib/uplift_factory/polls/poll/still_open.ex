@@ -1,4 +1,4 @@
-defmodule AshTemplate.Polls.Poll.StillOpen do
+defmodule UpliftFactory.Polls.Poll.StillOpen do
   @moduledoc """
   A vote is counted only while its poll is open. Checked inside the `UPDATE`
   that counts it, so a vote that reaches the row after the poll's close or its
@@ -9,7 +9,7 @@ defmodule AshTemplate.Polls.Poll.StillOpen do
 
   @impl true
   def validate(changeset, _opts, _context) do
-    if AshTemplate.Polls.open?(changeset.data), do: :ok, else: {:error, closed()}
+    if UpliftFactory.Polls.open?(changeset.data), do: :ok, else: {:error, closed()}
   end
 
   @impl true

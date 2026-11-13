@@ -127,7 +127,7 @@ API. A person's settled or applied intent is finished by the account whose walle
 (`wallet_address` and `wallet_addresses`) include the receipt's payer.
 Do not guess historical ownership or widen authorization to make recovery succeed.
 
-The template's note pin (`AshTemplate.Payments.NotePin`) is the reference offer: a
+The template's note pin (`UpliftFactory.Payments.NotePin`) is the reference offer: a
 paired agent pays 1 USDC from its own wallet over x402. Product sites copy its wiring.
 
 ## Fees handed on to REGENT staking

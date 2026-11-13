@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.ParticlesLabLive do
+defmodule UpliftFactoryWeb.ParticlesLabLive do
   @moduledoc """
   Particles: one cloud of fine grains that becomes a control, a Lucide icon or a
-  brand mark (`AshTemplateWeb.Components.ParticleField`).
+  brand mark (`UpliftFactoryWeb.Components.ParticleField`).
 
   With no shape chosen the stage plays a loop: the switch turns on, the grains
   fly into a ring that fills, then into a slider whose knob slides across, then
@@ -13,10 +13,10 @@ defmodule AshTemplateWeb.ParticlesLabLive do
   Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.ParticleField
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.Components.ParticleField
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives, as: P
 
   # The reference film's sequence, which the stage plays when no shape is chosen.
@@ -81,7 +81,7 @@ defmodule AshTemplateWeb.ParticlesLabLive do
     <main id="particles-lab" class="motion-lab motion-lab--particles">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Particles
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Particles
         </p>
         <h1>Particles</h1>
         <p class="motion-lab__lede">

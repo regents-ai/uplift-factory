@@ -6,21 +6,21 @@ import Config
 # `Host: localhost` (fly.toml), and is answered rather than redirected, so
 # `:exclude` sits inside `:force_ssl`, where Plug.SSL reads it. `:force_ssl` is
 # read when the endpoint compiles, so it lives here and not in runtime.exs.
-config :ash_template, AshTemplateWeb.Endpoint,
+config :uplift_factory, UpliftFactoryWeb.Endpoint,
   cache_static_manifest: "priv/static/cache_manifest.json",
   force_ssl: [rewrite_on: [:x_forwarded_proto], exclude: ["localhost", "127.0.0.1"]]
 
 # Public requests reach production through Fly's proxy, which sets Fly-Client-IP on
-# its IPv4 connections (AshTemplateWeb.ClientAddress).
-config :ash_template, :behind_fly_proxy, true
+# its IPv4 connections (UpliftFactoryWeb.ClientAddress).
+config :uplift_factory, :behind_fly_proxy, true
 
 # The private port fly.toml names under [metrics]; Fly routes no public traffic to it.
-config :ash_template, :metrics_listener, ip: {0, 0, 0, 0, 0, 0, 0, 0}, port: 9091
+config :uplift_factory, :metrics_listener, ip: {0, 0, 0, 0, 0, 0, 0, 0}, port: 9091
 
 # Requests and outcomes are logged; database queries and debug detail are not.
 config :logger, level: :info
 
-# The visit lines (AshTemplateWeb.VisitLog) say what each request and page did,
+# The visit lines (UpliftFactoryWeb.VisitLog) say what each request and page did,
 # by route. Phoenix's own request and connection lines would repeat them with
 # each raw path and its parameters, so they are off.
 config :phoenix, :logger, false

@@ -1,11 +1,11 @@
-defmodule AshTemplate.SavedErrorsTest do
+defmodule UpliftFactory.SavedErrorsTest do
   # Invariant: a fault that repeats on every request is saved at most ten times a
   # minute on a machine, and a checkout the pool refused is never saved, since
   # saving it would take a connection from the pool that just refused one.
   use ExUnit.Case, async: false
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 

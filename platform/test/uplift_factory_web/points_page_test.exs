@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PointsPageTest do
+defmodule UpliftFactoryWeb.PointsPageTest do
   # What a signed-in person gets from Points on the first render, with no wait:
   # their own figures, the actions still open with where to do them, and their own
   # row on the leaderboard beside other people's names or wallets. Awards are earned the
@@ -9,17 +9,17 @@ defmodule AshTemplateWeb.PointsPageTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Accounts, SharedReading}
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Points.Board
+  alias UpliftFactory.{Accounts, SharedReading}
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Points.Board
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @wallet "0x" <> String.duplicate("b", 40)
   @other "0x" <> String.duplicate("9", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     previous = Map.new([:starts_at, :approved_rules], &{&1, Application.get_env(:regent_points, &1)})
     Application.put_env(:regent_points, :starts_at, ~U[2020-01-01 00:00:00Z])
     Application.put_env(:regent_points, :approved_rules, ~w(account.activated social.x))
@@ -91,7 +91,7 @@ defmodule AshTemplateWeb.PointsPageTest do
   } do
     now = DateTime.utc_now()
 
-    AshTemplate.Repo.insert_all(
+    UpliftFactory.Repo.insert_all(
       "profiles",
       for did <- [person.privy_user_id, other.privy_user_id] do
         %{
@@ -158,7 +158,7 @@ defmodule AshTemplateWeb.PointsPageTest do
     # have ended, and the awards earned now fall in none of them.
     assert length(answer["seasons"]) == page |> LazyHTML.query("#points-bonus dl > div") |> Enum.count()
     assert Enum.map(answer["seasons"], &{&1["state"], &1["earned"], &1["bonus"]}) ==
-             List.duplicate({"ended", "0", nil}, AshTemplate.Points.Seasons.count())
+             List.duplicate({"ended", "0", nil}, UpliftFactory.Points.Seasons.count())
 
     assert length(answer["leaderboard"]) == page |> LazyHTML.query("#points-board li") |> Enum.count()
 
@@ -219,7 +219,7 @@ defmodule AshTemplateWeb.PointsPageTest do
           walletAddress: @wallet,
           agentBook: nil,
           agentRegistration: nil,
-          principal: %{kind: "wallet", wallet_address: @wallet, chain_id: 8453, audience: "ash-template"}
+          principal: %{kind: "wallet", wallet_address: @wallet, chain_id: 8453, audience: "uplift-factory"}
         }
       })
     end)

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.NoteArchive do
+defmodule UpliftFactory.Repo.Migrations.NoteArchive do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

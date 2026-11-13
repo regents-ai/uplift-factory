@@ -36,11 +36,11 @@ and get the lane owner's agreement before building anything.
 
 Two shapes are allowed beside the rules above, because neither is work: nothing is
 queued, nothing is retried and nothing they hold must survive a restart. Both write
-only through `AshTemplate.SharedReading`, which shares one reading with every open
+only through `UpliftFactory.SharedReading`, which shares one reading with every open
 page (ash-frontend, [public figures](../ash-frontend/references/public-figures.md)).
 
 - **A supervised reader of an outside clock**, such as a chain's newest block
-  (`AshTemplate.ChainHead`). It holds no queue and no copy of database rows, and it
+  (`UpliftFactory.ChainHead`). It holds no queue and no copy of database rows, and it
   never writes the database. Nothing is retried: a missed read is replaced by the
   next one. The next read is scheduled when the last has finished, never on a fixed
   interval. Its Req call has `retry: false` and gives up well inside one tick. One
@@ -49,9 +49,9 @@ page (ash-frontend, [public figures](../ash-frontend/references/public-figures.m
   rule in `chain-events` (read the chain on a slow clock).
 - **A reread on notice.** The producer of a reading built from the site's own rows
   subscribes to those rows' notices and rereads at most once a second however many
-  arrive. It holds nothing but "a reread is due" (`AshTemplate.Rooms.Activity`). A
+  arrive. It holds nothing but "a reread is due" (`UpliftFactory.Rooms.Activity`). A
   lost notice is healed by an Oban schedule line, once a minute for each kind
-  (`AshTemplate.SharedReading.Heal`); the producer never schedules that itself.
+  (`UpliftFactory.SharedReading.Heal`); the producer never schedules that itself.
 
 A page's own clock never reads the database for what notices already carry: a time
 the page holds, such as a poll's close, changes the page without a read, and one

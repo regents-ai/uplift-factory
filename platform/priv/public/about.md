@@ -1,6 +1,6 @@
 # About
 
-Ash Template is the starting point for a new Regent website. Sign-in, one account page, Points and paired agents already work together.
+Uplift Factory is the starting point for a new Regent website. Sign-in, one account page, Points and paired agents already work together.
 
 ## Overview
 
@@ -18,7 +18,7 @@ You pair your own agents with your account. They can read and write your notes a
 
 ## Audience
 
-Ash Template is for:
+Uplift Factory is for:
 
 - Teams starting a new Regent website.
 - People and their agents trying the agent tools before they reach a live product.

@@ -1,20 +1,20 @@
-defmodule AshTemplate.Chat do
+defmodule UpliftFactory.Chat do
   @moduledoc """
   Chat with an assistant, as `mix ash_ai.gen.chat` generates it: each person's
   conversations and their messages, the job that writes each reply and the one
   that names a conversation, and the tools the assistant may call.
   """
 
-  use Ash.Domain, otp_app: :ash_template, extensions: [AshAi, AshPhoenix]
+  use Ash.Domain, otp_app: :uplift_factory, extensions: [AshAi, AshPhoenix]
 
   resources do
-    resource AshTemplate.Chat.Conversation do
+    resource UpliftFactory.Chat.Conversation do
       define :create_conversation, action: :create
       define :get_conversation, action: :read, get_by: [:id]
       define :my_conversations
     end
 
-    resource AshTemplate.Chat.Message do
+    resource UpliftFactory.Chat.Message do
       define :message_history,
         action: :for_conversation,
         args: [:conversation_id],
@@ -26,11 +26,11 @@ defmodule AshTemplate.Chat do
   end
 
   tools do
-    tool :chat_list_conversations, AshTemplate.Chat.Conversation, :my_conversations do
+    tool :chat_list_conversations, UpliftFactory.Chat.Conversation, :my_conversations do
       description "List chat conversations visible to the current actor."
     end
 
-    tool :chat_message_history, AshTemplate.Chat.Message, :for_conversation do
+    tool :chat_message_history, UpliftFactory.Chat.Message, :for_conversation do
       description "Read chat messages for a conversation_id."
     end
   end

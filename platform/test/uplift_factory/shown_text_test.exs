@@ -1,18 +1,18 @@
-defmodule AshTemplate.ShownTextTest do
+defmodule UpliftFactory.ShownTextTest do
   # Words a person or an agent writes, in a room, a direct message, a note or a chat
   # with the assistant, keep their line breaks and emoji and hold no hidden
   # characters, such as the mark that shows a file's name the other way round.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.{Chat, Dms, Notes, Rooms}
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.{Chat, Dms, Notes, Rooms}
 
   @shown "First line\r\n\tSecond 👩\u200D💻"
   @hidden "Ada\u202Egnp.exe\nok"
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     %{
@@ -90,7 +90,7 @@ defmodule AshTemplate.ShownTextTest do
   # Options to act as a new person, from their own address.
   defp person(did, letter) do
     wallet = "0x" <> String.duplicate(letter, 40)
-    account = Accounts.register_verified!(did, wallet, [wallet], actor: %AshTemplate.Actors.System{})
+    account = Accounts.register_verified!(did, wallet, [wallet], actor: %UpliftFactory.Actors.System{})
     [actor: Human.for_account(account), context: %{client_key: did}]
   end
 

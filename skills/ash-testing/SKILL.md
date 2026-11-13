@@ -23,7 +23,7 @@ them well.
   template's Points start awards reached 2,317 leftover accounts and ran out of time)
   and hands its jobs to the next test that runs a queue. Keep each test inside the
   sandbox; a race that needs connections that really commit calls
-  `AshTemplate.RealCommits.start/0`, which empties the database when the test ends.
+  `UpliftFactory.RealCommits.start/0`, which empties the database when the test ends.
   `test_helper.exs` empties it before every run too, so a stopped run's rows go
   first. Emptying keeps only the rows migrations put there: a migration that fills a
   table adds it to `@kept` in `test/support/real_commits.ex`. Since a run's start

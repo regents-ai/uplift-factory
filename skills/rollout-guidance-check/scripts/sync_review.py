@@ -32,7 +32,7 @@ For every code review, read `{skill_path}/SKILL.md` and assess the diff's guidan
 impact, even when no prose files changed. Trace affected behavior into public docs,
 product/developer Skills, human-to-agent prompts, tooltips and other UI copy,
 WebMCP/MCP schemas and descriptions, CLI help/errors/examples, OpenAPI, manifests
-and generated or bundled copies. Shared behavior starts in ash-template and its
+and generated or bundled copies. Shared behavior starts in uplift-factory and its
 libraries; inspect affected consumers when available.
 
 Report concrete mismatches introduced or made relevant by this change, with the
@@ -64,7 +64,7 @@ def sync(repo, source, check):
         target = repo / relative
         regular_path(target)
         payload = {f: (source / f).read_bytes() for f in FILES}
-        manifest = {"source_repository": "regents-ai/ash-template",
+        manifest = {"source_repository": "regents-ai/uplift-factory",
                     "source_path": "skills/rollout-guidance-check",
                     "files": {f: digest(data) for f, data in payload.items()}}
         if target.exists():

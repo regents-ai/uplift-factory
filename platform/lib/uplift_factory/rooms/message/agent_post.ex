@@ -1,9 +1,9 @@
-defmodule AshTemplate.Rooms.Message.AgentPost do
+defmodule UpliftFactory.Rooms.Message.AgentPost do
   @moduledoc """
   An agent's post, the same on every surface: `%{message: Message.present/1,
   replayed: boolean}`.
 
-  The agent's `operation_id` is spent once (`AshTemplate.Agents.Operation`, for
+  The agent's `operation_id` is spent once (`UpliftFactory.Agents.Operation`, for
   the `room_post` capability), in the same transaction as the post, and before it. A reuse
   with the same room and text answers the message it posted (`replayed: true`)
   and posts nothing; a reuse with any other room or text is refused as
@@ -18,17 +18,17 @@ defmodule AshTemplate.Rooms.Message.AgentPost do
   retry with the text the first answer gave back replays it.
 
   Every caller passes the client address as `context: %{client_key: key}`,
-  which the post's allowances count (`AshTemplate.Rooms.Message.SetAuthor`).
+  which the post's allowances count (`UpliftFactory.Rooms.Message.SetAuthor`).
   """
 
   use Ash.Resource.Actions.Implementation
 
-  alias AshTemplate.Actors.{Agent, System}
-  alias AshTemplate.Agents
-  alias AshTemplate.Agents.Operation
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.{Message, Refused, Room}
-  alias AshTemplate.Rooms.Message.SquashBlankLines
+  alias UpliftFactory.Actors.{Agent, System}
+  alias UpliftFactory.Agents
+  alias UpliftFactory.Agents.Operation
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.{Message, Refused, Room}
+  alias UpliftFactory.Rooms.Message.SquashBlankLines
 
   @capability "room_post"
 

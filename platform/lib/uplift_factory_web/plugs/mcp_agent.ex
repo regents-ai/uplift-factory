@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.McpAgent do
+defmodule UpliftFactoryWeb.Plugs.McpAgent do
   @moduledoc """
   Admits a request to the hosted MCP server at `/mcp`, and says who is calling,
   before AshAi's router (`AshAi.Mcp.Router`) runs the tool, as the agent access
@@ -27,22 +27,22 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
   Then every request carries exactly one credential:
 
   - An agent's own signature (`Siwa.AgentAuthPlug.signed_request?/1`) is checked
-    as on the API (`AshTemplateWeb.Plugs.AgentWallet`, unchanged), and the agent
+    as on the API (`UpliftFactoryWeb.Plugs.AgentWallet`, unchanged), and the agent
     is the actor.
   - A connected app's token (`Authorization: Bearer`) must be one this site gave
     for its `/mcp` address with the identity permission, as `RegentOAuth`
     checks it, and spends its account's budget. While the app's own identity
     is paired with that account and the person allowed the agent permission
-    (`AshTemplate.OAuth.agent_scope/0`), the actor is that paired agent, as an
+    (`UpliftFactory.OAuth.agent_scope/0`), the actor is that paired agent, as an
     agent signing its own requests would be (`AgentWallet.actor_for/2`, with
     the token's principal as its `connection`), so AshAi lists and runs the
     agent's tools under the same policies and its identity tools besides;
     its pairing is checked again before the answer leaves. Otherwise the app
-    is the actor (`AshTemplate.Actors.ConnectedApp`) and has its identity
+    is the actor (`UpliftFactory.Actors.ConnectedApp`) and has its identity
     tools only. Each app has its own identity, so an app pairs only with a
     code its person gives it and never takes another app's pairing. The budget
     is spent first. The identity's wallet is read from the sign-in service once
-    per account and app and kept (`AshTemplate.Agents.HostedAddress`); while it can't be read the call is
+    per account and app and kept (`UpliftFactory.Agents.HostedAddress`); while it can't be read the call is
     refused (`identity_unavailable`), and the next call asks again. Any other
     token is asked to connect again, with the `WWW-Authenticate` challenge
     naming this site's sign-in and both permissions. While connecting apps is
@@ -59,19 +59,19 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
   over AshAi's own `no-cache` on a streamed answer). Refusals answer
   `{"error": {"code", "message", "hint"}}`, the site's one shape; what the tool
   itself refuses comes back as the tool's error, in the same shape
-  (`AshTemplateWeb.ToolErrors`). Which way each request came in is counted as
-  `[:ash_template, :mcp, :auth]`.
+  (`UpliftFactoryWeb.ToolErrors`). Which way each request came in is counted as
+  `[:uplift_factory, :mcp, :auth]`.
   """
 
   @behaviour Plug
 
   import Plug.Conn
 
-  alias AshTemplate.Accounts.RequestRateLimiter
-  alias AshTemplate.Actors.{Agent, ConnectedApp}
-  alias AshTemplate.Agents.HostedAddress
-  alias AshTemplateWeb.{ClientAddress, PublicDocuments}
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Accounts.RequestRateLimiter
+  alias UpliftFactory.Actors.{Agent, ConnectedApp}
+  alias UpliftFactory.Agents.HostedAddress
+  alias UpliftFactoryWeb.{ClientAddress, PublicDocuments}
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentAgentAccess.RateLimit
   alias RegentHttp.UnexpectedFailure
 
@@ -189,7 +189,7 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
   end
 
   defp connected_app(conn, token) do
-    with true <- AshTemplate.OAuth.enabled?(),
+    with true <- UpliftFactory.OAuth.enabled?(),
          ["Bearer " <> bearer] <- token,
          {:ok, principal} <-
            RegentOAuth.verify(bearer, RegentOAuth.resource(), RegentMCPAgents.identity_scope()) do
@@ -212,7 +212,7 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
   defp as_paired_agent(%{halted: true} = conn, _principal), do: conn
 
   defp as_paired_agent(conn, %{subject: subject} = principal) do
-    with true <- AshTemplate.OAuth.agent_scope() in principal.scopes,
+    with true <- UpliftFactory.OAuth.agent_scope() in principal.scopes,
          {:ok, address} <- HostedAddress.read(principal),
          {:ok, %Agent{pairing: :active, privy_user_id: ^subject} = agent} <-
            AgentWallet.actor_for(address) do
@@ -237,7 +237,7 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
   end
 
   defp no_one(conn) do
-    if AshTemplate.OAuth.enabled?(),
+    if UpliftFactory.OAuth.enabled?(),
       do: refuse(conn, :none, &challenge/1),
       else: refuse(conn, :none, "agent_auth_required")
   end
@@ -332,12 +332,12 @@ defmodule AshTemplateWeb.Plugs.McpAgent do
 
   defp sign_in_how,
     do:
-      "run regents mcp --site #{AshTemplate.site()}, which signs each call with your agent's wallet, or sign it yourself as the guide at #{PublicDocuments.url("/agents.md")} sets out, then send the request again."
+      "run regents mcp --site #{UpliftFactory.site()}, which signs each call with your agent's wallet, or sign it yourself as the guide at #{PublicDocuments.url("/agents.md")} sets out, then send the request again."
 
   # Accepted, or refused here, by the agent's sign-in or by the account's budget.
   defp counted(conn, mode) do
     outcome = if conn.halted, do: :refused, else: :accepted
-    :telemetry.execute([:ash_template, :mcp, :auth], %{count: 1}, %{mode: mode, outcome: outcome})
+    :telemetry.execute([:uplift_factory, :mcp, :auth], %{count: 1}, %{mode: mode, outcome: outcome})
     conn
   end
 end

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.DecisionOutlivesNoteTest do
+defmodule UpliftFactory.Notes.DecisionOutlivesNoteTest do
   # A label question is paid for and counts against the day's budget, the site's
   # and the writer's. Deleting the note it was about must not take the question
   # with it: saving, waiting for the label and deleting, over and over, would
@@ -7,17 +7,17 @@ defmodule AshTemplate.Notes.DecisionOutlivesNoteTest do
 
   require Ash.Query
 
-  alias AshTemplate.{Accounts, Notes}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Notes.Decision
-  alias AshTemplate.Notes.Decision.UnderDailyBudget
+  alias UpliftFactory.{Accounts, Notes}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Notes.Decision
+  alias UpliftFactory.Notes.Decision.UnderDailyBudget
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
-    limits = Application.fetch_env!(:ash_template, :note_labels)
-    on_exit(fn -> Application.put_env(:ash_template, :note_labels, limits) end)
+    limits = Application.fetch_env!(:uplift_factory, :note_labels)
+    on_exit(fn -> Application.put_env(:uplift_factory, :note_labels, limits) end)
 
     wallet = "0x" <> String.duplicate("8", 40)
     account = Accounts.register_verified!("did:privy:decision-outlives", wallet, [wallet], actor: %System{})
@@ -28,7 +28,7 @@ defmodule AshTemplate.Notes.DecisionOutlivesNoteTest do
 
   test "deleting a note keeps its label question, its cost and its place in the day's budget",
        %{actor: actor, person: person, limits: limits} do
-    Application.put_env(:ash_template, :note_labels, Keyword.put(limits, :person_daily_questions, 2))
+    Application.put_env(:uplift_factory, :note_labels, Keyword.put(limits, :person_daily_questions, 2))
 
     for title <- ["First", "Second"] do
       note = Notes.create_note!(%{title: title}, person)

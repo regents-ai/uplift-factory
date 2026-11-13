@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.SampleCrew do
+defmodule UpliftFactoryWeb.SampleCrew do
   @moduledoc """
   The sample agents the motion lab's agent harbour and swarm city share: three
   places an agent acts at (the inn is a chat, the forge is work and the castle
@@ -8,7 +8,7 @@ defmodule AshTemplateWeb.SampleCrew do
 
   use Phoenix.Component
 
-  alias AshTemplateWeb.NotFoundError
+  alias UpliftFactoryWeb.NotFoundError
 
   # Each place and the action that sends an agent there.
   @places [
@@ -130,7 +130,7 @@ defmodule AshTemplateWeb.SampleCrew do
         class="harbour-card__actions"
         aria-label="Recent actions"
         phx-hook="MotionCount"
-        data-variant={AshTemplateWeb.Motion.standard("count")}
+        data-variant={UpliftFactoryWeb.Motion.standard("count")}
       >
         <li :for={action <- @agent.actions}>
           <span>{doing(action.place)}</span>

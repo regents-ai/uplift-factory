@@ -1,16 +1,16 @@
-defmodule AshTemplateWeb.OnchainShowcaseLive do
+defmodule UpliftFactoryWeb.OnchainShowcaseLive do
   @moduledoc """
   Local workshop for wallet buttons on a lab chain on this machine.
-  `AshTemplateWeb.OnchainExample` runs here as on a product page; a lab account
+  `UpliftFactoryWeb.OnchainExample` runs here as on a product page; a lab account
   (linking wallets A and B) and the `OnchainLab` stand-in wallet app, whose
   wallets are the lab chain's first three accounts, replace the real ones.
   The example acts for the lab account, not for whoever is signed in, so it
   gets no session lease. The lab has no signed-out state: signed out, a wallet
   button is a real sign-in control, which `/showcase/wallet` shows.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplate.ChainClient
+  alias UpliftFactory.ChainClient
   alias Regent.Primitives, as: P
 
   # The lab chain's first three accounts (anvil's defaults).
@@ -34,9 +34,9 @@ defmodule AshTemplateWeb.OnchainShowcaseLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/onchain"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/onchain"))
      |> assign(
-       chain: Application.fetch_env!(:ash_template, :lab_chain),
+       chain: Application.fetch_env!(:uplift_factory, :lab_chain),
        wallets: @wallets,
        linked: @linked,
        switches: @switches
@@ -140,7 +140,7 @@ defmodule AshTemplateWeb.OnchainShowcaseLive do
         <section class="rg-panel rg-panel--surface" aria-labelledby="lab-example-heading">
           <h2 id="lab-example-heading">The example</h2>
           <.live_component
-            module={AshTemplateWeb.OnchainExample}
+            module={UpliftFactoryWeb.OnchainExample}
             id="onchain-example"
             lease={nil}
             client_key={@client_key}

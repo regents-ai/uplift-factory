@@ -1,4 +1,4 @@
-defmodule AshTemplate.HealthBusyTest do
+defmodule UpliftFactory.HealthBusyTest do
   # Invariant: /healthz never waits for a connection and never marks the machine
   # down because its pool is busy. No connection free soon after the database
   # last answered is a busy, healthy site; no connection free when the database
@@ -7,7 +7,7 @@ defmodule AshTemplate.HealthBusyTest do
   use ExUnit.Case, async: false
   import Plug.Test
 
-  alias AshTemplate.Repo
+  alias UpliftFactory.Repo
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: true)
@@ -27,8 +27,8 @@ defmodule AshTemplate.HealthBusyTest do
   test "no connection free and no answer since the machine started is down" do
     holding = hold_every_connection()
     # As a machine that has just started: nothing has answered yet.
-    :ok = :telemetry.detach(AshTemplate.Health)
-    :ok = AshTemplate.Health.attach()
+    :ok = :telemetry.detach(UpliftFactory.Health)
+    :ok = UpliftFactory.Health.attach()
 
     assert {503, "unavailable"} = healthz()
 
@@ -75,14 +75,14 @@ defmodule AshTemplate.HealthBusyTest do
   end
 
   defp healthz do
-    conn = AshTemplateWeb.Endpoint.call(conn(:get, "/healthz"), [])
+    conn = UpliftFactoryWeb.Endpoint.call(conn(:get, "/healthz"), [])
     {conn.status, conn.resp_body}
   end
 
   defp refused_total do
     case Regex.run(
            ~r/^health_db_checkout_refused_total (\d+)/m,
-           AshTemplateWeb.Telemetry.scrape()
+           UpliftFactoryWeb.Telemetry.scrape()
          ) do
       [_line, count] -> String.to_integer(count)
       nil -> 0

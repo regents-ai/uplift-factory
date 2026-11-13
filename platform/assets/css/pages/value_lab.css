@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The value card lab (`/animations/value`, `AshTemplateWeb.ValueLabLive`): cards
+/* The value card lab (`/animations/value`, `UpliftFactoryWeb.ValueLabLive`): cards
    with one figure each, on one GPU picture behind the whole grid (the `ValueLight`
    hook). Until that picture has drawn, and wherever it never does (less motion,
    no WebGPU, off screen before it starts), each card is its flat surface with a

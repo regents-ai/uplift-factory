@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.RoomsLastActive1 do
+defmodule UpliftFactory.Repo.Migrations.RoomsLastActive1 do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.CellsLabLive do
+defmodule UpliftFactoryWeb.CellsLabLive do
   @moduledoc """
   Cells: the design system's Cells meter (`Regent.Cells.meter/1`) with its moving
   picture, the `CellsMeter` hook. The cells twinkle; a run that grows comes in with a
@@ -11,9 +11,9 @@ defmodule AshTemplateWeb.CellsLabLive do
   outside it.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Cells
   alias Regent.Primitives, as: P
 
@@ -112,7 +112,7 @@ defmodule AshTemplateWeb.CellsLabLive do
     <main id="cells-lab" class="motion-lab motion-lab--cells">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Cells
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Cells
         </p>
         <h1>Cells</h1>
         <p class="motion-lab__lede">

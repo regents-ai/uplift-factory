@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Metrics do
+defmodule UpliftFactoryWeb.Metrics do
   @moduledoc """
   Prometheus metrics on a listener of their own, which the public endpoint
   never routes to. In production it listens on the port `fly.toml` names under
@@ -11,7 +11,7 @@ defmodule AshTemplateWeb.Metrics do
   import Plug.Conn
 
   def child_spec(_arg) do
-    :ash_template
+    :uplift_factory
     |> Application.fetch_env!(:metrics_listener)
     |> Keyword.merge(plug: __MODULE__, startup_log: false)
     |> Bandit.child_spec()
@@ -24,7 +24,7 @@ defmodule AshTemplateWeb.Metrics do
   def call(%Plug.Conn{method: "GET", path_info: ["metrics"]} = conn, _opts) do
     conn
     |> put_resp_content_type("text/plain")
-    |> send_resp(:ok, AshTemplateWeb.Telemetry.scrape())
+    |> send_resp(:ok, UpliftFactoryWeb.Telemetry.scrape())
   end
 
   def call(conn, _opts), do: send_resp(conn, :not_found, "")

@@ -18,7 +18,7 @@ export default defineConfig({
   retries: 0,
   reporter: "line",
   // Global Privacy Control, so the check's pages start no visit in the site's log
-  // (AshTemplateWeb.VisitLog). No traces: they would keep signed headers on disk.
+  // (UpliftFactoryWeb.VisitLog). No traces: they would keep signed headers on disk.
   use: {baseURL, extraHTTPHeaders: {"sec-gpc": "1"}, trace: "off"},
   projects: [
     {name: "desktop", use: {...devices["Desktop Chrome"], viewport: {width: 1280, height: 900}}},

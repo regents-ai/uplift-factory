@@ -1,8 +1,8 @@
-defmodule AshTemplate.Accounts.HumanAccount do
+defmodule UpliftFactory.Accounts.HumanAccount do
   @moduledoc "A person's shared Regent account, read from the table Regents owns."
 
   use Ash.Resource,
-    domain: AshTemplate.Accounts,
+    domain: UpliftFactory.Accounts,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
@@ -10,7 +10,7 @@ defmodule AshTemplate.Accounts.HumanAccount do
   postgres do
     table "platform_human_users"
     schema("regent_names")
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
     migrate?(false)
   end
 
@@ -25,14 +25,14 @@ defmodule AshTemplate.Accounts.HumanAccount do
   end
 
   relationships do
-    has_one :ens_identity, AshTemplate.Accounts.EnsIdentity do
+    has_one :ens_identity, UpliftFactory.Accounts.EnsIdentity do
       destination_attribute :human_account_id
     end
   end
 
   calculations do
     # The name set in the person's shared Regent profile.
-    calculate :display_name, :string, {RegentIdentity.ProfileName, otp_app: :ash_template},
+    calculate :display_name, :string, {RegentIdentity.ProfileName, otp_app: :uplift_factory},
       public?: true
 
     # The ENS name and picture, only while they were read for the account's
@@ -105,7 +105,7 @@ defmodule AshTemplate.Accounts.HumanAccount do
       upsert_condition expr(false)
       return_skipped_upsert? true
 
-      emit AshTemplate.Accounts.Signals, :account_registered,
+      emit UpliftFactory.Accounts.Signals, :account_registered,
         dynamic?: true,
         description: "Only when the sign-in inserted the account."
 
@@ -119,7 +119,7 @@ defmodule AshTemplate.Accounts.HumanAccount do
                  with :ok <-
                         Ash.Signals.emit(
                           changeset,
-                          AshTemplate.Accounts.Signals,
+                          UpliftFactory.Accounts.Signals,
                           :account_registered,
                           %{account_id: account.id}
                         ),
@@ -142,7 +142,7 @@ defmodule AshTemplate.Accounts.HumanAccount do
   # account travels with it.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "human_account"
     broadcast_type :broadcast
     transform fn _notification -> nil end

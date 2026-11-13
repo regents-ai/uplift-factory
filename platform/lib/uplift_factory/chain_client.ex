@@ -1,4 +1,4 @@
-defmodule AshTemplate.ChainClient do
+defmodule UpliftFactory.ChainClient do
   @moduledoc """
   JSON-RPC reads at the latest block of the chain a review names. Every read is at
   `latest`: never count confirmations and never wait for `safe` or `finalized`. The
@@ -27,7 +27,7 @@ defmodule AshTemplate.ChainClient do
   One JSON-RPC request to the node; one that gets no answer counts in
   `health.chain_request_failures.total` under `scope`, the caller's fixed name.
   `timeouts` are Req's own options, for a caller that must hear back sooner than
-  five seconds, or with a connection pool of its own. `AshTemplate.ChainHead`
+  five seconds, or with a connection pool of its own. `UpliftFactory.ChainHead`
   passes both.
   """
   @impl RegentPoints.ChainClient
@@ -39,7 +39,7 @@ defmodule AshTemplate.ChainClient do
         timeouts \\ [receive_timeout: 5_000]
       )
       when is_binary(scope) and is_list(timeouts) do
-    url = :ash_template |> Application.fetch_env!(:chain_nodes) |> Map.fetch!(chain_id)
+    url = :uplift_factory |> Application.fetch_env!(:chain_nodes) |> Map.fetch!(chain_id)
     chain = %{chain_id: chain_id, scope: scope}
 
     case Req.post(
@@ -55,7 +55,7 @@ defmodule AshTemplate.ChainClient do
   end
 
   defp failed(chain, method, reason) do
-    :telemetry.execute([:ash_template, :chain, :failure], %{count: 1}, %{
+    :telemetry.execute([:uplift_factory, :chain, :failure], %{count: 1}, %{
       method: method,
       class: class(reason),
       chain_id: chain.chain_id,

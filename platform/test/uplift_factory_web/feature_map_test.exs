@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.FeatureMapTest do
+defmodule UpliftFactoryWeb.FeatureMapTest do
   # The browser walk opens every page and document in test/browser/pages.json. A
   # page added to the router without an entry there would never be walked, and an
   # agent added to the pairing box would get a page nobody opens.
@@ -11,7 +11,7 @@ defmodule AshTemplateWeb.FeatureMapTest do
 
   test "every page and document the router serves is in the walk, and nothing else" do
     served =
-      for %{verb: :get, path: path} <- AshTemplateWeb.Router.__routes__(),
+      for %{verb: :get, path: path} <- UpliftFactoryWeb.Router.__routes__(),
           not String.starts_with?(path, @interfaces),
           into: MapSet.new(),
           do: path
@@ -24,7 +24,7 @@ defmodule AshTemplateWeb.FeatureMapTest do
   end
 
   test "the walk opens every agent's page and skill" do
-    agents = AshTemplateWeb.AgentGuides.paths() -- ["/agents"]
+    agents = UpliftFactoryWeb.AgentGuides.paths() -- ["/agents"]
 
     assert paths("/agents/:agent") == agents
     assert paths("/agents/:agent/skill.md") == Enum.map(agents, &(&1 <> "/skill.md"))

@@ -1,6 +1,6 @@
 # Component workshop
 
-The showcase setting (`ASH_TEMPLATE_SHOWCASE`, see the README's "Showcase"
+The showcase setting (`UPLIFT_FACTORY_SHOWCASE`, see the README's "Showcase"
 section) decides who can open `/showcase`. In development it is `local`: open it
 on a development server using `localhost` or `127.0.0.1`. HTTP requests and
 connected page mounts both require a loopback peer and a loopback hostname;
@@ -11,7 +11,7 @@ guard. On the hosted demo it is `public`, and a new site's production sets it to
 ## What it shows
 
 The workshop renders the active components installed from `regent_ui` and
-`AshTemplateWeb.Components`, plus both layouts, composed in the shared
+`UpliftFactoryWeb.Components`, plus both layouts, composed in the shared
 `Regent.Structure` frames, rows, section bars and panels. The shell preview
 includes working navigation and theme behavior but omits sign-in controls.
 
@@ -38,12 +38,12 @@ signature.
 
 To sign in for real, use the configured development server and a Privy-allowed
 localhost origin with `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` set. Prepare
-the local database (`ash_template_dev`), run `mix ash_template.setup_local_auth`,
+the local database (`uplift_factory_dev`), run `mix uplift_factory.setup_local_auth`,
 then `mix assets.build` and `mix phx.server`.
 
 ## Wallet buttons
 
-`/showcase/wallet` runs `AshTemplateWeb.OnchainExample` exactly as a product
+`/showcase/wallet` runs `UpliftFactoryWeb.OnchainExample` exactly as a product
 page would: the signed-in account's wallets from `AccessContext.linked_wallets/1`,
 Privy's active wallet, and the chain from `:wallet_chain` (Base Sepolia). Every
 press reaches the wallet; Record and Fail on purpose need a little Base Sepolia
@@ -80,5 +80,5 @@ off. The page sends nothing to a wallet or a provider.
   for valid, expired and incorrect-audience outcomes. No fixture token enters an
   authentication endpoint; no key or token is displayed or retained.
 - Postgres: a fixed read-only diagnostic accepts only the loopback development
-  database `ash_template_dev`. It refuses other database settings, and the
+  database `uplift_factory_dev`. It refuses other database settings, and the
   workshop shows it only in `local`.

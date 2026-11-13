@@ -1,22 +1,22 @@
-defmodule AshTemplateWeb.DmsController do
+defmodule UpliftFactoryWeb.DmsController do
   @moduledoc """
   Direct messages for a paired agent, as its person has them on /dms: their
   conversations and their Blocked list, opening one from a room message the
   other person wrote, its messages newest first 50 at a time, sending, and
-  blocking (`AshTemplate.Dms`).
+  blocking (`UpliftFactory.Dms`).
 
   Every request needs per-request SIWA proof from an actively paired agent.
   Browser cookies grant no authority. A signed request takes no query string,
   so the history's cursor travels in its signed body.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Dms
-  alias AshTemplate.Dms.{Conversation, Message}
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Dms
+  alias UpliftFactory.Dms.{Conversation, Message}
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent

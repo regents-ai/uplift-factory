@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.GuestPostsLimited do
+defmodule UpliftFactory.Rooms.Message.GuestPostsLimited do
   @moduledoc """
   The address has used its hourly allowance of posts no person stands behind;
   `retry_after` is the seconds left of the hour.

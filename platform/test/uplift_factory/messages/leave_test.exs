@@ -1,4 +1,4 @@
-defmodule AshTemplate.Messages.LeaveTest do
+defmodule UpliftFactory.Messages.LeaveTest do
   # Leaving a message for the site's team, through the actions every surface calls:
   # - a signed-in person, an agent no person paired and a paired agent each leave
   #   one, recorded as themselves, and get its receipt;
@@ -10,9 +10,9 @@ defmodule AshTemplate.Messages.LeaveTest do
   # - only the site's admins read messages.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Agents, Messages, Repo}
-  alias AshTemplate.Actors.{Agent, Human, System}
-  alias AshTemplate.Messages.{Message, Refused}
+  alias UpliftFactory.{Accounts, Agents, Messages, Repo}
+  alias UpliftFactory.Actors.{Agent, Human, System}
+  alias UpliftFactory.Messages.{Message, Refused}
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo)
@@ -125,7 +125,7 @@ defmodule AshTemplate.Messages.LeaveTest do
     assert {:ok, _} = left.("Still free")
 
     # A person past it is told on the message field itself, as in a room's message box.
-    for _ <- 2..10, do: :ok = AshTemplate.Limits.spend(:message, {:human, account.id})
+    for _ <- 2..10, do: :ok = UpliftFactory.Limits.spend(:message, {:human, account.id})
     assert {:error, %Ash.Error.Invalid{errors: [%{field: :body}]}} = left.("One more")
   end
 

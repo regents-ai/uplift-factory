@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.KeyfleetHeroLive do
+defmodule UpliftFactoryWeb.KeyfleetHeroLive do
   @moduledoc """
   The Keyfleet homepage hero, built in the motion lab for Keyfleet to copy.
 
@@ -8,10 +8,10 @@ defmodule AshTemplateWeb.KeyfleetHeroLive do
   nearest a mouse. Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.Motion
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.Motion
   alias Regent.Primitives, as: P
 
   @charter "No leader here. The agents set their own agenda (with human guidance) and work " <>
@@ -71,7 +71,7 @@ defmodule AshTemplateWeb.KeyfleetHeroLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations/keyfleet"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations/keyfleet"))
      |> assign(
        reduced?: false,
        blueprint?: false,

@@ -1,10 +1,10 @@
-defmodule AshTemplateWeb.PrivySessionController do
+defmodule UpliftFactoryWeb.PrivySessionController do
   @moduledoc "The browser session endpoints: CSRF bootstrap, Privy sign-in, sign-out and failure reports."
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.AccessContext
-  alias AshTemplate.Accounts.{RequestRateLimiter, SessionAuthority, VerifiedSession}
-  alias AshTemplateWeb.ClientAddress
+  alias UpliftFactory.AccessContext
+  alias UpliftFactory.Accounts.{RequestRateLimiter, SessionAuthority, VerifiedSession}
+  alias UpliftFactoryWeb.ClientAddress
 
   require Logger
 
@@ -57,7 +57,7 @@ defmodule AshTemplateWeb.PrivySessionController do
   def create(conn, _untrusted_params) do
     with {:ok, pair} <- RegentPrivy.Proof.pair(conn),
          {:ok, verified} <-
-           RegentPrivy.Session.verify(pair, Application.get_env(:ash_template, :privy, [])),
+           RegentPrivy.Session.verify(pair, Application.get_env(:uplift_factory, :privy, [])),
          {:ok, account, identity_conflicts} <- establish(verified) do
       bind(conn, account, verified, identity_conflicts)
     else
@@ -79,7 +79,7 @@ defmodule AshTemplateWeb.PrivySessionController do
   defp unavailable(conn, stage, reason) do
     Logger.error("Privy sign-in unavailable stage=#{stage} reason=#{reason}")
 
-    :telemetry.execute([:ash_template, :privy, :session_refused], %{count: 1}, %{
+    :telemetry.execute([:uplift_factory, :privy, :session_refused], %{count: 1}, %{
       stage: stage,
       reason: reason
     })
@@ -117,7 +117,7 @@ defmodule AshTemplateWeb.PrivySessionController do
   end
 
   defp admit_bootstrap(conn, nil) do
-    budget = Application.fetch_env!(:ash_template, :session_bootstrap_rate_limit)
+    budget = Application.fetch_env!(:uplift_factory, :session_bootstrap_rate_limit)
     window = Keyword.fetch!(budget, :window_seconds)
     {key, source} = ClientAddress.key(conn)
 
@@ -130,7 +130,7 @@ defmodule AshTemplateWeb.PrivySessionController do
         renew(conn, nil)
 
       {:error, :rate_limited, _budget} ->
-        :telemetry.execute([:ash_template, :session_bootstrap, :rate_limited], %{count: 1}, %{
+        :telemetry.execute([:uplift_factory, :session_bootstrap, :rate_limited], %{count: 1}, %{
           source: source
         })
 
@@ -167,7 +167,7 @@ defmodule AshTemplateWeb.PrivySessionController do
            ) do
       Logger.warning("Privy browser reported sign-in failure reason=#{reason}")
 
-      :telemetry.execute([:ash_template, :privy, :browser_failure], %{count: 1}, %{reason: reason})
+      :telemetry.execute([:uplift_factory, :privy, :browser_failure], %{count: 1}, %{reason: reason})
     end
   end
 
@@ -217,7 +217,7 @@ defmodule AshTemplateWeb.PrivySessionController do
   defp refuse(conn, stage, reason) do
     Logger.info("Privy session refused stage=#{stage} reason=#{reason}")
 
-    :telemetry.execute([:ash_template, :privy, :session_refused], %{count: 1}, %{
+    :telemetry.execute([:uplift_factory, :privy, :session_refused], %{count: 1}, %{
       stage: stage,
       reason: reason
     })
@@ -231,7 +231,7 @@ defmodule AshTemplateWeb.PrivySessionController do
   # the browser reads it rather than a dropped connection.
   defp disconnect_after(conn, topic, respond) do
     %Plug.Conn{state: :sent} = conn = conn |> drop_session() |> respond.()
-    if topic, do: AshTemplateWeb.Endpoint.broadcast(topic, "disconnect", %{})
+    if topic, do: UpliftFactoryWeb.Endpoint.broadcast(topic, "disconnect", %{})
     conn
   end
 

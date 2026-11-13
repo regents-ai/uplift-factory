@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.StandingTest do
+defmodule UpliftFactory.Points.StandingTest do
   # Invariant: before the start, an account's Points read names, of the start
   # actions this site counts, the ones the account already has, so its page and its
   # agent show what the start will add; what it does not have yet is still to do.
@@ -6,14 +6,14 @@ defmodule AshTemplate.Points.StandingTest do
   # ever listed.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Actors.Human
-  alias AshTemplateWeb.PointsEntries
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactoryWeb.PointsEntries
 
   @counted ~w(account.activated social.x social.github agent.activated)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     previous = Map.new([:starts_at, :approved_rules], &{&1, Application.get_env(:regent_points, &1)})
     Application.put_env(:regent_points, :starts_at, nil)
     Application.put_env(:regent_points, :approved_rules, @counted)
@@ -62,7 +62,7 @@ defmodule AshTemplate.Points.StandingTest do
   end
 
   defp standing(account) do
-    {:ok, standing} = AshTemplate.Points.my_points(actor: Human.for_account(account))
+    {:ok, standing} = UpliftFactory.Points.my_points(actor: Human.for_account(account))
     standing
   end
 

@@ -1,16 +1,16 @@
-defmodule AshTemplate.Accounts.VerifiedSessionTest do
+defmodule UpliftFactory.Accounts.VerifiedSessionTest do
   # Every sign-in failed from 5 to 8 October 2026 and nothing noticed: saving the
   # account loaded its name through a primary read the account did not have.
   # This signs a person in, then back in with another wallet, as the site does.
   use ExUnit.Case, async: true
 
-  alias AshTemplate.Accounts.VerifiedSession
+  alias UpliftFactory.Accounts.VerifiedSession
 
   @first "0x" <> String.duplicate("a", 40)
   @second "0x" <> String.duplicate("c", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 

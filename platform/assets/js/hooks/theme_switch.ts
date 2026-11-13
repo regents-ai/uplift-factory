@@ -1,5 +1,5 @@
 /**
- * The light and dark theme switch (`AshTemplateWeb.Components.Shell.theme_toggle/1`).
+ * The light and dark theme switch (`UpliftFactoryWeb.Components.Shell.theme_toggle/1`).
  *
  * The switch is a real button with the role of a switch: on is the light theme.
  * Everything it does lives here and works with or without WebGPU and whatever

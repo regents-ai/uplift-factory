@@ -1,21 +1,21 @@
-defmodule AshTemplate.Polls.VoteNoticesTest do
+defmodule UpliftFactory.Polls.VoteNoticesTest do
   # Invariant: a vote is counted on its poll's row as it is saved, and what anyone
   # hears or reads of an open poll says how many have voted, never which way. The
   # poll's own topic hears each vote; the site-wide topic hears only a start and an
   # end. Each choice's count is read once the poll has closed.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Polls}
-  alias AshTemplate.Actors.{Human, System}
+  alias UpliftFactory.{Accounts, Polls}
+  alias UpliftFactory.Actors.{Human, System}
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 
   test "votes are heard as a count on the poll's own topic, and the counts appear once it closes" do
     [starter | voters] = for digit <- ~w(c d e f), do: person(digit)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Polls.topic())
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Polls.topic())
 
     poll =
       Polls.start_poll!(%{question: "Lunch", choices: ["Soup", "Salad"], minutes: 5},
@@ -25,7 +25,7 @@ defmodule AshTemplate.Polls.VoteNoticesTest do
     assert_receive %{topic: "public:polls", event: "start", payload: started}
     assert started == Map.take(poll, [:id, :question, :closes_at, :ended_at, :votes_cast])
 
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Polls.topic(poll.id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Polls.topic(poll.id))
 
     for {voter, choice} <- Enum.zip(voters, ["Soup", "Salad", "Soup"]),
         do: Polls.vote!(poll.id, %{choice: choice}, actor: voter)

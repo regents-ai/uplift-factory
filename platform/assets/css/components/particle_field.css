@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The particle field (`AshTemplateWeb.Components.ParticleField`,
+/* The particle field (`UpliftFactoryWeb.Components.ParticleField`,
    hooks/particle_field.ts): grains drawn over a real control, an icon or a mark.
 
    The field's box is the page's to size, and the same for every shape, so

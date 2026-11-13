@@ -1,5 +1,5 @@
 /**
- * The value cards' light (`AshTemplateWeb.ValueLabLive`): one canvas island
+ * The value cards' light (`UpliftFactoryWeb.ValueLabLive`): one canvas island
  * behind the whole grid of cards, so the row reads as one surface. The light
  * sits where the pointer or a finger is; the faster the pointer moves, the
  * brighter and further it reaches, settling back as it slows; a touch makes it

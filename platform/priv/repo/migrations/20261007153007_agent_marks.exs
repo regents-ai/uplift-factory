@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AgentMarks do
+defmodule UpliftFactory.Repo.Migrations.AgentMarks do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 
@@ -15,7 +15,7 @@ defmodule AshTemplate.Repo.Migrations.AgentMarks do
           column: :id,
           name: "notes_changed_by_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end
@@ -27,7 +27,7 @@ defmodule AshTemplate.Repo.Migrations.AgentMarks do
           column: :id,
           name: "room_messages_via_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

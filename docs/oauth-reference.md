@@ -31,25 +31,25 @@ change to Account's existing social-connections page.
 
 ## The Claude connector: one switch
 
-`ASH_TEMPLATE_CLAUDE_CONNECTOR_ENABLED=true` turns on everything at once, read at
+`UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED=true` turns on everything at once, read at
 boot by `config/runtime.exs`; anything else leaves all of it off:
 
-- the sign-in above (`AshTemplate.OAuth`, `RegentOAuth.enabled?/0`), whose rows go
-  through the site's `AshTemplate.Repo` and its pool of five;
+- the sign-in above (`UpliftFactory.OAuth`, `RegentOAuth.enabled?/0`), whose rows go
+  through the site's `UpliftFactory.Repo` and its pool of five;
 - the identity tools at `/mcp` and a Bearer token there (below);
 - Claude in the pairing box and the signed pair request
   (`config :regent_agents, hosted_pairing: [:claude]`; empty while off);
 - the Claude guide at `/agents/claude` and its skill, its line on `/agents` and in
   the sitemap, the connector paragraph in `/agents.md` and the hosted MCP line in
-  `/llms.txt`. These are read on each request (`AshTemplate.OAuth.enabled?/0`);
+  `/llms.txt`. These are read on each request (`UpliftFactory.OAuth.enabled?/0`);
   while off, `/agents/claude` is not found and `/llms.txt` names only the room
   tools at `/mcp`.
 
 With the switch on, the boot stops unless `SIWA_HOSTED_SIGNING_KEY` is this site's
 hosted signing key at the sign-in service (32 or more letters, digits, `-` or `_`),
 naming that setting. The connector's identities are held by the same sign-in
-service that checks agents' signed requests (`ASH_TEMPLATE_SIWA_BROKER_URL`, or
-`https://siwa.regents.sh`), for the `ash-template` audience.
+service that checks agents' signed requests (`UPLIFT_FACTORY_SIWA_BROKER_URL`, or
+`https://siwa.regents.sh`), for the `uplift-factory` audience.
 `RegentMCPAgents.configure!/0` then checks the rest at boot: the scope, at least one
 hosted runtime and the refusal words.
 
@@ -64,11 +64,11 @@ connects again.
 `/mcp` is the site's one hosted MCP server, `forward "/mcp", AshAi.Mcp.Router` in
 the router, after the sign-in routes and outside the `:api` pipeline. Its own `:mcp`
 pipeline takes JSON only, runs the launch gate, so the site's closing closes it
-too, then `AshTemplateWeb.Plugs.McpAgent`, which admits the request and says who
+too, then `UpliftFactoryWeb.Plugs.McpAgent`, which admits the request and says who
 is calling (agent access spec 4.3). The connector's four tools,
 `register_identity`, `get_identity`, `pair_identity` and `check_in`, are Ash
-actions on `AshTemplate.Agents.Connection` that only a connected app may run
-(`AshTemplate.Actors.ConnectedApp`); they call `RegentMCPAgents` with the token's
+actions on `UpliftFactory.Agents.Connection` that only a connected app may run
+(`UpliftFactory.Actors.ConnectedApp`); they call `RegentMCPAgents` with the token's
 account, and take their titles, words and hints from `RegentMCPAgents.Tools`. The
 same server offers the room tools (`rooms_messages` and `rooms_post`) and `messages_leave`
 to an agent signing each call, which a connected app neither sees nor runs.
@@ -110,7 +110,7 @@ token is refused 429 in the endpoint, before the token is looked up, so a stream
 made-up tokens costs the sign-in store at most 120 lookups a minute from one
 address. Every answer from `/mcp` says `cache-control: private, no-store`, set as it
 leaves, over AshAi's own `no-cache` on a streamed answer. A tool's arguments are checked against its action before it
-runs (`AshTemplateWeb.ToolErrors.check_input/3`), so bad input is refused with the
+runs (`UpliftFactoryWeb.ToolErrors.check_input/3`), so bad input is refused with the
 codes the HTTP API uses. A refused identity tool call is the tool's error, whose
 text is `{"error": {"code", "message", "hint"}}`: the site's own refusal of the
 signed request, with `retry_after` when it sent one (`agent_not_paired`, a rate

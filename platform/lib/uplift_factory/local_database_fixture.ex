@@ -1,8 +1,8 @@
-defmodule AshTemplate.LocalDatabaseFixture do
+defmodule UpliftFactory.LocalDatabaseFixture do
   @moduledoc false
 
   def ensure_human_accounts! do
-    repo = AshTemplate.Repo.config()
+    repo = UpliftFactory.Repo.config()
 
     unless to_string(repo[:hostname]) in ["127.0.0.1", "::1"] and
              String.ends_with?(to_string(repo[:database]), ["_dev", "_test"]) do
@@ -10,13 +10,13 @@ defmodule AshTemplate.LocalDatabaseFixture do
     end
 
     create_shared_tables!()
-    AshTemplate.Repo.migrate!(Application.app_dir(:ash_template, "priv/repo/migrations"))
+    UpliftFactory.Repo.migrate!(Application.app_dir(:uplift_factory, "priv/repo/migrations"))
     # In production these shared changes are applied by `bin/migrate-shared`;
     # locally each site applies them here.
-    RegentAgents.Migrator.up(AshTemplate.Repo)
-    RegentPoints.Migrator.up(AshTemplate.Repo)
-    RegentIdentity.Migrator.up(AshTemplate.Repo)
-    RegentPayments.Migrator.up(AshTemplate.Repo)
+    RegentAgents.Migrator.up(UpliftFactory.Repo)
+    RegentPoints.Migrator.up(UpliftFactory.Repo)
+    RegentIdentity.Migrator.up(UpliftFactory.Repo)
+    RegentPayments.Migrator.up(UpliftFactory.Repo)
   end
 
   # The tables this repository reads but does not own, in the shape local
@@ -26,12 +26,12 @@ defmodule AshTemplate.LocalDatabaseFixture do
   # repository, so neither the path nor the statements come from input.
   # sobelow_skip ["SQL.Query", "Traversal.FileModule"]
   def create_shared_tables! do
-    :ash_template
+    :uplift_factory
     |> Application.app_dir("priv/repo/shared_tables.sql")
     |> File.read!()
     |> String.split(";\n", trim: true)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
-    |> Enum.each(&Ecto.Adapters.SQL.query!(AshTemplate.Repo, &1, []))
+    |> Enum.each(&Ecto.Adapters.SQL.query!(UpliftFactory.Repo, &1, []))
   end
 end

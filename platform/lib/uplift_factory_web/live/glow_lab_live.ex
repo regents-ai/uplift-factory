@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.GlowLabLive do
+defmodule UpliftFactoryWeb.GlowLabLive do
   @moduledoc """
   The glow: a soft light behind a status row, in that status's own colour.
   Three sample agents, one running, one waiting and one done, and a segmented
@@ -13,9 +13,9 @@ defmodule AshTemplateWeb.GlowLabLive do
   page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
 
   @rows [
@@ -56,7 +56,7 @@ defmodule AshTemplateWeb.GlowLabLive do
     <main id="glow-lab" class="motion-lab motion-lab--glow">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Glow
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Glow
         </p>
         <h1>Glow</h1>
       </header>

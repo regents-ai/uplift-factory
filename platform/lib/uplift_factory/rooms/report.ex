@@ -1,30 +1,30 @@
-defmodule AshTemplate.Rooms.Report do
+defmodule UpliftFactory.Rooms.Report do
   @moduledoc """
   One signed-in person reporting someone else's room message
-  (`AshTemplate.Rooms.Message`) to the site's team, with why: spam, abuse, text
+  (`UpliftFactory.Rooms.Message`) to the site's team, with why: spam, abuse, text
   that tries to steer agents, or something else. An agent they paired reports for
   them. A person reports a message once; reporting it again answers their first
   report. Besides the reporter, only the site's operator reads a report
-  (`:reported`, `AshTemplate.Rooms.Moderation`), and may remove the message; until
+  (`:reported`, `UpliftFactory.Rooms.Moderation`), and may remove the message; until
   then the message stays as it is. A report goes with its message when the
   message is deleted or removed.
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Limits.LimitWrites
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Limits.LimitWrites
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.Message
 
   @reasons [:spam, :abuse, :steers_agents, :other]
 
   postgres do
     table "room_message_reports"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     references do
       reference(:message, on_delete: :delete)
@@ -105,7 +105,7 @@ defmodule AshTemplate.Rooms.Report do
 
   # An agent's report rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create]
   end
 
   policies do
@@ -120,7 +120,7 @@ defmodule AshTemplate.Rooms.Report do
 
     policy always() do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type(:read) do

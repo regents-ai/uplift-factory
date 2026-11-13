@@ -1,20 +1,20 @@
-defmodule AshTemplateWeb.NotesController do
+defmodule UpliftFactoryWeb.NotesController do
   @moduledoc """
   The notes API: the notes page's own Ash actions and policies, for a caller
   presenting the Privy proof pair `/api/v1/profile` takes, or for an agent the
   person paired, signing its request with its wallet
-  (`AshTemplateWeb.Plugs.AgentWallet`), which acts as them. A change made here
+  (`UpliftFactoryWeb.Plugs.AgentWallet`), which acts as them. A change made here
   appears at once on every notes page its writer has open.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Actors.{Agent, Human}
-  alias AshTemplate.Notes
-  alias AshTemplate.Notes.Note
-  alias AshTemplateWeb.{FormErrors, NotesJSON}
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Actors.{Agent, Human}
+  alias UpliftFactory.Notes
+  alias UpliftFactory.Notes.Note
+  alias UpliftFactoryWeb.{FormErrors, NotesJSON}
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
 
   plug :authenticate
@@ -146,7 +146,7 @@ defmodule AshTemplateWeb.NotesController do
   defp authenticate_person(conn) do
     with {:ok, pair} <- RegentPrivy.Proof.pair(conn),
          {:ok, verified} <-
-           RegentPrivy.Session.verify(pair, Application.get_env(:ash_template, :privy, [])),
+           RegentPrivy.Session.verify(pair, Application.get_env(:uplift_factory, :privy, [])),
          {:ok, account} <- VerifiedSession.account(verified) do
       assign(conn, :actor, Human.for_account(account))
     else

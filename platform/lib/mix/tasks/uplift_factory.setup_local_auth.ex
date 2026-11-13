@@ -1,7 +1,7 @@
-defmodule Mix.Tasks.AshTemplate.SetupLocalAuth do
+defmodule Mix.Tasks.UpliftFactory.SetupLocalAuth do
   use Mix.Task
 
-  @shortdoc "Prepares the guarded local Ash Template database"
+  @shortdoc "Prepares the guarded local Uplift Factory database"
 
   # Only the database connection runs, so a database without the job tables yet
   # can still be brought up to date; `mix test` runs this first.
@@ -11,10 +11,10 @@ defmodule Mix.Tasks.AshTemplate.SetupLocalAuth do
     Mix.Task.run("app.config")
 
     {:ok, _, _} =
-      Ecto.Migrator.with_repo(AshTemplate.Repo, fn _repo ->
-        AshTemplate.LocalDatabaseFixture.ensure_human_accounts!()
+      Ecto.Migrator.with_repo(UpliftFactory.Repo, fn _repo ->
+        UpliftFactory.LocalDatabaseFixture.ensure_human_accounts!()
       end)
 
-    Mix.shell().info("Local Ash Template database is ready.")
+    Mix.shell().info("Local Uplift Factory database is ready.")
   end
 end

@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The grain lab (`/animations/grain`, `AshTemplateWeb.GrainLabLive`): a banner of
+/* The grain lab (`/animations/grain`, `UpliftFactoryWeb.GrainLabLive`): a banner of
    harbour water on one GPU picture (the `GrainWater` hook) under a heading. The
    picture paints the page's own ground and ink, so until it has drawn, and
    wherever it never does, the banner is the plain ground with its words. */

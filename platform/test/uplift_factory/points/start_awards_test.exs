@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.StartAwardsTest do
+defmodule UpliftFactory.Points.StartAwardsTest do
   # Invariant: an account, its linked social account and its paired agent from
   # before the Points start earn their one-time awards at the start, once, through
   # this site's own checks, without the person doing anything.
@@ -6,8 +6,8 @@ defmodule AshTemplate.Points.StartAwardsTest do
 
   import Ecto.Query
   require Ash.Query
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Repo
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Repo
   alias RegentPoints.{Entry, Event, IntakeWorker, StartAwards, Store, Worker}
 
   @rules ["account.activated", "social.x", "agent.activated"]

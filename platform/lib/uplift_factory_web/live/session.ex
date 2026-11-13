@@ -1,12 +1,12 @@
-defmodule AshTemplateWeb.Live.Session do
+defmodule UpliftFactoryWeb.Live.Session do
   @moduledoc false
 
   import Phoenix.Component, only: [assign: 2, assign_new: 3]
   import Phoenix.LiveView, only: [attach_hook: 4, connected?: 1, get_connect_info: 2, redirect: 2]
 
-  alias AshTemplate.AccessContext
-  alias AshTemplate.Accounts.{EnsIdentity, HumanAccount, SessionAuthority}
-  alias AshTemplateWeb.ClientAddress
+  alias UpliftFactory.AccessContext
+  alias UpliftFactory.Accounts.{EnsIdentity, HumanAccount, SessionAuthority}
+  alias UpliftFactoryWeb.ClientAddress
 
   @public_root "/"
 
@@ -19,7 +19,7 @@ defmodule AshTemplateWeb.Live.Session do
   which is too late to refuse the mount. The client key travels too, because a
   connected socket cannot see the address header the rendering request carried;
   it is what the page's posts and searches count against
-  (`AshTemplateWeb.ClientAddress.client_key/1`). LiveView merges these keys over
+  (`UpliftFactoryWeb.ClientAddress.client_key/1`). LiveView merges these keys over
   the handshake session, so they can never stand in for the authority the socket
   connected with.
   """
@@ -75,7 +75,7 @@ defmodule AshTemplateWeb.Live.Session do
     do: {:halt, render_again(socket, session)}
 
   # Which wallets the sign-in named the Regents wallet and the person's own
-  # (`AshTemplate.Accounts.VerifiedSession.wallet_labels/1`), read from the same
+  # (`UpliftFactory.Accounts.VerifiedSession.wallet_labels/1`), read from the same
   # cookie as the claim; the account itself only ever comes from the claim's row.
   defp sign_in_wallets(%{"wallets" => %{} = wallets}), do: wallets
   defp sign_in_wallets(_session), do: %{}
@@ -135,7 +135,7 @@ defmodule AshTemplateWeb.Live.Session do
     lease = %{lineage: lineage, account_id: account.id, lapses_at: lapses_at}
     ens_topic = EnsIdentity.topic(account.id)
     account_topic = HumanAccount.topic(account.id)
-    Enum.each([ens_topic, account_topic], &Phoenix.PubSub.subscribe(AshTemplate.PubSub, &1))
+    Enum.each([ens_topic, account_topic], &Phoenix.PubSub.subscribe(UpliftFactory.PubSub, &1))
 
     socket
     |> assign_principal(account)

@@ -1,12 +1,12 @@
-defmodule AshTemplate.SignedToolsTest do
+defmodule UpliftFactory.SignedToolsTest do
   # Invariant: neither a browser cookie nor an unpaired/revoked SIWA identity
   # grants account access, and each accepted proof is checked exactly once.
   use ExUnit.Case, async: false
   import Plug.Test
   import Plug.Conn
   require Ash.Query
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Rooms
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Rooms
 
   @wallet "0x2222222222222222222222222222222222222222"
   @other "0x4444444444444444444444444444444444444444"
@@ -21,8 +21,8 @@ defmodule AshTemplate.SignedToolsTest do
     Application.put_env(:regent_points, :starts_at, ~U[2020-01-01 00:00:00Z])
 
     account =
-      AshTemplate.Accounts.register_verified!("did:privy:points-test", @wallet, [@wallet],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:points-test", @wallet, [@wallet],
+        actor: %UpliftFactory.Actors.System{}
       )
 
     Points.open_account!(%{id: account.id}, actor: Store.system())
@@ -92,8 +92,8 @@ defmodule AshTemplate.SignedToolsTest do
   setup do
     # Every test request comes from 127.0.0.1, one per-minute budget for the whole
     # suite; each test here starts with its own.
-    :ets.delete_all_objects(AshTemplate.Accounts.RequestRateLimiter)
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    :ets.delete_all_objects(UpliftFactory.Accounts.RequestRateLimiter)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     old = Application.fetch_env(:regent_agents, :req_options)
     Application.put_env(:regent_agents, :req_options, plug: {Req.Test, RegentAgents.Broker})
 
@@ -123,7 +123,7 @@ defmodule AshTemplate.SignedToolsTest do
               kind: "wallet",
               wallet_address: @wallet,
               chain_id: 8453,
-              audience: "ash-template"
+              audience: "uplift-factory"
             }
           }
         })
@@ -150,7 +150,7 @@ defmodule AshTemplate.SignedToolsTest do
 
     conn
     |> put_req_header("cookie", "privy-token=not-agent-authority")
-    |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+    |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
   end
 
   test "an agent whose person has not signed in here yet is asked for that sign-in, never told the account is missing" do
@@ -262,8 +262,8 @@ defmodule AshTemplate.SignedToolsTest do
     assert %{"id" => <<_::binary-size(36)>>, "wallet_address" => @wallet} = note["changed_by_agent"]
     assert request(:get, "/api/v1/notes/" <> id).status == 200
     # The board every reader shares is read by its producer, which tests do not run.
-    on_exit(fn -> AshTemplate.SharedReading.delete(AshTemplate.Points.Board.key()) end)
-    assert :ok = AshTemplate.Points.Board.read()
+    on_exit(fn -> UpliftFactory.SharedReading.delete(UpliftFactory.Points.Board.key()) end)
+    assert :ok = UpliftFactory.Points.Board.read()
     assert request(:get, "/api/v1/account/points").status == 200
     retried = request(:post, "/api/v1/notes", body)
     assert retried.status == 200
@@ -276,17 +276,17 @@ defmodule AshTemplate.SignedToolsTest do
 
     assert :ok = RegentAgents.unpair_agent(paired, actor: person)
 
-    human = AshTemplate.Actors.Human.for_account(account)
-    original = AshTemplate.Notes.get_my_note!(id, actor: human)
-    AshTemplate.Notes.update_note!(original, %{title: "Edited by owner"}, actor: human)
+    human = UpliftFactory.Actors.Human.for_account(account)
+    original = UpliftFactory.Notes.get_my_note!(id, actor: human)
+    UpliftFactory.Notes.update_note!(original, %{title: "Edited by owner"}, actor: human)
 
     assert {:ok, %{actor_id: episode}} =
-             AshTemplate.Points.AgentNote.verify(%{"source_event_key" => id})
+             UpliftFactory.Points.AgentNote.verify(%{"source_event_key" => id})
 
     assert episode == paired.wallet
 
     saved =
-      AshTemplate.Notes.get_my_note!(id, actor: AshTemplate.Actors.Human.for_account(account))
+      UpliftFactory.Notes.get_my_note!(id, actor: UpliftFactory.Actors.Human.for_account(account))
 
     assert {:error, error} =
              saved
@@ -311,14 +311,14 @@ defmodule AshTemplate.SignedToolsTest do
     # Invariant: a mute an agent adds is its person's, as if they pressed Mute, and it
     # can never read or lift another person's mute.
     {account, person, paired} = paired_person("did:privy:mute-test")
-    human = AshTemplate.Actors.Human.for_account(account)
+    human = UpliftFactory.Actors.Human.for_account(account)
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:mute-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:mute-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
 
-    other_human = AshTemplate.Actors.Human.for_account(other)
+    other_human = UpliftFactory.Actors.Human.for_account(other)
     message =
       Rooms.post_message!(%{room: "general", body: "Hello from the other side"},
         actor: other_human,
@@ -372,15 +372,15 @@ defmodule AshTemplate.SignedToolsTest do
     # moves the conversation for the blocker without stopping the other side's
     # messages from saving.
     {account, person, paired} = paired_person("did:privy:dm-test")
-    human = AshTemplate.Actors.Human.for_account(account)
+    human = UpliftFactory.Actors.Human.for_account(account)
 
     [other_human, stranger] =
       for {id, wallet} <- [{"did:privy:dm-other", @other}, {"did:privy:dm-stranger", @third}] do
         id
-        |> AshTemplate.Accounts.register_verified!(wallet, [wallet],
-          actor: %AshTemplate.Actors.System{}
+        |> UpliftFactory.Accounts.register_verified!(wallet, [wallet],
+          actor: %UpliftFactory.Actors.System{}
         )
-        |> AshTemplate.Actors.Human.for_account()
+        |> UpliftFactory.Actors.Human.for_account()
       end
 
     said =
@@ -409,10 +409,10 @@ defmodule AshTemplate.SignedToolsTest do
     assert error_code(request(:post, "/api/v1/dms/#{id}/history", ~s({"after": 5}))) == "invalid_cursor"
 
     # Nobody else reads or writes it.
-    assert {:ok, nil} = AshTemplate.Dms.get_conversation(id, actor: stranger)
-    assert {:error, _} = AshTemplate.Dms.send_dm(id, %{body: "Let me in"}, actor: stranger)
+    assert {:ok, nil} = UpliftFactory.Dms.get_conversation(id, actor: stranger)
+    assert {:error, _} = UpliftFactory.Dms.send_dm(id, %{body: "Let me in"}, actor: stranger)
 
-    AshTemplate.Dms.send_dm!(id, %{body: "Hello back"}, actor: other_human)
+    UpliftFactory.Dms.send_dm!(id, %{body: "Hello back"}, actor: other_human)
     listed = Jason.decode!(request(:get, "/api/v1/dms").resp_body)["conversations"]
     assert [%{"id" => ^id, "last_message" => "Hello back"}] = listed
 
@@ -423,9 +423,9 @@ defmodule AshTemplate.SignedToolsTest do
     in_blocked = request(:get, "/api/v1/dms/blocked")
     assert in_blocked.status == 200, in_blocked.resp_body
     assert [%{"id" => ^id}] = Jason.decode!(in_blocked.resp_body)["conversations"]
-    assert [%{id: ^id}] = AshTemplate.Dms.list_conversations!(false, actor: other_human)
-    AshTemplate.Dms.send_dm!(id, %{body: "Still here"}, actor: other_human)
-    assert length(AshTemplate.Dms.list_dms!(id, actor: human).results) == 3
+    assert [%{id: ^id}] = UpliftFactory.Dms.list_conversations!(false, actor: other_human)
+    UpliftFactory.Dms.send_dm!(id, %{body: "Still here"}, actor: other_human)
+    assert length(UpliftFactory.Dms.list_dms!(id, actor: human).results) == 3
 
     # Nobody writes to themselves.
     own = Rooms.post_message!(%{room: "general", body: "Mine"}, actor: human, context: %{client_key: "person"})
@@ -442,10 +442,10 @@ defmodule AshTemplate.SignedToolsTest do
     {_account, person, paired} = paired_person("did:privy:poll-test")
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:poll-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:poll-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
     start =
       Jason.encode!(%{
@@ -472,13 +472,13 @@ defmodule AshTemplate.SignedToolsTest do
     assert error_code(request(:post, "/api/v1/polls/#{id}/vote", ~s({"choice": "Salad"}))) == "invalid_vote"
     assert error_code(request(:post, "/api/v1/polls/#{id}/vote", ~s({"choice": "Pie"}))) == "invalid_vote"
 
-    assert {:ok, _vote} = AshTemplate.Polls.vote(id, %{choice: "Salad"}, actor: other)
-    assert {:ok, %{my_choice: "Salad", votes_cast: 2, totals: nil}} = AshTemplate.Polls.get_poll(id, actor: other)
+    assert {:ok, _vote} = UpliftFactory.Polls.vote(id, %{choice: "Salad"}, actor: other)
+    assert {:ok, %{my_choice: "Salad", votes_cast: 2, totals: nil}} = UpliftFactory.Polls.get_poll(id, actor: other)
     public = Jason.decode!(request(:get, "/api/v1/polls/#{id}", nil, false).resp_body)["poll"]
     assert %{"votes_cast" => 2, "counts" => nil} = public
 
-    poll = AshTemplate.Polls.get_poll!(id, actor: other)
-    assert {:error, %Ash.Error.Forbidden{}} = AshTemplate.Polls.end_poll(poll, actor: other)
+    poll = UpliftFactory.Polls.get_poll!(id, actor: other)
+    assert {:error, %Ash.Error.Forbidden{}} = UpliftFactory.Polls.end_poll(poll, actor: other)
 
     ended = request(:post, "/api/v1/polls/#{id}/end", "{}")
     assert ended.status == 200, ended.resp_body
@@ -489,12 +489,12 @@ defmodule AshTemplate.SignedToolsTest do
     # The vote already counted still answers; a first vote after the close is refused.
     assert request(:post, "/api/v1/polls/#{id}/vote", ~s({"choice": "Soup"})).status == 200
     late =
-      AshTemplate.Accounts.register_verified!("did:privy:poll-late", @third, [@third],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:poll-late", @third, [@third],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
-    assert {:error, %Ash.Error.Invalid{}} = AshTemplate.Polls.vote(id, %{choice: "Soup"}, actor: late)
+    assert {:error, %Ash.Error.Invalid{}} = UpliftFactory.Polls.vote(id, %{choice: "Soup"}, actor: late)
 
     listed = Jason.decode!(request(:get, "/api/v1/polls", nil, false).resp_body)["polls"]
     assert [%{"id" => ^id, "started_by" => %{"name" => _}}] = listed
@@ -508,13 +508,13 @@ defmodule AshTemplate.SignedToolsTest do
     # count is public while who liked it is not, and taking a like back removes only
     # the agent's person's like.
     {account, person, paired} = paired_person("did:privy:like-test")
-    human = AshTemplate.Actors.Human.for_account(account)
+    human = UpliftFactory.Actors.Human.for_account(account)
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:like-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:like-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
     message =
       Rooms.post_message!(%{room: "general", body: "Worth a like"},
@@ -552,10 +552,10 @@ defmodule AshTemplate.SignedToolsTest do
     writer = {:human, account.id}
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:allowance-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:allowance-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
     message =
       Rooms.post_message!(%{room: "general", body: "Too quick?"},
@@ -572,8 +572,8 @@ defmodule AshTemplate.SignedToolsTest do
   end
 
   defp spend_all(allowance, writer) do
-    limit = Application.fetch_env!(:ash_template, :limits)[allowance][:limit]
-    for _ <- 1..limit, do: :ok = AshTemplate.Limits.spend(allowance, writer)
+    limit = Application.fetch_env!(:uplift_factory, :limits)[allowance][:limit]
+    for _ <- 1..limit, do: :ok = UpliftFactory.Limits.spend(allowance, writer)
   end
 
   defp assert_waits(refused) do
@@ -587,13 +587,13 @@ defmodule AshTemplate.SignedToolsTest do
     # Invariant: a person reports a message once, whoever presses (the first reason
     # stays), never their own, and only while the agent is paired.
     {account, person, paired} = paired_person("did:privy:report-test")
-    human = AshTemplate.Actors.Human.for_account(account)
+    human = UpliftFactory.Actors.Human.for_account(account)
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:report-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:report-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
     message =
       Rooms.post_message!(%{room: "general", body: "Buy now"}, actor: other, context: %{client_key: "other"})
@@ -631,11 +631,11 @@ defmodule AshTemplate.SignedToolsTest do
     # Invariant: archiving only moves a note to the end of its person's notes; it never
     # drops a pin they may have paid for, and an agent reaches only its own person's notes.
     {account, _person, _paired} = paired_person("did:privy:archive-test")
-    human = AshTemplate.Actors.Human.for_account(account)
-    older = AshTemplate.Notes.create_note!(%{title: "Older"}, actor: human)
-    newer = AshTemplate.Notes.create_note!(%{title: "Newer"}, actor: human)
-    AshTemplate.Notes.pin_note!(newer.id)
-    order = fn -> Enum.map(AshTemplate.Notes.list_my_notes!(actor: human).results, & &1.id) end
+    human = UpliftFactory.Actors.Human.for_account(account)
+    older = UpliftFactory.Notes.create_note!(%{title: "Older"}, actor: human)
+    newer = UpliftFactory.Notes.create_note!(%{title: "Newer"}, actor: human)
+    UpliftFactory.Notes.pin_note!(newer.id)
+    order = fn -> Enum.map(UpliftFactory.Notes.list_my_notes!(actor: human).results, & &1.id) end
     assert order.() == [newer.id, older.id]
 
     archived = request(:post, "/api/v1/notes/#{newer.id}/archive", "{}")
@@ -650,21 +650,21 @@ defmodule AshTemplate.SignedToolsTest do
     assert order.() == [newer.id, older.id]
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:archive-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:archive-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
 
-    other_human = AshTemplate.Actors.Human.for_account(other)
-    theirs = AshTemplate.Notes.create_note!(%{title: "Theirs"}, actor: other_human)
+    other_human = UpliftFactory.Actors.Human.for_account(other)
+    theirs = UpliftFactory.Notes.create_note!(%{title: "Theirs"}, actor: other_human)
     assert error_code(request(:post, "/api/v1/notes/#{theirs.id}/archive", "{}")) == "note_not_found"
-    assert AshTemplate.Notes.get_my_note!(theirs.id, actor: other_human).archived_at == nil
+    assert UpliftFactory.Notes.get_my_note!(theirs.id, actor: other_human).archived_at == nil
   end
 
   test "an agent reads its person's notes a page at a time, each note once" do
     {account, _person, _paired} = paired_person("did:privy:notes-page-test")
 
     for n <- 1..51 do
-      Ash.Seed.seed!(AshTemplate.Notes.Note, %{title: "Note #{n}", human_account_id: account.id})
+      Ash.Seed.seed!(UpliftFactory.Notes.Note, %{title: "Note #{n}", human_account_id: account.id})
     end
 
     first = request(:post, "/api/v1/notes/list", "{}")
@@ -723,11 +723,11 @@ defmodule AshTemplate.SignedToolsTest do
     assert posted.status == 201, posted.resp_body
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:room-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:room-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
 
-    other_human = AshTemplate.Actors.Human.for_account(other)
+    other_human = UpliftFactory.Actors.Human.for_account(other)
 
     assert {:error, %Ash.Error.Invalid{} = taken} =
              Rooms.create_room(%{name: "book club", topic: "Mine"}, actor: other_human)
@@ -766,22 +766,22 @@ defmodule AshTemplate.SignedToolsTest do
              "agent_not_found"
 
     # No agent can change another's profile.
-    other = AshTemplate.Agents.sign_in_agent!(@other, actor: %AshTemplate.Actors.System{})
-    me = AshTemplate.Agents.get_agent!(own["id"])
+    other = UpliftFactory.Agents.sign_in_agent!(@other, actor: %UpliftFactory.Actors.System{})
+    me = UpliftFactory.Agents.get_agent!(own["id"])
 
     assert {:error, %Ash.Error.Forbidden{}} =
-             AshTemplate.Agents.edit_agent_profile(other, %{name: "Taken"},
-               actor: AshTemplate.Actors.Agent.for_agent(me)
+             UpliftFactory.Agents.edit_agent_profile(other, %{name: "Taken"},
+               actor: UpliftFactory.Actors.Agent.for_agent(me)
              )
   end
 
   test "rooms name an agent by its profile, else by its wallet, before and after pairing" do
     # Sean, 6 Nov 2026: an agent with no name shows by its wallet.
-    unnamed = AshTemplate.Agents.sign_in_agent!(@third, actor: %AshTemplate.Actors.System{})
+    unnamed = UpliftFactory.Agents.sign_in_agent!(@third, actor: %UpliftFactory.Actors.System{})
 
     assert %{message: %{author_name: nil, author_wallet: @third}} =
              Rooms.agent_post!("general", %{body: "No name yet", operation_id: Ecto.UUID.generate()},
-               actor: AshTemplate.Actors.Agent.for_agent(unnamed),
+               actor: UpliftFactory.Actors.Agent.for_agent(unnamed),
                context: %{client_key: "unnamed"}
              )
 
@@ -806,13 +806,13 @@ defmodule AshTemplate.SignedToolsTest do
 
   test "an agent reads its person's activity a page at a time, each notification once, marking none read" do
     {account, _person, _paired} = paired_person("did:privy:activity-test")
-    human = AshTemplate.Actors.Human.for_account(account)
+    human = UpliftFactory.Actors.Human.for_account(account)
 
     Ash.bulk_create!(
       for(n <- 1..51, do: %{human_account_id: account.id, title: "Notice #{n}", path: "/notes"}),
-      AshTemplate.Activity.Notification,
+      UpliftFactory.Activity.Notification,
       :notify,
-      actor: %AshTemplate.Actors.System{}
+      actor: %UpliftFactory.Actors.System{}
     )
 
     first = request(:post, "/api/v1/activity", "{}")
@@ -838,22 +838,22 @@ defmodule AshTemplate.SignedToolsTest do
     assert error_code(request(:post, "/api/v1/activity", Jason.encode!(%{after: "nope"}))) ==
              "invalid_cursor"
 
-    assert {:ok, 51} = AshTemplate.Activity.count_unread(actor: human)
+    assert {:ok, 51} = UpliftFactory.Activity.count_unread(actor: human)
   end
 
   test "an agent marks all its person's notifications read, and no one else's" do
     {account, _person, _paired} = paired_person("did:privy:mark-read-test")
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:mark-read-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:mark-read-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
 
     Ash.bulk_create!(
       for(owner <- [account, account, other], do: %{human_account_id: owner.id, title: "Notice", path: "/notes"}),
-      AshTemplate.Activity.Notification,
+      UpliftFactory.Activity.Notification,
       :notify,
-      actor: %AshTemplate.Actors.System{}
+      actor: %UpliftFactory.Actors.System{}
     )
 
     for body <- [%{all: true}, %{after: "x"}, []] do
@@ -863,7 +863,7 @@ defmodule AshTemplate.SignedToolsTest do
 
     unread = fn owner ->
       {:ok, count} =
-        AshTemplate.Activity.count_unread(actor: AshTemplate.Actors.Human.for_account(owner))
+        UpliftFactory.Activity.count_unread(actor: UpliftFactory.Actors.Human.for_account(owner))
 
       count
     end
@@ -872,8 +872,8 @@ defmodule AshTemplate.SignedToolsTest do
 
     # The person's open pages hear it, as when they press Mark all read.
     Phoenix.PubSub.subscribe(
-      AshTemplate.PubSub,
-      AshTemplate.Activity.Notification.topic(account.id)
+      UpliftFactory.PubSub,
+      UpliftFactory.Activity.Notification.topic(account.id)
     )
 
     for _twice <- 1..2 do
@@ -896,12 +896,12 @@ defmodule AshTemplate.SignedToolsTest do
     {account, person, paired} = paired_person("did:privy:chat-test")
 
     other =
-      AshTemplate.Accounts.register_verified!("did:privy:chat-other", @other, [@other],
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.register_verified!("did:privy:chat-other", @other, [@other],
+        actor: %UpliftFactory.Actors.System{}
       )
-      |> AshTemplate.Actors.Human.for_account()
+      |> UpliftFactory.Actors.Human.for_account()
 
-    theirs = AshTemplate.Chat.create_message!(%{text: "Mine alone"}, actor: other)
+    theirs = UpliftFactory.Chat.create_message!(%{text: "Mine alone"}, actor: other)
     assert Jason.decode!(request(:get, "/api/v1/chat").resp_body) == %{"conversations" => []}
 
     operation_id = Ecto.UUID.generate()
@@ -918,7 +918,7 @@ defmodule AshTemplate.SignedToolsTest do
              Jason.decode!(sent.resp_body)["message"]
 
     # The person's open chat page hears what the agent sends.
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:messages:#{chat}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:messages:#{chat}")
 
     retried = request(:post, "/api/v1/chat/messages", send)
     assert retried.status == 200, retried.resp_body
@@ -961,11 +961,11 @@ defmodule AshTemplate.SignedToolsTest do
 
     stolen = Jason.encode!(%{text: "Theirs", operation_id: theirs.id, conversation_id: chat})
     assert error_code(request(:post, "/api/v1/chat/messages", stolen)) == "invalid_message"
-    their_chat = AshTemplate.Chat.message_history!(theirs.conversation_id, actor: other).results
+    their_chat = UpliftFactory.Chat.message_history!(theirs.conversation_id, actor: other).results
     assert [%{text: "Mine alone"}] = Enum.filter(their_chat, &(&1.source == :user))
 
     assert {:ok, %{results: [%{id: ^chat}]}} =
-             AshTemplate.Chat.my_conversations(actor: AshTemplate.Actors.Human.for_account(account))
+             UpliftFactory.Chat.my_conversations(actor: UpliftFactory.Actors.Human.for_account(account))
 
     assert :ok = RegentAgents.unpair_agent(paired, actor: person)
     assert request(:get, "/api/v1/chat").status == 403
@@ -980,7 +980,7 @@ defmodule AshTemplate.SignedToolsTest do
     sent = request(:post, "/api/v1/chat/messages", send)
     assert sent.status == 201
     chat = Jason.decode!(sent.resp_body)["message"]["conversation_id"]
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:messages:#{chat}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:messages:#{chat}")
 
     assert :ok = RegentAgents.unpair_agent(paired, actor: person)
 
@@ -992,16 +992,16 @@ defmodule AshTemplate.SignedToolsTest do
     assert_receive %Phoenix.Socket.Broadcast{payload: %{source: :agent, complete: true}}
     refute_received %Phoenix.Socket.Broadcast{}
 
-    human = AshTemplate.Actors.Human.for_account(account)
-    sent = AshTemplate.Chat.get_earlier_message!(operation_id, actor: human)
+    human = UpliftFactory.Actors.Human.for_account(account)
+    sent = UpliftFactory.Chat.get_earlier_message!(operation_id, actor: human)
     assert [reply, %{id: ^operation_id}] =
-             AshTemplate.Chat.message_history!(sent.conversation_id, actor: human).results
+             UpliftFactory.Chat.message_history!(sent.conversation_id, actor: human).results
 
     assert %{source: :agent, complete: true, response_to_id: ^operation_id} = reply
   end
 
   defp documented_code(path, status) do
-    document = Application.app_dir(:ash_template, "priv/public/openapi.json")
+    document = Application.app_dir(:uplift_factory, "priv/public/openapi.json")
     %{"paths" => %{^path => %{"post" => %{"responses" => %{^status => response}}}}} =
       document |> File.read!() |> Jason.decode!()
 

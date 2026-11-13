@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/regents-ai/regents-cli/main/src/regents_cli/schemas/commands.v1.json",
   "format": "regents.commands.v1",
-  "platform": "ash-template",
+  "platform": "uplift-factory",
   "base_url": "https://template.regents.sh",
   "notes": [
     "Public reads need no wallet or sign-in.",

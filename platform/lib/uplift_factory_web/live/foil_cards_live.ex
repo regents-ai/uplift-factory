@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.FoilCardsLive do
+defmodule UpliftFactoryWeb.FoilCardsLive do
   @moduledoc """
   Five foil cards side by side, one for each site: the example a site copies
   when it wants the shared foil on a card of its own. Each card shows one thing
@@ -6,7 +6,7 @@ defmodule AshTemplateWeb.FoilCardsLive do
   page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
   # `:look` is the foil's own attributes, as the `HolographicCard` hook reads them.
   @cards [
@@ -51,7 +51,7 @@ defmodule AshTemplateWeb.FoilCardsLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations/foil"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations/foil"))
      |> assign(cards: @cards)}
   end
 
@@ -61,7 +61,7 @@ defmodule AshTemplateWeb.FoilCardsLive do
     <main id="foil-cards-lab" class="motion-lab">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Foil cards
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Foil cards
         </p>
         <h1>Foil cards</h1>
         <p class="motion-lab__lede">

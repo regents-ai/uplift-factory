@@ -1,5 +1,5 @@
 @layer regents-product {
-/* Value cards (`AshTemplateWeb.Components.ValueCards`): a row of cards, shown at
+/* Value cards (`UpliftFactoryWeb.Components.ValueCards`): a row of cards, shown at
    /animations/cards, that every site takes for its home page and other sections.
    A card is dark in both themes, like an instrument: a square panel of small
    coloured glyphs that move (the `ValueCard` hook), in the card's own colours;

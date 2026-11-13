@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.NamelessPersonTest do
+defmodule UpliftFactoryWeb.NamelessPersonTest do
   # Every wallet is public (Sean, 6 Nov 2026): someone who chose no name shows by
   # their wallet wherever a page names them, and its copy icon copies it in full. A
   # room's author line, a poll's Started by and a private conversation all do.
@@ -7,16 +7,16 @@ defmodule AshTemplateWeb.NamelessPersonTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Accounts, Dms, Polls, Rooms}
-  alias AshTemplate.Accounts.SessionAuthority
-  alias AshTemplate.Actors.{Human, System}
+  alias UpliftFactory.{Accounts, Dms, Polls, Rooms}
+  alias UpliftFactory.Accounts.SessionAuthority
+  alias UpliftFactory.Actors.{Human, System}
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @reader "0x" <> String.duplicate("c", 40)
   @nameless "0x" <> String.duplicate("7", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     reader = Accounts.register_verified!("did:privy:nameless-reader", @reader, [@reader], actor: %System{})

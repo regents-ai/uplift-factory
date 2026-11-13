@@ -1,20 +1,20 @@
-defmodule AshTemplate.Accounts.SessionPrunerTest do
+defmodule UpliftFactory.Accounts.SessionPrunerTest do
   # Sign-in session rows are deleted only once no browser can still hold them: a
   # day longer than the cookie lives after they were last touched. Whatever a row
   # is (never signed in, signed in, revoked), one touched inside that time stays,
   # and so does everyone's current sign-in.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: AshTemplate.Repo, prefix: "ash_template_app"
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Accounts.{SessionAuthority, SessionPruner}
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Accounts.{SessionAuthority, SessionPruner}
+  alias UpliftFactory.Actors.System
 
   @day 86_400
-  @lifetime Application.compile_env!(:ash_template, [:session_options, :max_age])
+  @lifetime Application.compile_env!(:uplift_factory, [:session_options, :max_age])
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     wallet = "0x" <> String.duplicate("6", 40)

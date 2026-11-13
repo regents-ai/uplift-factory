@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.Theme do
+defmodule UpliftFactoryWeb.Plugs.Theme do
   @moduledoc """
   Reads the colour theme the visitor last chose so the first server render
   already carries it. Until they choose, the theme is nil and the page carries

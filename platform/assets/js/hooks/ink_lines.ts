@@ -1,5 +1,5 @@
 /**
- * The ink lab's picture (`AshTemplateWeb.InkLabLive`): one canvas island for
+ * The ink lab's picture (`UpliftFactoryWeb.InkLabLive`): one canvas island for
  * both views the page names in `data-ink-view`.
  *
  * - Lines: a few hairline strokes, hills, a sun, a road and two birds, draw

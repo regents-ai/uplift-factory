@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.WhatYouCanDoTest do
+defmodule UpliftFactoryWeb.WhatYouCanDoTest do
   use ExUnit.Case, async: true
 
   import Plug.Test, only: [conn: 2]
@@ -9,7 +9,7 @@ defmodule AshTemplateWeb.WhatYouCanDoTest do
 
     for path <- ["/llms.txt", "/agents.md", "/skill.md"] do
       response =
-        :get |> conn(path) |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+        :get |> conn(path) |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
 
       assert response.status == 200
 

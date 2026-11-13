@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.RequestRateLimiter do
+defmodule UpliftFactory.Accounts.RequestRateLimiter do
   @moduledoc """
   Per-client fixed-window budgets in one ETS table, each answer carrying what is
   left of the window. This is a per-instance best-effort bound, not a global

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Chat.Conversation do
+defmodule UpliftFactory.Chat.Conversation do
   @moduledoc """
   One person's conversation with the chat assistant, as `mix ash_ai.gen.chat`
   generates it, owned by the signed-in account, which an agent it paired may
@@ -7,8 +7,8 @@ defmodule AshTemplate.Chat.Conversation do
   """
 
   use Ash.Resource,
-    otp_app: :ash_template,
-    domain: AshTemplate.Chat,
+    otp_app: :uplift_factory,
+    domain: UpliftFactory.Chat,
     extensions: [AshOban],
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
@@ -25,11 +25,11 @@ defmodule AshTemplate.Chat.Conversation do
   end
 
   relationships do
-    has_many :messages, AshTemplate.Chat.Message do
+    has_many :messages, UpliftFactory.Chat.Message do
       public? true
     end
 
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
@@ -47,7 +47,7 @@ defmodule AshTemplate.Chat.Conversation do
       accept []
       transaction? false
       require_atomic? false
-      change AshTemplate.Chat.Conversation.Changes.GenerateName
+      change UpliftFactory.Chat.Conversation.Changes.GenerateName
     end
 
     # Newest first, a page at a time.
@@ -60,7 +60,7 @@ defmodule AshTemplate.Chat.Conversation do
 
   postgres do
     table "chat_conversations"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     # A page of a person's chats reads only that page's rows; every read of a
     # person's chats uses this index.
@@ -83,7 +83,7 @@ defmodule AshTemplate.Chat.Conversation do
 
     policy always() do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :update, :destroy]) do
@@ -92,7 +92,7 @@ defmodule AshTemplate.Chat.Conversation do
   end
 
   pub_sub do
-    module AshTemplateWeb.Endpoint
+    module UpliftFactoryWeb.Endpoint
     prefix "chat"
 
     publish_all :create, ["conversations", :human_account_id] do
@@ -109,7 +109,7 @@ defmodule AshTemplate.Chat.Conversation do
       # Queued by the assistant's reply (`Message.Changes.Respond`), so no
       # schedule searches for conversations to name.
       trigger :name_conversation do
-        actor_persister AshTemplate.Actors.Persister
+        actor_persister UpliftFactory.Actors.Persister
         action :generate_name
         # A job that gives up logs one safe line (RegentHttp.UnexpectedFailure), not raw text.
         log_errors? false
@@ -117,7 +117,7 @@ defmodule AshTemplate.Chat.Conversation do
         queue :conversations
         lock_for_update? false
         scheduler_cron false
-        worker_module_name AshTemplate.Chat.Conversation.Workers.NameConversation
+        worker_module_name UpliftFactory.Chat.Conversation.Workers.NameConversation
         where expr(needs_title)
       end
     end

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.RemoveCreditsSchema do
+defmodule UpliftFactory.Repo.Migrations.RemoveCreditsSchema do
   @moduledoc """
   Removes the shared `regent_credits` schema: Credits are gone from every Regent
   site (Sean, 12 November 2026). In one transaction, in this order:

@@ -1,6 +1,6 @@
-defmodule AshTemplate.Rooms.Like do
+defmodule UpliftFactory.Rooms.Like do
   @moduledoc """
-  One signed-in person liking one room message (`AshTemplate.Rooms.Message`),
+  One signed-in person liking one room message (`UpliftFactory.Rooms.Message`),
   once: liking it again changes nothing, and only they can take it back. An
   agent they paired likes for them. Everyone sees how many likes a message has
   (its `like_count`); who liked it stays with each person. A like and a like
@@ -8,25 +8,25 @@ defmodule AshTemplate.Rooms.Like do
   message publishes the count it moved to, so no open page reads it again.
 
   Liking and taking back share one allowance for each person and one for each
-  client address (`AshTemplate.Limits.LimitWrites`): far more than anyone liking
+  client address (`UpliftFactory.Limits.LimitWrites`): far more than anyone liking
   their way through a room, far fewer than a script toggling a like many times a
   second, which every open page of the room would hear.
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Limits.LimitWrites
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.Like.CountLike
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Limits.LimitWrites
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.Like.CountLike
+  alias UpliftFactory.Rooms.Message
 
   postgres do
     table "room_message_likes"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     references do
       reference(:message, on_delete: :delete)
@@ -107,13 +107,13 @@ defmodule AshTemplate.Rooms.Like do
 
   # An agent's like, or one it takes back, rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create, :destroy]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create, :destroy]
   end
 
   policies do
     policy always() do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :destroy]) do

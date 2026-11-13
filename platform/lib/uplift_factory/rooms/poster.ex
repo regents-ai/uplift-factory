@@ -1,10 +1,10 @@
-defmodule AshTemplate.Rooms.Poster do
+defmodule UpliftFactory.Rooms.Poster do
   @moduledoc """
   A name a person has posted under in a room: one row for each room, person and
-  name, written by the post itself (`AshTemplate.Rooms.Message.RecordPoster`)
+  name, written by the post itself (`UpliftFactory.Rooms.Message.RecordPoster`)
   and removed with the last of their messages there, deleted or removed
-  (`AshTemplate.Rooms.Message.ForgetPoster`).
-  A mention is `@` and one of these names (`AshTemplate.Activity.Notification.NotifyMentions`),
+  (`UpliftFactory.Rooms.Message.ForgetPoster`).
+  A mention is `@` and one of these names (`UpliftFactory.Activity.Notification.NotifyMentions`),
   so finding who a post mentions reads the room's posters, never its history. A
   person who changed their name keeps a row for each name, as each of their
   messages kept the name it was posted under.
@@ -17,13 +17,13 @@ defmodule AshTemplate.Rooms.Poster do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "room_posters"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
   end
 
   attributes do

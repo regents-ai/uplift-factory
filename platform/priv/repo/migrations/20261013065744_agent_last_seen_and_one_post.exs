@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AgentLastSeenAndOnePost do
+defmodule UpliftFactory.Repo.Migrations.AgentLastSeenAndOnePost do
   @moduledoc """
   Updates resources based on their most recent snapshots, and fills the new fields
   for agents already here.

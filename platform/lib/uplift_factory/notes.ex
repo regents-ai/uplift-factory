@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes do
+defmodule UpliftFactory.Notes do
   @moduledoc "Notes a signed-in person writes for themselves, from the page or the API."
 
   use Ash.Domain, extensions: [AshPhoenix]
@@ -6,7 +6,7 @@ defmodule AshTemplate.Notes do
   require Ash.Query
 
   resources do
-    resource AshTemplate.Notes.Note do
+    resource UpliftFactory.Notes.Note do
       define :list_my_notes,
         action: :mine,
         default_options: [load: [:label_decision, :changed_by_agent]]
@@ -27,7 +27,7 @@ defmodule AshTemplate.Notes do
         action: :update,
         default_options: [load: [:label_decision, :changed_by_agent]]
 
-      # Only `AshTemplate.Payments.NotePin` calls this, once the payment for the
+      # Only `UpliftFactory.Payments.NotePin` calls this, once the payment for the
       # pin has settled and been checked; nobody is asked to authorize it.
       define :pin_note,
         action: :pin,
@@ -49,7 +49,7 @@ defmodule AshTemplate.Notes do
       define :destroy_note, action: :destroy
     end
 
-    resource AshTemplate.Notes.Decision do
+    resource UpliftFactory.Notes.Decision do
       define :get_label_decision, action: :read, get_by: [:id], not_found_error?: false
       define :rate_label, action: :report, args: [:report]
     end
@@ -57,7 +57,7 @@ defmodule AshTemplate.Notes do
 
   @doc "The actor's person's note `id`, locked until the surrounding transaction ends."
   def lock_my_note(id, opts) do
-    AshTemplate.Notes.Note
+    UpliftFactory.Notes.Note
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.lock(:for_update)
     |> Ash.read_one(opts)

@@ -1,19 +1,19 @@
-defmodule AshTemplate.Rooms.Removal do
+defmodule UpliftFactory.Rooms.Removal do
   @moduledoc """
   One room message the site's operator removed, and why. It is written in the
-  same transaction as the removal (`AshTemplate.Rooms.Message`, `:remove`) and
+  same transaction as the removal (`UpliftFactory.Rooms.Message`, `:remove`) and
   never changed or deleted afterwards. It holds ids and the reason, never the
   message's words. Only the operator reads it.
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "room_message_removals"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
   end
 
   attributes do

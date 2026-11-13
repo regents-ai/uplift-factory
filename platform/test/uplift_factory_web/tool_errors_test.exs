@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.ToolErrorsTest do
+defmodule UpliftFactoryWeb.ToolErrorsTest do
   # A connected app told to wait reads `retry_after` as whole seconds, whether
   # the signer or the site asked it to wait.
   use ExUnit.Case, async: true
 
-  alias AshTemplate.Agents.Connection.Refused
+  alias UpliftFactory.Agents.Connection.Refused
 
   @site %{"code" => "too_many_requests", "message" => "Too Many Requests", "hint" => "Wait."}
 

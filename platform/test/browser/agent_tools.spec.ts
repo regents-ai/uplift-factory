@@ -2,7 +2,7 @@ import {copiesShown, recordCopies} from "./support/copies"
 import {expect, test} from "./support/test"
 
 // The walk's server answers every site's tools from the fixed lists in
-// AshTemplate.WalkOffline: three tools for each site, named after its address.
+// UpliftFactory.WalkOffline: three tools for each site, named after its address.
 // Patchbay's card lists all three; the others list the two for their home page.
 const sites = ["regents.sh", "patchbay.help", "techtree.sh", "autolaunch.sh", "keyfleet.ai"]
 

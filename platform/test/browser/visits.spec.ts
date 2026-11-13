@@ -3,7 +3,7 @@ import {existsSync, readFileSync} from "node:fs"
 import {expect, test} from "./support/test"
 import {signedIn, watch} from "./support/person"
 
-// A visit can be told again from its lines alone (AshTemplateWeb.VisitLog). The
+// A visit can be told again from its lines alone (UpliftFactoryWeb.VisitLog). The
 // walk's person opens Notes and saves a note, and the lines the server wrote for
 // that visit (config/runtime.exs) say so in order: the request, the page, the note
 // the site created and the press that asked for it. Every line carries the same

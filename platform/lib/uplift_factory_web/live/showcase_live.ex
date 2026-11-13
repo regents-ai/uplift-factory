@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.ShowcaseLive do
+defmodule UpliftFactoryWeb.ShowcaseLive do
   @moduledoc "The component workshop. Demo state lives in this LiveView."
-  use AshTemplateWeb, :live_view
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Read
-  alias AshTemplateWeb.Showcase.{Catalog, Domain, Utilities}
+  use UpliftFactoryWeb, :live_view
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Read
+  alias UpliftFactoryWeb.Showcase.{Catalog, Domain, Utilities}
   alias Regent.Primitives, as: P
   alias Regent.Structure, as: S
 
@@ -80,11 +80,11 @@ defmodule AshTemplateWeb.ShowcaseLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase"))
      |> assign(
        sections: @sections,
        pages: @pages,
-       privy_mode: AshTemplateWeb.Showcase.privy_mode(),
+       privy_mode: UpliftFactoryWeb.Showcase.privy_mode(),
        catalog: Catalog.snapshot(),
        capabilities: @capabilities,
        form: sample_form(%{"title" => "First launch", "quantity" => "1"}),
@@ -99,27 +99,27 @@ defmodule AshTemplateWeb.ShowcaseLive do
        result: nil,
        identities: [],
        connection_notice: nil,
-       route_spec: AshTemplateWeb.RouteCatalog.fetch!(:app),
-       account: %AshTemplate.AccessContext.AccountControl{kind: :preview, label: "Sample account"}
+       route_spec: UpliftFactoryWeb.RouteCatalog.fetch!(:app),
+       account: %UpliftFactory.AccessContext.AccountControl{kind: :preview, label: "Sample account"}
      ), layout: false}
   end
 
   def render(%{live_action: :preview} = assigns) do
     ~H"""
-    <AshTemplateWeb.Layouts.app
+    <UpliftFactoryWeb.Layouts.app
       flash={%{"info" => "A sample message at the top of the page."}}
       inner_content={nil}
     />
-    <AshTemplateWeb.Components.Shell.shell
+    <UpliftFactoryWeb.Components.Shell.shell
       route_spec={@route_spec}
       account_control={@account}
       shell_instance={0}
       unread={2}
       healthy={true}
-      search={AshTemplateWeb.ShellLive.unsearched()}
+      search={UpliftFactoryWeb.ShellLive.unsearched()}
     >
       <:pairing_panel>
-        <Regent.Account.pairing id="preview-pairing" harnesses={AshTemplateWeb.PairingBox.choices()} />
+        <Regent.Account.pairing id="preview-pairing" harnesses={UpliftFactoryWeb.PairingBox.choices()} />
       </:pairing_panel>
       <:agents>
         <Regent.Account.agents_brief
@@ -148,7 +148,7 @@ defmodule AshTemplateWeb.ShowcaseLive do
           <a href="/showcase" target="_top">Back to showcase</a>
         </div>
       </:content>
-    </AshTemplateWeb.Components.Shell.shell>
+    </UpliftFactoryWeb.Components.Shell.shell>
     """
   end
 
@@ -780,7 +780,7 @@ defmodule AshTemplateWeb.ShowcaseLive do
         </.card>
       </div>
       <.disclosure id="connections-detail" summary="Linked accounts · practice">
-        <AshTemplateWeb.Components.VerifiedConnections.verified_connections
+        <UpliftFactoryWeb.Components.VerifiedConnections.verified_connections
           id="showcase-connections"
           identities={@identities}
           authenticated

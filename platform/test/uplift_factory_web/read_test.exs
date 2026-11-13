@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.ReadTest do
+defmodule UpliftFactoryWeb.ReadTest do
   use ExUnit.Case, async: true
 
-  alias AshTemplateWeb.Read
+  alias UpliftFactoryWeb.Read
 
   # A page's own database reads land in the first render with `Read.now`, and
   # a refused read is shown as a failure, never as an empty list.

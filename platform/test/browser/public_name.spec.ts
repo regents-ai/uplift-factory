@@ -4,7 +4,7 @@ import {ready, signedIn, watch} from "./support/person"
 // The Public Display Name form on the Account page. A save needs the browser's own
 // sign-in with Privy, which the walk's browser never holds (support/test.ts), so
 // Save must finish, say why, send no change, and leave the form where it was. A
-// save that goes through is proved by test/ash_template_web/public_name_test.exs.
+// save that goes through is proved by test/uplift_factory_web/public_name_test.exs.
 test.use(signedIn)
 
 test("Save without the browser's sign-in refuses and changes nothing", async ({page}) => {

@@ -1,6 +1,6 @@
-defmodule AshTemplate.Repo.Migrations.CountPollVotesOnThePoll do
+defmodule UpliftFactory.Repo.Migrations.CountPollVotesOnThePoll do
   @moduledoc """
-  Each poll keeps its own count of votes (`AshTemplate.Polls.Poll`): how many have
+  Each poll keeps its own count of votes (`UpliftFactory.Polls.Poll`): how many have
   voted (`votes_cast`) and each choice's votes (`tally`), which every vote now adds
   to as it is saved. Two new columns with a default, so no row is rewritten to add
   them; then each poll that already has votes is given the counts of the votes it

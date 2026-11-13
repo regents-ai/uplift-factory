@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ContentSecurityPolicy do
+defmodule UpliftFactoryWeb.ContentSecurityPolicy do
   @moduledoc """
   The content security policies the site's pages are served under. `reading/0` is
   the strict baseline: everything comes from this site, no page frames another site
@@ -13,7 +13,7 @@ defmodule AshTemplateWeb.ContentSecurityPolicy do
   """
 
   # The development code reloader runs in a frame from this site.
-  @own_frames if Application.compile_env(:ash_template, [AshTemplateWeb.Endpoint, :code_reloader]),
+  @own_frames if Application.compile_env(:uplift_factory, [UpliftFactoryWeb.Endpoint, :code_reloader]),
                  do: ["'self'"],
                  else: []
 
@@ -52,7 +52,7 @@ defmodule AshTemplateWeb.ContentSecurityPolicy do
   @doc """
   The baseline plus the one style element and one script element the saved-errors
   page writes inline, each admitted by this request's nonce
-  (`AshTemplateWeb.ErrorsAdmin`). It never starts sign-in.
+  (`UpliftFactoryWeb.ErrorsAdmin`). It never starts sign-in.
   """
   def errors(nonce) do
     nonce = "'nonce-#{nonce}'"

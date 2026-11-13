@@ -9,9 +9,9 @@ explicitly; neither a file list nor this map proves that every string was review
 
 | Repository / location | Guidance it owns | Copies and consumers to trace |
 |---|---|---|
-| `repos/ash-template/skills/` | Regent-authored developer and workflow Skills, references, examples, helper descriptions | `.agents/skills/`, `.claude/skills/` aliases; selected public build Skills through `platform/lib/ash_template_web/agent_skills.ex`; plugins where packaged |
-| `repos/ash-template/platform/priv/public/`, `priv/capabilities.json`, `priv/tool_manifest.json` | Generic product onboarding, discovery, docs, capabilities and tool descriptions | Public routes, generated OpenAPI, `platform/lib/ash_template_web/capabilities.ex`, browser registration, six site command descriptions |
-| `repos/ash-template/platform/priv/public/agents/`, `lib/ash_template_web/agent_guides.ex`, `components/`, `live/` | Each agent's page and skill, pairing instructions, labels, tips, account explanations, error/empty/loading states | Rendered `/agents` and `/agents/<agent>`, account pages, human-to-agent copy buttons, site adoptions |
+| `repos/uplift-factory/skills/` | Regent-authored developer and workflow Skills, references, examples, helper descriptions | `.agents/skills/`, `.claude/skills/` aliases; selected public build Skills through `platform/lib/uplift_factory_web/agent_skills.ex`; plugins where packaged |
+| `repos/uplift-factory/platform/priv/public/`, `priv/capabilities.json`, `priv/tool_manifest.json` | Generic product onboarding, discovery, docs, capabilities and tool descriptions | Public routes, generated OpenAPI, `platform/lib/uplift_factory_web/capabilities.ex`, browser registration, six site command descriptions |
+| `repos/uplift-factory/platform/priv/public/agents/`, `lib/uplift_factory_web/agent_guides.ex`, `components/`, `live/` | Each agent's page and skill, pairing instructions, labels, tips, account explanations, error/empty/loading states | Rendered `/agents` and `/agents/<agent>`, account pages, human-to-agent copy buttons, site adoptions |
 | `repos/design-system/regent_ui/lib/regent/` and `regent_ui/assets/` | Shared account/profile/primitives copy, help, accessibility labels, tooltips and CSS-generated text | Each host's `regent_ui` pin; `mix regent_ui.assets`; copied `assets/vendor/regent_ui` and static assets |
 | `repos/elixir-utils/ash_components/agents/lib/regent_agents/pairing_message.ex`, `refusal.ex` | Pairing prompts and shared error/recovery wording | Host controllers, tool/CLI failures, start-page copy, product Skills |
 | `repos/elixir-utils/agent_access/` | Markdown/error behavior and signed browser-tool helper | `regent_agent_access.assets` copies, descriptions of proof/transport support |
@@ -61,7 +61,7 @@ as an explicit coverage gap. This list does not assert that a scan occurred:
 - `repos/twigpine`: protocol/SDK/CLI usage, public docs and NatSpec/module docs.
 - `repos/monorepo-template`: older template docs, contracts, SDK CLI, plugin-packaged
   Skills and developer instructions. Record whether an active consumer still uses them;
-  do not silently promote this repository over ash-template.
+  do not silently promote this repository over uplift-factory.
 - `repos/regents-cli-v2`: separate CLI source, assembly docs and packed command help.
   Establish active use before rewriting it or confusing it with the published CLI.
 - `services/videocontrol`: UI/tool/CLI descriptions, product Skills, prompts, generated

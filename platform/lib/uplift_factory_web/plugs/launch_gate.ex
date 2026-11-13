@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.LaunchGate do
+defmodule UpliftFactoryWeb.Plugs.LaunchGate do
   @moduledoc """
   Closes every non-marketing surface while the launch gate is closed.
 
@@ -6,14 +6,14 @@ defmodule AshTemplateWeb.Plugs.LaunchGate do
   without rebuilding the release. The marketing page, the reading pages (the
   documentation, the changelog, About, the agent pages, the Privacy Policy, the
   Terms of Use and the build skills) and signing out stay open in either state.
-  `AshTemplateWeb.Live.LaunchGateHook` keeps the same reading pages open once
+  `UpliftFactoryWeb.Live.LaunchGateHook` keeps the same reading pages open once
   they are on screen.
   """
 
   import Phoenix.Controller, only: [get_format: 1, json: 2, put_secure_browser_headers: 2]
   import Plug.Conn
 
-  alias AshTemplateWeb.{ContentSecurityPolicy, HoldingController}
+  alias UpliftFactoryWeb.{ContentSecurityPolicy, HoldingController}
 
   @open_pages [
     [],
@@ -27,7 +27,7 @@ defmodule AshTemplateWeb.Plugs.LaunchGate do
   ]
 
   @doc "True while the product surfaces are open."
-  def app_surfaces_enabled?, do: Application.fetch_env!(:ash_template, :app_surfaces)
+  def app_surfaces_enabled?, do: Application.fetch_env!(:uplift_factory, :app_surfaces)
 
   def init(opts), do: opts
 

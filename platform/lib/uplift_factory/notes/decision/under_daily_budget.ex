@@ -1,7 +1,7 @@
-defmodule AshTemplate.Notes.Decision.UnderDailyBudget do
+defmodule UpliftFactory.Notes.Decision.UnderDailyBudget do
   @moduledoc """
   Holds while the site has asked Jev fewer questions today (UTC) than its daily
-  number (`AshTemplate.Notes.Labels.daily_questions/0`), and the actor's saves
+  number (`UpliftFactory.Notes.Labels.daily_questions/0`), and the actor's saves
   fewer than one person's share (`person_daily_questions/0`), so one person
   cannot use up everyone's labels.
 
@@ -15,7 +15,7 @@ defmodule AshTemplate.Notes.Decision.UnderDailyBudget do
 
   require Ash.Query
 
-  alias AshTemplate.Notes.{Decision, Labels}
+  alias UpliftFactory.Notes.{Decision, Labels}
 
   @lock_key :erlang.phash2({__MODULE__, :daily_budget})
 
@@ -41,7 +41,7 @@ defmodule AshTemplate.Notes.Decision.UnderDailyBudget do
   @doc "Takes the budget's lock until the current transaction ends."
   @spec lock() :: :ok
   def lock do
-    AshTemplate.Repo.query!("SELECT pg_advisory_xact_lock($1)", [@lock_key])
+    UpliftFactory.Repo.query!("SELECT pg_advisory_xact_lock($1)", [@lock_key])
     :ok
   end
 end

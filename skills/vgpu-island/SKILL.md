@@ -10,7 +10,7 @@ the LiveView owns state, markup and outcomes.
 
 Every GPU picture on every Regent site is a **vgpu island**: the shared controller
 `platform/assets/js/canvas_island.ts` (`createCanvasIsland`) wrapped around a renderer
-module that draws with **vgpu**. ash-template holds the reference copy; sites copy it.
+module that draws with **vgpu**. uplift-factory holds the reference copy; sites copy it.
 Never hand-build what the island already owns: no own `requestAnimationFrame` loop,
 `IntersectionObserver`, visibility or reduced-motion listener, device-loss retry, DPR
 clamp or `frameLoop` inside an island renderer.
@@ -115,7 +115,7 @@ exists. Without WebGPU the island never mounts and the server's picture remains.
   errors. Check 390px and 320px widths for overflow.
 - Read `/guides/shipping-to-production.docs.md` before calling a render done.
 
-## Reference islands in ash-template
+## Reference islands in uplift-factory
 
 `hooks/crown.ts` + `crown/`, `hooks/world_cube.ts` + `world_cube/renderer.ts`,
 `hooks/datascape.ts` + `datascape/renderer.ts` (the homepage, with its glass panel, and
@@ -123,7 +123,7 @@ the lab page `/animations/datascape`),
 `hooks/code_cube.ts` + `code_cube/renderer.ts`, `hooks/holographic_card.ts` (its renderer
 is vendored from `regent_ui`), the lab's state-driven material `feedback_lab.ts` (`LabGradient`) + `feedback_gradient.ts`,
 the value cards `hooks/value_card.ts` + `value_cards/` (`/animations/cards`, the row
-every site takes; `AshTemplateWeb.Components.ValueCards` says how a site adds its own
+every site takes; `UpliftFactoryWeb.Components.ValueCards` says how a site adds its own
 panels and draws their stills), and the theme switch `hooks/theme_switch.ts` + `theme_switch/renderer.ts`: a small island
 that draws on demand, asks for `maxDevicePixelRatio: 3` so its blocks stay sharp, and
 keeps every glassy effect inside its canvas over a flat, square still face.

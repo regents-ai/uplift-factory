@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.InRoomTest do
+defmodule UpliftFactory.Rooms.InRoomTest do
   # A room's messages read by kind of author (`author_kind` on `Rooms.Message`
   # `:in_room`): :person keeps people's messages, with those a paired agent wrote
   # for its person; :agent keeps those agents posted as themselves; with no kind,
@@ -7,12 +7,12 @@ defmodule AshTemplate.Rooms.InRoomTest do
   # for a person.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Agents, PublicIdentity, Rooms}
-  alias AshTemplate.Actors.{Agent, Human, System}
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.{Accounts, Agents, PublicIdentity, Rooms}
+  alias UpliftFactory.Actors.{Agent, Human, System}
+  alias UpliftFactory.Rooms.Message
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 

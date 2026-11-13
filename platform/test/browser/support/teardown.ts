@@ -2,7 +2,7 @@ import {existsSync, readFileSync} from "node:fs"
 
 // The end of every walk whose server started, passed or failed: each request the
 // walk's server refused outside this machine, written to this file by
-// AshTemplate.WalkOffline, fails the walk, whichever page caused it. The run's
+// UpliftFactory.WalkOffline, fails the walk, whichever page caused it. The run's
 // database is dropped by test/browser/walk.sh.
 export default function teardown() {
   const file = "tmp/walk-outside.txt"

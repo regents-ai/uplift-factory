@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The ink lab (`/animations/ink`, `AshTemplateWeb.InkLabLive`): one GPU picture
+/* The ink lab (`/animations/ink`, `UpliftFactoryWeb.InkLabLive`): one GPU picture
    (the `InkLines` hook) in two views. The picture paints the page's own ground
    and ink, so until it has drawn, and wherever it never does, the page shows
    the same ground with its words: the Lines view keeps its frame and caption,

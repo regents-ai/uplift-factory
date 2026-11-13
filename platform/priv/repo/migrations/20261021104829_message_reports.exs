@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.MessageReports do
+defmodule UpliftFactory.Repo.Migrations.MessageReports do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 
@@ -23,7 +23,7 @@ defmodule AshTemplate.Repo.Migrations.MessageReports do
           column: :id,
           name: "room_message_reports_message_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app",
+          prefix: "uplift_factory_app",
           on_delete: :delete_all
         ), null: false)
 

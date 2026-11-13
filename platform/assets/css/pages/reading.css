@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The reading view (AshTemplateWeb.Components.Reading): the shell's title row,
+/* The reading view (UpliftFactoryWeb.Components.Reading): the shell's title row,
    then the document as prose at a reading measure. Code blocks and wide tables
    scroll inside themselves, so the page never scrolls sideways. */
 

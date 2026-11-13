@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AgentLastSeenNoDefault do
+defmodule UpliftFactory.Repo.Migrations.AgentLastSeenNoDefault do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

@@ -34,7 +34,7 @@ export function installAgentTools() {
 
 // Public JSON without session authority, from this site's own reads of each
 // Regent site (`/api/v1/sites/:site/tools`) and of siwa-server's steps. It sends
-// no cookies, so it names this visit for the site's log (AshTemplateWeb.VisitLog).
+// no cookies, so it names this visit for the site's log (UpliftFactoryWeb.VisitLog).
 async function read<T>(path: string): Promise<T> {
   const visit = visitId()
   const response = await fetch(path, {

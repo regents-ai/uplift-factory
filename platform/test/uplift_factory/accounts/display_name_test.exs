@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.DisplayNameTest do
+defmodule UpliftFactory.Accounts.DisplayNameTest do
   # Every Regent site writes names to one shared profile store, one row per
   # Privy app and person. A page lists many accounts at once and reads their
   # names in one go, so each account must get the name its person set for this
@@ -6,10 +6,10 @@ defmodule AshTemplate.Accounts.DisplayNameTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias AshTemplate.Accounts.HumanAccount
+  alias UpliftFactory.Accounts.HumanAccount
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 
@@ -55,6 +55,6 @@ defmodule AshTemplate.Accounts.DisplayNameTest do
         }
       end
 
-    AshTemplate.Repo.insert_all("profiles", rows, prefix: "regent_identity")
+    UpliftFactory.Repo.insert_all("profiles", rows, prefix: "regent_identity")
   end
 end

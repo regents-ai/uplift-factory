@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.NoTrailingSlash do
+defmodule UpliftFactoryWeb.Plugs.NoTrailingSlash do
   @moduledoc """
   Every page and API call has one address. The router also matches each route
   with a slash at the end, which would give every page a second address, so any
@@ -16,7 +16,7 @@ defmodule AshTemplateWeb.Plugs.NoTrailingSlash do
 
   def call(%Plug.Conn{request_path: path} = conn, _opts) do
     if String.ends_with?(path, "/"),
-      do: raise(Phoenix.Router.NoRouteError, conn: conn, router: AshTemplateWeb.Router),
+      do: raise(Phoenix.Router.NoRouteError, conn: conn, router: UpliftFactoryWeb.Router),
       else: conn
   end
 end

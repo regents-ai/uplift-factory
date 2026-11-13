@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.McpAgentTest do
+defmodule UpliftFactoryWeb.McpAgentTest do
   # The hosted MCP server at /mcp says who is calling as the agent access spec
   # (4.3) sets out, through this site's own endpoint, router and actions:
   # - every request carries an agent's signature or a connected app's token, never
@@ -13,7 +13,7 @@ defmodule AshTemplateWeb.McpAgentTest do
   # - one address gets the API's 120 requests a minute;
   # - an operation_id reused through /mcp answers as it does over HTTP, whichever
   #   of the two each call comes through.
-  # A connected app's own calls are in AshTemplateWeb.ClaudeConnectorTest. The
+  # A connected app's own calls are in UpliftFactoryWeb.ClaudeConnectorTest. The
   # sign-in service is stubbed: it vouches for the wallet a request names when the
   # request carries the fixture proof. Each test calls from its own address, so it
   # spends its own rate budgets, not the rest of the suite's.
@@ -24,11 +24,11 @@ defmodule AshTemplateWeb.McpAgentTest do
   import Plug.Conn
   import Plug.Test
 
-  alias AshTemplate.{Accounts, Repo}
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.{Accounts, Repo}
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms.Message
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: true)
@@ -62,7 +62,7 @@ defmodule AshTemplateWeb.McpAgentTest do
               kind: "wallet",
               wallet_address: wallet,
               chain_id: 8453,
-              audience: "ash-template"
+              audience: "uplift-factory"
             }
           }
         })
@@ -131,7 +131,7 @@ defmodule AshTemplateWeb.McpAgentTest do
 
     assert [%Message{id: ^id, body: "Hello"} = message] = posts()
 
-    assert AshTemplate.Agents.get_agent!(message.agent_id, actor: %System{}).wallet_address ==
+    assert UpliftFactory.Agents.get_agent!(message.agent_id, actor: %System{}).wallet_address ==
              agent
   end
 
@@ -190,7 +190,7 @@ defmodule AshTemplateWeb.McpAgentTest do
       assert error(refused)["code"] == "origin_not_allowed"
     end
 
-    own = mcp(read, from: from, origin: AshTemplateWeb.PublicDocuments.url(""), proof: wallet())
+    own = mcp(read, from: from, origin: UpliftFactoryWeb.PublicDocuments.url(""), proof: wallet())
     assert %{"isError" => false} = result(own)
 
     none = mcp(read, from: from, proof: wallet())
@@ -266,9 +266,9 @@ defmodule AshTemplateWeb.McpAgentTest do
     from: from
   } do
     wallet = wallet()
-    agent = AshTemplate.Agents.sign_in_agent!(wallet, actor: %System{})
-    limit = Application.fetch_env!(:ash_template, :limits)[:room_post][:limit]
-    for _ <- 1..limit, do: :ok = AshTemplate.Limits.spend(:room_post, {:agent, agent.id})
+    agent = UpliftFactory.Agents.sign_in_agent!(wallet, actor: %System{})
+    limit = Application.fetch_env!(:uplift_factory, :limits)[:room_post][:limit]
+    for _ <- 1..limit, do: :ok = UpliftFactory.Limits.spend(:room_post, {:agent, agent.id})
 
     post =
       call("rooms_post", %{room: "general", body: "Hello", operation_id: Ecto.UUID.generate()})
@@ -312,7 +312,7 @@ defmodule AshTemplateWeb.McpAgentTest do
 
     assert form.status == 415
     assert %{"code" => _, "hint" => hint} = error(form)
-    assert hint =~ AshTemplateWeb.PublicDocuments.url("/docs")
+    assert hint =~ UpliftFactoryWeb.PublicDocuments.url("/docs")
 
     {413, _headers, body} =
       assert_error_sent(413, fn ->
@@ -323,7 +323,7 @@ defmodule AshTemplateWeb.McpAgentTest do
         |> @endpoint.call([])
       end)
 
-    assert Jason.decode!(body)["error"]["hint"] =~ AshTemplateWeb.PublicDocuments.url("/docs")
+    assert Jason.decode!(body)["error"]["hint"] =~ UpliftFactoryWeb.PublicDocuments.url("/docs")
   end
 
   test "a GET for an event stream is answered 405, and a body that is not JSON 415, whatever it accepts",

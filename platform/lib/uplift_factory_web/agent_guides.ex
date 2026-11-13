@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.AgentGuides do
+defmodule UpliftFactoryWeb.AgentGuides do
   @moduledoc """
-  A page for each agent people pair with Ash Template, at `/agents/SLUG`, and the
+  A page for each agent people pair with Uplift Factory, at `/agents/SLUG`, and the
   list of them at `/agents`. Each agent is one committed Markdown file in
   `priv/public/agents/`, named by its slug: its harness value with `-` for `_`
   (`grok_bot` is `grok-bot`). Every file has one shape:
@@ -19,13 +19,13 @@ defmodule AshTemplateWeb.AgentGuides do
 
   Claude pairs only through the Claude connector, so its page, its skill and its
   line on `/agents` and in the sitemap exist only while the connector is switched
-  on (`AshTemplate.OAuth.enabled?/0`), read on each call; switched off,
+  on (`UpliftFactory.OAuth.enabled?/0`), read on each call; switched off,
   `/agents/claude` is not found like any other unknown agent.
   """
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
-  @directory Application.app_dir(:ash_template, "priv/public/agents")
+  @directory Application.app_dir(:uplift_factory, "priv/public/agents")
   @files @directory |> Path.join("*.md") |> Path.wildcard() |> Enum.sort()
   for file <- @files, do: @external_resource(file)
 
@@ -79,7 +79,7 @@ defmodule AshTemplateWeb.AgentGuides do
   @doc "The page's title and search description."
   def page("/agents"),
     do:
-      {"Agents", "Each agent's pairing with Ash Template: its setup, common questions and help."}
+      {"Agents", "Each agent's pairing with Uplift Factory: its setup, common questions and help."}
 
   def page("/agents/" <> slug) do
     guide = Map.fetch!(@guides, slug)
@@ -99,7 +99,7 @@ defmodule AshTemplateWeb.AgentGuides do
 
   # The agents shown now: Claude only while its connector is on.
   defp shown,
-    do: if(AshTemplate.OAuth.enabled?(), do: @offered, else: @slugs)
+    do: if(UpliftFactory.OAuth.enabled?(), do: @offered, else: @slugs)
 
   defp guide(slug), do: if(slug in shown(), do: Map.fetch!(@guides, slug))
 
@@ -113,7 +113,7 @@ defmodule AshTemplateWeb.AgentGuides do
     """
     # Agents
 
-    Your agent pairs with your Ash Template account and works for you: it reads and writes your notes, posts in rooms and reads your Points. It can never use your wallet, change your account or pair other agents.
+    Your agent pairs with your Uplift Factory account and works for you: it reads and writes your notes, posts in rooms and reads your Points. It can never use your wallet, change your account or pair other agents.
 
     1. Sign in, open [Pair New Agent]({{origin}}/pair) and choose your agent. Its pairing code works once, for ten minutes.
     2. Paste the message to your agent wherever you chat with it.

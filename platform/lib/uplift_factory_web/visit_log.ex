@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.VisitLog do
+defmodule UpliftFactoryWeb.VisitLog do
   @moduledoc """
   One log line for each thing a person or agent did, what the site did about it
   and how it ended, so a visit can be replayed from the lines
@@ -28,8 +28,8 @@ defmodule AshTemplateWeb.VisitLog do
   another program's `<name>/<version>` as its `x-regent-client` gave them,
   `other` for a header that gives neither, or `none`.
 
-  The events themselves come from `AshTemplateWeb.VisitLog.Events`; the browser
-  adds the few only it can see through `AshTemplateWeb.VisitLogController`.
+  The events themselves come from `UpliftFactoryWeb.VisitLog.Events`; the browser
+  adds the few only it can see through `UpliftFactoryWeb.VisitLogController`.
 
   Visit lines have a handler of their own (`handler/2`), sized for a crowd acting
   at once, and the default handler leaves them to it (`default_filter/0`).
@@ -161,7 +161,7 @@ defmodule AshTemplateWeb.VisitLog do
   or `agent`. Its visit and surface are the request's or page's own. Nothing is
   written for a browser that sends Global Privacy Control. It runs in the
   action's own process once its transaction has committed, from
-  `AshTemplateWeb.VisitLog.Events`.
+  `UpliftFactoryWeb.VisitLog.Events`.
   """
   def value(name, actor) when name in @values do
     unless Process.get(@gpc),
@@ -170,11 +170,11 @@ defmodule AshTemplateWeb.VisitLog do
     :ok
   end
 
-  defp by(%AshTemplate.Actors.Agent{}), do: "agent"
+  defp by(%UpliftFactory.Actors.Agent{}), do: "agent"
   defp by(_person), do: "person"
 
   # The account an action was for: a person's own, or the one their agent works for.
-  defp account(%AshTemplate.Actors.Agent{human_account_id: id}) when not is_nil(id),
+  defp account(%UpliftFactory.Actors.Agent{human_account_id: id}) when not is_nil(id),
     do: "person:" <> code(id)
 
   defp account(actor), do: actor(actor)
@@ -215,10 +215,10 @@ defmodule AshTemplateWeb.VisitLog do
   defp fit(_value, _pattern), do: "other"
 
   @doc "The one-way code for who acted: an account, a signed-in agent, or nobody."
-  def actor(%AshTemplate.Actors.Agent{agent_id: id}), do: "agent:" <> code(id)
-  def actor(%AshTemplate.Accounts.HumanAccount{id: id}), do: "person:" <> code(id)
-  def actor(%AshTemplate.Actors.Human{human_account_id: id}), do: "person:" <> code(id)
-  def actor(%AshTemplate.AccessContext{principal: {:human, account}}), do: actor(account)
+  def actor(%UpliftFactory.Actors.Agent{agent_id: id}), do: "agent:" <> code(id)
+  def actor(%UpliftFactory.Accounts.HumanAccount{id: id}), do: "person:" <> code(id)
+  def actor(%UpliftFactory.Actors.Human{human_account_id: id}), do: "person:" <> code(id)
+  def actor(%UpliftFactory.AccessContext{principal: {:human, account}}), do: actor(account)
   def actor(_nobody), do: "anonymous"
 
   defp code(id) do
@@ -233,7 +233,7 @@ defmodule AshTemplateWeb.VisitLog do
     case :persistent_term.get(__MODULE__, nil) do
       nil ->
         key =
-          AshTemplateWeb.Endpoint.config(:secret_key_base)
+          UpliftFactoryWeb.Endpoint.config(:secret_key_base)
           |> Plug.Crypto.KeyGenerator.generate("visit log actor", length: 32)
 
         :persistent_term.put(__MODULE__, key)
@@ -252,14 +252,14 @@ defmodule AshTemplateWeb.VisitLog do
     end
   end
 
-  @doc "Short module names: `RoomsLive`, not `AshTemplateWeb.RoomsLive`."
+  @doc "Short module names: `RoomsLive`, not `UpliftFactoryWeb.RoomsLive`."
   def short(module) when is_atom(module), do: module |> inspect() |> short()
 
   def short(name) when is_binary(name),
     do:
       name
-      |> String.replace_prefix("AshTemplateWeb.", "")
-      |> String.replace_prefix("AshTemplate.", "")
+      |> String.replace_prefix("UpliftFactoryWeb.", "")
+      |> String.replace_prefix("UpliftFactory.", "")
 
   # Plug: every request through the endpoint, before the router.
 
@@ -404,9 +404,9 @@ defmodule AshTemplateWeb.VisitLog do
   @doc "The program that made an API call (see the moduledoc); nil for anything else."
   def caller(conn), do: conn.private[:visit_log_caller]
 
-  # on_mount, for every LiveView (AshTemplateWeb.live_view/0). The connected page
+  # on_mount, for every LiveView (UpliftFactoryWeb.live_view/0). The connected page
   # runs in its own process, so it takes the visit its first render passed on
-  # (AshTemplateWeb.Live.Session.render_context/1). A page the router opened writes
+  # (UpliftFactoryWeb.Live.Session.render_context/1). A page the router opened writes
   # a `page` line when it opens and each time its address changes, whether or not
   # it handles params itself; a view drawn inside another page is part of that page.
   # The first page of a visit writes its `arrival` line first. The page keeps the

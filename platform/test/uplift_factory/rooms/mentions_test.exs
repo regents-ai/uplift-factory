@@ -1,8 +1,8 @@
-defmodule AshTemplate.Rooms.MentionsTest do
+defmodule UpliftFactory.Rooms.MentionsTest do
   # A mention reaches the person it names by the name the room shows them by: the
   # name they chose, else their ENS name, else the short wallet a person with no
   # name shows by. Each name a person has posted under in a room is kept for it
-  # (`AshTemplate.Rooms.Poster`), filled for the messages already posted when
+  # (`UpliftFactory.Rooms.Poster`), filled for the messages already posted when
   # posters began, so a mention reaches exactly the people the room's messages
   # named before. A person with no message left in a room, deleted or removed,
   # is mentioned by nobody there until they post in it again.
@@ -10,16 +10,16 @@ defmodule AshTemplate.Rooms.MentionsTest do
 
   require Ash.Query
 
-  alias AshTemplate.{Accounts, Activity, Agents, Repo, Rooms}
-  alias AshTemplate.Activity.Notification
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Rooms.{Like, Message, Moderation, Room}
+  alias UpliftFactory.{Accounts, Activity, Agents, Repo, Rooms}
+  alias UpliftFactory.Activity.Notification
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Rooms.{Like, Message, Moderation, Room}
 
   Code.require_file("priv/repo/migrations/20261112192414_rooms_like_counts_and_posters.exs")
-  alias AshTemplate.Repo.Migrations.RoomsLikeCountsAndPosters
+  alias UpliftFactory.Repo.Migrations.RoomsLikeCountsAndPosters
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 
@@ -40,7 +40,7 @@ defmodule AshTemplate.Rooms.MentionsTest do
     writer = person("mention-direct-writer")
     post!(named, "Hello")
     message = post!(writer, "Hi @#{RegentFormat.short_address(named.wallet_address)}")
-    signal = %AshTemplate.Rooms.Signals.MessagePosted{
+    signal = %UpliftFactory.Rooms.Signals.MessagePosted{
       signal_id: Ash.UUIDv7.generate(),
       message_id: message.id,
       body: message.body

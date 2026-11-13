@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.SessionAuthority do
+defmodule UpliftFactory.Accounts.SessionAuthority do
   @moduledoc """
   The durable authority behind one browser session lineage.
 
@@ -14,7 +14,7 @@ defmodule AshTemplate.Accounts.SessionAuthority do
   transaction, so the absent-row and present-row races serialize identically.
 
   A row no browser can still hold is deleted once a day (`prune/0`, run by
-  `AshTemplate.Accounts.SessionPruner`): one untouched for a day longer than the
+  `UpliftFactory.Accounts.SessionPruner`): one untouched for a day longer than the
   cookie lives. By then an unbound row's cookie has run out, a bound one's
   sign-in has lapsed, and a revoked one was revoked at least that long ago. A
   copy of such a cookie kept past its time finds no row and is refused, or, for
@@ -22,29 +22,29 @@ defmodule AshTemplate.Accounts.SessionAuthority do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Accounts,
+    domain: UpliftFactory.Accounts,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   require Ash.Query
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Accounts.VerifiedSession
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Repo
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Accounts.VerifiedSession
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Repo
 
   @actor %System{}
   @lineage_bytes 32
   @maximum_generation 9_223_372_036_854_775_807
   @canonical_keys ["session_lineage", "session_generation", "live_socket_id"]
-  @sign_in_lifetime_seconds Application.compile_env!(:ash_template, [:session_options, :max_age])
+  @sign_in_lifetime_seconds Application.compile_env!(:uplift_factory, [:session_options, :max_age])
 
   @typedoc "Everything a browser carries. There is no account here by design."
   @type claim :: %{lineage: String.t(), generation: non_neg_integer()}
 
   postgres do
     table "session_authorities"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     check_constraints do
       check_constraint(:generation, "session_authorities_generation_nonnegative",
@@ -79,7 +79,7 @@ defmodule AshTemplate.Accounts.SessionAuthority do
   end
 
   relationships do
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
     end
   end
@@ -373,7 +373,7 @@ defmodule AshTemplate.Accounts.SessionAuthority do
   end
 
   defp absent_row(generation) do
-    :telemetry.execute([:ash_template, :session_authority, :absent_row], %{count: 1}, %{
+    :telemetry.execute([:uplift_factory, :session_authority, :absent_row], %{count: 1}, %{
       generation: generation
     })
 

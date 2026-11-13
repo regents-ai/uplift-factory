@@ -1,10 +1,10 @@
-defmodule AshTemplate.HealthTest do
+defmodule UpliftFactory.HealthTest do
   # Invariant: the health answer says when a release carries a migration its
   # database has not applied, and still answers 200, so the host keeps serving.
   use ExUnit.Case, async: true
   import Plug.Test
 
-  alias AshTemplate.Repo
+  alias UpliftFactory.Repo
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo)
@@ -12,12 +12,12 @@ defmodule AshTemplate.HealthTest do
   end
 
   defp health do
-    conn = AshTemplateWeb.Endpoint.call(conn(:get, "/api/v1/health"), [])
+    conn = UpliftFactoryWeb.Endpoint.call(conn(:get, "/api/v1/health"), [])
     {conn.status, Jason.decode!(conn.resp_body)}
   end
 
   test "a database with every migration applied says so" do
-    assert AshTemplate.Health.migrations_applied?()
+    assert UpliftFactory.Health.migrations_applied?()
     assert {200, %{"status" => "ok", "migrations_applied" => true}} = health()
   end
 
@@ -25,11 +25,11 @@ defmodule AshTemplate.HealthTest do
     # Forget the newest applied migration inside this test's own transaction.
     Ecto.Adapters.SQL.query!(
       Repo,
-      "DELETE FROM ash_template_app.schema_migrations WHERE version = (SELECT max(version) FROM ash_template_app.schema_migrations)",
+      "DELETE FROM uplift_factory_app.schema_migrations WHERE version = (SELECT max(version) FROM uplift_factory_app.schema_migrations)",
       []
     )
 
-    refute AshTemplate.Health.migrations_applied?()
+    refute UpliftFactory.Health.migrations_applied?()
     assert {200, %{"status" => "ok", "migrations_applied" => false}} = health()
   end
 end

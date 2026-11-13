@@ -1,12 +1,12 @@
-defmodule AshTemplate.Agents.PairedAccount do
+defmodule UpliftFactory.Agents.PairedAccount do
   @moduledoc """
   How an agent's check-in (`GET /api/agents/v1/me`) names the account it is
   paired with, including its verified wallet fields. This callback runs after
   the shared signed check-in; it is not a passive identity probe.
   """
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Actors.System
 
   # Nil until the person first signs in here; the check-in then asks for that sign-in.
   def account(privy_user_id) do

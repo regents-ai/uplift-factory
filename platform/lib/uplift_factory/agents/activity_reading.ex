@@ -1,4 +1,4 @@
-defmodule AshTemplate.Agents.ActivityReading do
+defmodule UpliftFactory.Agents.ActivityReading do
   @moduledoc """
   Each paired agent's reading from the sign-in service (`RegentAgents.Activity`):
   where it has been active across the Regent sites and its registry listing.
@@ -16,7 +16,7 @@ defmodule AshTemplate.Agents.ActivityReading do
   by its reason, such as `bad_day` for a day from the service in a shape it does not
   send.
   """
-  use Nebulex.Cache, otp_app: :ash_template, adapter: Nebulex.Adapters.Local
+  use Nebulex.Cache, otp_app: :uplift_factory, adapter: Nebulex.Adapters.Local
 
   alias RegentAgents.{Activity, PairedAgent}
 
@@ -46,7 +46,7 @@ defmodule AshTemplate.Agents.ActivityReading do
 
   defp measure({:error, reason}),
     do:
-      :telemetry.execute([:ash_template, :agents, :activity_unread], %{count: 1}, %{
+      :telemetry.execute([:uplift_factory, :agents, :activity_unread], %{count: 1}, %{
         reason: reason(reason)
       })
 

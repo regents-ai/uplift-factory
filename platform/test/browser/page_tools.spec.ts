@@ -20,7 +20,7 @@ const withPageTools = `
 
 // A signed tool sends only from the site's own address (its agent-request-origin),
 // which is localhost in development; the rest of the walk opens 127.0.0.1.
-test.use({baseURL: `http://localhost:${process.env.ASH_TEMPLATE_WALK_PORT}`})
+test.use({baseURL: `http://localhost:${process.env.UPLIFT_FACTORY_WALK_PORT}`})
 
 type Signer = "none" | "signs" | "refuses"
 
@@ -79,7 +79,7 @@ test("with no agent signer a signed tool sends nothing and says how to get one",
   const sent = toApi(page)
   const answer = await call(page, "rooms_post", post)
   expect(answer).toMatchObject({ok: false, error: {code: "agent_auth_required"}})
-  expect((answer as {error: {hint: string}}).error.hint).toContain("regents browser --site ash-template")
+  expect((answer as {error: {hint: string}}).error.hint).toContain("regents browser --site uplift-factory")
   expect(sent).toEqual([])
 })
 
@@ -99,7 +99,7 @@ test("the page sends exactly the request the signer signed, with its proof and n
   const asked = await page.evaluate(() => (window as unknown as {signerAsked: Array<Record<string, string>>}).signerAsked)
   expect(asked).toHaveLength(1)
   const [signed] = asked
-  expect(signed).toMatchObject({operation: "rooms_post", audience: "ash-template", origin: new URL(baseURL!).origin, method: "POST", path: "/api/v1/rooms/general/messages"})
+  expect(signed).toMatchObject({operation: "rooms_post", audience: "uplift-factory", origin: new URL(baseURL!).origin, method: "POST", path: "/api/v1/rooms/general/messages"})
   expect(JSON.parse(signed.body)).toEqual({body: post.body, operation_id: post.operation_id})
 
   expect(sent).toHaveLength(1)

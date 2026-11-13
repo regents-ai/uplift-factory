@@ -8,11 +8,11 @@ example content a real product replaces.
 
 ## Today
 
-`AshTemplateWeb.Components.Shell` renders one header (logo, phone menu button, theme
+`UpliftFactoryWeb.Components.Shell` renders one header (logo, phone menu button, theme
 switch, Regent links, person menu), one sidebar of four links (Overview, Notes, Rooms,
 Account) that becomes a drawer on phones, and `<main id="route-content">`.
-`AshTemplateWeb.ShellLive` is the one LiveView behind every app page, so moving between
-pages patches the content and keeps the shell. `AshTemplateWeb.RouteCatalog` describes
+`UpliftFactoryWeb.ShellLive` is the one LiveView behind every app page, so moving between
+pages patches the content and keeps the shell. `UpliftFactoryWeb.RouteCatalog` describes
 each page (its sidebar, header controls and scroll rule).
 
 ## Target
@@ -60,7 +60,7 @@ The standard tool for each part (elixir-stack design check):
   sidebar model and tabs), checked by the existing route handoff.
 - **Open/closed panels:** whether the sidebar shows is browser state on
   `<html data-sidebar>`, set by `assets/js/shell_panels.ts` and kept in the cookie
-  `ash_template_sidebar`, which `AshTemplateWeb.Plugs.Panels` reads so the first paint is
+  `uplift_factory_sidebar`, which `UpliftFactoryWeb.Plugs.Panels` reads so the first paint is
   right. LiveView never patches it. The account menu and the apps menu are popovers the
   browser opens and closes itself. Nothing is stored server-side.
 - **Search:** Ash read actions on the domains (pages and actions from `RouteCatalog`; the

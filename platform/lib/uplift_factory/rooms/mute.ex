@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Mute do
+defmodule UpliftFactory.Rooms.Mute do
   @moduledoc """
   One signed-in person muting another person or an agent: the muted author's
   messages, and a muted person's place in "Here now", stay out of every room the
@@ -9,18 +9,18 @@ defmodule AshTemplate.Rooms.Mute do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.Message
 
   postgres do
     table "room_mutes"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     check_constraints do
       check_constraint(:muted_account_id, "one_muted_author",
@@ -52,7 +52,7 @@ defmodule AshTemplate.Rooms.Mute do
       attribute_type :integer
     end
 
-    belongs_to :muted_agent, AshTemplate.Agents.Agent
+    belongs_to :muted_agent, UpliftFactory.Agents.Agent
   end
 
   identities do
@@ -109,13 +109,13 @@ defmodule AshTemplate.Rooms.Mute do
 
   # An agent's mute or unmute rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create, :destroy]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create, :destroy]
   end
 
   policies do
     policy always() do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :destroy]) do
@@ -127,7 +127,7 @@ defmodule AshTemplate.Rooms.Mute do
   # payload: mute}, to `topic/1` of the muter.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "mutes"
     broadcast_type :broadcast
     transform & &1.data
@@ -141,7 +141,7 @@ defmodule AshTemplate.Rooms.Mute do
 
   @doc """
   The muted author, as `%{name, wallet, ens_name}`
-  (`AshTemplate.PublicIdentity.person/1`).
+  (`UpliftFactory.PublicIdentity.person/1`).
   """
   def muted(mute),
     do: %{name: mute.muted_name, wallet: mute.muted_wallet, ens_name: mute.muted_ens_name}

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.AgentSkills do
+defmodule UpliftFactoryWeb.AgentSkills do
   @moduledoc """
   The build skills this site serves, read from the repository's `skills/` folder
   when the app compiles: a request looks its path up in a fixed table, and no
@@ -8,7 +8,7 @@ defmodule AshTemplateWeb.AgentSkills do
   that zip's sha256 digest, and each file is also served on its own so the links
   between skills resolve. The zips are built with fixed dates and modes, so the
   same files always give the same digest. The showcase setting
-  (`AshTemplateWeb.Showcase`) decides who can fetch them.
+  (`UpliftFactoryWeb.Showcase`) decides who can fetch them.
   """
 
   @root Path.expand("../../../skills", __DIR__)

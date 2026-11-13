@@ -1,16 +1,16 @@
-defmodule AshTemplateWeb.DesignLive do
+defmodule UpliftFactoryWeb.DesignLive do
   @moduledoc """
   The Design page inside the shell: one card for each design page, in the order
-  the Design sidebar lists them (`AshTemplateWeb.RouteCatalog.design_pages/0`).
+  the Design sidebar lists them (`UpliftFactoryWeb.RouteCatalog.design_pages/0`).
   Each card opens its page with a full load, since all but the build skills stand
   outside the shell.
   """
 
   use Phoenix.Component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplateWeb.RouteCatalog
+  alias UpliftFactoryWeb.RouteCatalog
 
   @lines %{
     "/showcase" => "Every shared piece, light and dark",

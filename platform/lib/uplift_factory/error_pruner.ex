@@ -1,4 +1,4 @@
-defmodule AshTemplate.ErrorPruner do
+defmodule UpliftFactory.ErrorPruner do
   @moduledoc """
   Clears saved errors once a day: every occurrence older than a week, and every
   error not seen for a week, whatever its status. ErrorTracker's own pruner only
@@ -12,7 +12,7 @@ defmodule AshTemplate.ErrorPruner do
 
   import Ecto.Query
 
-  alias AshTemplate.Repo
+  alias UpliftFactory.Repo
   alias ErrorTracker.{Error, Occurrence}
 
   @batch 5_000

@@ -1,9 +1,9 @@
-defmodule AshTemplate.Accounts.VerifiedSession do
+defmodule UpliftFactory.Accounts.VerifiedSession do
   @moduledoc "Exchanges verified Privy evidence for the canonical human account."
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Accounts.EnsIdentity
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Accounts.EnsIdentity
+  alias UpliftFactory.Actors.System
 
   @actor %System{}
 

@@ -20,7 +20,7 @@ the installed version.
   `cancel_async`, which takes the read's database connection down with it.
 - [Public figures](references/public-figures.md): a figure every visitor sees alike is
   read once and shared by every open page, through the row's own publication or
-  `AshTemplate.SharedReading`; quiet pages; memory for each open page.
+  `UpliftFactory.SharedReading`; quiet pages; memory for each open page.
 - [UI review](references/ui-review.md): accessibility, responsive states, hooks.
 
 ## Regent UI conventions (Sean, 19 Oct)
@@ -54,7 +54,7 @@ the installed version.
   inside the site's shell; reading pages (about, docs, changelog, agent guide, privacy,
   terms) use the shared reading view, never a separate bare layout. Machine reads at the
   same address (Markdown, JSON) are answers, not pages. The template's view is
-  `AshTemplateWeb.Components.Reading`, a `ShellLive` action per address drawn from the
+  `UpliftFactoryWeb.Components.Reading`, a `ShellLive` action per address drawn from the
   committed Markdown its twin serves (founder, 12 Nov 2026).
 - Reuse Regent UI primitives and keep each product's theme, navigation and layout.
   Components own no authentication, database or wallet admission decisions.

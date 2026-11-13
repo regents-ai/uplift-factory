@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The cells lab (`/animations/cells`, `AshTemplateWeb.CellsLabLive`): the Cells
+/* The cells lab (`/animations/cells`, `UpliftFactoryWeb.CellsLabLive`): the Cells
    meter on its stage, narrow or wide, and the controls under it. The meter itself
    is the design system's; nothing here touches its cells. */
 .motion-lab--cells {

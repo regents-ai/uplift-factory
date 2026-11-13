@@ -1,4 +1,4 @@
-// The few visit lines only the browser can see (AshTemplateWeb.VisitLogController):
+// The few visit lines only the browser can see (UpliftFactoryWeb.VisitLogController):
 // a script error, a page tool's call that got no answer, a wallet press that
 // never reached the site, and a press on a Sign in button. They wait together and go in one post when the page is
 // hidden or five seconds after the first, at most 20 at a time. Nothing else

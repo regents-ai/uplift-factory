@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Decision.RecordFailure do
+defmodule UpliftFactory.Notes.Decision.RecordFailure do
   @moduledoc "Records why the decision's last attempt to ask Jev failed."
 
   use Ash.Resource.Change

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.TwinCubeLive do
+defmodule UpliftFactoryWeb.TwinCubeLive do
   @moduledoc """
   The world cube and its twin, side by side: the world cube on the left for
   people browsing the sites, and the code cube on the right for agents, whose
@@ -7,17 +7,17 @@ defmodule AshTemplateWeb.TwinCubeLive do
   `sites_tools` and `siwa_help` tools on every page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplate.SiteTools
-  alias AshTemplateWeb.Components.{CodeCube, WorldCube}
-  alias AshTemplateWeb.{HomeLive, Read}
+  alias UpliftFactory.SiteTools
+  alias UpliftFactoryWeb.Components.{CodeCube, WorldCube}
+  alias UpliftFactoryWeb.{HomeLive, Read}
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations/twin-cube"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations/twin-cube"))
      |> assign(
        worlds: HomeLive.worlds(),
        help: SiteTools.connection_help(),
@@ -58,7 +58,7 @@ defmodule AshTemplateWeb.TwinCubeLive do
     <main id="twin-cube-lab" class="motion-lab motion-lab--cube">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Twin cubes
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Twin cubes
         </p>
         <h1>Twin cubes</h1>
         <p class="motion-lab__lede">

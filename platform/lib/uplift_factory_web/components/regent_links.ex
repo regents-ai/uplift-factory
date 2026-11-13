@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.RegentLinks do
+defmodule UpliftFactoryWeb.Components.RegentLinks do
   @moduledoc """
   The shared brand links: X and GitHub.
 
@@ -17,7 +17,7 @@ defmodule AshTemplateWeb.Components.RegentLinks do
       href="https://x.com/regents_sh"
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Ash Template on X"
+      aria-label="Uplift Factory on X"
     >
       <.source_icon kind={:x} />
     </a>
@@ -25,7 +25,7 @@ defmodule AshTemplateWeb.Components.RegentLinks do
       href="https://github.com/regents-ai"
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Ash Template on GitHub"
+      aria-label="Uplift Factory on GitHub"
     >
       <.source_icon kind={:github} />
     </a>

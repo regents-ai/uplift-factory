@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.WorldCube do
+defmodule UpliftFactoryWeb.Components.WorldCube do
   @moduledoc """
   A turning cube whose six faces are windows onto six rooms, one for each world
   it links to.

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.LiveConnection do
+defmodule UpliftFactoryWeb.LiveConnection do
   @moduledoc """
   The note a live form shows while its page has no live connection: when the page
   could not connect, and from half a second after a connection drops until it is
@@ -7,7 +7,7 @@ defmodule AshTemplateWeb.LiveConnection do
   `phx-connected`; the server never renders `disabled` on what `controls` names,
   so its patches never undo either.
   """
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
 
   attr :id, :string, required: true
   attr :controls, :string, required: true, doc: "a selector for the buttons to disable"

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Markdown do
+defmodule UpliftFactory.Markdown do
   @moduledoc "Markdown to HTML. Every page and message on the site renders through here."
 
   @doc """

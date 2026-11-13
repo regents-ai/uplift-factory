@@ -1,8 +1,8 @@
-defmodule AshTemplate.AccessContext do
+defmodule UpliftFactory.AccessContext do
   @moduledoc "Who a public shell page is rendered for: nobody, or a signed-in account."
 
   alias __MODULE__.AccountControl
-  alias AshTemplate.PublicIdentity
+  alias UpliftFactory.PublicIdentity
 
   @enforce_keys [:principal]
   defstruct @enforce_keys

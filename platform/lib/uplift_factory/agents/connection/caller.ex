@@ -1,13 +1,13 @@
-defmodule AshTemplate.Agents.Connection.Caller do
+defmodule UpliftFactory.Agents.Connection.Caller do
   @moduledoc """
   Holds for an app its person connected here, whether it calls as itself
-  (`AshTemplate.Actors.ConnectedApp`) or, once its identity is paired, as that
-  agent (`AshTemplate.Actors.Agent` with its `connection`).
+  (`UpliftFactory.Actors.ConnectedApp`) or, once its identity is paired, as that
+  agent (`UpliftFactory.Actors.Agent` with its `connection`).
   """
 
   use Ash.Policy.SimpleCheck
 
-  alias AshTemplate.Actors.{Agent, ConnectedApp}
+  alias UpliftFactory.Actors.{Agent, ConnectedApp}
 
   @impl true
   def describe(_opts), do: "the actor is an app its person connected here"

@@ -1,4 +1,4 @@
-defmodule AshTemplate.TrustedRootsTest do
+defmodule UpliftFactory.TrustedRootsTest do
   # Regression: outbound TLS trusted the image's Debian roots, which still held the
   # eMudhra roots Mozilla dropped after their compromise (20 Oct 2026). Every
   # connection now trusts castore's list, loaded as the application starts.

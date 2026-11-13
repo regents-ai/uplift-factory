@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.Parsers do
+defmodule UpliftFactoryWeb.Plugs.Parsers do
   @moduledoc """
   `Plug.Parsers`, with a body it rejects reported against the request as it
   stands here. Phoenix otherwise renders that error for the request as it
@@ -6,7 +6,7 @@ defmodule AshTemplateWeb.Plugs.Parsers do
   paths, so an API caller sending a malformed body got an HTML page.
 
   A body over its limit, or one that does not decode, is reported against the
-  request its last read returned (`AshTemplateWeb.Plugs.Parsers.LastRead`).
+  request its last read returned (`UpliftFactoryWeb.Plugs.Parsers.LastRead`).
   """
 
   @behaviour Plug
@@ -16,7 +16,7 @@ defmodule AshTemplateWeb.Plugs.Parsers do
     {parsers, opts} = Keyword.pop!(opts, :parsers)
 
     Plug.Parsers.init(
-      [parsers: Enum.map(parsers, &{AshTemplateWeb.Plugs.Parsers.LastRead, parser: &1})] ++ opts
+      [parsers: Enum.map(parsers, &{UpliftFactoryWeb.Plugs.Parsers.LastRead, parser: &1})] ++ opts
     )
   end
 

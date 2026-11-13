@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ChainNumbersTest do
+defmodule UpliftFactoryWeb.ChainNumbersTest do
   # Sentinel reads these from a site's metrics listener (fly-sentinel
   # docs/metrics-contract.md). The template reads no chain events and sends from
   # no wallet of its own, so these tests stand in for a site's reader and query.
@@ -6,11 +6,11 @@ defmodule AshTemplateWeb.ChainNumbersTest do
 
   import ExUnit.CaptureLog
 
-  alias AshTemplateWeb.Telemetry
+  alias UpliftFactoryWeb.Telemetry
 
   test "a reader's pass sets its lag in blocks and counts the pass" do
     for blocks <- [12, 3] do
-      :telemetry.execute([:ash_template, :indexer, :lag], %{blocks: blocks}, %{
+      :telemetry.execute([:uplift_factory, :indexer, :lag], %{blocks: blocks}, %{
         indexer: "test_reader",
         chain_id: 84_532
       })

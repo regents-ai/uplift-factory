@@ -1,4 +1,4 @@
-defmodule AshTemplate.AccessContext.AccountControl do
+defmodule UpliftFactory.AccessContext.AccountControl do
   @moduledoc """
   Ash-owned shell view model for the account target. `squares` is the picture
   drawn from the account's wallet, there as soon as the page is; `picture` is

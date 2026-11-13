@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.DatascapeLive do
+defmodule UpliftFactoryWeb.DatascapeLive do
   @moduledoc """
   The datascape: an endless dark plane of panels, tubes and specks in three
   layers of depth, drawn live on the visitor's graphics card. Moving the pointer
@@ -10,11 +10,11 @@ defmodule AshTemplateWeb.DatascapeLive do
   Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, AshTemplateWeb.PublicDocuments.page("/animations/datascape"))}
+    {:ok, assign(socket, UpliftFactoryWeb.PublicDocuments.page("/animations/datascape"))}
   end
 
   @impl true
@@ -23,7 +23,7 @@ defmodule AshTemplateWeb.DatascapeLive do
     <main id="datascape-lab" class="motion-lab datascape-lab">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Datascape
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Datascape
         </p>
         <h1>Datascape</h1>
         <p class="motion-lab__lede">

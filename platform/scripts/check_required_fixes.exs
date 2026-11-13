@@ -1,10 +1,10 @@
 # Fails unless every shared library comes from a pinned, inspectable commit of its
 # own repository and every required security fix is present.
 #
-# Reads the required-fixes registry (ash-template's security/required-fixes.json) on
+# Reads the required-fixes registry (uplift-factory's security/required-fixes.json) on
 # standard input; the one argument names the registry revision for the report. Run
 # from the platform folder after `mix deps.get` (the Makefile's check-required-fixes
-# fetches both this script and the registry from ash-template's main branch):
+# fetches both this script and the registry from uplift-factory's main branch):
 #
 #     elixir check_required_fixes.exs REVISION < required-fixes.json
 #

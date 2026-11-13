@@ -1,6 +1,6 @@
-defmodule AshTemplate.Repo.Migrations.RoomsLastActive do
+defmodule UpliftFactory.Repo.Migrations.RoomsLastActive do
   @moduledoc """
-  Each room keeps when it was last active (`AshTemplate.Rooms.Room`
+  Each room keeps when it was last active (`UpliftFactory.Rooms.Room`
   `last_active_at`), which orders the list of rooms and which every post now
   moves. A new column with a default, so adding it rewrites no row; then, in
   the same transaction, each room is given the later of when it was started and
@@ -26,7 +26,7 @@ defmodule AshTemplate.Repo.Migrations.RoomsLastActive do
 
     flush()
 
-    execute(fill(AshTemplate.Repo.default_prefix()))
+    execute(fill(UpliftFactory.Repo.default_prefix()))
   end
 
   def down do

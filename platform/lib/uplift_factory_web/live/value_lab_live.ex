@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ValueLabLive do
+defmodule UpliftFactoryWeb.ValueLabLive do
   @moduledoc """
   The value card: one figure on a card whose surface lights where the pointer or
   a finger is. Three cards with sample figures, then the same card loading, empty
@@ -13,9 +13,9 @@ defmodule AshTemplateWeb.ValueLabLive do
   anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
 
   @cards [
@@ -35,7 +35,7 @@ defmodule AshTemplateWeb.ValueLabLive do
     <main id="value-lab" class="motion-lab motion-lab--value">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Value
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Value
         </p>
         <h1>Value</h1>
       </header>

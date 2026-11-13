@@ -1,7 +1,7 @@
-defmodule AshTemplate do
-  @moduledoc "The domains and business logic behind Ash Template."
+defmodule UpliftFactory do
+  @moduledoc "The domains and business logic behind Uplift Factory."
 
-  @site Application.compile_env!(:ash_template, :site)
+  @site Application.compile_env!(:uplift_factory, :site)
 
   @doc """
   The name this site goes by in the shared Regent libraries: the app a Points

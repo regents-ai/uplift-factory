@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.TrailingSlashTest do
+defmodule UpliftFactoryWeb.TrailingSlashTest do
   # Regression: the router matched /account/ and /notes/ as /account and /notes,
   # and the page then looked up its title under the slash address and crashed.
   use ExUnit.Case, async: true
@@ -40,6 +40,6 @@ defmodule AshTemplateWeb.TrailingSlashTest do
     :get
     |> conn(path)
     |> put_req_header("accept", accept)
-    |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+    |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
   end
 end

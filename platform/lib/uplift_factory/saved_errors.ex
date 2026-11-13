@@ -1,4 +1,4 @@
-defmodule AshTemplate.SavedErrors do
+defmodule UpliftFactory.SavedErrors do
   @moduledoc """
   What ErrorTracker saves of a failure (config/config.exs): only server faults,
   and only where each one happened.
@@ -16,11 +16,11 @@ defmodule AshTemplate.SavedErrors do
   A refused pool checkout is left out as well: saving it would take a
   connection from the pool that just refused one, at the moment it has none to
   spare. `health.db_checkout_refused.total` counts each one instead
-  (`AshTemplateWeb.Telemetry`).
+  (`UpliftFactoryWeb.Telemetry`).
 
   Each error the tracker groups as one (its kind and where it happened) is
   saved at most 10 times a minute on each machine, counted in
-  `AshTemplate.Accounts.RequestRateLimiter`, so a fault that repeats on every
+  `UpliftFactory.Accounts.RequestRateLimiter`, so a fault that repeats on every
   request writes a few rows a minute instead of one per request. A cap on the
   kind alone would let one fault's flood hide a different fault of the same kind.
 
@@ -34,7 +34,7 @@ defmodule AshTemplate.SavedErrors do
   @behaviour ErrorTracker.Ignorer
   @behaviour ErrorTracker.Filter
 
-  alias AshTemplate.Accounts.RequestRateLimiter
+  alias UpliftFactory.Accounts.RequestRateLimiter
 
   @kept ~w(
     request.host request.path request.method

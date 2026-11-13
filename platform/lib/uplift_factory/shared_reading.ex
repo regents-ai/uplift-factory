@@ -1,4 +1,4 @@
-defmodule AshTemplate.SharedReading do
+defmodule UpliftFactory.SharedReading do
   @moduledoc """
   A figure every reader it admits sees alike, read once and shared by every open
   page.
@@ -16,13 +16,13 @@ defmodule AshTemplate.SharedReading do
   `fetch/1`, and on each `{:shared_reading, key}` it fetches again:
 
       def mount(_params, _session, socket) do
-        key = AshTemplate.ChainHead.key(8453)
-        if connected?(socket), do: AshTemplate.SharedReading.subscribe(key)
-        {:ok, assign(socket, head: AshTemplate.SharedReading.fetch(key))}
+        key = UpliftFactory.ChainHead.key(8453)
+        if connected?(socket), do: UpliftFactory.SharedReading.subscribe(key)
+        {:ok, assign(socket, head: UpliftFactory.SharedReading.fetch(key))}
       end
 
       def handle_info({:shared_reading, key}, socket),
-        do: {:noreply, assign(socket, head: AshTemplate.SharedReading.fetch(key))}
+        do: {:noreply, assign(socket, head: UpliftFactory.SharedReading.fetch(key))}
 
   Pages are woken only when the reading or its `degraded?` mark differs from the
   one held; `at`, the moment it was last read, moves without waking anyone. A
@@ -47,7 +47,7 @@ defmodule AshTemplate.SharedReading do
   Every kind also states `within`: the seconds inside which a working producer
   reads each of its keys again, whether or not anything changed. A reader of an
   outside clock does so on its own interval. A producer that rereads on notice
-  does so when `heal/1` asks, each minute (`AshTemplate.SharedReading.Heal`),
+  does so when `heal/1` asks, each minute (`UpliftFactory.SharedReading.Heal`),
   which is also what mends a notice that was lost. A key older than its kind's
   `within` is late, whatever the kind.
 
@@ -56,13 +56,13 @@ defmodule AshTemplate.SharedReading do
   `measure/0` runs with the site's other periodic measurements and reports, for
   each kind, how many keys it holds, how many of them have never been read, how
   many are late and how long ago its oldest reading was taken
-  (`[:ash_template, :shared_reading, :kind]`), and the table's size in memory
-  (`[:ash_template, :shared_reading, :table]`). Every reading offered to `put/2`
-  reports its `bytes` and its kind's `limit` (`[:ash_template, :shared_reading, :size]`),
+  (`[:uplift_factory, :shared_reading, :kind]`), and the table's size in memory
+  (`[:uplift_factory, :shared_reading, :table]`). Every reading offered to `put/2`
+  reports its `bytes` and its kind's `limit` (`[:uplift_factory, :shared_reading, :size]`),
   so a reading growing towards its limit shows before it is refused. Every `degraded/1` is counted
-  (`[:ash_template, :shared_reading, :degraded]`), as is every refused reading
-  (`[:ash_template, :shared_reading, :refused]`) and every wake-up sent to pages
-  (`[:ash_template, :shared_reading, :woken]`), by kind.
+  (`[:uplift_factory, :shared_reading, :degraded]`), as is every refused reading
+  (`[:uplift_factory, :shared_reading, :refused]`) and every wake-up sent to pages
+  (`[:uplift_factory, :shared_reading, :woken]`), by kind.
   """
 
   use GenServer
@@ -82,7 +82,7 @@ defmodule AshTemplate.SharedReading do
     room_activity: %{
       audience:
         "every visitor: a room's messages are open to a signed-out read " <>
-          "(AshTemplate.Rooms.Message, read policy); the figures count every message, " <>
+          "(UpliftFactory.Rooms.Message, read policy); the figures count every message, " <>
           "never what one reader's mutes leave",
       keys: 16,
       bytes: 384,
@@ -95,7 +95,7 @@ defmodule AshTemplate.SharedReading do
       audience:
         "signed-in people and paired agents, the readers the Points page and the agent's " <>
           "Points answer admit; each gets the rows without account ids " <>
-          "(AshTemplate.Points.Board)",
+          "(UpliftFactory.Points.Board)",
       keys: 1,
       bytes: 65_536,
       within: 150
@@ -122,11 +122,11 @@ defmodule AshTemplate.SharedReading do
 
   @doc "Hear `{:shared_reading, key}` whenever the reading for `key` changes."
   @spec subscribe(key()) :: :ok
-  def subscribe(key), do: Phoenix.PubSub.subscribe(AshTemplate.PubSub, topic(checked(key)))
+  def subscribe(key), do: Phoenix.PubSub.subscribe(UpliftFactory.PubSub, topic(checked(key)))
 
   @doc "Stops hearing `key`, for a page that stays open and no longer shows it."
   @spec unsubscribe(key()) :: :ok
-  def unsubscribe(key), do: Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, topic(checked(key)))
+  def unsubscribe(key), do: Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, topic(checked(key)))
 
   @doc """
   Stores `reading` as read just now. Answers `{:error, :too_large}`,
@@ -142,7 +142,7 @@ defmodule AshTemplate.SharedReading do
     # Every offered reading's size is reported against its kind's limit, so one
     # that grows shows nearing the limit well before it is refused.
     :telemetry.execute(
-      [:ash_template, :shared_reading, :size],
+      [:uplift_factory, :shared_reading, :size],
       %{bytes: bytes, limit: limit},
       %{kind: kind}
     )
@@ -177,12 +177,12 @@ defmodule AshTemplate.SharedReading do
   """
   @spec heal(atom()) :: :ok
   def heal(kind) when is_map_key(@kinds, kind) do
-    Phoenix.PubSub.broadcast(AshTemplate.PubSub, heal_topic(kind), {:shared_reading_heal, kind})
+    Phoenix.PubSub.broadcast(UpliftFactory.PubSub, heal_topic(kind), {:shared_reading_heal, kind})
   end
 
   @spec subscribe_heal(atom()) :: :ok
   def subscribe_heal(kind) when is_map_key(@kinds, kind),
-    do: Phoenix.PubSub.subscribe(AshTemplate.PubSub, heal_topic(kind))
+    do: Phoenix.PubSub.subscribe(UpliftFactory.PubSub, heal_topic(kind))
 
   @doc "Forgets `key`, when the row or setting it stood for has ended."
   @spec delete(key()) :: :ok
@@ -222,7 +222,7 @@ defmodule AshTemplate.SharedReading do
       read = for %DateTime{} = at <- ats, do: DateTime.diff(now, at, :millisecond)
 
       :telemetry.execute(
-        [:ash_template, :shared_reading, :kind],
+        [:uplift_factory, :shared_reading, :kind],
         %{
           keys: length(ats),
           never_read: length(ats) - length(read),
@@ -234,7 +234,7 @@ defmodule AshTemplate.SharedReading do
     end
 
     :telemetry.execute(
-      [:ash_template, :shared_reading, :table],
+      [:uplift_factory, :shared_reading, :table],
       %{bytes: :ets.info(@table, :memory) * :erlang.system_info(:wordsize)},
       %{}
     )
@@ -264,7 +264,7 @@ defmodule AshTemplate.SharedReading do
 
   def handle_call({:degraded, {kind, _id} = key}, _from, state) do
     held = held(key)
-    :telemetry.execute([:ash_template, :shared_reading, :degraded], %{count: 1}, %{kind: kind})
+    :telemetry.execute([:uplift_factory, :shared_reading, :degraded], %{count: 1}, %{kind: kind})
 
     reply =
       with :ok <- room(key, held),
@@ -302,8 +302,8 @@ defmodule AshTemplate.SharedReading do
     do: held.reading != entry.reading or held.degraded? != entry.degraded?
 
   defp wake({kind, _id} = key) do
-    :telemetry.execute([:ash_template, :shared_reading, :woken], %{count: 1}, %{kind: kind})
-    Phoenix.PubSub.local_broadcast(AshTemplate.PubSub, topic(key), {:shared_reading, key})
+    :telemetry.execute([:uplift_factory, :shared_reading, :woken], %{count: 1}, %{kind: kind})
+    Phoenix.PubSub.local_broadcast(UpliftFactory.PubSub, topic(key), {:shared_reading, key})
   end
 
   defp topic({kind, id}), do: "shared_reading:#{kind}:#{id}"
@@ -312,7 +312,7 @@ defmodule AshTemplate.SharedReading do
   defp counted(:ok, _kind), do: :ok
 
   defp counted({:error, reason} = refused, kind) do
-    :telemetry.execute([:ash_template, :shared_reading, :refused], %{count: 1}, %{
+    :telemetry.execute([:uplift_factory, :shared_reading, :refused], %{count: 1}, %{
       kind: kind,
       reason: reason
     })

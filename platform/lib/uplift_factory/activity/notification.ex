@@ -1,4 +1,4 @@
-defmodule AshTemplate.Activity.Notification do
+defmodule UpliftFactory.Activity.Notification do
   @moduledoc """
   One thing a signed-in person should know about, such as someone mentioning
   them in a room. It is written in the same transaction as the thing it reports,
@@ -9,16 +9,16 @@ defmodule AshTemplate.Activity.Notification do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Activity,
+    domain: UpliftFactory.Activity,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias AshTemplate.Activity.Notification.NotifyMentions
+  alias UpliftFactory.Activity.Notification.NotifyMentions
 
   postgres do
     table "notifications"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       index([:human_account_id, :inserted_at])
@@ -43,14 +43,14 @@ defmodule AshTemplate.Activity.Notification do
   end
 
   relationships do
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
   end
 
   signals_in do
-    from AshTemplate.Rooms.Signals do
+    from UpliftFactory.Rooms.Signals do
       on :message_posted, :notify_mentions
     end
   end
@@ -59,7 +59,7 @@ defmodule AshTemplate.Activity.Notification do
     defaults [:read]
 
     action :notify_mentions do
-      argument :signal, AshTemplate.Rooms.Signals.MessagePosted, allow_nil?: false
+      argument :signal, UpliftFactory.Rooms.Signals.MessagePosted, allow_nil?: false
       run fn input, _context -> NotifyMentions.notify(input.arguments.signal) end
     end
 
@@ -77,7 +77,7 @@ defmodule AshTemplate.Activity.Notification do
       accept [:human_account_id, :title, :body, :path]
     end
 
-    # Run over every unread one at once (`AshTemplate.Activity.mark_all_read/1`),
+    # Run over every unread one at once (`UpliftFactory.Activity.mark_all_read/1`),
     # which tells their pages once.
     update :mark_read do
       change atomic_update(:read_at, expr(now()))
@@ -88,7 +88,7 @@ defmodule AshTemplate.Activity.Notification do
     # Runs only as the listener of the rooms' signal, as whoever posted, after the
     # post itself was allowed; it writes each notification as the system.
     policy action(:notify_mentions) do
-      authorize_if signal_in(AshTemplate.Rooms.Signals, :message_posted)
+      authorize_if signal_in(UpliftFactory.Rooms.Signals, :message_posted)
     end
 
     policy action(:notify) do
@@ -104,7 +104,7 @@ defmodule AshTemplate.Activity.Notification do
   # notification}, to `topic/1` of the notification's person.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "notifications"
     broadcast_type :broadcast
     transform & &1.data
@@ -119,7 +119,7 @@ defmodule AshTemplate.Activity.Notification do
   def all_read(human_account_id) do
     topic = topic(human_account_id)
 
-    Phoenix.PubSub.broadcast(AshTemplate.PubSub, topic, %Phoenix.Socket.Broadcast{
+    Phoenix.PubSub.broadcast(UpliftFactory.PubSub, topic, %Phoenix.Socket.Broadcast{
       topic: topic,
       event: "mark_all_read",
       payload: %{}

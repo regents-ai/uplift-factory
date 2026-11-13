@@ -1,7 +1,7 @@
 <!DOCTYPE html> <% home? = @conn.request_path == "/" %>
 <% theme = if home?, do: "dark", else: @theme %>
 <% metadata =
-  AshTemplateWeb.PublicDocuments.metadata(@conn.request_path, @page_title, @page_description) %>
+  UpliftFactoryWeb.PublicDocuments.metadata(@conn.request_path, @page_title, @page_description) %>
 <html
   lang="en"
   data-brand="platform"
@@ -15,31 +15,31 @@
       title={metadata.title}
       description={metadata.description}
       canonical={metadata.canonical}
-      site_name="Ash Template"
+      site_name="Uplift Factory"
       site_type={metadata.site_type}
       image={metadata.image}
       image_width={1200}
       image_height={630}
-      image_alt="Ash Template: a starting point for your next product."
+      image_alt="Uplift Factory: a starting point for your next product."
       twitter_site="@regents_sh"
       markdown={metadata.markdown?}
       agent_guide={~p"/llms.txt"}
       sitemap={~p"/sitemap.xml"}
       service_description={~p"/openapi.json"}
       structured_data={
-        AshTemplateWeb.PublicDocuments.structured_data(Map.get(assigns, :page_data, []))
+        UpliftFactoryWeb.PublicDocuments.structured_data(Map.get(assigns, :page_data, []))
       }
     />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content={theme || "dark light"} />
     <meta name="csrf-token" content={get_csrf_token()} />
     <meta :if={assigns[:session_refused]} name="session-refused" content="true" />
-    <meta name="privy-app-id" content={Application.get_env(:ash_template, :privy, [])[:app_id]} />
-    <meta name="agent-request-origin" content={AshTemplateWeb.Endpoint.url()} />
+    <meta name="privy-app-id" content={Application.get_env(:uplift_factory, :privy, [])[:app_id]} />
+    <meta name="agent-request-origin" content={UpliftFactoryWeb.Endpoint.url()} />
     <meta :if={assigns[:visit]} name="regent-visit" content={assigns[:visit]} />
     <meta
       name="privy-bridge-src"
-      content={AshTemplateWeb.Endpoint.static_path("/assets/js/privy_bridge.js")}
+      content={UpliftFactoryWeb.Endpoint.static_path("/assets/js/privy_bridge.js")}
     />
     <.live_title suffix={metadata.suffix}>{@page_title}</.live_title>
     <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href={~p"/favicon.ico"} />

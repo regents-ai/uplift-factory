@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.EnsIdentity.LookUp do
+defmodule UpliftFactory.Accounts.EnsIdentity.LookUp do
   @moduledoc """
   Reads the wallet's verified ENS name and picture before the row is written.
 
@@ -6,7 +6,7 @@ defmodule AshTemplate.Accounts.EnsIdentity.LookUp do
   kept only when it resolves back to the same wallet, and a picture only when
   the ENS avatar service answers with one (`AgentEns.PrimaryName`). A failed
   read fails the action as a server fault, so the job retries with backoff and
-  the reason reaches saved errors (`AshTemplate.SavedErrors` leaves out invalid
+  the reason reaches saved errors (`UpliftFactory.SavedErrors` leaves out invalid
   input); a server with no Ethereum endpoint cancels it. The avatar service not answering in time is a
   failed read too, never "no picture": it is slow for a name it has not been
   asked about lately, and the picture already stored must outlast that.
@@ -24,7 +24,7 @@ defmodule AshTemplate.Accounts.EnsIdentity.LookUp do
   alias AgentEns.PrimaryName
   alias Ash.Error.Unknown.UnknownError
   alias AshOban.Errors.CancelJob
-  alias AshTemplate.Accounts.EnsIdentity
+  alias UpliftFactory.Accounts.EnsIdentity
 
   @impl true
   def change(changeset, _opts, _context) do

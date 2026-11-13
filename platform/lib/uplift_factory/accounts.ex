@@ -1,10 +1,10 @@
-defmodule AshTemplate.Accounts do
+defmodule UpliftFactory.Accounts do
   @moduledoc "Human accounts, their verified sessions, linked social identities and ENS names."
 
   use Ash.Domain
 
   resources do
-    resource AshTemplate.Accounts.HumanAccount do
+    resource UpliftFactory.Accounts.HumanAccount do
       define :points_account, action: :points_account, args: [:id]
       define :get_by_privy_did, action: :by_privy_did, args: [:privy_did], not_found_error?: false
       define :accounts_created_before, action: :created_before, args: [:at]
@@ -20,15 +20,15 @@ defmodule AshTemplate.Accounts do
         args: [:wallet_address, :wallet_addresses]
     end
 
-    resource AshTemplate.Accounts.SessionAuthority
+    resource UpliftFactory.Accounts.SessionAuthority
 
-    resource AshTemplate.Accounts.EnsIdentity do
+    resource UpliftFactory.Accounts.EnsIdentity do
       define :request_ens_lookup,
         action: :request_lookup,
         args: [:human_account_id, :wallet_address]
     end
 
-    resource AshTemplate.Accounts.LinkedIdentity do
+    resource UpliftFactory.Accounts.LinkedIdentity do
       define :upsert_linked_identity, action: :upsert_verified
       define :refresh_linked_identity, action: :refresh_verified
 

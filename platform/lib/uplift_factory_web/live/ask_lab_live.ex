@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.AskLabLive do
+defmodule UpliftFactoryWeb.AskLabLive do
   @moduledoc """
   The ask bar: one field where a person types what they want, and the page answers
   with a view built only from a closed list of blocks (a figure, a list, a chart, an
@@ -6,16 +6,16 @@ defmodule AshTemplateWeb.AskLabLive do
   the same link draws the same view on any visit, and the form works without script
   as a plain GET.
 
-  `AshTemplateWeb.AskLab` turns the question into a plan and checks it before any of
+  `UpliftFactoryWeb.AskLab` turns the question into a plan and checks it before any of
   it is drawn: a plain keyword match over sample data, with no model and no network.
   An unknown question shows "No match" and three questions it does know. The States
   section shows the answer loading, empty and failed. Nothing here reads or changes
   anything outside the page; the confirm step's button never sends anything.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.{AskLab, PublicDocuments}
+  alias UpliftFactoryWeb.{AskLab, PublicDocuments}
   alias Regent.{Agents, Charts, Primitives}
 
   @impl true
@@ -63,7 +63,7 @@ defmodule AshTemplateWeb.AskLabLive do
     <main id="ask-lab" class="motion-lab motion-lab--ask">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Ask
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Ask
         </p>
         <h1>Ask</h1>
       </header>

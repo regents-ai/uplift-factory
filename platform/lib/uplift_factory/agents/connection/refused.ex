@@ -1,4 +1,4 @@
-defmodule AshTemplate.Agents.Connection.Refused do
+defmodule UpliftFactory.Agents.Connection.Refused do
   @moduledoc """
   A connected app's identity request was refused. `error` is the
   `{"code", "message", "hint"}` the site answered the signed request with, or

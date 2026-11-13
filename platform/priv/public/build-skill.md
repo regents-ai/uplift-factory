@@ -1,11 +1,11 @@
 ---
-name: ash-template
-description: Build a Phoenix LiveView and Ash site the way Regent's sites are built. Fetch the build skills Ash Template publishes, check each download, see the working pages they describe, and know what only a person can do here.
+name: uplift-factory
+description: Build a Phoenix LiveView and Ash site the way Regent's sites are built. Fetch the build skills Uplift Factory publishes, check each download, see the working pages they describe, and know what only a person can do here.
 ---
 
 # Build guide
 
-Ash Template is the starter kit Regent's sites are built from: Phoenix LiveView, Ash, sign-in with Privy and one shared look. This site shows it working. Your person asked you to build or change a site like it; this guide tells you where the build skills are and what this site can and can't do for you. Follow it in order.
+Uplift Factory is the starter kit Regent's sites are built from: Phoenix LiveView, Ash, sign-in with Privy and one shared look. This site shows it working. Your person asked you to build or change a site like it; this guide tells you where the build skills are and what this site can and can't do for you. Follow it in order.
 
 ## 1. Skills
 

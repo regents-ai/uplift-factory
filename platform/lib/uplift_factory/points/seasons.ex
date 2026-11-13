@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.Seasons do
+defmodule UpliftFactory.Points.Seasons do
   @moduledoc """
   Points runs in seasons, one after the other from the start: the shared
   library's 30-day periods (`RegentPoints.Rules.period/1`), as many as
@@ -24,7 +24,7 @@ defmodule AshTemplate.Points.Seasons do
   end
 
   @doc "How many seasons Points runs in."
-  def count, do: Application.fetch_env!(:ash_template, :points_seasons)
+  def count, do: Application.fetch_env!(:uplift_factory, :points_seasons)
 
   @doc "Where Points stands: `:before` the first season, `:running` or `:ended` after the last."
   def phase(seasons) do

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.HarbourLiveTest do
+defmodule UpliftFactoryWeb.HarbourLiveTest do
   # The agent harbour in the motion lab: each island has its own page, an agent's
   # card opens from its address, and each move sends one agent to another island
   # and lists it first on its card. What the page shows, the cards, the list under
@@ -8,17 +8,17 @@ defmodule AshTemplateWeb.HarbourLiveTest do
 
   import Phoenix.ConnTest, only: [assert_error_sent: 2, build_conn: 0, get: 2, html_response: 2]
 
-  alias AshTemplateWeb.HarbourLive
+  alias UpliftFactoryWeb.HarbourLive
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
-    open? = Application.fetch_env!(:ash_template, :app_surfaces)
-    Application.put_env(:ash_template, :app_surfaces, true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
+    open? = Application.fetch_env!(:uplift_factory, :app_surfaces)
+    Application.put_env(:uplift_factory, :app_surfaces, true)
 
     on_exit(fn ->
-      Application.put_env(:ash_template, :app_surfaces, open?)
+      Application.put_env(:uplift_factory, :app_surfaces, open?)
       Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
     end)
   end
@@ -30,7 +30,7 @@ defmodule AshTemplateWeb.HarbourLiveTest do
     end
 
     assert params(%{}).place == nil
-    assert_raise AshTemplateWeb.NotFoundError, fn -> params(%{"place" => "lighthouse"}) end
+    assert_raise UpliftFactoryWeb.NotFoundError, fn -> params(%{"place" => "lighthouse"}) end
     assert_error_sent(404, fn -> get(build_conn(), "/animations/harbour/lighthouse") end)
   end
 

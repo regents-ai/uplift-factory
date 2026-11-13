@@ -17,7 +17,7 @@ open.
 
 ## The pattern
 
-The template's `AshTemplateWeb.Read` (`platform/lib/ash_template_web/read.ex`)
+The template's `UpliftFactoryWeb.Read` (`platform/lib/uplift_factory_web/read.ex`)
 is the whole helper: a struct per read and three functions.
 
 ```elixir
@@ -84,7 +84,7 @@ socket
 A read whose rows the page streams returns the public maps and the keyset cursor,
 never the records or the `Ash.Page`. `Read` keeps its value for the life of the
 page, so a value holding records keeps every streamed row in memory. Ask for older
-rows with Ash keyset pagination (`page: [after: cursor]`), as `AshTemplateWeb.RoomsLive` does.
+rows with Ash keyset pagination (`page: [after: cursor]`), as `UpliftFactoryWeb.RoomsLive` does.
 
 A controller action that reads the database likewise answers in one step, but it
 still needs its own error state instead of an empty list.

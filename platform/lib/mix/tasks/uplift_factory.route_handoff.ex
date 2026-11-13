@@ -1,4 +1,4 @@
-defmodule Mix.Tasks.AshTemplate.RouteHandoff do
+defmodule Mix.Tasks.UpliftFactory.RouteHandoff do
   @shortdoc "Writes or checks the generated route handoff"
 
   use Mix.Task
@@ -8,7 +8,7 @@ defmodule Mix.Tasks.AshTemplate.RouteHandoff do
 
   @impl Mix.Task
   def run(args) do
-    handoff = AshTemplateWeb.RouteCatalog.design_handoff()
+    handoff = UpliftFactoryWeb.RouteCatalog.design_handoff()
     expected = %{@json_path => handoff.json, @digest_path => handoff.digest <> "\n"}
     if "--check" in args, do: check!(expected), else: write!(expected)
   end

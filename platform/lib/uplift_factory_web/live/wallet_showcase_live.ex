@@ -1,23 +1,23 @@
-defmodule AshTemplateWeb.WalletShowcaseLive do
+defmodule UpliftFactoryWeb.WalletShowcaseLive do
   @moduledoc """
   The wallet buttons on a real account, with a real wallet, on the `:wallet_chain`
-  test network. `AshTemplateWeb.OnchainExample` runs here as on a product page,
+  test network. `UpliftFactoryWeb.OnchainExample` runs here as on a product page,
   with the signed-in account, whose own wallets are the ones that act.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplate.AccessContext
-  alias AshTemplateWeb.Components.Shell
+  alias UpliftFactory.AccessContext
+  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Primitives, as: P
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/wallet"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/wallet"))
      |> assign(
-       mode: AshTemplateWeb.Showcase.privy_mode(),
-       chain: Application.fetch_env!(:ash_template, :wallet_chain)
+       mode: UpliftFactoryWeb.Showcase.privy_mode(),
+       chain: Application.fetch_env!(:uplift_factory, :wallet_chain)
      ), layout: false}
   end
 
@@ -75,7 +75,7 @@ defmodule AshTemplateWeb.WalletShowcaseLive do
         <section class="rg-panel rg-panel--surface" aria-labelledby="wallet-example-heading">
           <h2 id="wallet-example-heading">The buttons</h2>
           <.live_component
-            module={AshTemplateWeb.OnchainExample}
+            module={UpliftFactoryWeb.OnchainExample}
             id="onchain-example"
             lease={@session_lease}
             client_key={@client_key}

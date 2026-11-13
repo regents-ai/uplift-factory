@@ -117,10 +117,10 @@ identity tools behind its switch.
   whose browser checks inputs against the schema could not prepare them.
 - **G11. A connected app works as its paired agent.** Built on side branch
   `claude/mcp-site-tools-1029`, behind the connector's switch. A token with the
-  agent permission (`ash-template.agent`, asked for at sign-in beside the identity
+  agent permission (`uplift-factory.agent`, asked for at sign-in beside the identity
   one) whose identity is paired with the token's own account calls `/mcp` as that
   paired agent: `McpAgent` reads the identity's wallet once per account and keeps
-  it (`AshTemplate.Agents.HostedAddress`, from `RegentMCPAgents.address/1`) and builds
+  it (`UpliftFactory.Agents.HostedAddress`, from `RegentMCPAgents.address/1`) and builds
   the same actor a signing agent gets (`AgentWallet.actor_for/2`), so AshAi lists and
   runs the agent's tools under the same policies, besides its identity tools. No call
   waits on the sign-in service. A token with only the identity permission, or an

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.Panels do
+defmodule UpliftFactoryWeb.Plugs.Panels do
   @moduledoc """
   Reads whether the visitor last hid the app shell's sidebar, so the first server
   render already draws it that way: shown until they choose otherwise. The
@@ -20,7 +20,7 @@ defmodule AshTemplateWeb.Plugs.Panels do
     assign(
       conn,
       :sidebar,
-      if(conn.req_cookies["ash_template_sidebar"] == "hidden", do: "hidden", else: "shown")
+      if(conn.req_cookies["uplift_factory_sidebar"] == "hidden", do: "hidden", else: "shown")
     )
   end
 end

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.OnchainExample do
+defmodule UpliftFactoryWeb.OnchainExample do
   @moduledoc """
   The reference wallet-button component: every step built on the server, every
   press sent straight to the wallet, every outcome checked against the review it
@@ -12,11 +12,11 @@ defmodule AshTemplateWeb.OnchainExample do
   says which wallet acts passes `names_sender={false}`, and the line naming the
   wallet and its balance is neither drawn nor read.
   """
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  alias AshTemplate.{AccessContext, ChainClient, Limits}
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.OnchainSteps
+  alias UpliftFactory.{AccessContext, ChainClient, Limits}
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.OnchainSteps
   alias Regent.Primitives, as: P
   alias RegentChain.{Call, Presses, Review}
 
@@ -83,7 +83,7 @@ defmodule AshTemplateWeb.OnchainExample do
 
     with {:ok, _step, reason} <- Presses.failed(params),
          true <- is_list(linked) do
-      AshTemplateWeb.Telemetry.wallet_failed(:onchain_example, reason)
+      UpliftFactoryWeb.Telemetry.wallet_failed(:onchain_example, reason)
 
       {:noreply,
        assign(socket, press_note: OnchainSteps.failure_note(reason, linked, active, chain.name))}
@@ -165,7 +165,7 @@ defmodule AshTemplateWeb.OnchainExample do
 
   defp note(n, chain) do
     %{
-      "domain" => %{"name" => "Ash Template", "version" => "1", "chainId" => chain.chain_id},
+      "domain" => %{"name" => "Uplift Factory", "version" => "1", "chainId" => chain.chain_id},
       "types" => %{
         "EIP712Domain" => [
           %{"name" => "name", "type" => "string"},
@@ -229,7 +229,7 @@ defmodule AshTemplateWeb.OnchainExample do
         class="onchain-example-from"
         hidden={!@wallet}
         phx-hook="MotionCount"
-        data-variant={AshTemplateWeb.Motion.standard("count")}
+        data-variant={UpliftFactoryWeb.Motion.standard("count")}
       >
         <%= if @wallet do %>
           {if @signer, do: "Sending from", else: "Wallet"}

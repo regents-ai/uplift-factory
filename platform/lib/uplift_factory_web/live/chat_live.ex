@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.ChatLive do
+defmodule UpliftFactoryWeb.ChatLive do
   @moduledoc """
-  Chat with the assistant (`AshTemplate.Chat`, from `mix ash_ai.gen.chat`) in
+  Chat with the assistant (`UpliftFactory.Chat`, from `mix ash_ai.gen.chat`) in
   the site's own look: the reader's conversations in the shell's sidebar, the
   one open, and a message box that starts a new conversation when none is open.
 
@@ -18,15 +18,15 @@ defmodule AshTemplateWeb.ChatLive do
   the cursor for the older ones, never the records; the rest is in its streams.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Chat
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.Read
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Chat
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   @impl true
@@ -287,7 +287,7 @@ defmodule AshTemplateWeb.ChatLive do
               aria-describedby={"chat-message-hint #{field.described_by}"}
             >{Phoenix.HTML.Form.normalize_value("textarea", @form[:text].value)}</textarea>
           </Primitives.field>
-          <AshTemplateWeb.LiveConnection.offline
+          <UpliftFactoryWeb.LiveConnection.offline
             id="chat-message-offline"
             controls="#chat-message-actions"
           />
@@ -432,7 +432,7 @@ defmodule AshTemplateWeb.ChatLive do
   # sobelow_skip ["XSS.Raw"]
   defp markdown(text) do
     text
-    |> AshTemplate.Markdown.to_html!(
+    |> UpliftFactory.Markdown.to_html!(
       extension: [strikethrough: true, tagfilter: true, table: true, autolink: true],
       render: [unsafe: true],
       # A code block too wide for the panel scrolls sideways, so a keyboard can

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.LeaveOutMuted do
+defmodule UpliftFactory.Rooms.Message.LeaveOutMuted do
   @moduledoc """
   Leaves out messages from anyone the signed-in reader muted, and those a muted
   agent wrote for its person; a visitor or an agent sees every message.
@@ -8,7 +8,7 @@ defmodule AshTemplate.Rooms.Message.LeaveOutMuted do
 
   require Ash.Query
 
-  alias AshTemplate.Actors.Human
+  alias UpliftFactory.Actors.Human
 
   @impl true
   def prepare(query, _opts, %{actor: %Human{human_account_id: reader}}) do

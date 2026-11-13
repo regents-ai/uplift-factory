@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.SiteToolsController do
+defmodule UpliftFactoryWeb.SiteToolsController do
   @moduledoc """
   The browser tools each Regent site offers on its home page, and how an agent
   connects to siwa-server: what the twin cube's six cards show, for anyone to
   read, as the `sites_tools` and `siwa_help` tools and commands.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.SiteTools
+  alias UpliftFactory.SiteTools
 
   @errors %{
     "site_not_found" =>

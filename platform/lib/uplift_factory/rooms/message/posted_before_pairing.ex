@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.Message.PostedBeforePairing do
+defmodule UpliftFactory.Rooms.Message.PostedBeforePairing do
   @moduledoc "An agent no person has paired here has already used its one post."
   use Splode.Error, fields: [], class: :forbidden
 

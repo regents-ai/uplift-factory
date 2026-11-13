@@ -1,15 +1,15 @@
-defmodule AshTemplateWeb.AgentsPanel do
+defmodule UpliftFactoryWeb.AgentsPanel do
   @moduledoc """
   The agents a person has paired with their account (`RegentAgents`), on the
   Agents page, in the shared agents list (`Regent.Account.agents`), with Pair
-  New Agent opening the pairing window (`AshTemplateWeb.PairingBox`),
+  New Agent opening the pairing window (`UpliftFactoryWeb.PairingBox`),
   and a larger view of one agent with where it has been active across the Regent
-  sites, a line for each site and day (`AshTemplate.Agents.ActivityReading`), its
+  sites, a line for each site and day (`UpliftFactory.Agents.ActivityReading`), its
   name, which the person may change, and Unpair.
 
-  Pairing immediately lets an agent do what `AshTemplateWeb.Capabilities.may/0`
+  Pairing immediately lets an agent do what `UpliftFactoryWeb.Capabilities.may/0`
   lists, which the list's tip and the agent's view show the person. Beside each agent is this
-  site's own part of it, if it has one (`AshTemplateWeb.AccountSite`). World ID is optional. It never touches their wallet (`AshTemplateWeb.Plugs.AgentWallet`).
+  site's own part of it, if it has one (`UpliftFactoryWeb.AccountSite`). World ID is optional. It never touches their wallet (`UpliftFactoryWeb.Plugs.AgentWallet`).
   Pairing is shared by every Regent site, so an agent paired on another one is
   listed here too.
 
@@ -18,14 +18,14 @@ defmodule AshTemplateWeb.AgentsPanel do
   in or is unpaired anywhere, and `site_changed: true` when this site's part of
   them changes.
   """
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
   require Logger
 
-  alias AshTemplate.Agents.ActivityReading
-  alias AshTemplateWeb.AccountSite
-  alias AshTemplateWeb.Capabilities
-  alias AshTemplateWeb.Live.Session
+  alias UpliftFactory.Agents.ActivityReading
+  alias UpliftFactoryWeb.AccountSite
+  alias UpliftFactoryWeb.Capabilities
+  alias UpliftFactoryWeb.Live.Session
   alias Regent.Primitives, as: P
   alias RegentAgents.{Harness, HumanBacking, PairedAgent, Person}
 

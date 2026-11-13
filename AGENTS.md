@@ -1,43 +1,8 @@
-# Ash Template
-
-<!-- template-only -->
-This monorepo is a product template. Keep the placeholder names (`ash_template`,
-`AshTemplate`, `ashTemplate`, `ash-template`, `ASH_TEMPLATE_`, "Ash Template",
-"ASH TEMPLATE") exactly as they are; `scripts/init.sh` renames them for a real
-product.
-
-After renaming, a new site must still replace, by hand:
-
-1. The homepage's name, the line under it and its product tabs (`products/0`)
-   in `platform/lib/ash_template_web/live/home_live.ex`. On the
-   template itself the homepage tracks regents.sh's, and `scripts/drift.sh`
-   reports when the two differ. Also the share picture
-   `platform/priv/static/images/og-image.png` (1200 x 630, the product's name
-   and one line about it in the left 600 pixels, which is all X shows on a
-   phone, and nothing in the bottom-left corner, where X writes the site's
-   name); keep its file name. The logo files in `platform/priv/static` (`favicon.svg`,
-   `favicon.ico`, `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png`,
-   `mark.png`, `images/brand/mark-flat-dark.svg`,
-   `images/brand/mark-flat-dark-clear.svg`, `images/brand/mark-flat-light.svg`)
-   are the Regents crown. Keep them.
-2. The legal operator named in `platform/priv/legal/terms.md` and
-   `privacy.md`.
-3. The site's Patchbay page (`https://patchbay.help/<domain>`) in
-   `platform/priv/public/about.md`. Every contact address stays
-   `build@regents.sh`, as on every Regent site.
-4. The X and GitHub links in
-   `platform/lib/ash_template_web/components/regent_links.ex` and `twitter_site`
-   in `platform/lib/ash_template_web/components/layouts/root.html.heex` point at
-   the Regents accounts; keep them unless the product has its own.
-5. The Fly app names: `app` in `platform/fly.staging.toml`, and the production
-   app, which `platform/fly.toml` leaves to the deploy command.
-6. The database cluster, hosts and refused identities in
-   `platform/lib/ash_template/database_config.ex`.
-<!-- /template-only -->
+# Uplift Factory
 
 - `platform/`: Phoenix/Ash application. Read its instructions for web changes.
 - `cli/`: `COMMANDS.md` and `commands.json`, the description of every
-  `regents ash-template` command; the code lives in `regents-cli`. Docs first in
+  `regents uplift-factory` command; the code lives in `regents-cli`. Docs first in
   `COMMANDS.md`, then the route, its OpenAPI operation and `commands.json` in one
   commit, then `make check-cli`, then the change note to the regents-cli chief
   (`cli/README.md`).
@@ -58,11 +23,11 @@ After renaming, a new site must still replace, by hand:
   `ash-frontend` before each. Change a skill here, never through a copy in
   another repository. The web app serves the `ash-*`, `animejs`,
   `onchain-buttons` and `chain-events` skills publicly as its build skills
-  (`AshTemplateWeb.AgentSkills` names them), so a change to one is published
+  (`UpliftFactoryWeb.AgentSkills` names them), so a change to one is published
   with the app's next release.
 - Motion: every Regent site shares the kit in `platform/assets/js/hooks/motion/`
   and `platform/assets/js/motion.ts`, with the standard version of each part in
-  `AshTemplateWeb.Motion`. Pages join in through markup (`data-press-label` on
+  `UpliftFactoryWeb.Motion`. Pages join in through markup (`data-press-label` on
   wallet buttons, `data-panel`, `data-cascade`, `data-variant`, and every live
   figure drawn with `Regent.Primitives.figure` inside a part marked
   `phx-hook="MotionCount"`; the shared segmented control and tabs with
@@ -105,7 +70,7 @@ After renaming, a new site must still replace, by hand:
 
 The public agent entry point is served at `/llms.txt` from
 [platform/priv/public/llms.md](platform/priv/public/llms.md); keep it
-consistent with the routes in `platform/lib/ash_template_web/router.ex` and the
+consistent with the routes in `platform/lib/uplift_factory_web/router.ex` and the
 HTTP contract in `platform/contracts/api-contract.openapiv3.yaml`.
 
 <!-- BEGIN REGENT ROLLOUT REVIEW -->
@@ -117,7 +82,7 @@ For every code review, read `skills/rollout-guidance-check/SKILL.md` and assess 
 impact, even when no prose files changed. Trace affected behavior into public docs,
 product/developer Skills, human-to-agent prompts, tooltips and other UI copy,
 WebMCP/MCP schemas and descriptions, CLI help/errors/examples, OpenAPI, manifests
-and generated or bundled copies. Shared behavior starts in ash-template and its
+and generated or bundled copies. Shared behavior starts in uplift-factory and its
 libraries; inspect affected consumers when available.
 
 Report concrete mismatches introduced or made relevant by this change, with the

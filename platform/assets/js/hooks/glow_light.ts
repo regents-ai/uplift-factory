@@ -1,5 +1,5 @@
 /**
- * The glow lab's light (`AshTemplateWeb.GlowLabLive`): one canvas island behind
+ * The glow lab's light (`UpliftFactoryWeb.GlowLabLive`): one canvas island behind
  * the status rows, lighting the row the page names in `data-glow-lit` in that
  * row's status colour. Each time the lit row changes, the light lives once: it
  * slides to the row while its colour turns from the last status to this one,

@@ -1,15 +1,15 @@
-defmodule AshTemplate.TextSearchTest do
+defmodule UpliftFactory.TextSearchTest do
   # Every text search (room messages across rooms, rooms by name, a person's
   # notes) matches in any case, takes `%`, `_` and `\` in the words as
   # themselves, finds nothing without a query under three letters, and keeps
   # its order and limit. Each runs as ILIKE on a trigram index.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Notes, Rooms}
-  alias AshTemplate.Actors.{Human, System}
+  alias UpliftFactory.{Accounts, Notes, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
     %{person: person(), word: word()}
   end
@@ -85,7 +85,7 @@ defmodule AshTemplate.TextSearchTest do
 
     :telemetry.attach(
       handler,
-      [:ash_template, :repo, :query],
+      [:uplift_factory, :repo, :query],
       fn _event, _measure, meta, _config ->
         if self() == test, do: send(test, {:statement, meta.query})
       end,

@@ -18,7 +18,7 @@ and for 10 "0x1234..abcd, first four and last four"). Written 2026-09-26.
 8. The stack skills (`ash-*`, `animejs`) live in the template's `skills/` with workspace
    links; the workflow skills stay in the workspace.
 9. The template's `main` takes the motion work and is pushed to a private
-   `regents-ai/ash-template` repository.
+   `regents-ai/uplift-factory` repository.
 10. A short address shows `0x`, the first four and the last four characters, joined by
     two full stops: `0x1234..abcd`.
 
@@ -75,7 +75,7 @@ and for 10 "0x1234..abcd, first four and last four"). Written 2026-09-26.
   5. A daily scheduled sweep reads every repository's new commits for fixes to share and
      writes its report to the workspace's `artifacts/sweeps/`.
   6. The five 2026-09-22 template branches are closed (kept in the workspace archive
-     `artifacts/ash-template-closed-branches-2026-09-27/`).
+     `artifacts/uplift-factory-closed-branches-2026-09-27/`).
   7. The template's `--ash-*` colour aliases are gone; it uses the design system's names.
   8. The template has no automated tests. Superseded 18 Oct 2026: every change proves
      itself (the Checks row below).
@@ -116,16 +116,16 @@ Rules for every stage:
 | Browser code | TypeScript, strict, typechecked; hooks in `assets/js/hooks/`, combined with `composeHooks`; page-only code lazy-loaded; size budgets (175 KiB script, 60 KiB style, compressed) |
 | Motion | The kit in `assets/js/hooks/motion/` and `assets/js/motion.ts`, versions in `Motion.standard/1`, the lab at `/animations` |
 | Shell | The shell component, route catalog, launch gate, Privy session and signed-in wallet handling (the account's own wallets from `AccessContext.linked_wallets/1`) |
-| Account menu | Signed in only, on every page: the account's button at the top right opens a small menu hanging under it (`Regent.Account.menu`, a browser popover on the Tip layer that closes on Escape, a press outside it or a link followed from it). It holds, in order: the person's picture, name and wallet; the three agents paired with the account that were active most recently (`AshTemplateWeb.MenuAgents`), each with the Regent site it was last active on and how long ago, no actions; Pair New Agent, which opens the pairing window over the page; then Manage Account (this site's `/account`) and Sign out. |
+| Account menu | Signed in only, on every page: the account's button at the top right opens a small menu hanging under it (`Regent.Account.menu`, a browser popover on the Tip layer that closes on Escape, a press outside it or a link followed from it). It holds, in order: the person's picture, name and wallet; the three agents paired with the account that were active most recently (`UpliftFactoryWeb.MenuAgents`), each with the Regent site it was last active on and how long ago, no actions; Pair New Agent, which opens the pairing window over the page; then Manage Account (this site's `/account`) and Sign out. |
 | Account page | The same on every site, in `Regent.Account.layout`: any parts only this site has first, then the account card, then the public name, in one column. |
-| Agents page | The same on every site, at `/account/agents`, the tab after Account: the agents full width (`Regent.Account.agents`), with Pair New Agent under them. A site's own parts of each agent's row (`AshTemplateWeb.AccountSite`) sit in the row. |
-| Pairing window | The same on every site: Pair New Agent, in the account menu and on the Agents page, opens one window over the page (`Regent.Structure.dialog` holding `AshTemplateWeb.PairingBox` in `Regent.Account.pairing`): the agent dropdown with names and pictures (the agents in `RegentAgents.Harness.featured/0`), the chosen agent's picture large, then three numbered steps: the message in a short box with icons to copy it and make a new code, pasting it, and a tick once paired. The site's own line after pairing sits under the box. A pairing link's page (`/pair`) shows the same box in the page. |
+| Agents page | The same on every site, at `/account/agents`, the tab after Account: the agents full width (`Regent.Account.agents`), with Pair New Agent under them. A site's own parts of each agent's row (`UpliftFactoryWeb.AccountSite`) sit in the row. |
+| Pairing window | The same on every site: Pair New Agent, in the account menu and on the Agents page, opens one window over the page (`Regent.Structure.dialog` holding `UpliftFactoryWeb.PairingBox` in `Regent.Account.pairing`): the agent dropdown with names and pictures (the agents in `RegentAgents.Harness.featured/0`), the chosen agent's picture large, then three numbered steps: the message in a short box with icons to copy it and make a new code, pasting it, and a tick once paired. The site's own line after pairing sits under the box. A pairing link's page (`/pair`) shows the same box in the page. |
 | Footer | One footer on every public page but the home (`Layouts.product_links/1`, `regent-footer`): X and GitHub, the theme switch, the document links Buy $REGENT, About, Developer docs and Agent guide (the browser's popover with `/agents.md` and `/llms.txt`), Contact, then Privacy policy and Terms of use together after a hairline (their own line on a phone), "© 2026 Regents Labs". The body is a column at least a screen tall and the page grows to meet the footer, so a short page's footer sits at the bottom of the screen. On the home page "© 2026 Regents Labs" stands on its own at the window's bottom right |
 | Connected apps | The OAuth consent page (`RegentOAuth`) asks in the site's own plain words: `permission_description` (the template's: "watch updates for your account on this site") and an optional `consent_note` saying what the connection cannot do; the button reads "Allow connection" |
 | Server | Ash resources behind code interfaces, health and metrics endpoints, `mix precommit` with Credo, Sobelow, xref, format and codegen checks |
 | Checks | Every change proves itself (Sean, 18 Oct 2026; `regent-workflow`). `make check` runs everything, including the browser walk (`make check-browser`: headless Chromium at 390 and 1280, every page signed out and in, the paths a person takes). `docs/feature-map.md` lists what a person or agent can do, the check that proves it, and the gaps. Property tests where a rule must hold for every input; a lasting check for every real failure; a separate review that tries to break each change before Sentinel's read. Test code stays out of site code |
 | Skills | `skills/` in the template, linked into the workspace; the ten build skills are published at template.regents.sh (`/skills`, `/skill.md`, `/.well-known/agent-skills/index.json`) |
-| Showcase | One setting, `ASH_TEMPLATE_SHOWCASE`: `local` in development, `public` only on template.regents.sh, `off` on every site's production |
+| Showcase | One setting, `UPLIFT_FACTORY_SHOWCASE`: `local` in development, `public` only on template.regents.sh, `off` on every site's production |
 
 ## Stage 1: bring the best code into the template
 

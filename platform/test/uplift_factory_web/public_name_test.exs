@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PublicNameTest do
+defmodule UpliftFactoryWeb.PublicNameTest do
   # A person's Public Display Name lives in the shared profile every Regent site
   # reads, and changes only with their sign-in's own proof. Saved from the Account
   # page as the browser saves it, it must show there, in the form and as the
@@ -8,24 +8,24 @@ defmodule AshTemplateWeb.PublicNameTest do
   import Phoenix.ConnTest, only: [get: 2, html_response: 2, init_test_session: 2]
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @did "did:privy:public-name"
   @wallet "0x" <> String.duplicate("d", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     key = JOSE.JWK.generate_key({:ec, "P-256"})
     {_, pem} = key |> JOSE.JWK.to_public() |> JOSE.JWK.to_pem()
-    privy = Application.fetch_env!(:ash_template, :privy)
-    open? = Application.fetch_env!(:ash_template, :app_surfaces)
-    Application.put_env(:ash_template, :privy, Keyword.put(privy, :verification_key, pem))
-    Application.put_env(:ash_template, :app_surfaces, true)
+    privy = Application.fetch_env!(:uplift_factory, :privy)
+    open? = Application.fetch_env!(:uplift_factory, :app_surfaces)
+    Application.put_env(:uplift_factory, :privy, Keyword.put(privy, :verification_key, pem))
+    Application.put_env(:uplift_factory, :app_surfaces, true)
 
     on_exit(fn ->
-      Application.put_env(:ash_template, :privy, privy)
-      Application.put_env(:ash_template, :app_surfaces, open?)
+      Application.put_env(:uplift_factory, :privy, privy)
+      Application.put_env(:uplift_factory, :app_surfaces, open?)
       Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
     end)
 

@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Capabilities do
+defmodule UpliftFactoryWeb.Capabilities do
   @moduledoc """
   What an agent may do on this site: one row per operation in the OpenAPI
   document, and one per tool only the hosted MCP server has, served at
@@ -22,13 +22,13 @@ defmodule AshTemplateWeb.Capabilities do
   in its person's words, what it lets an agent do, which the Agents page shows.
   """
 
-  alias AshTemplateWeb.Plugs.LaunchGate
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.Plugs.LaunchGate
+  alias UpliftFactoryWeb.PublicDocuments
 
   paths = [
-    source: Application.app_dir(:ash_template, "priv/capabilities.json"),
-    manifest: Application.app_dir(:ash_template, "priv/tool_manifest.json"),
-    openapi: Application.app_dir(:ash_template, "priv/public/openapi.json"),
+    source: Application.app_dir(:uplift_factory, "priv/capabilities.json"),
+    manifest: Application.app_dir(:uplift_factory, "priv/tool_manifest.json"),
+    openapi: Application.app_dir(:uplift_factory, "priv/public/openapi.json"),
     commands: Path.expand("../../../cli/commands.json", __DIR__)
   ]
 
@@ -60,10 +60,10 @@ defmodule AshTemplateWeb.Capabilities do
 
   # The tools each domain hands AshAi for hosted MCP, by name, with their title
   # and the input AshAi asks for. The chat assistant's own tools
-  # (`AshTemplate.Chat`) are never hosted.
+  # (`UpliftFactory.Chat`) are never hosted.
   hosted =
-    for domain <- Application.compile_env!(:ash_template, :ash_domains),
-        domain != AshTemplate.Chat,
+    for domain <- Application.compile_env!(:uplift_factory, :ash_domains),
+        domain != UpliftFactory.Chat,
         tool <- AshAi.Info.tools(domain),
         into: %{} do
       action = Ash.Resource.Info.action(tool.resource, tool.action)
@@ -283,9 +283,9 @@ defmodule AshTemplateWeb.Capabilities do
   @spec document() :: map()
   def document do
     %{
-      site: "ash-template",
+      site: "uplift-factory",
       base_url: PublicDocuments.url(""),
-      build: Application.fetch_env!(:ash_template, :build),
+      build: Application.fetch_env!(:uplift_factory, :build),
       cli: @source["cli"],
       contract_revision: @source["contract_revision"],
       authorities: Enum.map(@source["authorities"], &%{name: &1["name"], words: &1["words"]}),
@@ -323,7 +323,7 @@ defmodule AshTemplateWeb.Capabilities do
   defp gate(nil), do: %{state: "open", reason: nil}
 
   defp gate("connected_apps") do
-    if AshTemplate.OAuth.enabled?(),
+    if UpliftFactory.OAuth.enabled?(),
       do: %{state: "open", reason: nil},
       else: %{state: "closed", reason: switch_words("connected_apps")}
   end

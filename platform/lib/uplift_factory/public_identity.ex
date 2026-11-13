@@ -1,4 +1,4 @@
-defmodule AshTemplate.PublicIdentity do
+defmodule UpliftFactory.PublicIdentity do
   @moduledoc """
   The public name and picture of a signed-in account.
 
@@ -11,12 +11,12 @@ defmodule AshTemplate.PublicIdentity do
 
   require Ash.Query
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Actors.System
 
   @wallet ~r/\A0x[0-9a-fA-F]{40}\z/
 
-  @name_fields (case Application.compile_env!(:ash_template, :name_first) do
+  @name_fields (case Application.compile_env!(:uplift_factory, :name_first) do
                   :chosen -> [:display_name, :ens_name]
                   :ens -> [:ens_name, :display_name]
                 end)
@@ -42,7 +42,7 @@ defmodule AshTemplate.PublicIdentity do
   @doc """
   How a page names an account to other people, `%{name, wallet, ens_name}`:
   `listed_name/1`, and the wallet and its ENS name that a page draws in its place
-  when `name` is nil (`AshTemplateWeb.Components.Shell.person_name/1`).
+  when `name` is nil (`UpliftFactoryWeb.Components.Shell.person_name/1`).
   """
   def person(account),
     do: %{name: listed_name(account), wallet: wallet(account), ens_name: ens_name(account)}

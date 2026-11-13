@@ -1,4 +1,4 @@
-defmodule AshTemplate.Agents.HostedAddress do
+defmodule UpliftFactory.Agents.HostedAddress do
   @moduledoc """
   The wallet of each connected app's hosted identity: the identity an app such
   as Claude keeps for its person's account here, held by the sign-in service.
@@ -8,7 +8,7 @@ defmodule AshTemplate.Agents.HostedAddress do
   the app's client together, and every later call from that app reads it here.
   An answer that failed is not kept: the next call asks again.
   """
-  use Nebulex.Cache, otp_app: :ash_template, adapter: Nebulex.Adapters.Local
+  use Nebulex.Cache, otp_app: :uplift_factory, adapter: Nebulex.Adapters.Local
 
   @doc "The wallet of the identity the connection's app keeps for its account here."
   @spec read(map()) :: {:ok, String.t()} | {:error, :unavailable}

@@ -1,8 +1,8 @@
-defmodule AshTemplateWeb.Showcase do
+defmodule UpliftFactoryWeb.Showcase do
   @moduledoc """
   The showcase setting and the gate on every route it covers.
 
-  The setting (`:showcase`, from `ASH_TEMPLATE_SHOWCASE` in `config/runtime.exs`)
+  The setting (`:showcase`, from `UPLIFT_FACTORY_SHOWCASE` in `config/runtime.exs`)
   is one of:
 
     * `:local` — development: the showcase pages and the build skills answer only
@@ -33,14 +33,14 @@ defmodule AshTemplateWeb.Showcase do
   @doc "True when the home page links to the showcase, the motion lab and the skills."
   def linked?, do: mode() != :off
 
-  defp mode, do: Application.fetch_env!(:ash_template, :showcase)
+  defp mode, do: Application.fetch_env!(:uplift_factory, :showcase)
 
   @impl Plug
   def init(part), do: part
 
   @impl Plug
   def call(conn, part) do
-    admits?(part, mode(), conn.remote_ip, conn.host) or raise AshTemplateWeb.NotFoundError
+    admits?(part, mode(), conn.remote_ip, conn.host) or raise UpliftFactoryWeb.NotFoundError
 
     if mode() == :local and part != :motion_lab,
       do: register_before_send(conn, &unlisted/1),
@@ -49,7 +49,7 @@ defmodule AshTemplateWeb.Showcase do
 
   @doc "Whether Privy sign-in is configured here; never returns configuration values."
   def privy_mode do
-    config = Application.get_env(:ash_template, :privy, [])
+    config = Application.get_env(:uplift_factory, :privy, [])
 
     if Enum.all?([:app_id, :verification_key], &present?(config[&1])),
       do: :configured,

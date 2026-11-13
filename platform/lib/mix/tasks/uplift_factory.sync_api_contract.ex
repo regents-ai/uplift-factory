@@ -1,4 +1,4 @@
-defmodule Mix.Tasks.AshTemplate.SyncApiContract do
+defmodule Mix.Tasks.UpliftFactory.SyncApiContract do
   use Mix.Task
 
   @shortdoc "Syncs the canonical API contract to its served location"
@@ -20,5 +20,5 @@ defmodule Mix.Tasks.AshTemplate.SyncApiContract do
       else: Mix.raise("served API contract is out of sync")
   end
 
-  def run(_args), do: Mix.raise("usage: mix ash_template.sync_api_contract [--check]")
+  def run(_args), do: Mix.raise("usage: mix uplift_factory.sync_api_contract [--check]")
 end

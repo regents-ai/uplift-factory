@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.GrainLabLive do
+defmodule UpliftFactoryWeb.GrainLabLive do
   @moduledoc """
   Grain: a banner of harbour water seen from above, under a heading. A slow
   swell and two boats' wakes move under a fine grain that never moves, so the
@@ -10,9 +10,9 @@ defmodule AshTemplateWeb.GrainLabLive do
   ground with its words. Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   @impl true
   def mount(_params, _session, socket) do
@@ -25,7 +25,7 @@ defmodule AshTemplateWeb.GrainLabLive do
     <main id="grain-lab" class="motion-lab motion-lab--grain">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Grain
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Grain
         </p>
         <h1>Grain</h1>
       </header>

@@ -1,12 +1,12 @@
-defmodule AshTemplateWeb.SecureEveryAnswerTest do
+defmodule UpliftFactoryWeb.SecureEveryAnswerTest do
   use ExUnit.Case, async: false
 
   import Plug.Test, only: [conn: 2]
 
-  alias AshTemplateWeb.{ContentSecurityPolicy, Endpoint}
+  alias UpliftFactoryWeb.{ContentSecurityPolicy, Endpoint}
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 

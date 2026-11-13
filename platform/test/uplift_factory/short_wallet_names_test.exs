@@ -1,4 +1,4 @@
-defmodule AshTemplate.ShortWalletNamesTest do
+defmodule UpliftFactory.ShortWalletNamesTest do
   # Invariant (decision 11a, "names keep their wallet"): after the cleanup, no name
   # that came from a person's account is a short wallet, whichever wallet it was
   # shortened from, on a room post, a mute or a message left for the team. A chosen
@@ -6,11 +6,11 @@ defmodule AshTemplate.ShortWalletNamesTest do
   use ExUnit.Case, async: false
   use ExUnitProperties
 
-  alias AshTemplate.{Accounts, Agents, Messages, Repo, Rooms}
-  alias AshTemplate.Actors.{Agent, Human, System}
+  alias UpliftFactory.{Accounts, Agents, Messages, Repo, Rooms}
+  alias UpliftFactory.Actors.{Agent, Human, System}
 
   Code.require_file("priv/repo/migrations/20261112153800_clear_short_wallet_names.exs")
-  alias AshTemplate.Repo.Migrations.ClearShortWalletNames
+  alias UpliftFactory.Repo.Migrations.ClearShortWalletNames
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo)

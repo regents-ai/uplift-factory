@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.FeedbackLab do
+defmodule UpliftFactoryWeb.FeedbackLab do
   @moduledoc "The motion lab's feedback studies: touch, confirm, compose and material, side by side."
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
   alias Regent.Primitives, as: P
 
   attr :name, :string, required: true

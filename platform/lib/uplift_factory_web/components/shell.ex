@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.Shell do
+defmodule UpliftFactoryWeb.Components.Shell do
   @moduledoc """
   The app shell: the top bar, the rail of sections, the open section's sidebar
   and tabs, the page and the bottom bar, plus the search dialog, the list of tools
@@ -6,7 +6,7 @@ defmodule AshTemplateWeb.Components.Shell do
   theme switch.
 
   Whether the sidebar shows is the browser's (`assets/js/shell_panels.ts` and the
-  `ash_template_sidebar` cookie, read into `<html data-sidebar>`), so the server
+  `uplift_factory_sidebar` cookie, read into `<html data-sidebar>`), so the server
   never stores it. A page puts its own parts into the sidebar with `<.portal>` into
   `#shell-sidebar-page`.
 
@@ -20,11 +20,11 @@ defmodule AshTemplateWeb.Components.Shell do
   """
 
   use Phoenix.Component
-  use AshTemplateWeb, :verified_routes
+  use UpliftFactoryWeb, :verified_routes
 
-  alias AshTemplateWeb.Components.AgentTools
-  alias AshTemplateWeb.Components.RegentLinks
-  alias AshTemplateWeb.RouteCatalog
+  alias UpliftFactoryWeb.Components.AgentTools
+  alias UpliftFactoryWeb.Components.RegentLinks
+  alias UpliftFactoryWeb.RouteCatalog
   alias Phoenix.LiveView.JS
 
   @footer_links [
@@ -49,7 +49,7 @@ defmodule AshTemplateWeb.Components.Shell do
   def regents_products, do: @regents_apps
 
   attr :route_spec, :map, required: true
-  attr :account_control, AshTemplate.AccessContext.AccountControl, required: true
+  attr :account_control, UpliftFactory.AccessContext.AccountControl, required: true
   attr :shell_instance, :integer, required: true
 
   attr :unread, :integer, default: nil, doc: "Unread notifications; nil when signed out."
@@ -74,7 +74,7 @@ defmodule AshTemplateWeb.Components.Shell do
       class="rg-sheet rg-frame"
       phx-hook="ShellBehavior"
       data-app={@route_spec.app_id}
-      data-variant={AshTemplateWeb.Motion.standard("tabs")}
+      data-variant={UpliftFactoryWeb.Motion.standard("tabs")}
       data-background={@route_spec.background_slot}
       data-menu-open="false"
       data-route-id={@route_spec.route_id}
@@ -83,12 +83,12 @@ defmodule AshTemplateWeb.Components.Shell do
     >
       <a class="shell-skip" href="#route-content">Skip to content</a>
       <header id="shell-header">
-        <.link id="shell-brand" class="shell-brand" href="/" aria-label="Ash Template home">
+        <.link id="shell-brand" class="shell-brand" href="/" aria-label="Uplift Factory home">
           <span class="shell-brand__mark" aria-hidden="true">
             <img class="shell-brand__mark-light" src={~p"/images/brand/mark-flat-light.svg"} alt="" />
             <img class="shell-brand__mark-dark" src={~p"/images/brand/mark-flat-dark.svg"} alt="" />
           </span>
-          <span class="shell-brand__name">Ash Template</span>
+          <span class="shell-brand__name">Uplift Factory</span>
         </.link>
 
         <Regent.Primitives.button
@@ -448,7 +448,7 @@ defmodule AshTemplateWeb.Components.Shell do
   def account_target(%{kind: :signed_in}), do: "connect-wallet"
   def account_target(_account_control), do: "sign-in"
 
-  attr :account_control, AshTemplate.AccessContext.AccountControl, required: true
+  attr :account_control, UpliftFactory.AccessContext.AccountControl, required: true
   attr :enabled, :boolean, default: true
 
   attr :menu, :boolean,
@@ -510,7 +510,7 @@ defmodule AshTemplateWeb.Components.Shell do
   end
 
   attr :id, :string, required: true
-  attr :account_control, AshTemplate.AccessContext.AccountControl, required: true
+  attr :account_control, UpliftFactory.AccessContext.AccountControl, required: true
 
   # The account's picture and name. The `profile` marker tells the browser the
   # page was drawn for a signed-in account; the workshop's sample account has none.
@@ -560,8 +560,8 @@ defmodule AshTemplateWeb.Components.Shell do
   end
 
   attr :id, :string, required: true
-  attr :squares, :string, required: true, doc: "`AshTemplate.PublicIdentity.squares/1`"
-  attr :picture, :string, required: true, doc: "`AshTemplate.PublicIdentity.picture/1`"
+  attr :squares, :string, required: true, doc: "`UpliftFactory.PublicIdentity.squares/1`"
+  attr :picture, :string, required: true, doc: "`UpliftFactory.PublicIdentity.picture/1`"
   attr :size, :integer, required: true
   attr :class, :string, default: nil
 

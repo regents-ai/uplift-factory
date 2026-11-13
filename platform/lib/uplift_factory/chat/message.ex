@@ -1,4 +1,4 @@
-defmodule AshTemplate.Chat.Message do
+defmodule UpliftFactory.Chat.Message do
   @moduledoc """
   One message in a chat conversation, as `mix ash_ai.gen.chat` generates it: a
   person's message, or the assistant's reply, which a job saves when it starts
@@ -10,8 +10,8 @@ defmodule AshTemplate.Chat.Message do
   """
 
   use Ash.Resource,
-    otp_app: :ash_template,
-    domain: AshTemplate.Chat,
+    otp_app: :uplift_factory,
+    domain: UpliftFactory.Chat,
     extensions: [AshOban],
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
@@ -30,7 +30,7 @@ defmodule AshTemplate.Chat.Message do
     attribute :tool_calls, {:array, :map}
     attribute :tool_results, {:array, :map}
 
-    attribute :source, AshTemplate.Chat.Message.Types.Source do
+    attribute :source, UpliftFactory.Chat.Message.Types.Source do
       allow_nil? false
       public? true
       default :user
@@ -43,7 +43,7 @@ defmodule AshTemplate.Chat.Message do
   end
 
   relationships do
-    belongs_to :conversation, AshTemplate.Chat.Conversation do
+    belongs_to :conversation, UpliftFactory.Chat.Conversation do
       public? true
       allow_nil? false
     end
@@ -103,11 +103,11 @@ defmodule AshTemplate.Chat.Message do
         public? false
       end
 
-      change AshTemplate.Agents.RequireOperationId
+      change UpliftFactory.Agents.RequireOperationId
 
       change set_attribute(:id, arg(:operation_id)), where: [present(:operation_id)]
 
-      change {AshTemplate.Limits.LimitWrites, allowance: :chat_message, field: :text}
+      change {UpliftFactory.Limits.LimitWrites, allowance: :chat_message, field: :text}
 
       # A send that names no conversation starts one, as its sender.
       change fn changeset, context ->
@@ -119,7 +119,7 @@ defmodule AshTemplate.Chat.Message do
           )
         else
           Ash.Changeset.before_action(changeset, fn changeset ->
-            conversation = AshTemplate.Chat.create_conversation!(Ash.Context.to_opts(context))
+            conversation = UpliftFactory.Chat.create_conversation!(Ash.Context.to_opts(context))
 
             Ash.Changeset.force_change_attribute(changeset, :conversation_id, conversation.id)
           end)
@@ -133,7 +133,7 @@ defmodule AshTemplate.Chat.Message do
       accept []
       require_atomic? false
       transaction? false
-      change AshTemplate.Chat.Message.Changes.Respond
+      change UpliftFactory.Chat.Message.Changes.Respond
     end
 
     # Called by the `:respond` trigger once its job has failed for good. The reply
@@ -145,7 +145,7 @@ defmodule AshTemplate.Chat.Message do
       require_atomic? false
 
       change after_action(fn _changeset, message, _context ->
-               AshTemplate.Chat.Message.Changes.Respond.save_failed(message)
+               UpliftFactory.Chat.Message.Changes.Respond.save_failed(message)
                {:ok, message}
              end)
     end
@@ -174,7 +174,7 @@ defmodule AshTemplate.Chat.Message do
 
   postgres do
     table "chat_messages"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       index([:conversation_id, :inserted_at])
@@ -183,7 +183,7 @@ defmodule AshTemplate.Chat.Message do
 
   # An agent's send rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create]
   end
 
   policies do
@@ -199,7 +199,7 @@ defmodule AshTemplate.Chat.Message do
 
     policy always() do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy always() do
@@ -216,7 +216,7 @@ defmodule AshTemplate.Chat.Message do
   end
 
   pub_sub do
-    module AshTemplateWeb.Endpoint
+    module UpliftFactoryWeb.Endpoint
     prefix "chat"
 
     publish :create, ["messages", :conversation_id] do
@@ -249,7 +249,7 @@ defmodule AshTemplate.Chat.Message do
   oban do
     triggers do
       trigger :respond do
-        actor_persister AshTemplate.Actors.Persister
+        actor_persister UpliftFactory.Actors.Persister
         action :respond
         worker_read_action :job_read
         on_error :fail_response
@@ -263,8 +263,8 @@ defmodule AshTemplate.Chat.Message do
         max_attempts 2
         lock_for_update? false
         scheduler_cron false
-        worker_module_name AshTemplate.Chat.Message.Workers.Respond
-        scheduler_module_name AshTemplate.Chat.Message.Schedulers.Respond
+        worker_module_name UpliftFactory.Chat.Message.Workers.Respond
+        scheduler_module_name UpliftFactory.Chat.Message.Schedulers.Respond
         where expr(needs_response)
       end
     end

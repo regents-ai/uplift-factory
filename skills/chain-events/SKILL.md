@@ -28,8 +28,8 @@ Buttons that send transactions are `onchain-buttons`. Keyfleet's reader
    refuses down to one block. When it ends, the pass reports `[:<site>, :indexer, :lag]`
    with `blocks`, the head less the last block it has now read, for the reader's fixed
    `indexer` name and `chain_id`. The site's telemetry turns that into Sentinel's
-   `health_indexer_lag_blocks` and `health_indexer_passes_total`, as ash-template's
-   `AshTemplateWeb.Telemetry` does.
+   `health_indexer_lag_blocks` and `health_indexer_passes_total`, as uplift-factory's
+   `UpliftFactoryWeb.Telemetry` does.
 5. **Rows and the cursor move in one transaction.** The cursor moves only if it still
    stands where the pass found it and is not stopped, so a second machine's pass or a hand
    fix is never undone.
@@ -57,7 +57,7 @@ Buttons that send transactions are `onchain-buttons`. Keyfleet's reader
     caching ... But any onchain user action must refresh the cache"). A node is paid for
     every call, so the server reads a chain figure (events, balances, a staking snapshot,
     a market) every five minutes, or every hour where nothing on the site depends on it
-    (ash-template), keeps what it read in its own rows or `SharedReading`, and never
+    (uplift-factory), keeps what it read in its own rows or `SharedReading`, and never
     rereads per open page. It reads again early when the site's `ChainRefresh.request/1`
     asks: after a person's confirmed on-chain press (`OnchainSteps.checked/3`) and on a
     press of the page's read-again icon. Each reader keeps at least ten seconds between
@@ -68,7 +68,7 @@ Buttons that send transactions are `onchain-buttons`. Keyfleet's reader
     brought forward to ten seconds away, and never put back, with `Oban.update_job/2`
     ([watcher.md](references/watcher.md)), so presses that keep coming cannot keep
     pushing the read off; a supervised reader wakes on a
-    `Phoenix.PubSub` topic on every machine (`AshTemplate.ChainHead`).
+    `Phoenix.PubSub` topic on every machine (`UpliftFactory.ChainHead`).
 13. **Count blocks per chain, from the time they stand for.** Base makes five blocks a
     second, each 200 ms after its parent (Denim, 5 November 2026 18:00 UTC; Base Sepolia
     since 21 October), and a block's `timestamp` is still whole seconds, so up to five

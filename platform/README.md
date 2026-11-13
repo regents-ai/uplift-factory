@@ -1,11 +1,11 @@
-# Ash Template platform
+# Uplift Factory platform
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](../LICENSE)
 [![Elixir 1.20](https://img.shields.io/badge/elixir-1.20-lightgrey)](https://elixir-lang.org)
 [![Phoenix 1.8](https://img.shields.io/badge/phoenix-1.8-lightgrey)](https://www.phoenixframework.org)
 [![Ash 3.34](https://img.shields.io/badge/ash-3.34-lightgrey)](https://ash-hq.org)
 
-The Phoenix/Ash web application of Ash Template. It serves the public home
+The Phoenix/Ash web application of Uplift Factory. It serves the public home
 page, Privy sign-in, the signed-in Overview (`/app`) and Account
 (`/account`) pages, the public pages, a health check, the public HTTP API, and
 Prometheus metrics on a private port.
@@ -81,13 +81,13 @@ same words and refusals. The Rooms domain has the first two: `rooms_messages`
 write). The Messages domain has `messages_leave` (`Message.agent_leave`, a signed
 write that leaves a private message for the site's team). The Agents domain has the
 Claude connector's four identity tools
-(`AshTemplate.Agents.Connection`), which only an app a person connected may run. The chat
+(`UpliftFactory.Agents.Connection`), which only an app a person connected may run. The chat
 assistant lists its own two tools, so it never reaches these.
 
 `forward "/mcp", AshAi.Mcp.Router` serves exactly the tools `priv/capabilities.json`
-marks hosted (`AshTemplateWeb.Capabilities.hosted_tools/0`), in every protocol version
+marks hosted (`UpliftFactoryWeb.Capabilities.hosted_tools/0`), in every protocol version
 AshAi answers, keeping nothing between requests. The `:mcp` pipeline takes JSON only,
-then `AshTemplateWeb.Plugs.McpAgent` admits the request and says who is calling, as the
+then `UpliftFactoryWeb.Plugs.McpAgent` admits the request and says who is calling, as the
 agent access spec (4.3) sets out. Before any credential is looked at it refuses a query
 string, any address but `/mcp` and any method but POST, a page from another site (any
 `Origin` but the site's own; no `Origin` goes on), a body that is not JSON and a
@@ -96,7 +96,7 @@ one credential; there is no anonymous MCP, and public reads are on the HTTP API 
 browser tools:
 
 - an agent's signature (`Siwa.AgentAuthPlug.signed_request?/1`) is checked by
-  `AshTemplateWeb.Plugs.AgentWallet`, unchanged, and the agent is the actor;
+  `UpliftFactoryWeb.Plugs.AgentWallet`, unchanged, and the agent is the actor;
 - a Bearer token must be the connector's, for this site's `/mcp`, and the connected app
   is the actor, under its account's budget; any other token gets 401 with the
   challenge that starts sign-in, and while the connector is off 401
@@ -110,15 +110,15 @@ Ash policies decide the rest: a connected app sees and runs only its identity to
 and `rooms_post` and `messages_leave` only an agent. Every call carries the client's address key
 (`client_key`). Answers are `cache-control: private, no-store`. A tool's own refusal is
 its error, whose text is the HTTP refusal's JSON, `{"error": {"code", "message",
-"hint"}}` (`AshTemplateWeb.ToolErrors`); an input the action cannot take is checked
+"hint"}}` (`UpliftFactoryWeb.ToolErrors`); an input the action cannot take is checked
 before the tool runs (`ToolErrors.check_input/3`) and refused with the code the HTTP
-route uses (`invalid_limit`, `invalid_message`, a pairing's `invalid_request`). `[:ash_template, :mcp, :auth]` counts each
+route uses (`invalid_limit`, `invalid_message`, a pairing's `invalid_request`). `[:uplift_factory, :mcp, :auth]` counts each
 request by how it came in and whether it was taken.
 
 `priv/capabilities.json` carries `contract_revision` and, for each operation, its
 `surfaces` (`webmcp`, `hosted_mcp`, `http`, `cli`: `true`, or the reason it is left
 out), `auth_modes`, `fresh_proof`, `actor`, `context`, `retry` and `lifecycle`.
-`AshTemplateWeb.Capabilities` stops the build when these disagree with the browser tool,
+`UpliftFactoryWeb.Capabilities` stops the build when these disagree with the browser tool,
 the command, the AshAi tools or each other: a hosted tool with no AshAi tool, an AshAi
 tool named like a browser tool but not marked hosted, hosted input that differs from the
 browser tool's, a public operation that needs proof, an operation-key retry with no
@@ -129,7 +129,7 @@ components. `/capabilities.json` adds each operation's `output_schema`, its succ
 answer in `/openapi.json`.
 
 An agent's room post spends its `operation_id` once in `agent_operations`
-(`AshTemplate.Agents.Operation`: agent, capability, key, a hash of the room and text,
+(`UpliftFactory.Agents.Operation`: agent, capability, key, a hash of the room and text,
 and the message it posted), in the same transaction as the post and before it, under a
 unique index. The same key with the same room and text answers the first post; with
 anything else it is refused as `idempotency_conflict` (409); after that message was
@@ -150,7 +150,7 @@ mix setup
 mix ecto.create
 # Put the Privy values in .env.local first (docs/local-privy-auth.md).
 direnv allow
-mix ash_template.setup_local_auth
+mix uplift_factory.setup_local_auth
 mix phx.server
 ```
 
@@ -164,10 +164,10 @@ worktree has no settings files of its own, so start it from the worktree's
 `platform` folder with `direnv exec <main checkout>/platform mix phx.server`.
 
 The local server keeps its data in one loopback PostgreSQL database,
-`ash_template_dev`, on `127.0.0.1`. It leaves the machine to verify sign-in with
+`uplift_factory_dev`, on `127.0.0.1`. It leaves the machine to verify sign-in with
 Privy, to read wallets and names through the chain nodes
-(`ASH_TEMPLATE_CHAIN_NODE_URL`), to check agents' signed requests with the agent
-sign-in service (`ASH_TEMPLATE_SIWA_BROKER_URL`), and for each optional service in
+(`UPLIFT_FACTORY_CHAIN_NODE_URL`), to check agents' signed requests with the agent
+sign-in service (`UPLIFT_FACTORY_SIWA_BROKER_URL`), and for each optional service in
 [Configuration](#configuration) whose setting is set. The browser walk runs with
 all of them off and fails if anything leaves the machine.
 
@@ -181,26 +181,26 @@ production.
 | --- | --- | --- |
 | `PRIVY_APP_ID` | For sign-in | The Privy application that browser sign-in runs against. |
 | `PRIVY_VERIFICATION_KEY` | For sign-in | Privy's ES256 verification **public** key, not the app secret: the PEM with real line breaks, for example `fly secrets set PRIVY_VERIFICATION_KEY="$(cat privy-verification-key.pem)"`. |
-| `ASH_TEMPLATE_APP_SURFACES` | Yes in production | `on` opens the signed-in pages and `off` closes them. Any other value stops the boot, and so does leaving it unset in production. Development is `on` when unset. |
-| `ASH_TEMPLATE_SHOWCASE` | Yes in production | `off` or `public`; see [Showcase](#showcase). Any other value stops the boot in production. Development takes `local`, `public` or `off` and is `local` when unset. |
-| `ASH_TEMPLATE_CHAIN_NODE_URL` | No | The node the server reads the wallet chain through, such as a private node whose address carries a key. Wallets are still given the chain's public address. Unset means the node in `config/config.exs` (`:chain_nodes`). |
-| `ASH_TEMPLATE_NOTES_WEBHOOK_URL` | No | An `http` or `https` address each saved note is posted to, as `{"event": "note.saved", "note_id": …, "revision": …}` without the note's text. A failed post is retried four more times and then recorded on the note. A 429 pauses the post for the seconds `Retry-After` names, an hour at most; asking for longer fails that try. Unset means saving a note posts nothing. Any other kind of address stops the boot. |
-| `ASH_TEMPLATE_INDEXNOW_KEY` | No | This site's IndexNow key, 8 to 128 letters, digits or dashes; make one with `openssl rand -hex 16`, one per site. Set it only where the site serves its public address. It is public: `/indexnow-key.txt` serves it. Each release's public pages are then sent once to IndexNow (Bing, which ChatGPT search reads, and others), and the site can queue `AshTemplate.IndexNow.submit/1` for a page it adds or changes. Unset means nothing is sent and `/indexnow-key.txt` is not found. Any other value stops the boot. |
-| `ASH_TEMPLATE_SIWA_BROKER_URL` | No | The sign-in service that checks agents' signed requests, such as one running on this machine. Unset means `https://siwa.regents.sh` (`config/config.exs`, `config :regent_agents, siwa: [url: ..., audience: "ash-template"]`). |
-| `ASH_TEMPLATE_CLAUDE_CONNECTOR_ENABLED` | No | `true` switches the Claude connector on, all of it at once: the sign-in routes under `/oauth` and `/.well-known/oauth-*`, its identity tools at `/mcp`, Claude in the pairing box and the signed pair request, and the Claude guide at `/agents/claude` with its `skill.md`, which `/agents`, the sitemap, `/llms.txt` and `/agents.md` then name. Anything else leaves it all off: the guide is not found, `/mcp` refuses a Bearer token and a request with no signature, and `/llms.txt` names no connector. It needs `SIWA_HOSTED_SIGNING_KEY`, and the migration `20261028120000_oauth_connector_tokens` must have run first. That migration runs with the release that carries it, switch on or off, and rewrites the stored tokens in place, keeping only their hashes: on the shared production database that release waits for Sean's letter naming it. [docs/oauth-reference.md](../docs/oauth-reference.md) has the rest. Before the first release that switches it on, confirm the staged key has the right shape without printing it (its length and characters only), or the boot stops. The browser walk's development server (`ASH_TEMPLATE_WALK=true`) has it on, with a key it makes each time it starts; no other environment can turn it on that way. |
-| `SIWA_HOSTED_SIGNING_KEY` | With the connector | This site's own key at the sign-in service, which holds the connector's identities for the `ash-template` audience: 32 or more letters, digits, `-` or `_`. With the connector on and no such key, the boot stops with a message naming this setting. Never shown to a client. The service is the one `ASH_TEMPLATE_SIWA_BROKER_URL` names. |
-| `SIWA_ACTIVITY_READ_TOKEN` | No | The reader key for the sign-in service's agent activity, which gives the account menu each agent's last active site and the Agents page each agent's sites by day. `AshTemplate.Agents.ActivityReading` keeps each agent's reading for five minutes. Unset means neither shows activity. |
+| `UPLIFT_FACTORY_APP_SURFACES` | Yes in production | `on` opens the signed-in pages and `off` closes them. Any other value stops the boot, and so does leaving it unset in production. Development is `on` when unset. |
+| `UPLIFT_FACTORY_SHOWCASE` | Yes in production | `off` or `public`; see [Showcase](#showcase). Any other value stops the boot in production. Development takes `local`, `public` or `off` and is `local` when unset. |
+| `UPLIFT_FACTORY_CHAIN_NODE_URL` | No | The node the server reads the wallet chain through, such as a private node whose address carries a key. Wallets are still given the chain's public address. Unset means the node in `config/config.exs` (`:chain_nodes`). |
+| `UPLIFT_FACTORY_NOTES_WEBHOOK_URL` | No | An `http` or `https` address each saved note is posted to, as `{"event": "note.saved", "note_id": …, "revision": …}` without the note's text. A failed post is retried four more times and then recorded on the note. A 429 pauses the post for the seconds `Retry-After` names, an hour at most; asking for longer fails that try. Unset means saving a note posts nothing. Any other kind of address stops the boot. |
+| `UPLIFT_FACTORY_INDEXNOW_KEY` | No | This site's IndexNow key, 8 to 128 letters, digits or dashes; make one with `openssl rand -hex 16`, one per site. Set it only where the site serves its public address. It is public: `/indexnow-key.txt` serves it. Each release's public pages are then sent once to IndexNow (Bing, which ChatGPT search reads, and others), and the site can queue `UpliftFactory.IndexNow.submit/1` for a page it adds or changes. Unset means nothing is sent and `/indexnow-key.txt` is not found. Any other value stops the boot. |
+| `UPLIFT_FACTORY_SIWA_BROKER_URL` | No | The sign-in service that checks agents' signed requests, such as one running on this machine. Unset means `https://siwa.regents.sh` (`config/config.exs`, `config :regent_agents, siwa: [url: ..., audience: "uplift-factory"]`). |
+| `UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED` | No | `true` switches the Claude connector on, all of it at once: the sign-in routes under `/oauth` and `/.well-known/oauth-*`, its identity tools at `/mcp`, Claude in the pairing box and the signed pair request, and the Claude guide at `/agents/claude` with its `skill.md`, which `/agents`, the sitemap, `/llms.txt` and `/agents.md` then name. Anything else leaves it all off: the guide is not found, `/mcp` refuses a Bearer token and a request with no signature, and `/llms.txt` names no connector. It needs `SIWA_HOSTED_SIGNING_KEY`, and the migration `20261028120000_oauth_connector_tokens` must have run first. That migration runs with the release that carries it, switch on or off, and rewrites the stored tokens in place, keeping only their hashes: on the shared production database that release waits for Sean's letter naming it. [docs/oauth-reference.md](../docs/oauth-reference.md) has the rest. Before the first release that switches it on, confirm the staged key has the right shape without printing it (its length and characters only), or the boot stops. The browser walk's development server (`UPLIFT_FACTORY_WALK=true`) has it on, with a key it makes each time it starts; no other environment can turn it on that way. |
+| `SIWA_HOSTED_SIGNING_KEY` | With the connector | This site's own key at the sign-in service, which holds the connector's identities for the `uplift-factory` audience: 32 or more letters, digits, `-` or `_`. With the connector on and no such key, the boot stops with a message naming this setting. Never shown to a client. The service is the one `UPLIFT_FACTORY_SIWA_BROKER_URL` names. |
+| `SIWA_ACTIVITY_READ_TOKEN` | No | The reader key for the sign-in service's agent activity, which gives the account menu each agent's last active site and the Agents page each agent's sites by day. `UpliftFactory.Agents.ActivityReading` keeps each agent's reading for five minutes. Unset means neither shows activity. |
 | `PHX_HOST` | Yes in production | Public hostname the endpoint builds URLs from. The Claude connector's sign-in (its issuer) is `https://PHX_HOST` and its resource is `https://PHX_HOST/mcp`; each code and token records them as it is issued, so moving the site to a new address means its connected apps connect again. |
 | `SECRET_KEY_BASE` | Yes in production | Session signing secret; at least 64 bytes. |
 | `PORT` | No | HTTP port. Defaults to `4000`. |
-| `REGENT_CREDITS_ADMINS` | No | Comma-separated Privy user ids of the site's admins (`config :ash_template, :admins`). Only they can open the saved errors at `/admin/errors` or remove an agent's picture; anyone else gets the not-found page. |
-| `ASH_TEMPLATE_DEPLOYMENT_ROLE` | Yes in production | `production` or `staging`. There is no default; each role admits only its own database hosts. |
+| `REGENT_CREDITS_ADMINS` | No | Comma-separated Privy user ids of the site's admins (`config :uplift_factory, :admins`). Only they can open the saved errors at `/admin/errors` or remove an agent's picture; anyone else gets the not-found page. |
+| `UPLIFT_FACTORY_DEPLOYMENT_ROLE` | Yes in production | `production` or `staging`. There is no default; each role admits only its own database hosts. |
 | `DATABASE_POOLED_URL` | Yes in production | PostgreSQL connection string the running site uses, for an approved host. Production admits only the database's direct address, `direct.dzx6qo6xqzvojpv5.flympg.net`. |
 | `DATABASE_DIRECT_URL` | Only when migrating | Direct PostgreSQL connection string used by the migration release command. |
-| `ASH_TEMPLATE_DATABASE_TARGET_MODE` | Only when migrating | Must be `production` for the production migration command. |
-| `ASH_TEMPLATE_DATABASE_CLUSTER_ID` | For a remote target | Must match the approved cluster. Set neither this nor the name to stay on the loopback database. On the remote database a development server runs no job queue and no Oban plugin, so the serving machines alone run the site's jobs, and starts only while it listens on 127.0.0.1 alone. |
-| `ASH_TEMPLATE_DATABASE_CLUSTER_NAME` | For a remote target | Must match the approved cluster name. |
-| `ASH_TEMPLATE_RELEASE_COMMAND` | Set by the release | `migrate` switches the boot into migration mode. |
+| `UPLIFT_FACTORY_DATABASE_TARGET_MODE` | Only when migrating | Must be `production` for the production migration command. |
+| `UPLIFT_FACTORY_DATABASE_CLUSTER_ID` | For a remote target | Must match the approved cluster. Set neither this nor the name to stay on the loopback database. On the remote database a development server runs no job queue and no Oban plugin, so the serving machines alone run the site's jobs, and starts only while it listens on 127.0.0.1 alone. |
+| `UPLIFT_FACTORY_DATABASE_CLUSTER_NAME` | For a remote target | Must match the approved cluster name. |
+| `UPLIFT_FACTORY_RELEASE_COMMAND` | Set by the release | `migrate` switches the boot into migration mode. |
 
 ### Two database logins
 
@@ -212,12 +212,12 @@ uses one for the other's work.
   records, but cannot create, change or drop tables. It connects on the
   database's direct address and holds five connections,
   shared by pages, jobs and the Claude connector's sign-in. They show up as
-  `ash-template-web`, and give up on a
+  `uplift-factory-web`, and give up on a
   statement after 15 seconds, a lock wait after 5 seconds and an idle open
   transaction after 15 seconds
-  (`AshTemplate.DatabaseConfig`). The same login holds one more connection,
-  `ash-template-listen`, on which agent changes from every site arrive
-  (`AshTemplate.SharedChanges`). The database's pooler is not used: it keeps at
+  (`UpliftFactory.DatabaseConfig`). The same login holds one more connection,
+  `uplift-factory-listen`, on which agent changes from every site arrive
+  (`UpliftFactory.SharedChanges`). The database's pooler is not used: it keeps at
   least five real connections open for each login on each of its processes, more
   than the site's own pool.
 - **The release login** (`DATABASE_DIRECT_URL`) is a user with the `schema_admin`
@@ -235,7 +235,7 @@ Every public document and agent file (the contract, `/openapi.json`, `/llms.txt`
 `/agents.md`, each skill's `skill.md`, `/capabilities.json`, the sitemap and robots,
 the agent skill files, `/.well-known/security.txt`, the API catalog,
 `/indexnow-key.txt`, and `/api/v1/about` and `/api/v1/docs`) is sent by one helper,
-`send_cached/4` in `AshTemplateWeb.PublicPagesController`: a strong ETag, the sha256
+`send_cached/4` in `UpliftFactoryWeb.PublicPagesController`: a strong ETag, the sha256
 of the body, `cache-control: public, max-age=300`, the endpoint's static headers (no
 scripts, no framing, nosniff), and 304 with no body when `If-None-Match` names that
 ETag. A page or answer that shows the signed-in person is never sent this way. The
@@ -250,24 +250,24 @@ cache.
 | `/auth/csrf`, `/auth/session`, `/auth/privy/session`, `/auth/privy/failure` | GET, POST, DELETE | Browser session start, read and end. |
 | `/openapi.json`, `/llms.txt`, `/sitemap.xml`, `/robots.txt` | GET | Discovery documents. |
 | `/`, `/docs`, `/about`, `/privacy`, `/terms` | GET | Public pages; `Accept: text/markdown` returns Markdown. |
-| `/agents`, `/agents/<agent>` | GET | The agents people pair and a page for each, from `priv/public/agents/`; `/agents` also carries the Agent Message button (`AshTemplateWeb.Components.AgentMessage`), whose dialog gives an agent the CLI, MCP and WebMCP texts for leaving the team a message under the topic `agents`, and a signed-in person a form for one; `Accept: text/markdown` returns Markdown. Open while the site is closed. Claude's page exists only while the Claude connector is on. |
+| `/agents`, `/agents/<agent>` | GET | The agents people pair and a page for each, from `priv/public/agents/`; `/agents` also carries the Agent Message button (`UpliftFactoryWeb.Components.AgentMessage`), whose dialog gives an agent the CLI, MCP and WebMCP texts for leaving the team a message under the topic `agents`, and a signed-in person a form for one; `Accept: text/markdown` returns Markdown. Open while the site is closed. Claude's page exists only while the Claude connector is on. |
 | `/agents/<agent>/skill.md` | GET | That agent's skill: the agent guide with its set-up notes. |
 | `/app`, `/account` | GET | The signed-in shell. The `/app` home carries the Agent Message button with the topic `app`, its form running in the page itself. |
-| `/api/v1/feed` | GET | A signed agent's live feed (`AshTemplateWeb.FeedController`, `AshTemplate.Feed`): server-sent events, open until either side closes it, telling the agent of a direct message to its person and of posts by others in rooms it posted in, heard on the same topics the pages listen to. Each event names the route that reads it, never the words. The signature is checked once, as it opens. `Last-Event-ID` gets up to 100 missed events, else a `resync` event; a `: keep-alive` line every 25 seconds; one feed per agent, a newer one closing the older on any machine; at most 200 open on one machine (`max_open`), of which at most 20 from agents not paired with a person (`max_unpaired`), past which it answers 503 `feed_full`. |
-| `/mcp` | POST | The hosted MCP server (`AshAi.Mcp.Router`, after `AshTemplateWeb.Plugs.McpAgent`): an agent signing each call reads a room with `rooms_messages`, posts with `rooms_post` and leaves a message for the site's team with `messages_leave`; the Claude connector's Bearer token (`regent.identity.manage`) runs only its identity tools, which keep an identity for the connection, pair it, read the pairing and check in. A bad token, or none, gets 401 with the challenge that starts sign-in; a token or no signature while `ASH_TEMPLATE_CLAUDE_CONNECTOR_ENABLED` is off, and a token beside a signature, get 401 with none. A query string, a batch, a body that is not JSON and a page from another site are refused before any credential is read. 120 requests a minute from one address for agents' signed requests; requests with a Bearer token share a ceiling of 600 a minute per address, since Claude's connector calls from shared servers, then 120 a minute for each connected account. Other methods answer 405; not logged. |
-| `/api/v1/messages/{topic}` | POST | A signed agent leaves a private message for the site's team under a topic (`leaveMessage`, `AshTemplateWeb.MessagesController`): 201 with its receipt, 200 with the first receipt when its `operation_id` is used again for the same text, 409 `idempotency_conflict` for other text. 10 an hour for each sender and 30 for each address; past that, 429 `too_many_requests` with `Retry-After`. |
-| `/admin/messages` | GET | The team's inbox (`AshTemplateWeb.AdminMessagesLive`): every message, newest first, 50 a page, for the site's admins only, behind the same check as `/admin/errors`; anyone else gets the not-found page. |
+| `/api/v1/feed` | GET | A signed agent's live feed (`UpliftFactoryWeb.FeedController`, `UpliftFactory.Feed`): server-sent events, open until either side closes it, telling the agent of a direct message to its person and of posts by others in rooms it posted in, heard on the same topics the pages listen to. Each event names the route that reads it, never the words. The signature is checked once, as it opens. `Last-Event-ID` gets up to 100 missed events, else a `resync` event; a `: keep-alive` line every 25 seconds; one feed per agent, a newer one closing the older on any machine; at most 200 open on one machine (`max_open`), of which at most 20 from agents not paired with a person (`max_unpaired`), past which it answers 503 `feed_full`. |
+| `/mcp` | POST | The hosted MCP server (`AshAi.Mcp.Router`, after `UpliftFactoryWeb.Plugs.McpAgent`): an agent signing each call reads a room with `rooms_messages`, posts with `rooms_post` and leaves a message for the site's team with `messages_leave`; the Claude connector's Bearer token (`regent.identity.manage`) runs only its identity tools, which keep an identity for the connection, pair it, read the pairing and check in. A bad token, or none, gets 401 with the challenge that starts sign-in; a token or no signature while `UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED` is off, and a token beside a signature, get 401 with none. A query string, a batch, a body that is not JSON and a page from another site are refused before any credential is read. 120 requests a minute from one address for agents' signed requests; requests with a Bearer token share a ceiling of 600 a minute per address, since Claude's connector calls from shared servers, then 120 a minute for each connected account. Other methods answer 405; not logged. |
+| `/api/v1/messages/{topic}` | POST | A signed agent leaves a private message for the site's team under a topic (`leaveMessage`, `UpliftFactoryWeb.MessagesController`): 201 with its receipt, 200 with the first receipt when its `operation_id` is used again for the same text, 409 `idempotency_conflict` for other text. 10 an hour for each sender and 30 for each address; past that, 429 `too_many_requests` with `Retry-After`. |
+| `/admin/messages` | GET | The team's inbox (`UpliftFactoryWeb.AdminMessagesLive`): every message, newest first, 50 a page, for the site's admins only, behind the same check as `/admin/errors`; anyone else gets the not-found page. |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` | GET, POST | The connector's sign-in discovery, app registration, tokens and revocation (`RegentOAuth.Protocol`). Registration (30 a minute) and token and revocation requests (120 a minute) are limited by address and never logged. 404 while the connector is off. |
 | `/oauth/authorize`, `/oauth/connections`, `/oauth/connections/revoke` | GET, POST | The consent page under the signed-in browser session, and Connected apps, where a person sees and disconnects their apps (`RegentOAuth.Consent`). They refuse while the connector is off. Opening consent is limited to 30 requests a minute by address, as registering is, since it may read a connecting app's published identity and record the app; allowing or cancelling has 120. |
 
 ## Visit lines
 
 Every request, press, Ash action, job and outside call writes one visit line in
-production's JSON (`AshTemplateWeb.VisitLog`, `docs/logging-replay-plan.md`), naming
+production's JSON (`UpliftFactoryWeb.VisitLog`, `docs/logging-replay-plan.md`), naming
 accounts and agents only by a one-way code. The `step` lines are the product-event
 vocabulary every site shares: `sign_in_opened`, `signed_in`, `pairing_code_shown`,
 `agent_paired`, and one value name for each site (`VisitLog.values/0`). The template's
-is `note_created`, written by `AshTemplateWeb.VisitLog.Events` from Ash's telemetry for
+is `note_created`, written by `UpliftFactoryWeb.VisitLog.Events` from Ash's telemetry for
 the notes' `:note_committed` signal, which Ash emits only after a create has committed.
 A site maps its own value action's signal to its name in that list. Calls to `/api` and
 to `/mcp` (surface `mcp`) are `tool.call` lines, forwarded ones included.
@@ -293,8 +293,8 @@ A sign-in is tied to its source by the visit id alone (`docs/logging-replay-plan
 The showcase pages (`/showcase`, its catalog and preview, `/showcase/privy`, the
 wallet page `/showcase/wallet`, the payment example `/showcase/payments`, the funds example `/showcase/funds`), the motion lab (`/animations` and its pages, such as the ten wonders `/animations/wonders`, the agent harbour `/animations/harbour` and its island pages `/animations/harbour/inn`, `/animations/harbour/forge` and `/animations/harbour/castle`, and the swarm city `/animations/swarm-city` and its district pages `/animations/swarm-city/inn`, `/animations/swarm-city/forge` and `/animations/swarm-city/castle`, each in fourteen looks chosen by `?look=`, four of which follow the light or dark theme, the datascape `/animations/datascape` and the frosted glass `/animations/frosted-glass`, in six looks chosen by `?look=`, the menu `/animations/menu`, the shared parts `/animations/parts`, the value card `/animations/value`, the ask bar `/animations/ask`, the glow `/animations/glow`, the ink lines `/animations/ink`, the grain `/animations/grain`, the value cards `/animations/cards`, the row every site takes for its home page, the particles `/animations/particles`, one shape chosen by `?shape=`, and the cells `/animations/cells`) and the build
 skills (`/skills`, the agent guide `/skill.md` and
-`/.well-known/agent-skills/`) follow one setting, `ASH_TEMPLATE_SHOWCASE`,
-which `config/runtime.exs` reads and `AshTemplateWeb.Showcase` enforces:
+`/.well-known/agent-skills/`) follow one setting, `UPLIFT_FACTORY_SHOWCASE`,
+which `config/runtime.exs` reads and `UpliftFactoryWeb.Showcase` enforces:
 
 | Setting | Where | What happens |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ which `config/runtime.exs` reads and `AshTemplateWeb.Showcase` enforces:
 | `off` | A new site's production | None of them exist: each answers 404 and the home page does not link to them. |
 
 Production must set it to `off` or `public`; `fly.toml` leaves it out, so each
-deployment says which it is with `fly secrets set ASH_TEMPLATE_SHOWCASE=off` (or
+deployment says which it is with `fly secrets set UPLIFT_FACTORY_SHOWCASE=off` (or
 `public`). A new site built from this template chooses `off`.
 
 The wallet page at `/showcase/wallet` runs the wallet buttons with real sign-in
@@ -320,7 +320,7 @@ way, with sample figures and every money button switched off.
 
 The build skills are ten of the repository's `skills/` folders (the Ash, motion
 and wallet skills, never the Regent workflow ones), read when the app compiles
-by `AshTemplateWeb.AgentSkills`. `/.well-known/agent-skills/index.json` lists
+by `UpliftFactoryWeb.AgentSkills`. `/.well-known/agent-skills/index.json` lists
 them in the Agent Skills Discovery v0.2.0 format, each as a zip of its folder
 with the zip's sha256; every file is also served on its own under
 `/.well-known/agent-skills/<skill>/`. `/skill.md` tells an agent how to fetch
@@ -328,7 +328,7 @@ and check them, and `/skills` lists them for people.
 
 ## Security profiles
 
-`lib/ash_template_web/content_security_policy.ex` holds every page's content
+`lib/uplift_factory_web/content_security_policy.ex` holds every page's content
 security policy; the router's pipelines choose one.
 
 | Profile | Pipelines | What it allows |
@@ -347,7 +347,7 @@ hosts (`*.rpc.privy.systems`).
 After a change, load each affected page and the sign-in window
 and check the browser console for "Content Security Policy" errors.
 
-Rate limits key on the client address from `AshTemplateWeb.ClientAddress`. In
+Rate limits key on the client address from `UpliftFactoryWeb.ClientAddress`. In
 production (`:behind_fly_proxy`, set in `config/prod.exs`) that is the one
 `Fly-Client-IP` header Fly's proxy writes, replacing anything a client sent, on
 the proxy's own connection over the machine's private IPv4 address. Another of the
@@ -355,11 +355,11 @@ organisation's apps reaching the machine directly over 6PN (IPv6) is keyed by it
 own address, whatever header it sends. Everywhere else it is the direct peer. `X-Forwarded-For` is never read. A site
 that puts another proxy in front of Fly must change this first. Each address has 120
 requests a minute for `/healthz` and the API, 10 pairing tries, 600 page and
-document loads (`lib/ash_template_web/endpoint.ex` says why), and 40 open live pages
-on each machine (`AshTemplateWeb.Live.OpenPages`): the live socket's connect never
+document loads (`lib/uplift_factory_web/endpoint.ex` says why), and 40 open live pages
+on each machine (`UpliftFactoryWeb.Live.OpenPages`): the live socket's connect never
 reaches the endpoint's plugs, and behind Fly its peer is the proxy.
 
-Prometheus metrics are served only by `AshTemplateWeb.Metrics` on port 9091
+Prometheus metrics are served only by `UpliftFactoryWeb.Metrics` on port 9091
 (`/metrics`), which `fly.toml` and `fly.staging.toml` declare under
 `[metrics]`. Fly sends public traffic only to the `[http_service]` port, so the
 metrics port is reachable from the app's private network, where Fly's scraper
@@ -367,19 +367,19 @@ reads it, and not from the internet. Locally it listens on loopback, on a port t
 system picks (`config/config.exs`), so sites run side by side without sharing 9091.
 `/healthz` stays public on the site's own port.
 
-The reporter is Peep (`AshTemplateWeb.Telemetry`). It keeps fixed counters for
+The reporter is Peep (`UpliftFactoryWeb.Telemetry`). It keeps fixed counters for
 each series and holds nothing between scrapes, and it adds every observation to
 a running total as a whole number. So times are measured in whole microseconds
 (`*_microseconds`) and Jev's charges in billionths of a dollar
-(`ash_template_jev_cost_nanodollars`), and every total is exact. Histogram
+(`uplift_factory_jev_cost_nanodollars`), and every total is exact. Histogram
 buckets count observations at or below their bound
-(`AshTemplateWeb.Telemetry.Buckets`).
+(`UpliftFactoryWeb.Telemetry.Buckets`).
 
 ## Repository layout
 
 ```text
-lib/ash_template/       Ash domains: accounts, sign-in, legal documents
-lib/ash_template_web/   Endpoint, router, live pages, controllers, components
+lib/uplift_factory/       Ash domains: accounts, sign-in, legal documents
+lib/uplift_factory_web/   Endpoint, router, live pages, controllers, components
 lib/mix/tasks/          Local setup, contract sync and route-handoff checks
 test/                   The sign-in, agent and Points tests (see Checks)
 contracts/              The OpenAPI contract
@@ -446,7 +446,7 @@ can do and the check that proves it. Among them:
   copies the wallets a wallet note names, and opens the agent harbour's cards from its
   list and from its ships on the sea, with WebGPU turned on for that check alone.
   It builds the pages' scripts and styles, starts its own server on a free port and a
-  database made for the run, `ash_template_browser_<port>_dev`, which it drops at the
+  database made for the run, `uplift_factory_browser_<port>_dev`, which it drops at the
   end whatever happens, even when its server never starts (`test/browser/walk.sh`),
   and signs in a local person with three agents first. Its server runs without the
   code reloader, built into `_build/walk`. Every page it opens
@@ -456,7 +456,7 @@ can do and the check that proves it. Among them:
 `SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make
 live-check`, from the monorepo root, checks the live site the way a paired agent does
 and writes only the agent's own row there (when it was last seen, added the first
-time): `regents ash-template doctor` and `agents whoami` as
+time): `regents uplift-factory doctor` and `agents whoami` as
 the agent whose key is in `SIWA_AGENT_HOME`, then, in headless Chromium at both widths,
 the health page, the live commit from `/capabilities.json`, every public page and
 document in `test/browser/pages.json` (except `local_only` labs), and every read-only
@@ -468,16 +468,16 @@ live-check` runs without a prompt. Run it after every release, from a checkout o
 live commit: it checks the site against this checkout's page map and manifest, and
 fails first when the live commit is another.
 
-`mix test` first creates the local `ash_template_test` database when it is missing
+`mix test` first creates the local `uplift_factory_test` database when it is missing
 and brings it up to date, so a fresh copy needs only `mix setup` before `make check`.
 
 ## Deployment
 
 Deploying runs `/app/bin/migrate` as its release command, so a deploy writes
 database migrations. Every deployment names its venue in
-`ASH_TEMPLATE_DEPLOYMENT_ROLE`, and each role admits only its own database
-hosts. Production boot also fails unless `ASH_TEMPLATE_APP_SURFACES`,
-`ASH_TEMPLATE_SHOWCASE`, `PHX_HOST` and a 64-byte `SECRET_KEY_BASE` are set.
+`UPLIFT_FACTORY_DEPLOYMENT_ROLE`, and each role admits only its own database
+hosts. Production boot also fails unless `UPLIFT_FACTORY_APP_SURFACES`,
+`UPLIFT_FACTORY_SHOWCASE`, `PHX_HOST` and a 64-byte `SECRET_KEY_BASE` are set.
 An index on a table that is already in use is added with `concurrently: true` in
 the resource's `custom_indexes`, after `EXPLAIN (ANALYZE, BUFFERS)` shows the read
 needs it, so writes carry on while it builds; the site adds indexes only to its own
@@ -495,7 +495,7 @@ a room, most reported first, with its id, its reasons and its first line, or
 `none`; it changes nothing. `/app/bin/remove-room-message <message id> "<reason>"`
 removes one message with its likes and reports and keeps a record of the
 removal (the ids and the reason, never the message's words). Both run the
-site's own actions as its operator (`AshTemplate.Rooms.Moderation`); no page
+site's own actions as its operator (`UpliftFactory.Rooms.Moderation`); no page
 and no agent tool reaches them. A page that has the room open drops a removed
 message the next time it loads.
 `/app/bin/migrate-shared` applies those shared changes, and only those. Every
@@ -505,9 +505,9 @@ first carries a shared change runs it from the new image before deploying.
 `/app/bin/top-queries [count]` (locally `mix db.top_queries [count]`) prints the
 statements on this site's schema that took the most database time, 20 unless a
 count from 1 to 100 is given, from `pg_stat_statements`, with calls, total and mean
-milliseconds and rows (`AshTemplate.TopQueries`). It counts a statement as the
-site's when it names a table in the site's schema, `"ash_template_app".` or
-`ash_template_app.`, never a bare mention of the name. It only reads: when the
+milliseconds and rows (`UpliftFactory.TopQueries`). It counts a statement as the
+site's when it names a table in the site's schema, `"uplift_factory_app".` or
+`uplift_factory_app.`, never a bare mention of the name. It only reads: when the
 extension is missing it says so and stops, and it never creates it. On a
 deployment it connects on the serving login, so the login's statement timeout
 bounds it and it sees that login's own statements.
@@ -567,7 +567,7 @@ It stops unless every change is committed, then runs `make check`; a failing
 gate stops it before anything is built. `../scripts/release.sh` then builds
 the image from `git archive` of HEAD's `platform/` and `skills/` folders and
 `cli/commands.json`, reusing no cached layers, so nothing uncommitted or outside the repository
-enters it, and tags it `ash-template:<commit>`. The smoke check starts a throwaway PostgreSQL 17 on
+enters it, and tags it `uplift-factory:<commit>`. The smoke check starts a throwaway PostgreSQL 17 on
 its own Docker network, answering to the staging database hostname, and runs
 the image as staging with the showcase `public` against it:
 `bin/bootstrap-staging`, `bin/migrate` and `bin/pending-migrations` (which must

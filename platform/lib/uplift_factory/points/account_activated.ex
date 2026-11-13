@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.AccountActivated do
+defmodule UpliftFactory.Points.AccountActivated do
   @moduledoc """
   Regent Points' check of a new account: it reads the saved account and answers
   with what Points records. The account was activated when it was created.
@@ -12,8 +12,8 @@ defmodule AshTemplate.Points.AccountActivated do
   before the start, which every account that exists already has.
   """
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Actors.System
 
   def verify(%{"source_event_key" => id}) do
     case Accounts.points_account(String.to_integer(id), actor: %System{}) do
@@ -40,7 +40,7 @@ defmodule AshTemplate.Points.AccountActivated do
     id = to_string(account.id)
 
     %{
-      # The same source as AshTemplate.Points.Award: one Regents account on every site.
+      # The same source as UpliftFactory.Points.Award: one Regents account on every site.
       source_app: "regents",
       source_kind: "account",
       source_event_key: id,

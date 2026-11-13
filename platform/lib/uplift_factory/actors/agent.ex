@@ -1,14 +1,14 @@
-defmodule AshTemplate.Actors.Agent do
+defmodule UpliftFactory.Actors.Agent do
   @moduledoc """
   A SIWA agent retains its own identity and its current account delegation.
 
   `connection` is set when the agent is a connected app's own identity, acting
   through the hosted MCP server with the token its person approved: what
   `RegentOAuth.verify/3` answered for that token. The same app may then also run
-  its identity tools (`AshTemplate.Agents.Connection`).
+  its identity tools (`UpliftFactory.Agents.Connection`).
 
   `name` is the agent's profile name, nil until it gives itself one. `person` is
-  how others see the person it is paired with (`AshTemplate.PublicIdentity.person/1`),
+  how others see the person it is paired with (`UpliftFactory.PublicIdentity.person/1`),
   whom what it posts here is from; nil while it is not paired.
   """
   @enforce_keys [:agent_id, :wallet_address, :name]
@@ -51,7 +51,7 @@ defmodule AshTemplate.Actors.Agent do
         privy_user_id: pairing.privy_user_id,
         pairing_id: pairing.id,
         beneficiary_profile_id: profile_id,
-        person: AshTemplate.PublicIdentity.person(account),
+        person: UpliftFactory.PublicIdentity.person(account),
         pairing: :active
     }
   end

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.LinkedSocial do
+defmodule UpliftFactory.Points.LinkedSocial do
   @moduledoc """
   Regent Points' check of a linked social account: it reads the saved link and
   answers with what Points records. The provider and subject are the proof, so
@@ -10,8 +10,8 @@ defmodule AshTemplate.Points.LinkedSocial do
   before the start, whether one account has such a link now.
   """
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Actors.System
 
   def verify(%{"source_event_key" => key}) do
     [provider, subject] = String.split(key, ":", parts: 2)
@@ -28,7 +28,7 @@ defmodule AshTemplate.Points.LinkedSocial do
           Accounts.linked_identities_before!(provider, starts_at, actor: %System{}) do
       {identity.human_account_id,
        %{
-         source_app: AshTemplate.site(),
+         source_app: UpliftFactory.site(),
          source_kind: "linked_identity",
          source_event_key: "#{identity.provider}:#{identity.subject}"
        }}
@@ -44,7 +44,7 @@ defmodule AshTemplate.Points.LinkedSocial do
 
   defp facts(identity, key) do
     %{
-      source_app: AshTemplate.site(),
+      source_app: UpliftFactory.site(),
       source_kind: "linked_identity",
       source_event_key: key,
       account_id: identity.human_account_id,

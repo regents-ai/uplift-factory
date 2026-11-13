@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.RoomsPeopleStart do
+defmodule UpliftFactory.Repo.Migrations.RoomsPeopleStart do
   @moduledoc """
   Rooms become rows. The site's own rooms, General and Help, are written here,
   General first, and every message's room must name one.
@@ -43,7 +43,7 @@ defmodule AshTemplate.Repo.Migrations.RoomsPeopleStart do
           column: :slug,
           name: "room_messages_room_fkey",
           type: :text,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

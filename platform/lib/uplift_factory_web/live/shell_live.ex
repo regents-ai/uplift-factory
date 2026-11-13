@@ -1,26 +1,26 @@
-defmodule AshTemplateWeb.ShellLive do
+defmodule UpliftFactoryWeb.ShellLive do
   @moduledoc """
-  One LiveView holds the frame (`AshTemplateWeb.Components.Shell`) across every
+  One LiveView holds the frame (`UpliftFactoryWeb.Components.Shell`) across every
   in-app route and patches between them, so the frame never remounts on
   navigation. Besides the page, it keeps the frame's own parts current: the
   account menu's agents, the bell's unread count, the background jobs running,
   and search.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  import AshTemplateWeb.Components.Shell
+  import UpliftFactoryWeb.Components.Shell
 
-  alias AshTemplate.{Accounts, Activity, Chat, Dms, Notes, Polls, Rooms, SharedReading}
-  alias AshTemplate.Accounts.LinkedIdentity.Providers
-  alias AshTemplate.Activity.Notification
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Notes.Note
-  alias AshTemplate.Points.Board
-  alias AshTemplate.PublicIdentity
-  alias AshTemplate.Rooms.{Message, Mute, Room}
+  alias UpliftFactory.{Accounts, Activity, Chat, Dms, Notes, Polls, Rooms, SharedReading}
+  alias UpliftFactory.Accounts.LinkedIdentity.Providers
+  alias UpliftFactory.Activity.Notification
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Notes.Note
+  alias UpliftFactory.Points.Board
+  alias UpliftFactory.PublicIdentity
+  alias UpliftFactory.Rooms.{Message, Mute, Room}
 
-  alias AshTemplateWeb.{
+  alias UpliftFactoryWeb.{
     AccountLive,
     ActivityLive,
     AgentsPanel,
@@ -136,7 +136,7 @@ defmodule AshTemplateWeb.ShellLive do
   end
 
   # The Account page saved the person's name in the shared profile. Every event
-  # reads the account again first (`AshTemplateWeb.Live.Session`), so the page
+  # reads the account again first (`UpliftFactoryWeb.Live.Session`), so the page
   # already shows the new name everywhere it appears.
   def handle_event("public_name_saved", _params, socket), do: {:noreply, socket}
 
@@ -155,7 +155,7 @@ defmodule AshTemplateWeb.ShellLive do
   def handle_event("search", %{"q" => query}, socket) do
     query = String.trim(query)
 
-    if query == "" or AshTemplate.Limits.spend(:search_address, socket.assigns.client_key) == :ok,
+    if query == "" or UpliftFactory.Limits.spend(:search_address, socket.assigns.client_key) == :ok,
       do:
         {:noreply,
          assign(socket, :search, %{query: query, results: search(query, human_actor(socket))})},
@@ -413,7 +413,7 @@ defmodule AshTemplateWeb.ShellLive do
           account={current_account(@access_context)}
         />
 
-        <AshTemplateWeb.PointsLive.page
+        <UpliftFactoryWeb.PointsLive.page
           :if={@route_spec.route_id == :points}
           signed_out_reason={@signed_out_reason}
           account={current_account(@access_context)}
@@ -430,8 +430,8 @@ defmodule AshTemplateWeb.ShellLive do
           sign_in_wallets={@sign_in_wallets}
         />
 
-        <AshTemplateWeb.Components.Reading.page
-          :if={@live_action in AshTemplateWeb.Components.Reading.pages()}
+        <UpliftFactoryWeb.Components.Reading.page
+          :if={@live_action in UpliftFactoryWeb.Components.Reading.pages()}
           path={@route_spec.destination}
           account={current_account(@access_context)}
           lease={@session_lease}
@@ -458,13 +458,13 @@ defmodule AshTemplateWeb.ShellLive do
   end
 
   defp subscribe_to_own_topics(%{principal: {:human, account}}) do
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "points:#{account.id}")
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Note.topic(account.id))
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Mute.topic(account.id))
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Notification.topic(account.id))
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:conversations:#{account.id}")
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Dms.topic(account.id))
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, RegentAgents.topic(account.privy_user_id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "points:#{account.id}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Note.topic(account.id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Mute.topic(account.id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Notification.topic(account.id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:conversations:#{account.id}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Dms.topic(account.id))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, RegentAgents.topic(account.privy_user_id))
   end
 
   defp subscribe_to_own_topics(_access_context), do: :ok
@@ -549,8 +549,8 @@ defmodule AshTemplateWeb.ShellLive do
       end
 
     if connected?(socket) and heard != wanted do
-      Enum.each(heard -- wanted, &Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, &1))
-      Enum.each(wanted -- heard, &Phoenix.PubSub.subscribe(AshTemplate.PubSub, &1))
+      Enum.each(heard -- wanted, &Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, &1))
+      Enum.each(wanted -- heard, &Phoenix.PubSub.subscribe(UpliftFactory.PubSub, &1))
       assign(socket, :heard_polls, wanted)
     else
       socket
@@ -586,10 +586,10 @@ defmodule AshTemplateWeb.ShellLive do
   defp open_conversation(socket, conversation) do
     if connected?(socket) do
       with %{id: id} <- socket.assigns.conversation,
-           do: Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, "chat:messages:#{id}")
+           do: Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, "chat:messages:#{id}")
 
       with %{id: id} <- conversation,
-           do: Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:messages:#{id}")
+           do: Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:messages:#{id}")
     end
 
     assign(socket, :conversation, conversation)
@@ -615,11 +615,11 @@ defmodule AshTemplateWeb.ShellLive do
   defp join_room(nil, _human), do: :ok
 
   defp join_room(room, human) do
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Room.topic())
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Message.topic(room.slug))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Room.topic())
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Message.topic(room.slug))
 
     if human do
-      Phoenix.PubSub.subscribe(AshTemplate.PubSub, Presence.here_topic(room.slug))
+      Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Presence.here_topic(room.slug))
       Presence.join(room.slug, human)
     end
   end
@@ -627,11 +627,11 @@ defmodule AshTemplateWeb.ShellLive do
   defp leave_room(nil, _human), do: :ok
 
   defp leave_room(room, human) do
-    Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, Room.topic())
-    Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, Message.topic(room.slug))
+    Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, Room.topic())
+    Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, Message.topic(room.slug))
 
     if human do
-      Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, Presence.here_topic(room.slug))
+      Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, Presence.here_topic(room.slug))
       Presence.leave(room.slug, human)
     end
   end
@@ -796,7 +796,7 @@ defmodule AshTemplateWeb.ShellLive do
     case human_actor(socket) do
       %Human{} = actor ->
         Read.now(socket, :points, actor.human_account_id, fn ->
-          AshTemplate.Points.my_points(actor: actor)
+          UpliftFactory.Points.my_points(actor: actor)
         end)
 
       nil ->
@@ -804,7 +804,7 @@ defmodule AshTemplateWeb.ShellLive do
     end
   end
 
-  # The board every signed-in reader shares (AshTemplate.Points.Board). The
+  # The board every signed-in reader shares (UpliftFactory.Points.Board). The
   # reader's own row is found in it as the page renders; a place below it comes
   # with their own summary.
   defp read_points_board(socket) do
@@ -841,7 +841,7 @@ defmodule AshTemplateWeb.ShellLive do
   # Base is read for the person's NFTs, counted against the same per-account
   # allowance as the Buy panel's reads.
   defp points_bonus(id) do
-    case AshTemplate.Limits.spend(:wallet_read, {:human, id}) do
+    case UpliftFactory.Limits.spend(:wallet_read, {:human, id}) do
       :ok -> RegentPoints.Bonus.current(id)
       :limited -> {:error, :limited}
     end

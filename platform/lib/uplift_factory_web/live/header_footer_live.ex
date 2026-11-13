@@ -1,20 +1,20 @@
-defmodule AshTemplateWeb.HeaderFooterLive do
+defmodule UpliftFactoryWeb.HeaderFooterLive do
   @moduledoc """
   The header and footer of every public page, on a short page and on a long
   one: on the short page the footer rests at the foot of the screen, on the
   long one it follows the page. The footer is the page's own
-  (`AshTemplateWeb.Layouts.product_links/1`, drawn by the root layout). Nothing
+  (`UpliftFactoryWeb.Layouts.product_links/1`, drawn by the root layout). Nothing
   here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.HomeLive
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.HomeLive
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, AshTemplateWeb.PublicDocuments.page("/animations/header-footer"))}
+    {:ok, assign(socket, UpliftFactoryWeb.PublicDocuments.page("/animations/header-footer"))}
   end
 
   @impl true
@@ -29,7 +29,7 @@ defmodule AshTemplateWeb.HeaderFooterLive do
       <main id="header-footer-lab" class="motion-lab">
         <header class="motion-lab__head">
           <p class="motion-lab__kicker">
-            <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Navigation
+            <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Navigation
           </p>
           <h1>Navigation</h1>
           <p class="motion-lab__lede">
@@ -82,7 +82,7 @@ defmodule AshTemplateWeb.HeaderFooterLive do
   # and every Regents product under one Products menu. A mouse opens the menu by
   # resting on it, a finger or a key with a press
   # (`assets/js/hooks/products_menu.ts`). The footer below a public page is
-  # `AshTemplateWeb.Layouts.product_links/1`.
+  # `UpliftFactoryWeb.Layouts.product_links/1`.
   attr :id, :string, required: true
 
   defp site_header(assigns) do
@@ -92,9 +92,9 @@ defmodule AshTemplateWeb.HeaderFooterLive do
     <header id={@id} class="site-header">
       <a class="site-header__brand" href={~p"/"}>
         <span class="shell-apps__tile"><Shell.crown /></span>
-        <span class="site-header__name">Ash Template</span>
+        <span class="site-header__name">Uplift Factory</span>
       </a>
-      <nav class="site-header__nav" aria-label="Ash Template">
+      <nav class="site-header__nav" aria-label="Uplift Factory">
         <details
           id={"#{@id}-products"}
           class="site-products"

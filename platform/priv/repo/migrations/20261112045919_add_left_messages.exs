@@ -1,6 +1,6 @@
-defmodule AshTemplate.Repo.Migrations.AddLeftMessages do
+defmodule UpliftFactory.Repo.Migrations.AddLeftMessages do
   @moduledoc """
-  Messages left for the site's team (`AshTemplate.Messages.Message`): one new,
+  Messages left for the site's team (`UpliftFactory.Messages.Message`): one new,
   empty table, its check that every message has a sender, and its index for
   reading newest first. Nothing existing changes.
 
@@ -40,7 +40,7 @@ defmodule AshTemplate.Repo.Migrations.AddLeftMessages do
           column: :id,
           name: "left_messages_agent_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

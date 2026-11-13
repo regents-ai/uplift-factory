@@ -61,7 +61,7 @@ each kind of movement, and the lab where every version that was tried sits side 
 | `platform/assets/js/hooks/theme_switch.ts` | `ThemeSwitch`: the light and dark switch's knob (an Animatable on a spring) and its swarm of blocks (one paused timeline the knob seeks), with `theme.ts` for reading and choosing the theme |
 | `platform/assets/js/motion.ts` | `mountMotion(document)`: presses, panels, headline and cards on every page |
 | `platform/assets/js/motion_lab.ts` | The lab's other versions; lazy-loaded on `/animations` only |
-| `platform/lib/ash_template_web/motion.ex` | `AshTemplateWeb.Motion.standard/1`: the version each part uses |
+| `platform/lib/uplift_factory_web/motion.ex` | `UpliftFactoryWeb.Motion.standard/1`: the version each part uses |
 
 Pages take part through markup, never through their own motion code:
 
@@ -83,11 +83,11 @@ Pages take part through markup, never through their own motion code:
   children of each `data-cascade` settle in and a `role="alert"` set straight in `main`
   shakes once. A refusal shake belongs to its slot's own alert (`:scope > [role=alert]`),
   never to an alert inside content that settles in (Patchbay).
-- Live parts use a hook with `data-variant={AshTemplateWeb.Motion.standard("list")}`
+- Live parts use a hook with `data-variant={UpliftFactoryWeb.Motion.standard("list")}`
   (`MotionList`, `MotionCount` with `data-count` figures, `MotionTabs`). A counted
   figure may carry decimals and a unit ("12.5 USDC"); only the changed digits roll.
 - On a live page, a card list takes `phx-hook="MotionCascade"` with
-  `data-variant={AshTemplateWeb.Motion.standard("grid")}` and settles in the first time
+  `data-variant={UpliftFactoryWeb.Motion.standard("grid")}` and settles in the first time
   it scrolls into view; a refusal message takes `phx-hook="MotionRefusal"` and shakes
   while `data-refused` is on it; an island whose `data-panel` drawers, sheets or menus
   open by LiveView commands (`JS.show`) takes `phx-hook="MotionPanels"`. Don't put
@@ -99,7 +99,7 @@ Pages take part through markup, never through their own motion code:
   breadcrumb's menus and card grow from their buttons through `motion.ts`.
   `/animations/parts` shows each with sample data and its loading, failed and empty
   states.
-- The theme switch is `AshTemplateWeb.Components.Shell.theme_toggle/1`, a
+- The theme switch is `UpliftFactoryWeb.Components.Shell.theme_toggle/1`, a
   `role="switch"` button with `phx-hook="ThemeSwitch"`: a row of the account menu
   signed in, the bottom bar signed out, and the public footer. A press, Space or Enter
   turns it; keys turn it at once. The kit's press squish leaves `[role=switch]` alone.

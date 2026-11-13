@@ -1,4 +1,4 @@
-defmodule AshTemplate.Dms.Conversation do
+defmodule UpliftFactory.Dms.Conversation do
   @moduledoc """
   The one conversation between two people, opened from a room message the
   other person wrote (`:open`). Its two people are kept lowest first
@@ -12,21 +12,21 @@ defmodule AshTemplate.Dms.Conversation do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Dms,
+    domain: UpliftFactory.Dms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Dms.Conversation.{BlockSide, OtherPerson}
-  alias AshTemplate.Rooms
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Dms.Conversation.{BlockSide, OtherPerson}
+  alias UpliftFactory.Rooms
 
   # A person's messages list their most recent conversations, as many as a page shows.
   @inbox_page 100
 
   postgres do
     table "dm_conversations"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     check_constraints do
       check_constraint(:person_a, "dm_conversations_person_order", check: "person_a < person_b")
@@ -67,7 +67,7 @@ defmodule AshTemplate.Dms.Conversation do
       allow_nil? false
     end
 
-    has_many :messages, AshTemplate.Dms.Message
+    has_many :messages, UpliftFactory.Dms.Message
   end
 
   calculations do
@@ -182,7 +182,7 @@ defmodule AshTemplate.Dms.Conversation do
 
   # An agent's open, block or unblock rechecks its pairing inside the transaction.
   changes do
-    change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}, on: [:create, :update]
+    change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}, on: [:create, :update]
   end
 
   policies do
@@ -192,7 +192,7 @@ defmodule AshTemplate.Dms.Conversation do
 
     policy action([:read, :inbox, :open, :block, :unblock]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action([:read, :inbox, :block, :unblock]) do
@@ -203,11 +203,11 @@ defmodule AshTemplate.Dms.Conversation do
     end
   end
 
-  # Delivered after the transaction commits to `AshTemplate.Dms.topic/1` of
+  # Delivered after the transaction commits to `UpliftFactory.Dms.topic/1` of
   # both sides, so every open page of theirs reads its messages again.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "dms"
     broadcast_type :broadcast
     transform &%{conversation_id: &1.data.id}

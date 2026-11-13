@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.Showcase.Catalog do
+defmodule UpliftFactoryWeb.Showcase.Catalog do
   @moduledoc "The showcase's explicit visual coverage and executable API inventory."
 
   @components [
     {Regent.Primitives, [:button, :field, :status, :notice, :empty_state, :disclosure]},
     {Regent.Structure,
      [:frame, :row, :section_bar, :panel, :technical_figure, :capability_card, :ratio_card]},
-    {AshTemplateWeb.Components.Shell, [:shell, :account_control, :theme_toggle]},
-    {AshTemplateWeb.Components.VerifiedConnections, [:verified_connections]},
-    {AshTemplateWeb.Layouts, [:app, :root]}
+    {UpliftFactoryWeb.Components.Shell, [:shell, :account_control, :theme_toggle]},
+    {UpliftFactoryWeb.Components.VerifiedConnections, [:verified_connections]},
+    {UpliftFactoryWeb.Layouts, [:app, :root]}
   ]
 
   def snapshot do
@@ -34,7 +34,7 @@ defmodule AshTemplateWeb.Showcase.Catalog do
   end
 
   defp domains do
-    for domain <- Application.fetch_env!(:ash_template, :ash_domains) do
+    for domain <- Application.fetch_env!(:uplift_factory, :ash_domains) do
       %{
         name: inspect(domain),
         resources: Enum.map(Ash.Domain.Info.resources(domain), &resource/1)
@@ -56,7 +56,7 @@ defmodule AshTemplateWeb.Showcase.Catalog do
       for module <- Application.spec(:regent_privy, :modules),
           do: {module, "Shared by every site"}
 
-    product = [{AshTemplate.DatabaseConfig, "This site only"}]
+    product = [{UpliftFactory.DatabaseConfig, "This site only"}]
 
     for {module, owner} <-
           Enum.sort_by(shared ++ product, fn {module, _owner} -> inspect(module) end),
@@ -72,8 +72,8 @@ defmodule AshTemplateWeb.Showcase.Catalog do
   end
 end
 
-defmodule AshTemplateWeb.Showcase.CatalogController do
-  use AshTemplateWeb, :controller
+defmodule UpliftFactoryWeb.Showcase.CatalogController do
+  use UpliftFactoryWeb, :controller
 
   # The path is the fixed priv stylesheet; no request value reaches send_file.
   # sobelow_skip ["Traversal.SendFile"]
@@ -81,7 +81,7 @@ defmodule AshTemplateWeb.Showcase.CatalogController do
     do:
       conn
       |> put_resp_content_type("text/css")
-      |> send_file(200, Application.app_dir(:ash_template, "priv/showcase.css"))
+      |> send_file(200, Application.app_dir(:uplift_factory, "priv/showcase.css"))
 
-  def show(conn, _params), do: json(conn, AshTemplateWeb.Showcase.Catalog.snapshot())
+  def show(conn, _params), do: json(conn, UpliftFactoryWeb.Showcase.Catalog.snapshot())
 end

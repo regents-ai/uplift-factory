@@ -1,10 +1,10 @@
-defmodule AshTemplate.IdleDisconnectsTest do
+defmodule UpliftFactory.IdleDisconnectsTest do
   # The database closing an idle connection is routine (Sentinel's error-log
   # survey, 15 Oct: it filled the error level on every site); a real disconnect
   # still logs at error.
   use ExUnit.Case, async: true
 
-  alias AshTemplate.IdleDisconnects
+  alias UpliftFactory.IdleDisconnects
 
   defp disconnect(reason),
     do: %{

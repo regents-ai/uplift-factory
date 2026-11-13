@@ -1,15 +1,15 @@
-defmodule AshTemplateWeb.ActivityLive do
+defmodule UpliftFactoryWeb.ActivityLive do
   @moduledoc """
   What has happened for the signed-in person, newest first: each notification
-  (`AshTemplate.Activity.Notification`) with where it leads. The shell reads
+  (`UpliftFactory.Activity.Notification`) with where it leads. The shell reads
   them and reads them again whenever one arrives or is marked read.
   """
 
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplateWeb.Read
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   attr :account, :map, default: nil

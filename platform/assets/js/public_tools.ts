@@ -59,7 +59,7 @@ function publicPath(entry: Entry, input: Input): string {
 }
 
 // Every call names its tool and this visit, so the site's log can put the call
-// beside the rest of the visit (AshTemplateWeb.VisitLog). Neither is a credential.
+// beside the rest of the visit (UpliftFactoryWeb.VisitLog). Neither is a credential.
 function client(tool: string): Record<string, string> {
   const visit = visitId()
   return {"x-regent-client": `webmcp/${tool}`, ...(visit && {"x-regent-visit": visit})}

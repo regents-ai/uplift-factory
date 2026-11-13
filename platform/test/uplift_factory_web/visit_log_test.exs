@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.VisitLogTest do
+defmodule UpliftFactoryWeb.VisitLogTest do
   # Invariant: whatever a caller or browser sends, a visit line holds only the
   # site's own names and shapes. Headers, reported lines and event fields that do
   # not fit are dropped or written as `other`, never copied into the log.
@@ -8,7 +8,7 @@ defmodule AshTemplateWeb.VisitLogTest do
   import Plug.Test, only: [conn: 2]
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplateWeb.{VisitLog, VisitLogController}
+  alias UpliftFactoryWeb.{VisitLog, VisitLogController}
 
   @where ~r/\A[A-Za-z0-9_.:\/@* -]{1,120}\z/
   @outcome ~r/\A[a-z0-9_]{1,48}\z/

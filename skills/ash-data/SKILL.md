@@ -29,7 +29,7 @@ Load `ash-stack` first. State the persistence invariant the change must keep, th
   (`prepare build(filter: false), where: [string_length(:text, max: 2)]`), since a trigram
   index cannot serve them. pg_trgm is installed once in `public` of the shared database,
   so name its operator class there: a bare `gin_trgm_ops` fails when `public` is not on
-  the release login's search path (`AshTemplate.Rooms.Message` `:search`;
+  the release login's search path (`UpliftFactory.Rooms.Message` `:search`;
   [extensions](references/migrations-and-concurrency.md#extensions-on-the-shared-database)).
 - **An index on a busy table is built concurrently**, after measuring the read, and
   only by the schema's owner ([an index on a busy table](references/migrations-and-concurrency.md#an-index-on-a-busy-table)).

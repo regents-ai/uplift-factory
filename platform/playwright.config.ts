@@ -15,7 +15,7 @@ import {defineConfig, devices} from "@playwright/test"
 // not meet a cold server (test/browser/support/warm_up.ts).
 // Each run's port and database are its own, so two walks at once, from two
 // checkouts, never reach each other's server or data.
-const port = Number(process.env.ASH_TEMPLATE_WALK_PORT)
+const port = Number(process.env.UPLIFT_FACTORY_WALK_PORT)
 const baseURL = `http://127.0.0.1:${port}`
 
 export default defineConfig({
@@ -34,9 +34,9 @@ export default defineConfig({
   webServer: {
     command:
       "mkdir -p tmp && rm -f tmp/walk-outside.txt tmp/walk-lines.jsonl && " +
-      "unset ASH_TEMPLATE_CHAIN_NODE_URL ASH_TEMPLATE_BASE_NODE_URL " +
-      "ASH_TEMPLATE_SIWA_BROKER_URL ETHEREUM_READ_RPC_URL OPENROUTER_API_KEY OPENROUTER_DECISIONS_URL " +
-      "ASH_TEMPLATE_NOTES_WEBHOOK_URL ASH_TEMPLATE_INDEXNOW_KEY SIWA_ACTIVITY_READ_TOKEN && " +
+      "unset UPLIFT_FACTORY_CHAIN_NODE_URL UPLIFT_FACTORY_BASE_NODE_URL " +
+      "UPLIFT_FACTORY_SIWA_BROKER_URL ETHEREUM_READ_RPC_URL OPENROUTER_API_KEY OPENROUTER_DECISIONS_URL " +
+      "UPLIFT_FACTORY_NOTES_WEBHOOK_URL UPLIFT_FACTORY_INDEXNOW_KEY SIWA_ACTIVITY_READ_TOKEN && " +
       `export PORT=${port} && ` +
       "mix run test/browser/support/sign_in.exs && " +
       "mix assets.build && mix phx.server",

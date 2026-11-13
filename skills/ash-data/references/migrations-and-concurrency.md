@@ -63,7 +63,7 @@ its writes. Build the index concurrently:
    before the cursor, so a page costs what the reader has already scrolled past.
 2. **Declare it on the resource** with `concurrently: true` (AshPostgres
    `custom_indexes`). The template's unread-notifications index
-   (`AshTemplate.Activity.Notification`) is the example:
+   (`UpliftFactory.Activity.Notification`) is the example:
 
    ```elixir
    custom_indexes do
@@ -91,12 +91,12 @@ in the database with an older snapshot, whatever table it uses. On the shared da
 that includes the other sites' transactions, so another site's long transaction holds
 up this release command, and a large table makes it longer still.
 
-Only the owner of a schema adds an index to it. A site's own schema (`ash_template_app`,
+Only the owner of a schema adds an index to it. A site's own schema (`uplift_factory_app`,
 `regents_app`, `autolaunch_app`, ...) belongs to that site's migrations. The shared
 schemas (`regent_identity`, `regent_agents`, `regent_points`, `regent_payments`) belong
 to their library in elixir-utils: an index there is a library migration, built there
 first and applied once for every site by `/app/bin/migrate-shared` after Sean's go
-(`AshTemplate.Release.migrate_shared/0`). `regent_names.platform_human_users` belongs to
+(`UpliftFactory.Release.migrate_shared/0`). `regent_names.platform_human_users` belongs to
 Regents. A site never indexes another site's schema or a shared table from its own
 migrations.
 
@@ -105,7 +105,7 @@ Constraint validation has its own steps: `NOT VALID`, then `VALIDATE CONSTRAINT`
 
 ## Raw SQL names its schema
 
-Each site keeps its tables in its own schema (the template's is `ash_template_app`,
+Each site keeps its tables in its own schema (the template's is `uplift_factory_app`,
 `Repo.default_prefix/0`), and the release runs migrations with that prefix. `table/2`
 and `index/2` pick it up; raw SQL in `execute/1` does not, so a bare `UPDATE assist_runs`
 fails in the release command (Patchbay, 2026-09-28) even when it worked locally. Qualify
@@ -184,14 +184,14 @@ the workspace). This holds until the founder changes the database plan.
   with a pool of 5 (never leave `pool_size` unset: Ecto's default is 10), names itself
   with `application_name`, and sends the three limits that keep one site from stalling
   the others as startup settings: `statement_timeout` 15000, `lock_timeout` 5000 and
-  `idle_in_transaction_session_timeout` 15000 (`AshTemplate.DatabaseConfig.serving/1`).
+  `idle_in_transaction_session_timeout` 15000 (`UpliftFactory.DatabaseConfig.serving/1`).
   It replaces each connection after nine to ten minutes
   (`max_lifetime: 540_000..600_000`): when Fly's proxy in front of the database
   restarts it closes any connection still open ten minutes later, and Fly's guide for
   Ecto recycles on this schedule to stay ahead of it
   (docs.fly.io/mpg/client-configuration); the range spreads the reconnects so they
   never land at once. Everything a site runs shares this one pool: pages, Oban, the
-  health check (`AshTemplate.Health.database_ready?/0`) and the shared libraries,
+  health check (`UpliftFactory.Health.database_ready?/0`) and the shared libraries,
   which take the site's repository from its configuration and start none of their
   own (the Claude connector's sign-in, `RegentOAuth`, since November 2026). Only
   `/healthz` runs the health query; a page takes whether the database answers from
@@ -203,9 +203,9 @@ the workspace). This holds until the founder changes the database plan.
   one listening.
 - **Listening: one connection per machine.** The template opens one
   `Postgrex.Notifications` connection with the serving login, outside the pool
-  (`AshTemplate.DatabaseConfig.notifications_config!/2`), and `RegentAgents.Listener`
+  (`UpliftFactory.DatabaseConfig.notifications_config!/2`), and `RegentAgents.Listener`
   and any listener of its own share it under one `:rest_for_one` supervisor
-  (`AshTemplate.SharedChanges`). Never open a second listening connection, and never
+  (`UpliftFactory.SharedChanges`). Never open a second listening connection, and never
   listen through the repository.
 - **Release commands: the release login.** Migrations run with the release login on
   `DATABASE_DIRECT_URL`, which has none of the serving limits, two connections for as

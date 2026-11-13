@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.OAuthConnectorTokens do
+defmodule UpliftFactory.Repo.Migrations.OAuthConnectorTokens do
   @moduledoc """
   The Claude connector's sign-in tables at the provider's current version.
   `RegentOAuth.Migration` made them (`20261014170000_add_oauth_provider`);

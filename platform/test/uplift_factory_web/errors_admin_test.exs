@@ -1,24 +1,24 @@
-defmodule AshTemplateWeb.ErrorsAdminTest do
+defmodule UpliftFactoryWeb.ErrorsAdminTest do
   # The team's pages, /admin/errors and /admin/messages, are for the site's admins
   # only, through the shared owners check (RegentPrivy.Owners) reading the session
-  # rows (AshTemplateWeb.ErrorsAdmin): signed out, or signed in as anyone else, the
+  # rows (UpliftFactoryWeb.ErrorsAdmin): signed out, or signed in as anyone else, the
   # page is not found; an admin opens both, the errors page under its own nonce;
   # and a sign-in that ends while a page is open is sent away on its next press.
   use ExUnit.Case, async: false
 
   import Phoenix.ConnTest
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Accounts.SessionAuthority
-  alias AshTemplate.Actors.System
-  alias AshTemplateWeb.{ContentSecurityPolicy, ErrorsAdmin}
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Accounts.SessionAuthority
+  alias UpliftFactory.Actors.System
+  alias UpliftFactoryWeb.{ContentSecurityPolicy, ErrorsAdmin}
   alias Phoenix.LiveView.{Lifecycle, Socket}
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @pages ["/admin/errors", "/admin/messages"]
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
     :ok
   end
@@ -66,7 +66,7 @@ defmodule AshTemplateWeb.ErrorsAdminTest do
     {conn, claim, account} = signed_in()
     put_admins([account.privy_user_id])
     session = Plug.Conn.get_session(conn)
-    socket = %Socket{router: AshTemplateWeb.Router, private: %{lifecycle: %Lifecycle{}}}
+    socket = %Socket{router: UpliftFactoryWeb.Router, private: %{lifecycle: %Lifecycle{}}}
 
     {:cont, socket} = RegentPrivy.Owners.on_mount(ErrorsAdmin, %{}, session, socket)
     {:cont, socket} = ErrorsAdmin.on_mount(:admin, %{}, session, socket)
@@ -106,7 +106,7 @@ defmodule AshTemplateWeb.ErrorsAdminTest do
 
   # The team page's read asks RegentAgents' own admin list too.
   defp put_admins(admins) do
-    for app <- [:ash_template, :regent_agents] do
+    for app <- [:uplift_factory, :regent_agents] do
       old = Application.fetch_env(app, :admins)
       Application.put_env(app, :admins, admins)
 

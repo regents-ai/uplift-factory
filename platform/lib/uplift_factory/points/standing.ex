@@ -1,9 +1,9 @@
-defmodule AshTemplate.Points.Standing do
+defmodule UpliftFactory.Points.Standing do
   @moduledoc """
   One account's Points as its page and its paired agent show them: the shared
   library's summary (`RegentPoints.summary/1`) with two things this site adds.
 
-    * `seasons`: each season (`AshTemplate.Points.Seasons`) with what the
+    * `seasons`: each season (`UpliftFactory.Points.Seasons`) with what the
       account earned in it once it has begun (`earned_micro`, its entries in the
       season summed under the account's own read) and the NFT bonus added at its
       end (`bonus`, the library's period bonus, nil until the tally).
@@ -14,11 +14,11 @@ defmodule AshTemplate.Points.Standing do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Points,
+    domain: UpliftFactory.Points,
     authorizers: [Ash.Policy.Authorizer]
 
   require Ash.Query
-  alias AshTemplate.Points.Seasons
+  alias UpliftFactory.Points.Seasons
   alias RegentPoints.{Entry, Rules}
 
   actions do
@@ -31,7 +31,7 @@ defmodule AshTemplate.Points.Standing do
   policies do
     policy action(:mine) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
   end
 

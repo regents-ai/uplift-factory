@@ -1,4 +1,4 @@
-defmodule AshTemplate.Agents.RequireOperationId do
+defmodule UpliftFactory.Agents.RequireOperationId do
   @moduledoc """
   Refuses an agent's create that names no `operation_id`. Each create that uses
   it makes the `operation_id` the new record's id, so an agent's retry answers

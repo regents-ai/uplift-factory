@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.AgentPicturesTest do
+defmodule UpliftFactoryWeb.AgentPicturesTest do
   # Regression: pairings are shared across sites, so an agent paired on one site
   # shows on every site. Claude joined the harness list before the design system
   # had its picture, and Regent.Account.agent_mark raised wherever that person's

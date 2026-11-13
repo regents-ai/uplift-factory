@@ -18,7 +18,7 @@ export async function resting(window: Locator) {
 }
 
 // The run's own server (playwright.config.ts).
-const site = `127.0.0.1:${process.env.ASH_TEMPLATE_WALK_PORT}`
+const site = `127.0.0.1:${process.env.UPLIFT_FACTORY_WALK_PORT}`
 
 // What a broken page shows: an uncaught error, a request to this site that
 // failed, or content wider than the screen.

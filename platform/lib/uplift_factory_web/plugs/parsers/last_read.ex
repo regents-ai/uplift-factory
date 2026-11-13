@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Plugs.Parsers.LastRead do
+defmodule UpliftFactoryWeb.Plugs.Parsers.LastRead do
   @moduledoc """
   One of Plug's own parsers (`Plug.Parsers.JSON`, `Plug.Parsers.URLENCODED`), whose refusals carry the
   request its last body read returned. Bandit answers only on that request, so

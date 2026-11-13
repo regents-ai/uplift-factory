@@ -60,7 +60,7 @@
 }
 
 /* Vote and End sit in their own fieldsets, which the page disables while it has
-   no live connection (AshTemplateWeb.LiveConnection). */
+   no live connection (UpliftFactoryWeb.LiveConnection). */
 .polls-vote__actions,
 .polls-poll__actions {
   min-inline-size: 0;

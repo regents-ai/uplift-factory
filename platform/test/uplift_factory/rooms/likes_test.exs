@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.LikesTest do
+defmodule UpliftFactory.Rooms.LikesTest do
   # A message's like count moves once for each like given and each taken back, in
   # that like's own transaction, and the room's open pages hear the count itself:
   # - liking again, or taking back a like never given, moves nothing and tells
@@ -7,9 +7,9 @@ defmodule AshTemplate.Rooms.LikesTest do
   # - liking past the allowance is refused before any statement runs.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Limits, Repo, Rooms}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Rooms.Message
+  alias UpliftFactory.{Accounts, Limits, Repo, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Rooms.Message
 
   describe "in one test's transaction" do
     setup do
@@ -20,7 +20,7 @@ defmodule AshTemplate.Rooms.LikesTest do
       [author, first, second] = Enum.map(1..3, fn _ -> person() end)
       message = post!(author, "Like this")
       id = message.id
-      Phoenix.PubSub.subscribe(AshTemplate.PubSub, Message.topic("general"))
+      Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Message.topic("general"))
 
       like!(first, id)
       assert_receive %{event: "like", payload: %{id: ^id, like_count: 1, like_version: 1}}
@@ -61,7 +61,7 @@ defmodule AshTemplate.Rooms.LikesTest do
   describe "with real commits" do
     # The race needs separate connections that really commit.
     setup do
-      AshTemplate.RealCommits.start()
+      UpliftFactory.RealCommits.start()
     end
 
     test "likes given and taken back at the same moment are each counted" do
@@ -123,7 +123,7 @@ defmodule AshTemplate.Rooms.LikesTest do
     handler = "likes-test-#{:erlang.unique_integer()}"
     test = self()
 
-    :telemetry.attach(handler, [:ash_template, :repo, :query], fn _event, _measure, meta, _config ->
+    :telemetry.attach(handler, [:uplift_factory, :repo, :query], fn _event, _measure, meta, _config ->
       send(test, {:statement, meta.query})
     end, nil)
 

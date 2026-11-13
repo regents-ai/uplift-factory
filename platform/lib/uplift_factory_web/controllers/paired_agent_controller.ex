@@ -1,25 +1,25 @@
-defmodule AshTemplateWeb.PairedAgentController do
+defmodule UpliftFactoryWeb.PairedAgentController do
   @moduledoc """
   What only a paired agent does, for the browser tools (`priv/tool_manifest.json`,
   `assets/js/public_tools.ts`) and regents-cli alike: search, pins and label
   ratings on its person's notes, their Points, reading their activity
   and marking it read, room search, and the people and agents its person has
-  muted in the rooms. The notes themselves are `AshTemplateWeb.NotesController`'s.
+  muted in the rooms. The notes themselves are `UpliftFactoryWeb.NotesController`'s.
 
   Every request needs per-request SIWA proof from an actively paired agent.
   Browser cookies grant no authority.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.{Activity, Notes, Rooms, SharedReading}
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Notes.{Decision, Note}
-  alias AshTemplate.Payments.NotePin
-  alias AshTemplate.Points.Board
-  alias AshTemplate.Rooms.Mute
-  alias AshTemplateWeb.{FormErrors, NotesJSON, PointsEntries}
-  alias AshTemplateWeb.Plugs.AgentWallet
+  alias UpliftFactory.{Activity, Notes, Rooms, SharedReading}
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Notes.{Decision, Note}
+  alias UpliftFactory.Payments.NotePin
+  alias UpliftFactory.Points.Board
+  alias UpliftFactory.Rooms.Mute
+  alias UpliftFactoryWeb.{FormErrors, NotesJSON, PointsEntries}
+  alias UpliftFactoryWeb.Plugs.AgentWallet
   alias RegentHttp.UnexpectedFailure
   alias RegentPayments.{Purchase, USDC}
 
@@ -92,7 +92,7 @@ defmodule AshTemplateWeb.PairedAgentController do
   def points(conn, _params) do
     actor = conn.assigns.actor
 
-    with {:ok, standing} <- AshTemplate.Points.my_points(actor: actor),
+    with {:ok, standing} <- UpliftFactory.Points.my_points(actor: actor),
          {:ok, %{reading: %{} = board}} <- SharedReading.fetch(Board.key()) do
       json(conn, PointsEntries.answer(standing, board, actor.human_account_id))
     else
@@ -287,7 +287,7 @@ defmodule AshTemplateWeb.PairedAgentController do
   end
 
   @doc """
-  Pins the note once its pin is paid for (`AshTemplate.Payments.NotePin`): 1 USDC
+  Pins the note once its pin is paid for (`UpliftFactory.Payments.NotePin`): 1 USDC
   from the agent's own wallet, an x402 payment sent as `"payment"` in the signed
   body. Without one it answers 402 with the terms. Asked again for the same note,
   it pays the terms it already offered, so a retry never pays twice. A note

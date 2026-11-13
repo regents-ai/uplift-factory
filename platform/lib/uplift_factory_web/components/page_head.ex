@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.PageHead do
+defmodule UpliftFactoryWeb.Components.PageHead do
   @moduledoc """
   The title row every page inside the shell opens with: the page's name, an
   optional tip that explains it, and the page's own actions on the right.

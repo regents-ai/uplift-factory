@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddNotifications do
+defmodule UpliftFactory.Repo.Migrations.AddNotifications do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

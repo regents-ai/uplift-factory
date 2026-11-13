@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.FormErrors do
+defmodule UpliftFactoryWeb.FormErrors do
   @moduledoc """
   The words an Ash form shows under a field once the person has used it, and
   the same words for an API refusal: one line per rule the input broke.

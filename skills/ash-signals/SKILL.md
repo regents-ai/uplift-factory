@@ -1,6 +1,6 @@
 ---
 name: ash-signals
-description: Adopting Ash signals on a Regent Phoenix and Ash site the way ash-template does, so one resource announces what happened and other resources react inside the same transaction. Use when moving a site to Ash 3.36 and AshOban 0.10, wiring Points, mention notifications or other follow-up work to something a person did, or adding a signal or a listener.
+description: Adopting Ash signals on a Regent Phoenix and Ash site the way uplift-factory does, so one resource announces what happened and other resources react inside the same transaction. Use when moving a site to Ash 3.36 and AshOban 0.10, wiring Points, mention notifications or other follow-up work to something a person did, or adding a signal or a listener.
 ---
 
 # Ash signals
@@ -9,7 +9,7 @@ description: Adopting Ash signals on a Regent Phoenix and Ash site the way ash-t
 call, an AshOban trigger, a notifier or an ordered event log is the table in `ash-backend`
 [Integrations](../ash-backend/references/integrations.md#when-one-resources-action-should-make-another-react).
 This skill covers the signals: the template's signals and listeners, how a site adopts
-them, and the rules for writing new ones. ash-template (`platform/lib/ash_template/`) is
+them, and the rules for writing new ones. uplift-factory (`platform/lib/uplift_factory/`) is
 the model. A site copies it and never grows its own variant. A change to a shared
 signal starts in elixir-utils and the template, then, once the template's check is
 clean, goes to all five sites at once (regent-workflow, "Shared changes").
@@ -18,12 +18,12 @@ clean, goes to all five sites at once (regent-workflow, "Shared changes").
 
 | Signal module | Signal and fields | Emitted by | Heard by |
 | --- | --- | --- | --- |
-| `AshTemplate.Rooms.Signals` | `:message_posted` (`message_id`) | `Rooms.Message` `:post` | `Activity.Notification` `:notify_mentions`, which runs `NotifyMentions` |
-| `AshTemplate.Notes.Signals` | `:note_saved` (`note_id`) | `Notes.Note` `:create` and `:update`, while the server can ask Jev | `Notes.Decision` `:request_label`, a job in the `default` queue that asks for a label once the save has committed |
-| `AshTemplate.Notes.Signals` | `:note_created` (`note_id`, `changed_by_agent_id`) | `Notes.Note` `:create` | `Points.Award` `:agent_note` |
-| `AshTemplate.Notes.Signals` | `:note_committed` (`note_id`), `phase :after_transaction` | `Notes.Note` `:create`, `emit ..., phase: :after_transaction`, only once the create has committed | No listener. The visit log writes the value step from Ash's `[:ash, :signal, :emitted]` telemetry (`AshTemplateWeb.VisitLog.Events`) |
-| `AshTemplate.Accounts.Signals` | `:account_registered` (`account_id`) | `Accounts.HumanAccount` `:register_verified`, only when the sign-in inserted the account (a dynamic emit that reads Ash's `upsert_skipped`) | `Points.Award` `:account_registered` |
-| `AshTemplate.Accounts.Signals` | `:social_linked` (`provider`, `subject`) | `Accounts.LinkedIdentity` `:upsert_verified`, which a sign-in reaches only for a subject new to the account | `Points.Award` `:social_linked` |
+| `UpliftFactory.Rooms.Signals` | `:message_posted` (`message_id`) | `Rooms.Message` `:post` | `Activity.Notification` `:notify_mentions`, which runs `NotifyMentions` |
+| `UpliftFactory.Notes.Signals` | `:note_saved` (`note_id`) | `Notes.Note` `:create` and `:update`, while the server can ask Jev | `Notes.Decision` `:request_label`, a job in the `default` queue that asks for a label once the save has committed |
+| `UpliftFactory.Notes.Signals` | `:note_created` (`note_id`, `changed_by_agent_id`) | `Notes.Note` `:create` | `Points.Award` `:agent_note` |
+| `UpliftFactory.Notes.Signals` | `:note_committed` (`note_id`), `phase :after_transaction` | `Notes.Note` `:create`, `emit ..., phase: :after_transaction`, only once the create has committed | No listener. The visit log writes the value step from Ash's `[:ash, :signal, :emitted]` telemetry (`UpliftFactoryWeb.VisitLog.Events`) |
+| `UpliftFactory.Accounts.Signals` | `:account_registered` (`account_id`) | `Accounts.HumanAccount` `:register_verified`, only when the sign-in inserted the account (a dynamic emit that reads Ash's `upsert_skipped`) | `Points.Award` `:account_registered` |
+| `UpliftFactory.Accounts.Signals` | `:social_linked` (`provider`, `subject`) | `Accounts.LinkedIdentity` `:upsert_verified`, which a sign-in reaches only for a subject new to the account | `Points.Award` `:social_linked` |
 | `RegentAgents.Signals` (elixir-utils `agents`) | `:agent_paired` (`paired_agent_id`, `privy_user_id`) | `RegentAgents.PairedAgent` `:record` | `Points.Award` `:agent_paired` |
 
 Every listener but one uses the default inline delivery. Its work commits with the
@@ -39,7 +39,7 @@ comes from a signal in the `:after_transaction` phase, declared on the signal an
 reports each emit as `[:ash, :signal, :emitted]` telemetry whether or not anything
 listens. A telemetry handler writes the line; no resource listens just to log. Each site
 emits one such signal for its value action and maps it to its name in
-`AshTemplateWeb.VisitLog.values/0`.
+`UpliftFactoryWeb.VisitLog.values/0`.
 
 ## Adopt it in a site, in this order
 
@@ -54,7 +54,7 @@ emits one such signal for its value action and maps it to its name in
    `reloadable_compilers: [:ash_signals, :phoenix_live_view, :elixir, :app]`. With the
    template's `usage_rules` setting in `mix.exs`, `mix usage_rules.sync` then links Ash's
    own signals rules from `AGENTS.md`.
-3. **Points.** In the site's own Points domain, add a copy of `AshTemplate.Points.Award`
+3. **Points.** In the site's own Points domain, add a copy of `UpliftFactory.Points.Award`
    (below), and list that domain in the site's Ash domains. Every site may pair an agent
    or register an account, so every site needs this listener.
 4. **Site events.** Look for any change module that writes another resource's rows
@@ -84,11 +84,11 @@ emits one such signal for its value action and maps it to its name in
 ## A listener, from the template
 
 ```elixir
-defmodule AshTemplate.Points.Award do
-  use Ash.Resource, domain: AshTemplate.Points, authorizers: [Ash.Policy.Authorizer]
+defmodule UpliftFactory.Points.Award do
+  use Ash.Resource, domain: UpliftFactory.Points, authorizers: [Ash.Policy.Authorizer]
 
   signals_in do
-    from AshTemplate.Notes.Signals do
+    from UpliftFactory.Notes.Signals do
       on :note_created, :agent_note
     end
 
@@ -104,7 +104,7 @@ defmodule AshTemplate.Points.Award do
       run fn %{arguments: %{signal: signal}}, _context ->
         record(%{
           rule_id: "agent.activated",
-          source_app: AshTemplate.site(),
+          source_app: UpliftFactory.site(),
           source_kind: "pairing",
           source_event_key: signal.paired_agent_id
         })
@@ -123,18 +123,18 @@ defmodule AshTemplate.Points.Award do
     end
 
     policy action(:agent_note) do
-      authorize_if signal_in(AshTemplate.Notes.Signals, :note_created)
+      authorize_if signal_in(UpliftFactory.Notes.Signals, :note_created)
     end
   end
 end
 ```
 
 The emitting side is one line in the action:
-`emit AshTemplate.Rooms.Signals, :message_posted, fields: [message_id: :id]`. A signal field
+`emit UpliftFactory.Rooms.Signals, :message_posted, fields: [message_id: :id]`. A signal field
 with the same name as one of the record's attributes is filled in without being listed
 (`changed_by_agent_id` on `:note_created`).
 
-## Rules (ash-template, 14 October 2026)
+## Rules (uplift-factory, 14 October 2026)
 
 - Declare signals in one signal module per domain. The emitter and its listeners depend
   on that module, never on each other. Keep payloads small: send ids, and a field a
@@ -155,7 +155,7 @@ with the same name as one of the record's attributes is filled in without being 
   return notifications from the listener.
 - A job delivery (`on ..., delivery: {AshOban.Signals, queue: ...}`) stores the actor,
   so a site needs an actor persister first: a module implementing `AshOban.PersistActor`
-  (`AshTemplate.Actors.Persister`), named on the delivery with `actor_persister:`.
+  (`UpliftFactory.Actors.Persister`), named on the delivery with `actor_persister:`.
   Pass `unique: false`: every emit carries a new `signal_id`, so the default
   uniqueness check on it finds nothing and costs every emit two queries. Job delivery
   commits with the action only when the emitter and Oban use the same Repo and the

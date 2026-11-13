@@ -1,6 +1,6 @@
 ---
 name: regent-workflow
-description: How work runs in the Regent workspace - who decides what, the agent tree that splits work across Fable, Opus and Haiku, the standing founder rules every site follows, and how a change is proved, released and cleaned up. Load first for any task on Regents, Patchbay, Keyfleet, Autolaunch, Techtree, ash-template, elixir-utils, design-system, regents-cli or siwa-server, including reviews, releases, shared changes, design work, on-screen wording and reports or decisions for Sean.
+description: How work runs in the Regent workspace - who decides what, the agent tree that splits work across Fable, Opus and Haiku, the standing founder rules every site follows, and how a change is proved, released and cleaned up. Load first for any task on Regents, Patchbay, Keyfleet, Autolaunch, Techtree, uplift-factory, elixir-utils, design-system, regents-cli or siwa-server, including reviews, releases, shared changes, design work, on-screen wording and reports or decisions for Sean.
 ---
 
 # Regent workflow
@@ -106,7 +106,7 @@ grant authority it does not hold.
    Phoenix, OTP or Ash is reported as a replacement, not repaired in place), then
    acceptance, then `make check` on the integrated result (the tester runs it) and a
    real or representative user flow. Compiling proves no interaction.
-6. Push checked work to GitHub main (16 Oct), in every site repository, ash-template,
+6. Push checked work to GitHub main (16 Oct), in every site repository, uplift-factory,
    elixir-utils and design-system: no finished commit sits on a local head (a protected
    change still waits for Sean's named go). The commit message says what changed and
    why; the same commit adds the changelog entry and updates the README or the folder's
@@ -125,7 +125,7 @@ grant authority it does not hold.
 
 **Chiefs keep moving** (Sean, 28 Oct). Every chief, on the Mac and in Claude Projects,
 ends each turn with the next ordinary step started or done; fixes and writes the skills
-it finds wrong, missing or vague (shared skills in `ash-template/skills`, product skills
+it finds wrong, missing or vague (shared skills in `uplift-factory/skills`, product skills
 in their product repository, telling the template chief); works as those skills say, and
 so do its helpers; reads every change it or its helpers ship (the diff, the design
 check, the live result); checks each thread's and helper's claims against the live
@@ -176,21 +176,21 @@ allowance: spend it on judgment, never on reading files or running tests. Sean, 
 
 ## Rules for every site
 
-Regents, Patchbay, Keyfleet, Autolaunch, Techtree and ash-template work exactly the same
+Regents, Patchbay, Keyfleet, Autolaunch, Techtree and uplift-factory work exactly the same
 for deploys, shared components and security (Sean, 19 Oct, "the most important rule"). A
 site's difference is a defect to remove, never an exception to document or put to Sean.
 
-### The baseline is ash-template (13 Oct)
+### The baseline is uplift-factory (13 Oct)
 
-`repos/ash-template`, live at template.regents.sh, is the golden generic baseline.
+`repos/uplift-factory`, live at template.regents.sh, is the golden generic baseline.
 Everything shared (sign-in, account, agents and pairing, Points, agent guides and start
 pages, signed-request errors and the words for all of them) matches the template word
 for word and behaviour for behaviour. regents.sh is one of the five sites, not the
 reference: never "match the Regents site" or "like Patchbay's page". The question is
-"what does ash-template do here?" A site keeps its own commands, names and pages only
+"what does uplift-factory do here?" A site keeps its own commands, names and pages only
 where the template has no equivalent.
 
-Work that is not unique to a site is done in ash-template, tooling included, and a
+Work that is not unique to a site is done in uplift-factory, tooling included, and a
 better piece in any site moves up to the template when every site should use it
 (Sean, 9 Nov). Before building in a site, check whether the template already has it;
 use that, and improve it there if it falls short. Never fork a second copy into a site.
@@ -202,7 +202,7 @@ primitives and tokens; the packages in `repos/elixir-utils`; and everything the 
 wires for every site (sign-in, account, agents and pairing, Points, agent guides,
 signed-request refusals, layers, health, deploys, security). Four steps, in order:
 
-1. **Built in ash-template.** The library change first, then the template wires it in,
+1. **Built in uplift-factory.** The library change first, then the template wires it in,
    runs `make check` and ships it on template.regents.sh. A site never builds or ships a
    shared change first; it asks the template chief.
 2. **Recorded, then out.** Once the template's check is clean and the change is live
@@ -240,7 +240,7 @@ do through **all five surfaces**: the website in a browser, WebMCP, hosted MCP a
   wallet: no captcha, no step needing eyes, every control reachable by its name.
 - The Claude connector counts like an agent signing its own calls: the site resolves the
   app's token to its paired agent's actor and runs the same actions, with no sign-in at
-  the sign-in service per call (`AshTemplateWeb.Plugs.McpAgent`). An app that can only
+  the sign-in service per call (`UpliftFactoryWeb.Plugs.McpAgent`). An app that can only
   pair and check in is a gap.
 - Value transfer stays signed by the owner. An agent owner signs with its own key; the
   site prepares the step and never holds that key.

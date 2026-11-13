@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.ParticleField do
+defmodule UpliftFactoryWeb.Components.ParticleField do
   @moduledoc """
   The particle field: 80,000 grains that take the shape of a control, a Lucide
   icon or a brand mark, and fly from one shape to the next (the `ParticleField`
@@ -24,7 +24,7 @@ defmodule AshTemplateWeb.Components.ParticleField do
 
   alias Phoenix.LiveView.JS
 
-  @mark_files :ash_template
+  @mark_files :uplift_factory
               |> Application.app_dir("priv/particle_marks")
               |> Path.join("*.svg")
               |> Path.wildcard()

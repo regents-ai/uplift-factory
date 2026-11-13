@@ -1,9 +1,9 @@
-defmodule AshTemplate.Rooms.Room do
+defmodule UpliftFactory.Rooms.Room do
   @moduledoc """
   A room anyone can read. The site's own rooms, General and Help, are rows the
   migration that made this table wrote, and nobody started them. A signed-in
   person, or an agent they paired acting for them, starts another with a name
-  and a topic, a few a day at most (`:room` in `AshTemplate.Limits`). Its slug,
+  and a topic, a few a day at most (`:room` in `UpliftFactory.Limits`). Its slug,
   the name in its address, comes from its name and never changes, so no two
   rooms share an address. Only the person who started a room changes its topic.
 
@@ -18,7 +18,7 @@ defmodule AshTemplate.Rooms.Room do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
@@ -28,7 +28,7 @@ defmodule AshTemplate.Rooms.Room do
 
   postgres do
     table "rooms"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     # A second room whose name gives the same slug is refused by the primary
     # key, and the refusal is shown under the name.
@@ -64,7 +64,7 @@ defmodule AshTemplate.Rooms.Room do
 
   relationships do
     # Who started the room; nobody for the site's own rooms.
-    belongs_to :created_by, AshTemplate.Accounts.HumanAccount do
+    belongs_to :created_by, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
     end
   end
@@ -97,7 +97,7 @@ defmodule AshTemplate.Rooms.Room do
     create :create do
       primary? true
       accept [:name, :topic]
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       validate match(:name, RegentFormat.Name.pattern()), message: @shown_text
       validate match(:topic, RegentFormat.Name.pattern()), message: @shown_text
 
@@ -123,7 +123,7 @@ defmodule AshTemplate.Rooms.Room do
 
       change set_attribute(:created_by_id, actor(:human_account_id))
 
-      change {AshTemplate.Limits.LimitWrites,
+      change {UpliftFactory.Limits.LimitWrites,
               allowance: :room,
               field: :name,
               message: "You've started as many rooms as you can today. Start another tomorrow."}
@@ -132,12 +132,12 @@ defmodule AshTemplate.Rooms.Room do
     update :set_topic do
       accept [:topic]
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       validate match(:topic, RegentFormat.Name.pattern()), message: @shown_text
     end
 
     # A post at `at`, from the post's own transaction
-    # (`AshTemplate.Rooms.Message.MarkRoomActive`): one statement that keeps the
+    # (`UpliftFactory.Rooms.Message.MarkRoomActive`): one statement that keeps the
     # later of the two times, whichever of two posts at the same moment commits
     # first.
     update :mark_active do
@@ -167,7 +167,7 @@ defmodule AshTemplate.Rooms.Room do
 
     policy action_type([:create, :update]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action(:set_topic) do
@@ -180,7 +180,7 @@ defmodule AshTemplate.Rooms.Room do
   # the room to the top of the list, and carries all the list draws of it.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "public"
     broadcast_type :broadcast
 
@@ -207,7 +207,7 @@ defmodule AshTemplate.Rooms.Room do
   The slug a room named `name` gets: letters from A to Z and digits, each run of
   anything else one hyphen, at most 40 characters.
 
-      iex> AshTemplate.Rooms.Room.slug("  Café Pictures!! ")
+      iex> UpliftFactory.Rooms.Room.slug("  Café Pictures!! ")
       "cafe-pictures"
   """
   def slug(name) do

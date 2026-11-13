@@ -1,15 +1,15 @@
-defmodule AshTemplate.Rooms.Moderation do
+defmodule UpliftFactory.Rooms.Moderation do
   @moduledoc """
   What the site's operator does about reported room messages: read the reports,
   and remove a message with a reason. Each is an Ash action only the system
-  actor may run (`AshTemplate.Rooms.Report`, `:reported`;
-  `AshTemplate.Rooms.Message`, `:remove`), reached from a release command
-  (`AshTemplate.Release.room_reports/0` and `remove_room_message/2`). No page
+  actor may run (`UpliftFactory.Rooms.Report`, `:reported`;
+  `UpliftFactory.Rooms.Message`, `:remove`), reached from a release command
+  (`UpliftFactory.Release.room_reports/0` and `remove_room_message/2`). No page
   and no agent tool reaches them.
   """
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms
 
   @type reported :: %{
           message: Rooms.Message.t(),

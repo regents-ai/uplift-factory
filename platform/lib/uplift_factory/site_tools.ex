@@ -1,4 +1,4 @@
-defmodule AshTemplate.SiteTools do
+defmodule UpliftFactory.SiteTools do
   @moduledoc """
   The browser tools each Regent site offers on its home page, read from the
   site's own published tool list and kept for a day, so a page that shows them

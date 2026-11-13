@@ -1,4 +1,4 @@
-defmodule AshTemplate.RealCommits do
+defmodule UpliftFactory.RealCommits do
   @moduledoc """
   Rows a test really commits. Every test runs in a transaction that rolls back; a
   race that needs separate connections that really commit calls `start/0`, which
@@ -13,7 +13,7 @@ defmodule AshTemplate.RealCommits do
   fills another table adds it to `@kept`.
 
   It runs only through the sandbox pool, which only the test configuration sets
-  (`AshTemplate.DatabaseConfig`), naming the local `ash_template*_test` database
+  (`UpliftFactory.DatabaseConfig`), naming the local `uplift_factory*_test` database
   alone. The sandbox mode is global, and emptying a table waits for every open
   transaction that used it, so only a test that runs alone (`async: false`) calls
   `start/0`.
@@ -21,7 +21,7 @@ defmodule AshTemplate.RealCommits do
 
   import ExUnit.Callbacks, only: [on_exit: 1]
 
-  alias AshTemplate.Repo
+  alias UpliftFactory.Repo
   alias Ecto.Adapters.SQL.Sandbox
 
   @kept ~w(schema_migrations rooms oauth_scopes error_tracker_meta wallet_coverage)

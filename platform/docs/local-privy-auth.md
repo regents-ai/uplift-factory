@@ -1,6 +1,6 @@
 # Local Privy sign-in
 
-This flow uses only a loopback PostgreSQL database named `ash_template_dev`. Database startup stays off unless explicitly enabled.
+This flow uses only a loopback PostgreSQL database named `uplift_factory_dev`. Database startup stays off unless explicitly enabled.
 
 ```sh
 cp .env.example .env
@@ -33,7 +33,7 @@ Review the files, then load them and start the app:
 ```sh
 direnv allow
 mix ecto.create
-mix ash_template.setup_local_auth
+mix uplift_factory.setup_local_auth
 mix phx.server
 ```
 

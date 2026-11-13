@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb do
+defmodule UpliftFactoryWeb do
   @moduledoc """
-  The entry point for the web interface: `use AshTemplateWeb, :controller`,
+  The entry point for the web interface: `use UpliftFactoryWeb, :controller`,
   `:html`, `:live_view`, `:live_component` or `:router`.
   """
 
@@ -35,10 +35,10 @@ defmodule AshTemplateWeb do
 
   def live_view do
     quote do
-      use Phoenix.LiveView, layout: {AshTemplateWeb.Layouts, :app}
+      use Phoenix.LiveView, layout: {UpliftFactoryWeb.Layouts, :app}
 
-      on_mount AshTemplateWeb.Live.OpenPages
-      on_mount AshTemplateWeb.VisitLog
+      on_mount UpliftFactoryWeb.Live.OpenPages
+      on_mount UpliftFactoryWeb.VisitLog
 
       unquote(html_helpers())
     end
@@ -64,7 +64,7 @@ defmodule AshTemplateWeb do
 
   defp html_helpers do
     quote do
-      alias AshTemplateWeb.Layouts
+      alias UpliftFactoryWeb.Layouts
       alias Phoenix.LiveView.JS
 
       unquote(verified_routes())
@@ -74,9 +74,9 @@ defmodule AshTemplateWeb do
   def verified_routes do
     quote do
       use Phoenix.VerifiedRoutes,
-        endpoint: AshTemplateWeb.Endpoint,
-        router: AshTemplateWeb.Router,
-        statics: AshTemplateWeb.static_paths()
+        endpoint: UpliftFactoryWeb.Endpoint,
+        router: UpliftFactoryWeb.Router,
+        statics: UpliftFactoryWeb.static_paths()
     end
   end
 

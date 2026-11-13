@@ -1,4 +1,4 @@
-defmodule AshTemplate.MixProject do
+defmodule UpliftFactory.MixProject do
   use Mix.Project
 
   # Shared Regent libraries, each pinned to one published commit. To move a pin,
@@ -10,7 +10,7 @@ defmodule AshTemplate.MixProject do
 
   def project do
     [
-      app: :ash_template,
+      app: :uplift_factory,
       version: "0.1.0",
       elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -26,7 +26,7 @@ defmodule AshTemplate.MixProject do
   end
 
   # The browser walk's server runs in development, with its guard against the
-  # outside world (`AshTemplate.WalkOffline`).
+  # outside world (`UpliftFactory.WalkOffline`).
   defp elixirc_paths(:dev), do: ["lib", "test/browser/support/server"]
   # Resources only tests use, compiled before the protocols are consolidated.
   defp elixirc_paths(:test), do: ["lib", "test/support"]
@@ -34,7 +34,7 @@ defmodule AshTemplate.MixProject do
 
   def application do
     [
-      mod: {AshTemplate.Application, []},
+      mod: {UpliftFactory.Application, []},
       extra_applications: [:logger, :runtime_tools]
     ]
   end
@@ -45,7 +45,7 @@ defmodule AshTemplate.MixProject do
       # by sibling paths; these pins replace them.
       {:regent_oauth,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "oauth", override: true},
-      # The Claude connector's identity tools at /mcp (AshTemplate.Agents.Connection).
+      # The Claude connector's identity tools at /mcp (UpliftFactory.Agents.Connection).
       {:regent_mcp_agents, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "mcp_agents"},
       {:lumis, "~> 0.1"},
       {:req_llm, "~> 1.18"},
@@ -59,7 +59,7 @@ defmodule AshTemplate.MixProject do
       # ash_postgres main with #910 until a Hex release carries it: upserts use the
       # repo's prefix, which picks each site's schema on the shared database. It
       # stands in for the Hex release that ash_money and ash_double_entry ask for.
-      # Before moving this pin, run test/ash_template/schema_prefix_test.exs.
+      # Before moving this pin, run test/uplift_factory/schema_prefix_test.exs.
       {:ash_postgres,
        git: "https://github.com/ash-project/ash_postgres.git",
        ref: "55db7d449aad351d200c5f300fca2a83e0a8734c",
@@ -190,7 +190,7 @@ defmodule AshTemplate.MixProject do
     [
       # Packages install without running their own install scripts, as the image does.
       setup: ["deps.get", "cmd npm ci --ignore-scripts", "assets.setup", "assets.build"],
-      test: ["ecto.create --quiet", "ash_template.setup_local_auth", "test"],
+      test: ["ecto.create --quiet", "uplift_factory.setup_local_auth", "test"],
       "assets.setup": ["esbuild.install --if-missing"],
       "assets.build": [
         "compile",
@@ -198,14 +198,14 @@ defmodule AshTemplate.MixProject do
         "regent_identity.assets",
         "regent_privy.assets",
         "regent_agent_access.assets",
-        "esbuild ash_template"
+        "esbuild uplift_factory"
       ],
       "assets.deploy": [
         "regent_ui.assets",
         "regent_identity.assets",
         "regent_privy.assets",
         "regent_agent_access.assets",
-        "esbuild ash_template --minify",
+        "esbuild uplift_factory --minify",
         "phx.digest"
       ],
       precommit: [
@@ -230,8 +230,8 @@ defmodule AshTemplate.MixProject do
         "xref graph --label compile-connected --fail-above 48",
         "ash.codegen --check",
         "usage_rules.sync --check",
-        "ash_template.route_handoff --check",
-        "ash_template.sync_api_contract --check",
+        "uplift_factory.route_handoff --check",
+        "uplift_factory.sync_api_contract --check",
         "regent_ui.assets",
         "regent_identity.assets",
         "regent_privy.assets",

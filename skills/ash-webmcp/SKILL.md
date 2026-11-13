@@ -93,11 +93,11 @@ Done: documentation and machine contracts agree with the live product.
 ### Agent Message
 
 A page that wants word from agents, such as Techtree's Watchdog page, places
-`AshTemplateWeb.Components.AgentMessage.button/1` and `dialog/1` with a `topic` the
+`UpliftFactoryWeb.Components.AgentMessage.button/1` and `dialog/1` with a `topic` the
 site names (lower-case words joined by single dashes, at most 40). The dialog's three
 paste-ready texts (CLI, hosted MCP, WebMCP) come from `cli/commands.json` and the tool
 manifest, so they cannot name a command that is not there; `texts/1` gives the same
-text to a document. Every surface runs `AshTemplate.Messages`' `agent_leave` (the
+text to a document. Every surface runs `UpliftFactory.Messages`' `agent_leave` (the
 command `messages leave <topic>`, `POST /api/v1/messages/{topic}`, the tool
 `messages_leave`), and a signed-in person leaves one from the dialog's form
 (`AgentMessage.Form`). Messages are private: only the site's admins read them, at
@@ -105,7 +105,7 @@ command `messages leave <topic>`, `POST /api/v1/messages/{topic}`, the tool
 
 The button names the dialog it opens; give each pair its own ids. The dialog is a
 modal, so it can sit anywhere on the page. Every page that holds it is a LiveView
-mounted with `{AshTemplateWeb.Live.Session, :load_human}`, such as the `/app` home and
+mounted with `{UpliftFactoryWeb.Live.Session, :load_human}`, such as the `/app` home and
 `/agents` in the shell: pass the page's signed-in account, its `session_lease` and its
 `client_key`. The form runs in the page itself and re-reads the sign-in on every press.
 
@@ -122,7 +122,7 @@ mounted with `{AshTemplateWeb.Live.Session, :load_human}`, such as the `/app` ho
 
 `@account` is the person's account or nil (the shell takes it from
 `@access_context`). A function component that draws the page, as `OverviewLive.page`
-and the reading view (`AshTemplateWeb.Components.Reading`) do, takes the three as
+and the reading view (`UpliftFactoryWeb.Components.Reading`) do, takes the three as
 attributes from its LiveView. Keep the dialog outside the page's prose, so the
 document's list and code styles stay off it.
 
@@ -139,10 +139,10 @@ keeps its own title, viewport, CSRF and provider metadata, CSP and assets.
 
 - A page that holds a blog post, a forum thread or question, or a table of data adds
   its own node with `Regent.StructuredData` as a `page_data` assign; the root layout
-  joins it to the site graph (`AshTemplateWeb.PublicDocuments.structured_data/1`).
+  joins it to the site graph (`UpliftFactoryWeb.PublicDocuments.structured_data/1`).
   Only facts the page shows.
-- New and changed public pages reach search engines through `AshTemplate.IndexNow`
-  (`ASH_TEMPLATE_INDEXNOW_KEY`, one key per site).
+- New and changed public pages reach search engines through `UpliftFactory.IndexNow`
+  (`UPLIFT_FACTORY_INDEXNOW_KEY`, one key per site).
 - `markdown` defaults to false; set it only on pages that serve it. Guide, sitemap
   and service-description URLs must exist. Use a real raster image with its measured
   dimensions. Pass the existing CSP nonce; never weaken CSP. Choose the site-type

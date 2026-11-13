@@ -1,9 +1,9 @@
-defmodule AshTemplate.Polls do
+defmodule UpliftFactory.Polls do
   @moduledoc """
   Polls: a question with two to ten choices that people vote on for a few
   minutes. Anyone reads them; a signed-in person, or an agent they paired
-  acting for them, starts one (`AshTemplate.Polls.Poll`) and votes once in each
-  (`AshTemplate.Polls.Vote`).
+  acting for them, starts one (`UpliftFactory.Polls.Poll`) and votes once in each
+  (`UpliftFactory.Polls.Vote`).
 
   The rules, as Keyfleet's polls have them, for people instead of Keys:
 
@@ -14,13 +14,13 @@ defmodule AshTemplate.Polls do
   3. **Nobody sees which way it leans until it closes.** While it is open only
      the number of votes shows; after, each choice's count. Nobody sees who
      voted for what, and each person sees their own vote.
-  4. **A person starts a few a day at most** (`:poll` in `AshTemplate.Limits`).
+  4. **A person starts a few a day at most** (`:poll` in `UpliftFactory.Limits`).
   """
 
   use Ash.Domain, extensions: [AshPhoenix]
 
   resources do
-    resource AshTemplate.Polls.Poll do
+    resource UpliftFactory.Polls.Poll do
       define :list_polls, action: :list
       define :get_poll, action: :one, args: [:id], not_found_error?: false
       define :get_started_poll, action: :started_by_actor, args: [:id], not_found_error?: false
@@ -28,7 +28,7 @@ defmodule AshTemplate.Polls do
       define :end_poll, action: :end
     end
 
-    resource AshTemplate.Polls.Vote do
+    resource UpliftFactory.Polls.Vote do
       define :vote, action: :cast, args: [:poll_id]
     end
   end

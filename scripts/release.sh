@@ -33,9 +33,9 @@ for setting in PRIVY_APP_ID PRIVY_VERIFICATION_KEY; do
 done
 
 commit="$(git rev-parse HEAD)"
-image="ash-template:${commit:0:12}"
-run="ash-template-smoke-$$"
-database_url="postgres://smoke:smoke@regents-staging-db.internal/ash_template_smoke"
+image="uplift-factory:${commit:0:12}"
+run="uplift-factory-smoke-$$"
+database_url="postgres://smoke:smoke@regents-staging-db.internal/uplift_factory_smoke"
 
 cleanup() {
   status=$?
@@ -77,16 +77,16 @@ echo "==> Starting a throwaway database"
 docker network create --ipv6 "$run" >/dev/null
 docker run --detach --name "$run-db" --network "$run" \
   --network-alias regents-staging-db.internal \
-  --env POSTGRES_USER=smoke --env POSTGRES_DB=ash_template_smoke \
+  --env POSTGRES_USER=smoke --env POSTGRES_DB=uplift_factory_smoke \
   --env POSTGRES_HOST_AUTH_METHOD=trust \
   docker.io/library/postgres:17 >/dev/null
 wait_for "the database" docker exec "$run-db" pg_isready --quiet --host 127.0.0.1 --username smoke
 
 release_env=(
   --network "$run"
-  --env ASH_TEMPLATE_DEPLOYMENT_ROLE=staging
-  --env ASH_TEMPLATE_APP_SURFACES=on
-  --env ASH_TEMPLATE_SHOWCASE=public
+  --env UPLIFT_FACTORY_DEPLOYMENT_ROLE=staging
+  --env UPLIFT_FACTORY_APP_SURFACES=on
+  --env UPLIFT_FACTORY_SHOWCASE=public
 )
 
 echo "==> Creating and migrating the database with the release commands"
@@ -122,9 +122,9 @@ stylesheet_answer="$(curl --silent --fail --output /dev/null --write-out '%{http
 skills_answer="$(curl --silent --fail --output /dev/null --write-out '%{http_code} %{content_type}' "$base/.well-known/agent-skills/index.json")"
 [[ $skills_answer == "200 application/json"* ]] || fail "the build skills index answered $skills_answer"
 
-connected_database="$(docker exec "$run-app" /app/bin/ash_template rpc \
-  '[[name]] = AshTemplate.Repo.query!("SELECT current_database()").rows; IO.puts(name)')"
-[[ $connected_database == ash_template_smoke ]] || fail "the server's database answered \"$connected_database\""
+connected_database="$(docker exec "$run-app" /app/bin/uplift_factory rpc \
+  '[[name]] = UpliftFactory.Repo.query!("SELECT current_database()").rows; IO.puts(name)')"
+[[ $connected_database == uplift_factory_smoke ]] || fail "the server's database answered \"$connected_database\""
 
 echo
 echo "Release built and smoke-checked"

@@ -1,9 +1,9 @@
-defmodule AshTemplate.Accounts.Signals do
+defmodule UpliftFactory.Accounts.Signals do
   @moduledoc """
   What accounts tell the rest of the site, as Ash signals. Each is emitted in
   the sign-in's own transaction, so a listener with the default delivery
   commits or rolls back with it. Points offers both to Regent Points
-  (`AshTemplate.Points.Award`).
+  (`UpliftFactory.Points.Award`).
 
     * `:account_registered`: a sign-in created the person's shared Regent
       account. A later sign-in to the same account emits nothing.

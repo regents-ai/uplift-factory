@@ -1,10 +1,10 @@
-defmodule AshTemplateWeb.Plugs.AgentWallet do
+defmodule UpliftFactoryWeb.Plugs.AgentWallet do
   @moduledoc """
   Signs in an agent from its signed request. The agent signs in once
-  (`regents auth login --site ash-template`, or its own SIWA signer) and
+  (`regents auth login --site uplift-factory`, or its own SIWA signer) and
   signs every request after that over its exact method, path and body. The service
   checks the signature and the sign-in (`Siwa.AgentAuthPlug`), so only a wallet
-  it vouches for becomes the actor, as itself (`AshTemplate.Actors.Agent`).
+  it vouches for becomes the actor, as itself (`UpliftFactory.Actors.Agent`).
   Cookies grant nothing here. A paired agent's pairing is checked again just
   before the answer leaves, so an unpairing during the request never sends the
   person's data. Every refusal answers
@@ -19,11 +19,11 @@ defmodule AshTemplateWeb.Plugs.AgentWallet do
 
   require Logger
 
-  alias AshTemplate.{Accounts, Agents}
-  alias AshTemplate.Actors.{Agent, System}
+  alias UpliftFactory.{Accounts, Agents}
+  alias UpliftFactory.Actors.{Agent, System}
   alias RegentHttp.UnexpectedFailure
 
-  @hint "Sign in with regents auth login --site ash-template (how: https://template.regents.sh/agents.md), then send the request again."
+  @hint "Sign in with regents auth login --site uplift-factory (how: https://template.regents.sh/agents.md), then send the request again."
 
   # What an agent that is not acting as its person is told, the same at every door.
   @not_person %{
@@ -113,14 +113,14 @@ defmodule AshTemplateWeb.Plugs.AgentWallet do
   The actor a wallet the sign-in service vouches for acts as here: the agent as
   itself, or acting for its person while it is paired. `book` is the service's
   World ID reading, or nil. The hosted MCP server uses it too, for the wallet of
-  a connected app's own identity (`AshTemplateWeb.Plugs.McpAgent`).
+  a connected app's own identity (`UpliftFactoryWeb.Plugs.McpAgent`).
   """
   @spec actor_for(String.t(), map() | nil) :: {:ok, Agent.t()} | {:error, term()}
   def actor_for(address, book \\ nil) do
     with {:ok, agent} <- Agents.sign_in_agent(address, actor: %System{}) do
       agent = with_backing(agent, book)
 
-      case RegentAgents.Authority.resolve(AshTemplate.Repo, agent.wallet_address) do
+      case RegentAgents.Authority.resolve(UpliftFactory.Repo, agent.wallet_address) do
         {:ok, pairing} -> paired(agent, pairing)
         {:error, :not_paired} -> {:ok, Agent.for_agent(agent)}
         {:error, error} -> {:error, error}
@@ -131,7 +131,7 @@ defmodule AshTemplateWeb.Plugs.AgentWallet do
   defp paired(agent, pairing) do
     case Accounts.get_by_privy_did(pairing.privy_user_id, actor: %System{}) do
       {:ok, %{} = account} ->
-        app_id = :ash_template |> Application.fetch_env!(:privy) |> Keyword.fetch!(:app_id)
+        app_id = :uplift_factory |> Application.fetch_env!(:privy) |> Keyword.fetch!(:app_id)
 
         with {:ok, profile_id} <- RegentIdentity.profile_id(app_id, pairing.privy_user_id),
              do: {:ok, Agent.paired(agent, account, pairing, profile_id)}
@@ -159,7 +159,7 @@ defmodule AshTemplateWeb.Plugs.AgentWallet do
   # otherwise the answer is replaced, so an unpairing or a new pairing during
   # the request never sends the former person's data.
   defp recheck(conn, %Agent{} = actor) do
-    case RegentAgents.Authority.resolve(AshTemplate.Repo, actor.wallet_address) do
+    case RegentAgents.Authority.resolve(UpliftFactory.Repo, actor.wallet_address) do
       {:ok, %{id: id, privy_user_id: person}}
       when id == actor.pairing_id and person == actor.privy_user_id ->
         conn

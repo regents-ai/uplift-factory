@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ClientAddressTest do
+defmodule UpliftFactoryWeb.ClientAddressTest do
   # Behind Fly, only the proxy's own connection, over the machine's private IPv4
   # address, says who the client is. Another of the organisation's apps reaching
   # the machine over 6PN (IPv6) is keyed by its own address, whatever it sends.
@@ -6,11 +6,11 @@ defmodule AshTemplateWeb.ClientAddressTest do
 
   import Plug.Test
 
-  alias AshTemplateWeb.ClientAddress
+  alias UpliftFactoryWeb.ClientAddress
 
   setup do
-    Application.put_env(:ash_template, :behind_fly_proxy, true)
-    on_exit(fn -> Application.put_env(:ash_template, :behind_fly_proxy, false) end)
+    Application.put_env(:uplift_factory, :behind_fly_proxy, true)
+    on_exit(fn -> Application.put_env(:uplift_factory, :behind_fly_proxy, false) end)
   end
 
   defp request(peer, client) do
@@ -54,7 +54,7 @@ defmodule AshTemplateWeb.ClientAddressTest do
   end
 
   test "off Fly no header is read" do
-    Application.put_env(:ash_template, :behind_fly_proxy, false)
+    Application.put_env(:uplift_factory, :behind_fly_proxy, false)
 
     assert ClientAddress.key(request({127, 0, 0, 1}, "203.0.113.7")) == {{127, 0, 0, 1}, :peer}
   end

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Signals do
+defmodule UpliftFactory.Notes.Signals do
   @moduledoc """
   What notes tell the rest of the site, as Ash signals. Each but
   `:note_committed` is emitted in the save's own transaction, so a listener with
@@ -7,14 +7,14 @@ defmodule AshTemplate.Notes.Signals do
 
     * `:note_created`: a note was written; `changed_by_agent_id` names the agent
       that wrote it for its person, if one did. Points offers an agent's note to
-      Regent Points (`AshTemplate.Points.Award`).
+      Regent Points (`UpliftFactory.Points.Award`).
     * `:note_saved`: a note was created or edited while the server can ask Jev.
       A job creates a label question for it once the save has committed
-      (`AshTemplate.Notes.Decision`).
+      (`UpliftFactory.Notes.Decision`).
     * `:note_committed`: a note was created and its transaction has committed.
       Ash emits it only for a create that succeeded, and nothing listens: the
       visit log writes the template's value step, `note_created`, from Ash's
-      telemetry for it (`AshTemplateWeb.VisitLog.Events`).
+      telemetry for it (`UpliftFactoryWeb.VisitLog.Events`).
   """
 
   use Ash.Signals

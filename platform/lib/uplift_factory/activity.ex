@@ -1,9 +1,9 @@
-defmodule AshTemplate.Activity do
+defmodule UpliftFactory.Activity do
   @moduledoc "What has happened for each signed-in person: their notifications, newest first."
 
   use Ash.Domain
 
-  alias AshTemplate.Activity.Notification
+  alias UpliftFactory.Activity.Notification
 
   resources do
     resource Notification do

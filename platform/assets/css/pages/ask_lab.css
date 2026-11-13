@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The ask bar lab (`/animations/ask`, `AshTemplateWeb.AskLabLive`): one field, and
+/* The ask bar lab (`/animations/ask`, `UpliftFactoryWeb.AskLabLive`): one field, and
    under it the answer, drawn from a closed list of blocks. Every block is a flat
    surface with a hairline edge, the same as the value cards. */
 .motion-lab--ask {

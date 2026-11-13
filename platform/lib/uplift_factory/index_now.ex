@@ -1,10 +1,10 @@
-defmodule AshTemplate.IndexNow do
+defmodule UpliftFactory.IndexNow do
   @moduledoc """
   Tells the search engines that read IndexNow (Bing, which ChatGPT search reads,
   Yandex and others) which public pages are new or changed, so they read them
   again soon instead of on their own schedule.
 
-  The key is the server setting `ASH_TEMPLATE_INDEXNOW_KEY`; with none set, nothing
+  The key is the server setting `UPLIFT_FACTORY_INDEXNOW_KEY`; with none set, nothing
   is sent and `/indexnow-key.txt` is not found. The key is public by design:
   that file serves it, which proves the list came from this site.
 
@@ -17,14 +17,14 @@ defmodule AshTemplate.IndexNow do
   """
   use Oban.Worker, queue: :outside_calls, max_attempts: 5
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   @endpoint "https://api.indexnow.org/indexnow"
   @key_path "/indexnow-key.txt"
 
   @doc "The site's IndexNow key, or nil when none is set."
   @spec key() :: String.t() | nil
-  def key, do: Application.get_env(:ash_template, :indexnow_key)
+  def key, do: Application.get_env(:uplift_factory, :indexnow_key)
 
   # A list waits in these states; once its sending has started, it is no longer
   # the same job as a list queued after a later change.
@@ -66,7 +66,7 @@ defmodule AshTemplate.IndexNow do
 
     request =
       Req.new(url: @endpoint, retry: false, redirect: false, receive_timeout: 15_000)
-      |> Req.merge(Application.get_env(:ash_template, :indexnow_req, []))
+      |> Req.merge(Application.get_env(:uplift_factory, :indexnow_req, []))
 
     case Req.post(request, json: body) do
       {:ok, %{status: status}} when status in [200, 202] ->

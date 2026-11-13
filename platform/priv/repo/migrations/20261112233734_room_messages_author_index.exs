@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.RoomMessagesAuthorIndex do
+defmodule UpliftFactory.Repo.Migrations.RoomMessagesAuthorIndex do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

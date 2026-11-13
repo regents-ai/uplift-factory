@@ -7,21 +7,21 @@
 # has a page and one more of notes (notes.spec.ts).
 # Run by playwright.config.ts
 # before the server starts; it refuses any database but a walk's own local one.
-alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-alias AshTemplate.Actors.Human
+alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+alias UpliftFactory.Actors.Human
 
-repo = AshTemplate.Repo.config()
+repo = UpliftFactory.Repo.config()
 
 unless to_string(repo[:hostname]) in ["127.0.0.1", "::1"] and
-         Regex.match?(~r/\Aash_template_browser_\d+_dev\z/, to_string(repo[:database])),
+         Regex.match?(~r/\Auplift_factory_browser_\d+_dev\z/, to_string(repo[:database])),
        do: raise("the browser walk signs in only on its own local database")
 
-AshTemplate.LocalDatabaseFixture.ensure_human_accounts!()
+UpliftFactory.LocalDatabaseFixture.ensure_human_accounts!()
 
 # The person signed in with their own wallet, and Privy made their Regents wallet.
 wallet = "0x" <> String.duplicate("b", 40)
 embedded = "0x" <> String.duplicate("9", 40)
-app_id = Keyword.fetch!(Application.fetch_env!(:ash_template, :privy), :app_id)
+app_id = Keyword.fetch!(Application.fetch_env!(:uplift_factory, :privy), :app_id)
 
 verified = %RegentPrivy.Session{
   app_id: app_id,
@@ -52,7 +52,7 @@ Ash.Seed.upsert!(
   identity: :privy_subject
 )
 
-AshTemplate.Chat.create_conversation!(%{title: "Browser walk"}, actor: person)
+UpliftFactory.Chat.create_conversation!(%{title: "Browser walk"}, actor: person)
 
 # Someone else, with a name of their own, writes in General, and the person
 # messages them from it.
@@ -72,26 +72,26 @@ Ash.Seed.upsert!(
 )
 
 friend =
-  AshTemplate.Accounts.register_verified!(
+  UpliftFactory.Accounts.register_verified!(
     friend_id,
     friend_wallet,
     [friend_wallet],
-    actor: %AshTemplate.Actors.System{}
+    actor: %UpliftFactory.Actors.System{}
   )
 
 as_friend = [actor: Human.for_account(friend), context: %{client_key: "browser-walk-friend"}]
-said = AshTemplate.Rooms.post_message!(%{room: "general", body: "Hello from the walk."}, as_friend)
+said = UpliftFactory.Rooms.post_message!(%{room: "general", body: "Hello from the walk."}, as_friend)
 
 # A room the friend started and wrote in, which the walk only reads, for each width to
 # report their message (reports.spec.ts): with nobody else writing there, the message
 # stays where its menu points.
-reports = AshTemplate.Rooms.create_room!(%{name: "Walk Reports", topic: "Reports from the walk"}, as_friend)
-AshTemplate.Rooms.post_message!(%{room: reports.slug, body: "Report this one."}, as_friend)
+reports = UpliftFactory.Rooms.create_room!(%{name: "Walk Reports", topic: "Reports from the walk"}, as_friend)
+UpliftFactory.Rooms.post_message!(%{room: reports.slug, body: "Report this one."}, as_friend)
 
 # A room for each width's busy room (busy_room.spec.ts), where only the person and
 # the friend write, so nothing else moves the list while the walk measures it.
 for width <- ["Desktop", "Phone"] do
-  AshTemplate.Rooms.create_room!(%{name: "Walk Busy #{width}", topic: "A busy room on the walk"}, as_friend)
+  UpliftFactory.Rooms.create_room!(%{name: "Walk Busy #{width}", topic: "A busy room on the walk"}, as_friend)
 end
 
 # A room for each width where the friend likes the person's message and comes and
@@ -99,7 +99,7 @@ end
 # started as many rooms as a day allows above, and the person starts one on each
 # width in the walk, so these are put in place as they would be saved.
 for width <- ["desktop", "phone"] do
-  Ash.Seed.seed!(AshTemplate.Rooms.Room, %{
+  Ash.Seed.seed!(UpliftFactory.Rooms.Room, %{
     slug: "walk-likes-#{width}",
     name: "Walk Likes #{String.capitalize(width)}",
     topic: "Likes on the walk",
@@ -107,17 +107,17 @@ for width <- ["desktop", "phone"] do
   })
 end
 
-conversation = AshTemplate.Dms.open_conversation!(said.id, actor: person)
-AshTemplate.Dms.send_dm!(conversation.id, %{body: "Hello back."}, actor: person)
+conversation = UpliftFactory.Dms.open_conversation!(said.id, actor: person)
+UpliftFactory.Dms.send_dm!(conversation.id, %{body: "Hello back."}, actor: person)
 
 # Fifty-one notes the friend wrote, one more than a page, for Older notes to show
 # the last (notes.spec.ts).
 for n <- 1..51 do
-  Ash.Seed.seed!(AshTemplate.Notes.Note, %{title: "Walk note #{n}", human_account_id: friend.id})
+  Ash.Seed.seed!(UpliftFactory.Notes.Note, %{title: "Walk note #{n}", human_account_id: friend.id})
 end
 
 # A poll the friend started, open for the whole walk, for the poll page to show.
-AshTemplate.Polls.start_poll!(%{question: "Tea or coffee?", choices: ["Tea", "Coffee"], minutes: 60},
+UpliftFactory.Polls.start_poll!(%{question: "Tea or coffee?", choices: ["Tea", "Coffee"], minutes: 60},
   actor: Human.for_account(friend)
 )
 
@@ -125,7 +125,7 @@ AshTemplate.Polls.start_poll!(%{question: "Tea or coffee?", choices: ["Tea", "Co
 # to wait while the connection is down (blocked_websocket.spec.ts). Started here, it
 # leaves the person's daily polls to polls.spec.ts.
 for width <- ["desktop", "phone"] do
-  AshTemplate.Polls.start_poll!(
+  UpliftFactory.Polls.start_poll!(
     %{question: "Walk offline, #{width}?", choices: ["Yes", "No"], minutes: 60},
     actor: person
   )
@@ -148,7 +148,7 @@ for {name, digit} <- [
   )
 end
 
-options = Plug.Session.init(Application.fetch_env!(:ash_template, :session_options))
+options = Plug.Session.init(Application.fetch_env!(:uplift_factory, :session_options))
 
 File.mkdir_p!("test/browser/.auth")
 
@@ -160,7 +160,7 @@ save_sign_in = fn account, verified, file ->
 
   conn =
     Plug.Test.conn(:get, "/")
-    |> Map.put(:secret_key_base, AshTemplateWeb.Endpoint.config(:secret_key_base))
+    |> Map.put(:secret_key_base, UpliftFactoryWeb.Endpoint.config(:secret_key_base))
     |> Plug.Session.call(options)
     |> Plug.Conn.fetch_session()
 

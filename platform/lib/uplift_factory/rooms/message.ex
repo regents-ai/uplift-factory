@@ -1,23 +1,23 @@
-defmodule AshTemplate.Rooms.Message do
+defmodule UpliftFactory.Rooms.Message do
   @moduledoc """
-  One message in one room (`AshTemplate.Rooms.Room`). Anyone can
+  One message in one room (`UpliftFactory.Rooms.Room`). Anyone can
   read a room; a signed-in person, or an agent signed in with its wallet, can
   post, a few times a minute at most. Its author is that person or that agent.
   An agent no person has paired here posts as itself, once (`SetAuthor`).
   Only a person can change or delete their own message; the site's operator can
   remove anyone's, with a reason that is kept (`:remove`,
-  `AshTemplate.Rooms.Moderation`). Either way, a person's last message in a room
+  `UpliftFactory.Rooms.Moderation`). Either way, a person's last message in a room
   takes them off its posters, so nobody mentions them there (`ForgetPoster`).
   An agent the person paired acts as them: what it posts or edits is theirs,
   marked with the agent (`via_agent`) until they edit it themselves. A signed-in reader never
-  sees messages from anyone they muted (`AshTemplate.Rooms.Mute`). Each
-  message keeps its count of likes (`AshTemplate.Rooms.Like`), moved in each
+  sees messages from anyone they muted (`UpliftFactory.Rooms.Mute`). Each
+  message keeps its count of likes (`UpliftFactory.Rooms.Like`), moved in each
   like's own transaction (`:count_like`), and a room read says which of them the
   reader liked. A room's
   messages, and every new post, come with their agent, if an agent wrote them, so its
   World ID mark shows as it stands now, and with the picture its author's
   account shows. Every post is told to the rest of the site as
-  `:message_posted` (`AshTemplate.Rooms.Signals`), so a post that mentions
+  `:message_posted` (`UpliftFactory.Rooms.Signals`), so a post that mentions
   someone by name tells them, and moves its room to the top of the list of
   rooms in its own transaction (`MarkRoomActive`). Every post,
   edit and delete is published on the room's topic, so each open page of that
@@ -28,14 +28,14 @@ defmodule AshTemplate.Rooms.Message do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Rooms,
+    domain: UpliftFactory.Rooms,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  alias AshTemplate.Limits.LimitWrites
+  alias UpliftFactory.Limits.LimitWrites
 
-  alias AshTemplate.Rooms.Message.{
+  alias UpliftFactory.Rooms.Message.{
     AgentPost,
     AuthorPicture,
     ForgetPoster,
@@ -47,7 +47,7 @@ defmodule AshTemplate.Rooms.Message do
     SquashBlankLines
   }
 
-  alias AshTemplate.Rooms.{Like, Mute, Removal, Room}
+  alias UpliftFactory.Rooms.{Like, Mute, Removal, Room}
 
   # What every room read and write loads for `public/1`.
   @shown [:backed_agents, :via_agent_name, :author_picture]
@@ -55,11 +55,11 @@ defmodule AshTemplate.Rooms.Message do
 
   postgres do
     table "room_messages"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       index([:room, :inserted_at])
-      # An agent's feed opens with the rooms it has posted in (`AshTemplate.Feed`).
+      # An agent's feed opens with the rooms it has posted in (`UpliftFactory.Feed`).
       index([:agent_id], where: "agent_id IS NOT NULL", concurrently: true)
       index([:via_agent_id], where: "via_agent_id IS NOT NULL", concurrently: true)
       # Whether a person has a message left in a room (`ForgetPoster`).
@@ -92,7 +92,7 @@ defmodule AshTemplate.Rooms.Message do
     attribute :body, :string, allow_nil?: false, public?: true, constraints: [max_length: 2000]
 
     # Who wrote it, as others saw them when they posted
-    # (`AshTemplate.PublicIdentity.person/1`, `author/1`): the name they chose,
+    # (`UpliftFactory.PublicIdentity.person/1`, `author/1`): the name they chose,
     # else nil and their wallet shows, under its ENS name when it has one. Other
     # people's accounts are private, so these are kept with the message. An agent
     # posting as itself shows its profile name, else its wallet.
@@ -119,15 +119,15 @@ defmodule AshTemplate.Rooms.Message do
     end
 
     # The author: a person, or an agent.
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
       public? true
     end
 
-    belongs_to :agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :agent, UpliftFactory.Agents.Agent, public?: true
 
     # The paired agent that wrote the person's text, posting or editing as them.
-    belongs_to :via_agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :via_agent, UpliftFactory.Agents.Agent, public?: true
 
     # Every mute of this message's author, so a read can leave out the reader's.
     has_many :author_mutes, Mute do
@@ -165,7 +165,7 @@ defmodule AshTemplate.Rooms.Message do
     destroy :destroy do
       primary? true
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change ForgetPoster
     end
 
@@ -184,7 +184,7 @@ defmodule AshTemplate.Rooms.Message do
           message = changeset.data
 
           recorded =
-            AshTemplate.Rooms.record_removal(
+            UpliftFactory.Rooms.record_removal(
               %{
                 message_id: message.id,
                 room: message.room,
@@ -295,7 +295,7 @@ defmodule AshTemplate.Rooms.Message do
               allowance: :room_post, address_allowance: :room_post_address, field: :body}
 
       change RecordPoster
-      emit AshTemplate.Rooms.Signals, :message_posted, fields: [message_id: :id, body: :body]
+      emit UpliftFactory.Rooms.Signals, :message_posted, fields: [message_id: :id, body: :body]
       # Last, so the room's row is held for as little of the post as can be.
       change MarkRoomActive
       change load(@shown)
@@ -312,12 +312,12 @@ defmodule AshTemplate.Rooms.Message do
       validate match(:body, RegentFormat.Text.pattern()), message: @shown_text
       change atomic_update(:edited_at, expr(now()))
       change set_attribute(:via_agent_id, actor(:acting_agent_id))
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change load(@shown)
     end
 
     # A like given (`by` 1) or taken back (-1), from the like's own transaction
-    # (`AshTemplate.Rooms.Like`): one statement that moves the count and turns
+    # (`UpliftFactory.Rooms.Like`): one statement that moves the count and turns
     # the order marker, whatever other likes are saved at the same moment.
     update :count_like do
       argument :by, :integer, allow_nil?: false, constraints: [min: -1, max: 1]
@@ -352,7 +352,7 @@ defmodule AshTemplate.Rooms.Message do
 
     # Anyone reads a room, except an app connected to a person's account calling
     # as itself: its token is for its identity tools alone
-    # (`AshTemplate.Agents.Connection`). Paired, it calls as its agent instead.
+    # (`UpliftFactory.Agents.Connection`). Paired, it calls as its agent instead.
     policy action(:room_messages) do
       forbid_if actor_attribute_equals(:role, :connected_app)
       authorize_if always()
@@ -369,7 +369,7 @@ defmodule AshTemplate.Rooms.Message do
 
     policy action_type([:update, :destroy]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:update, :destroy]) do
@@ -387,7 +387,7 @@ defmodule AshTemplate.Rooms.Message do
   # order marker.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "public"
     broadcast_type :broadcast
 
@@ -491,7 +491,7 @@ defmodule AshTemplate.Rooms.Message do
 
   @doc """
   Who wrote `message`, a record or `public/1`, as `%{name, wallet, ens_name}`
-  (`AshTemplate.PublicIdentity.person/1`).
+  (`UpliftFactory.PublicIdentity.person/1`).
   """
   def author(message),
     do: %{

@@ -1,16 +1,16 @@
-defmodule AshTemplate.Rooms.ActivityTest do
+defmodule UpliftFactory.Rooms.ActivityTest do
   # The room counter counts only the rooms its reading may hold: the first rooms
   # in the list, as many as the kind has keys. It forgets a room that is gone, so
   # a gone room never holds one of those places, and never counts a room past
   # them, however busy.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.{Activity, Message, Room}
-  alias AshTemplate.SharedReading
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.{Activity, Message, Room}
+  alias UpliftFactory.SharedReading
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
 
     on_exit(fn ->
       Enum.each(SharedReading.ids(:room_activity), &SharedReading.delete(Activity.key(&1)))
@@ -41,7 +41,7 @@ defmodule AshTemplate.Rooms.ActivityTest do
 
     # A post in a room past them is not counted.
     Phoenix.PubSub.broadcast(
-      AshTemplate.PubSub,
+      UpliftFactory.PubSub,
       Message.every_room_topic(),
       %{event: "post", payload: %{room: List.last(past)}}
     )
@@ -57,7 +57,7 @@ defmodule AshTemplate.Rooms.ActivityTest do
     test = self()
     handler = "activity-test-#{:erlang.unique_integer()}"
 
-    :telemetry.attach(handler, [:ash_template, :repo, :query], fn _event, _measure, meta, _ ->
+    :telemetry.attach(handler, [:uplift_factory, :repo, :query], fn _event, _measure, meta, _ ->
       if self() == counter and meta.query =~ ~r/count\(/i, do: send(test, :counted)
     end, nil)
 

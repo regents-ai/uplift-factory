@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Decision.RateOnce do
+defmodule UpliftFactory.Notes.Decision.RateOnce do
   @moduledoc """
   A chosen label can be rated once. Checked inside the `UPDATE`, so the second
   of two racing ratings is refused and the row changes once.

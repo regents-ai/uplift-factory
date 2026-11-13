@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.PublicPagesController do
+defmodule UpliftFactoryWeb.PublicPagesController do
   @moduledoc "Public documentation and discovery; no account or database reads."
-  use AshTemplateWeb, :controller
-  alias AshTemplateWeb.{AgentGuides, AgentSkills, Capabilities, PublicDocuments}
+  use UpliftFactoryWeb, :controller
+  alias UpliftFactoryWeb.{AgentGuides, AgentSkills, Capabilities, PublicDocuments}
 
-  # The served HTTP contract, copied from contracts/ by `mix ash_template.sync_api_contract`.
+  # The served HTTP contract, copied from contracts/ by `mix uplift_factory.sync_api_contract`.
   # The product CLI reads its major version and digest from two headers before it
   # changes anything; both come from the file itself, so a change to the contract
   # moves them together.
-  @contract_file Application.app_dir(:ash_template, "priv/static/api-contract.openapiv3.yaml")
+  @contract_file Application.app_dir(:uplift_factory, "priv/static/api-contract.openapiv3.yaml")
   @external_resource @contract_file
   @contract File.read!(@contract_file)
   [_, contract_major] = Regex.run(~r/^  version:\s*(\d+)\./m, @contract)
@@ -31,7 +31,7 @@ defmodule AshTemplateWeb.PublicPagesController do
   @doc "One agent's skill: the agent guide with that agent's Set up section added."
   def agent_skill_guide(conn, %{"agent" => slug}) do
     case AgentGuides.skill(slug) do
-      nil -> raise AshTemplateWeb.NotFoundError
+      nil -> raise UpliftFactoryWeb.NotFoundError
       skill -> send_cached(conn, "text/markdown", skill)
     end
   end
@@ -46,7 +46,7 @@ defmodule AshTemplateWeb.PublicPagesController do
         |> send_cached(type, body, if(type == "application/zip", do: nil, else: "utf-8"))
 
       :error ->
-        raise AshTemplateWeb.NotFoundError
+        raise UpliftFactoryWeb.NotFoundError
     end
   end
 
@@ -73,10 +73,10 @@ defmodule AshTemplateWeb.PublicPagesController do
   def security(conn, _params), do: send_cached(conn, "text/plain", PublicDocuments.security_txt())
 
   # The IndexNow key, which proves the pages this site sends came from it
-  # (AshTemplate.IndexNow); not found while no key is set.
+  # (UpliftFactory.IndexNow); not found while no key is set.
   def indexnow_key(conn, _params) do
-    case AshTemplate.IndexNow.key() do
-      nil -> raise AshTemplateWeb.NotFoundError
+    case UpliftFactory.IndexNow.key() do
+      nil -> raise UpliftFactoryWeb.NotFoundError
       key -> send_cached(conn, "text/plain", key)
     end
   end
@@ -108,7 +108,7 @@ defmodule AshTemplateWeb.PublicPagesController do
       conn
       |> put_resp_header("etag", etag)
       |> put_resp_header("cache-control", "public, max-age=300")
-      |> merge_resp_headers(AshTemplateWeb.Endpoint.static_headers())
+      |> merge_resp_headers(UpliftFactoryWeb.Endpoint.static_headers())
 
     if held?(conn, etag),
       do: send_resp(conn, 304, ""),

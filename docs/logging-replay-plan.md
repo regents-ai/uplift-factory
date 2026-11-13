@@ -4,7 +4,7 @@ Requested by Sean on 25 Oct 2026:
 
 1. Plan logging good enough to replay what a person or agent experienced, the
    internal operations that mattered, and what they saw at the end. Build it in
-   ash-template first, as the reference for WebMCP and the CLI.
+   uplift-factory first, as the reference for WebMCP and the CLI.
 2. Connect it to Sentinel.
 3. Then run a daily review of the last 24 hours for Autolaunch and Keyfleet.
 
@@ -32,7 +32,7 @@ In production every line is one JSON object (LoggerJSON's basic shape):
              "event":{"name":"press","where":"NotesLive:save","outcome":"ok","ms":3}}}
 ```
 
-Only five metadata fields can reach a line (`AshTemplateWeb.VisitLog.fields/0`):
+Only five metadata fields can reach a line (`UpliftFactoryWeb.VisitLog.fields/0`):
 
 | Field | Meaning |
 | --- | --- |
@@ -75,7 +75,7 @@ so the code is enough to know the message without logging its text.
 
 The `step` names are the product-event vocabulary: one fixed list, the same on every
 site, whose names never change. Each site writes only the names it has, and maps its
-own value action to its one value name (`AshTemplateWeb.VisitLog.values/0`). Each is a
+own value action to its one value name (`UpliftFactoryWeb.VisitLog.values/0`). Each is a
 `step` line with the visit, actor and surface of the request or page it happened in,
 so it needs no field, table or cookie of its own.
 
@@ -83,9 +83,9 @@ so it needs no field, table or cookie of its own.
 | --- | --- | --- | --- | --- |
 | `sign_in_opened` | A Sign in button was pressed: the one step only the browser sees | `POST /visit-log` | The browser's | none |
 | `signed_in` | The sign-in exchange (`POST /auth/privy/session`) bound this browser to an account: a 2xx answer saying `x-ash-session-changed: true`; a refresh of the account it already has is not one | `VisitLog.Events`, as the answer is sent | The browser's from before the exchange, usually `anonymous` (see "First touch") | none |
-| `pairing_code_shown` | The pairing box issued a pairing code | `AshTemplateWeb.PairingBox` | The person | The harness |
+| `pairing_code_shown` | The pairing box issued a pairing code | `UpliftFactoryWeb.PairingBox` | The person | The harness |
 | `agent_paired` | An agent paired with one of the codes the person's pairing box shows | same | The person | The harness |
-| `note_created` | The template's value action: a note was created and committed | `VisitLog.Events`, from Ash's telemetry for `AshTemplate.Notes.Signals` `:note_committed` | The note's account, as `person:`, whoever acted | `person`, or `agent` for the account's agent |
+| `note_created` | The template's value action: a note was created and committed | `VisitLog.Events`, from Ash's telemetry for `UpliftFactory.Notes.Signals` `:note_committed` | The note's account, as `person:`, whoever acted | `person`, or `agent` for the account's agent |
 | `contribution_made` | Keyfleet's value action: a contribution was accepted | Keyfleet's own `VisitLog.Events` | same | same |
 | `fix_succeeded` | Patchbay's value action: a fix succeeded | Patchbay's | same | same |
 | `eval_completed` | Techtree's value action: an eval completed | Techtree's | same | same |
@@ -144,7 +144,7 @@ stored:
 
 `mix visit_log.cohorts PATH` (or rows on standard input) reads Sentinel's day export
 (`/api/ops/logs/:app/day`) and prints a plain text table
-(`AshTemplateWeb.VisitLog.Cohorts`). It reads the export's event rows, one JSON object a
+(`UpliftFactoryWeb.VisitLog.Cohorts`). It reads the export's event rows, one JSON object a
 line, leaves out its warning and error lines, never reads the database, and stores
 nothing. Sentinel is the only place that keeps the lines past a few hours: the site
 only writes them to its output, `fly logs` holds hours, and Sentinel keeps them 30
@@ -172,12 +172,12 @@ counts the sign-ins no later line of their visit names, and leaves them out.
 
 All standard tools; nothing is queued or stored by the site.
 
-- `AshTemplateWeb.VisitLog` (a plug and a LiveView `on_mount`): sets `visit`,
+- `UpliftFactoryWeb.VisitLog` (a plug and a LiveView `on_mount`): sets `visit`,
   `surface` and the caller's tool on the process, and writes lines.
-- `AshTemplateWeb.VisitLog.Events`: `:telemetry` handlers for Phoenix endpoint and
+- `UpliftFactoryWeb.VisitLog.Events`: `:telemetry` handlers for Phoenix endpoint and
   LiveView, Ash, Oban and Finch events, and for the Ash signal of the site's value
   action (`VisitLog.value/2`).
-- `POST /visit-log` (`AshTemplateWeb.VisitLogController`): the browser's reports,
+- `POST /visit-log` (`UpliftFactoryWeb.VisitLogController`): the browser's reports,
   at most 20 lines a batch, rate limited with the other browser reports. The
   browser sends a batch every 5 seconds or when the page is hidden
   (`assets/js/visit_log.ts`).
@@ -190,7 +190,7 @@ All standard tools; nothing is queued or stored by the site.
 
 ## Proof
 
-- `platform/test/ash_template_web/visit_log_test.exs`: property tests that throw
+- `platform/test/uplift_factory_web/visit_log_test.exs`: property tests that throw
   random headers, events and browser reports at the writer and check that only
   fitting values reach a line.
 - `platform/test/browser/visits.spec.ts` (browser walk): the walk's person opens

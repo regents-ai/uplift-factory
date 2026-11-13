@@ -1,9 +1,9 @@
-defmodule AshTemplate.Messages.Message.AgentLeave do
+defmodule UpliftFactory.Messages.Message.AgentLeave do
   @moduledoc """
   An agent's message, the same on every surface: `%{receipt: Message.receipt/1,
   replayed: boolean}`.
 
-  The agent's `operation_id` is spent once (`AshTemplate.Agents.Operation`, for
+  The agent's `operation_id` is spent once (`UpliftFactory.Agents.Operation`, for
   the `message_leave` capability), in the same transaction as the message, and
   before it. A reuse with the same topic, text and reply_to answers the receipt
   of the message it left (`replayed: true`) and leaves nothing; a reuse with any
@@ -14,16 +14,16 @@ defmodule AshTemplate.Messages.Message.AgentLeave do
   The message's id is made here, so the row can name it before it is written.
 
   Every caller passes the client address as `context: %{client_key: key}`,
-  which the message's allowances count (`AshTemplate.Limits.LimitWrites`).
+  which the message's allowances count (`UpliftFactory.Limits.LimitWrites`).
   """
 
   use Ash.Resource.Actions.Implementation
 
-  alias AshTemplate.Actors.{Agent, System}
-  alias AshTemplate.Agents
-  alias AshTemplate.Agents.Operation
-  alias AshTemplate.Messages
-  alias AshTemplate.Messages.{Message, Refused}
+  alias UpliftFactory.Actors.{Agent, System}
+  alias UpliftFactory.Agents
+  alias UpliftFactory.Agents.Operation
+  alias UpliftFactory.Messages
+  alias UpliftFactory.Messages.{Message, Refused}
 
   @capability "message_leave"
 

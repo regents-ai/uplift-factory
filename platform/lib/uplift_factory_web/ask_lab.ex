@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.AskLab do
+defmodule UpliftFactoryWeb.AskLab do
   @moduledoc """
-  The ask bar's answers for the lab page `/animations/ask` (`AshTemplateWeb.AskLabLive`).
+  The ask bar's answers for the lab page `/animations/ask` (`UpliftFactoryWeb.AskLabLive`).
 
   A question becomes a plan: a title and one to three blocks, each chosen from a
   closed list (`blocks/0`) and filled from the sample data below. The matching is a

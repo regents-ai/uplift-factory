@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.PointsEntriesTest do
+defmodule UpliftFactoryWeb.PointsEntriesTest do
   # A reader's place beside the shared board: their own row's when they are listed,
   # and their summary's, with their own total, when they sit below the ten.
   use ExUnit.Case, async: true
 
-  alias AshTemplateWeb.PointsEntries
+  alias UpliftFactoryWeb.PointsEntries
 
   test "a listed reader's place is their own row's, with no row added under the list" do
     board = PointsEntries.board(board(), 9, %{place: 2, balance_micro: 25_000_000})

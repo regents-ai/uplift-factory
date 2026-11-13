@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Telemetry.Buckets do
+defmodule UpliftFactoryWeb.Telemetry.Buckets do
   @moduledoc """
   Histogram buckets for the site's distributions, as the Prometheus format
   defines them: a bucket counts every observation less than or equal to its

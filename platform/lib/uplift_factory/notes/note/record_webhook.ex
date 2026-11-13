@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Note.RecordWebhook do
+defmodule UpliftFactory.Notes.Note.RecordWebhook do
   @moduledoc """
   Records how its job's save went, as `state`, unless the note was saved again
   since: a newer save has its own job, and that job records its own outcome.
@@ -8,7 +8,7 @@ defmodule AshTemplate.Notes.Note.RecordWebhook do
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Notes.Note
+  alias UpliftFactory.Notes.Note
 
   @impl true
   def change(changeset, opts, _context) do

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AgentProfiles do
+defmodule UpliftFactory.Repo.Migrations.AgentProfiles do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

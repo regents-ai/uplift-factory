@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.HealthController do
+defmodule UpliftFactoryWeb.HealthController do
   @moduledoc """
   Whether the site and its own database answer: `/healthz` in plain text for the
   host's health check, `/api/v1/health` in JSON for the command line. The JSON
   also says whether this release's migrations are all applied; pending ones
   leave the answer at 200, so the host does not restart a site that is serving.
   """
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Health
+  alias UpliftFactory.Health
 
   def show(conn, _params) do
     {status, body} =

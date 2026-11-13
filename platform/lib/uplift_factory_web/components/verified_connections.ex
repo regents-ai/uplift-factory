@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.Components.VerifiedConnections do
+defmodule UpliftFactoryWeb.Components.VerifiedConnections do
   @moduledoc false
 
   use Phoenix.Component
 
-  alias AshTemplate.Accounts.LinkedIdentity.Providers
+  alias UpliftFactory.Accounts.LinkedIdentity.Providers
   alias Regent.Primitives, as: P
 
   attr :id, :string, required: true

@@ -1,11 +1,11 @@
-defmodule AshTemplateWeb.SiteButtonsLive do
+defmodule UpliftFactoryWeb.SiteButtonsLive do
   @moduledoc """
   Each site's main button as it is today beside the template's motion, in that
   site's own colours. Every press plays out on this page only: no Ash action,
   account or outside write.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
   alias Regent.Primitives, as: P
 
@@ -99,7 +99,7 @@ defmodule AshTemplateWeb.SiteButtonsLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations/buttons"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations/buttons"))
      |> assign(
        reduced?: false,
        states:
@@ -161,7 +161,7 @@ defmodule AshTemplateWeb.SiteButtonsLive do
     <main id="site-buttons-lab" class="motion-lab" data-motion={@reduced? && "reduced"}>
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Site buttons
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Site buttons
         </p>
         <h1>Site buttons</h1>
         <p class="motion-lab__lede">
@@ -173,7 +173,7 @@ defmodule AshTemplateWeb.SiteButtonsLive do
           <P.button variant="secondary" phx-click="reduced" aria-pressed={to_string(@reduced?)}>
             Less motion
           </P.button>
-          <AshTemplateWeb.Components.Shell.theme_toggle id="sb-theme" />
+          <UpliftFactoryWeb.Components.Shell.theme_toggle id="sb-theme" />
         </div>
       </header>
       <.content states={@states} />

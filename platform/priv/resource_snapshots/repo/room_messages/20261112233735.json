@@ -37,7 +37,7 @@
         "on_delete": null,
         "on_update": null,
         "primary_key?": true,
-        "schema": "ash_template_app",
+        "schema": "uplift_factory_app",
         "table": "rooms"
       },
       "scale": null,
@@ -199,7 +199,7 @@
         "on_delete": null,
         "on_update": null,
         "primary_key?": true,
-        "schema": "ash_template_app",
+        "schema": "uplift_factory_app",
         "table": "agents"
       },
       "scale": null,
@@ -232,7 +232,7 @@
         "on_delete": null,
         "on_update": null,
         "primary_key?": true,
-        "schema": "ash_template_app",
+        "schema": "uplift_factory_app",
         "table": "agents"
       },
       "scale": null,
@@ -366,7 +366,7 @@
     "global": null,
     "strategy": null
   },
-  "repo": "Elixir.AshTemplate.Repo",
+  "repo": "Elixir.UpliftFactory.Repo",
   "schema": null,
   "table": "room_messages",
   "temporal": null

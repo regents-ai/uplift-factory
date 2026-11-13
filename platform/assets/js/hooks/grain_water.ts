@@ -1,5 +1,5 @@
 /**
- * The grain lab's harbour water (`AshTemplateWeb.GrainLabLive`): one canvas
+ * The grain lab's harbour water (`UpliftFactoryWeb.GrainLabLive`): one canvas
  * island behind the banner's heading. The water moves by itself, slowly, so the
  * island draws it every frame while it is on screen and in a visible tab, and
  * nothing at all otherwise. Here the hook keeps the water's clock, which only

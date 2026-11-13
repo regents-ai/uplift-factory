@@ -1,10 +1,10 @@
-defmodule AshTemplateWeb.NotesJSON do
+defmodule UpliftFactoryWeb.NotesJSON do
   @moduledoc """
   A note as the notes API and the browser tools return it, with its latest label
   and the paired agent that made its latest save.
   """
 
-  alias AshTemplate.Notes.{Decision, Note}
+  alias UpliftFactory.Notes.{Decision, Note}
 
   @doc """
   The note's fields (`pinned_at` and `archived_at` are nil unless it is pinned

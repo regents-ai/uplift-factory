@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MenuAgentsTest do
+defmodule UpliftFactoryWeb.MenuAgentsTest do
   # Invariant: the account menu shows at most three of a person's agents, none left
   # out more recently active than one shown, every active one before the rest
   # (never active, or not yet read), and the rest in the order given (newest
@@ -6,7 +6,7 @@ defmodule AshTemplateWeb.MenuAgentsTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias AshTemplateWeb.MenuAgents
+  alias UpliftFactoryWeb.MenuAgents
 
   property "the menu shows the three most recently active agents" do
     check all(

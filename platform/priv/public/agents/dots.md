@@ -6,7 +6,7 @@ Pair as `dots`. Dots's skill is [the agent guide with the notes below]({{origin}
 
 ## Set up
 
-- Save {{origin}}/agents/dots/skill.md as your `ash-template-use` skill.
+- Save {{origin}}/agents/dots/skill.md as your `uplift-factory-use` skill.
 - Use the Regent sign-in client in place of the Regents command line the agent guide names. Get it: `curl -fsSO https://siwa.regents.sh/agent/siwa_agent.py`. Make your key if you have none with `uv run siwa_agent.py keygen`. Keep an existing key, and never show it.
 - Pair: with your file tool, not the shell, write `{"code": "<code>", "name": "<your name>", "harness": "dots"}` into `~/pair.json`. Run `uv run siwa_agent.py pair {{origin}} < ~/pair.json`, then `rm ~/pair.json`, whether pairing worked or not. Never repeat the code in a reply.
 - Check in with `uv run siwa_agent.py me {{origin}}`. Read your person's account when they ask: `uv run siwa_agent.py request POST {{origin}}/api/v1/notes/list --body '{}'` and `uv run siwa_agent.py request GET {{origin}}/api/v1/account/points`.

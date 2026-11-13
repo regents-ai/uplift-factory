@@ -1,4 +1,4 @@
-defmodule AshTemplate.RemoteDatabaseTest do
+defmodule UpliftFactory.RemoteDatabaseTest do
   # A developer's machine on the remote database runs none of the site's jobs and
   # answers only itself: the development settings, read as the development server
   # reads them, with and without the remote database.
@@ -7,11 +7,11 @@ defmodule AshTemplate.RemoteDatabaseTest do
   import ExUnit.CaptureLog
 
   @remote %{
-    "ASH_TEMPLATE_DATABASE_CLUSTER_ID" => "dzx6qo6xqzvojpv5",
-    "ASH_TEMPLATE_DATABASE_CLUSTER_NAME" => "regents-platform-prod",
-    "DATABASE_POOLED_URL" => "postgres://developer:stand-in@db.example.test/ash_template"
+    "UPLIFT_FACTORY_DATABASE_CLUSTER_ID" => "dzx6qo6xqzvojpv5",
+    "UPLIFT_FACTORY_DATABASE_CLUSTER_NAME" => "regents-platform-prod",
+    "DATABASE_POOLED_URL" => "postgres://developer:stand-in@db.example.test/uplift_factory"
   }
-  @local %{"ASH_TEMPLATE_DATABASE_CLUSTER_ID" => nil, "ASH_TEMPLATE_DATABASE_CLUSTER_NAME" => nil}
+  @local %{"UPLIFT_FACTORY_DATABASE_CLUSTER_ID" => nil, "UPLIFT_FACTORY_DATABASE_CLUSTER_NAME" => nil}
 
   test "on the remote database the server starts no queue and no Oban plugin and leads nothing" do
     remote = jobs(@remote)
@@ -26,13 +26,13 @@ defmodule AshTemplate.RemoteDatabaseTest do
   end
 
   test "on the remote database the server refuses to listen beyond this machine" do
-    endpoint = Application.fetch_env!(:ash_template, AshTemplateWeb.Endpoint)
-    on_exit(fn -> Application.put_env(:ash_template, AshTemplateWeb.Endpoint, endpoint) end)
+    endpoint = Application.fetch_env!(:uplift_factory, UpliftFactoryWeb.Endpoint)
+    on_exit(fn -> Application.put_env(:uplift_factory, UpliftFactoryWeb.Endpoint, endpoint) end)
     open = Keyword.put(endpoint, :http, ip: {0, 0, 0, 0}, port: 4002)
-    Application.put_env(:ash_template, AshTemplateWeb.Endpoint, open)
+    Application.put_env(:uplift_factory, UpliftFactoryWeb.Endpoint, open)
 
     assert_raise RuntimeError, fn -> development(@remote) end
-    assert development(@local)[AshTemplate.Repo][:hostname] == "127.0.0.1"
+    assert development(@local)[UpliftFactory.Repo][:hostname] == "127.0.0.1"
   end
 
   # The Oban the application starts with these settings.
@@ -41,7 +41,7 @@ defmodule AshTemplate.RemoteDatabaseTest do
       environment
       |> development()
       |> Keyword.fetch!(Oban)
-      |> AshTemplate.Application.oban()
+      |> UpliftFactory.Application.oban()
       |> Oban.Config.new()
 
   # The site's development settings with these in the environment (nil for one that is
@@ -56,7 +56,7 @@ defmodule AshTemplate.RemoteDatabaseTest do
       {runtime, _log} =
         with_log(fn -> Config.Reader.read!(config("runtime.exs"), env: :dev, target: :host) end)
 
-      Config.Reader.merge(compiled, runtime)[:ash_template]
+      Config.Reader.merge(compiled, runtime)[:uplift_factory]
     after
       put_env(before)
     end

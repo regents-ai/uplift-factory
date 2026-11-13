@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ClaudeConnectorTest do
+defmodule UpliftFactoryWeb.ClaudeConnectorTest do
   # The Claude connector through this site's own endpoint, router, sign-in and
   # agent records: off, nothing about agents changes; on, each app an account
   # connects pairs its own hosted agent, checks in, and loses access when it
@@ -9,10 +9,10 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   import Plug.Conn
   import Plug.Test
 
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-  alias AshTemplateWeb.PairingBox
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactoryWeb.PairingBox
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @wallet "0x2222222222222222222222222222222222222222"
   @site_key String.duplicate("k", 32)
   @signed %{
@@ -35,7 +35,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
 
     # Claude's document, served without a network; each read is sent to the test.
     def request(:get, @claude = url, _opts) do
-      send(Application.fetch_env!(:ash_template, __MODULE__), {:read, url})
+      send(Application.fetch_env!(:uplift_factory, __MODULE__), {:read, url})
 
       {:ok,
        %{
@@ -56,7 +56,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   end
 
   # Every request the hosted signer may be asked to sign for this site.
-  @agent_scopes "regent.identity.manage " <> AshTemplate.OAuth.agent_scope()
+  @agent_scopes "regent.identity.manage " <> UpliftFactory.OAuth.agent_scope()
   @signable [
     {"GET", "/api/agents/v1/whoami"},
     {"GET", "/api/agents/v1/me"},
@@ -64,7 +64,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   ]
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
     put_env(:regent_agents, :req_options, plug: {Req.Test, RegentAgents.Broker})
     test = self()
@@ -83,7 +83,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
             "kind" => "wallet",
             "wallet_address" => payload["headers"]["x-agent-wallet-address"],
             "chain_id" => 8453,
-            "audience" => "ash-template"
+            "audience" => "uplift-factory"
           },
           "agentRegistration" => nil,
           "agentBook" => nil
@@ -162,7 +162,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
 
     test "Claude connects by its published identity: consent here, its code, a working token and a refresh" do
       put_env(:regent_http, :public_client, __MODULE__.ClaudeDocument)
-      put_env(:ash_template, __MODULE__.ClaudeDocument, self())
+      put_env(:uplift_factory, __MODULE__.ClaudeDocument, self())
       subject = "did:privy:connector-published"
       browser = sign_in!(subject)
 
@@ -646,15 +646,15 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   end
 
   # Switches the connector on for one test as config/runtime.exs does with
-  # ASH_TEMPLATE_CLAUDE_CONNECTOR_ENABLED=true; its sign-in keeps its rows through
+  # UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED=true; its sign-in keeps its rows through
   # the site's repository, in this test's transaction. Everything is put back after.
   defp connector_on(_context) do
     origin = "http://127.0.0.1:4002"
 
     put_env(
-      :ash_template,
-      AshTemplate.OAuth,
-      Keyword.merge(Application.fetch_env!(:ash_template, AshTemplate.OAuth),
+      :uplift_factory,
+      UpliftFactory.OAuth,
+      Keyword.merge(Application.fetch_env!(:uplift_factory, UpliftFactory.OAuth),
         enabled?: true,
         issuer: origin,
         resource: origin <> "/mcp"
@@ -675,7 +675,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
     keep_env(:regent_oauth, :site)
     keep_env(:boruta, Boruta.Oauth)
 
-    :ok = RegentOAuth.configure(AshTemplate.OAuth)
+    :ok = RegentOAuth.configure(UpliftFactory.OAuth)
     :ok = RegentMCPAgents.configure!()
 
     test = self()
@@ -848,7 +848,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   defp person(subject), do: %RegentAgents.Person{privy_user_id: subject}
 
   # Each connected app's identity for an account, and that identity's own wallet.
-  defp key(subject, client), do: RegentMCPAgents.identity_key("ash-template", subject, client)
+  defp key(subject, client), do: RegentMCPAgents.identity_key("uplift-factory", subject, client)
   defp wallet(subject, client), do: identity_wallet(key(subject, client))
   defp identity_wallet(key), do: "0x" <> binary_part(key, 0, 40)
 
@@ -895,7 +895,7 @@ defmodule AshTemplateWeb.ClaudeConnectorTest do
   defp oauth_calls(fun) do
     test = self()
     handler = {__MODULE__, test}
-    :ok = :telemetry.attach(handler, [:ash_template, :repo, :query], &__MODULE__.oauth_query/4, test)
+    :ok = :telemetry.attach(handler, [:uplift_factory, :repo, :query], &__MODULE__.oauth_query/4, test)
 
     try do
       fun.()

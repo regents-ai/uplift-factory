@@ -1,4 +1,4 @@
-defmodule AshTemplate.Chat.StandIn do
+defmodule UpliftFactory.Chat.StandIn do
   @moduledoc """
   A free stand-in for a language model, so the chat page works without an API
   key or any paid call. It plugs into ReqLLM as a provider that answers on this

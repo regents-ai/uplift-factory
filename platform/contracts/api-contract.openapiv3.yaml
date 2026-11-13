@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Ash Template API
+  title: Uplift Factory API
   version: 17.0.0
 paths:
   /api/v1/health:
@@ -4207,7 +4207,7 @@ components:
       scheme: bearer
       bearerFormat: Privy access token
     privyIdentityToken: {type: apiKey, in: header, name: privy-id-token}
-    cookieSession: {type: apiKey, in: cookie, name: _ash_template_key}
+    cookieSession: {type: apiKey, in: cookie, name: _uplift_factory_key}
     csrfToken: {type: apiKey, in: header, name: x-csrf-token}
     siwaProof: {type: apiKey, in: header, name: x-siwa-receipt}
   headers:
@@ -4620,7 +4620,7 @@ components:
           schema: {$ref: "#/components/schemas/RecoveryError"}
           examples:
             notSignedJson:
-              value: {error: {code: missing_signed_body, message: "Send the body as JSON, signed with the rest of the request.", hint: "Sign in with regents auth login --site ash-template (how: https://template.regents.sh/agents.md), then send the request again."}}
+              value: {error: {code: missing_signed_body, message: "Send the body as JSON, signed with the rest of the request.", hint: "Sign in with regents auth login --site uplift-factory (how: https://template.regents.sh/agents.md), then send the request again."}}
     MessageLeft:
       description: The message is left for the site's team; its receipt
       content:
@@ -5414,7 +5414,7 @@ components:
           properties:
             wallet: {type: string, pattern: "^0x[0-9a-f]{40}$"}
             registry_listing: {type: [string, "null"], format: uri, description: "The agent's page in the agent registry, or null when it has none."}
-        audience: {type: string, const: ash-template}
+        audience: {type: string, const: uplift-factory}
         authenticated: {type: boolean, const: true}
         pairing:
           type: [object, "null"]

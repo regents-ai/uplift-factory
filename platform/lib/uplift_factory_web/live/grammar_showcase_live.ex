@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.GrammarShowcaseLive do
+defmodule UpliftFactoryWeb.GrammarShowcaseLive do
   @moduledoc """
   The grammar every Regent page is built from, in three views, each its own
   address: Nouns (/showcase/grammar), the shared pieces by name; Verbs
@@ -8,9 +8,9 @@ defmodule AshTemplateWeb.GrammarShowcaseLive do
   tokens; height shows in a thing's edge, its fill and how it arrives, never in
   a soft shadow.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
+  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Primitives, as: P
   alias Regent.Structure, as: S
 
@@ -109,7 +109,7 @@ defmodule AshTemplateWeb.GrammarShowcaseLive do
   @impl true
   def handle_params(_params, _uri, socket) do
     {_label, path} = Keyword.fetch!(@views, socket.assigns.live_action)
-    {:noreply, assign(socket, AshTemplateWeb.PublicDocuments.page(path))}
+    {:noreply, assign(socket, UpliftFactoryWeb.PublicDocuments.page(path))}
   end
 
   @impl true

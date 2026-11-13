@@ -1,4 +1,4 @@
-defmodule AshTemplate.Health do
+defmodule UpliftFactory.Health do
   @moduledoc """
   Whether the site's own database answers, for the health check alone, and
   whether every migration this release carries is applied.
@@ -28,7 +28,7 @@ defmodule AshTemplate.Health do
 
     :telemetry.attach(
       __MODULE__,
-      [:ash_template, :repo, :query],
+      [:uplift_factory, :repo, :query],
       &__MODULE__.handle_event/4,
       answered_at
     )
@@ -46,9 +46,9 @@ defmodule AshTemplate.Health do
   # schema is the repository's own configured name, never request input.
   # sobelow_skip ["SQL.Query"]
   def database_ready? do
-    sql = "SELECT 1 FROM \"#{AshTemplate.Repo.default_prefix()}\".session_authorities LIMIT 0"
+    sql = "SELECT 1 FROM \"#{UpliftFactory.Repo.default_prefix()}\".session_authorities LIMIT 0"
 
-    case Ecto.Adapters.SQL.query(AshTemplate.Repo, sql, [],
+    case Ecto.Adapters.SQL.query(UpliftFactory.Repo, sql, [],
            queue: false,
            timeout: 1_000,
            log: false
@@ -72,9 +72,9 @@ defmodule AshTemplate.Health do
   database that does not answer is `false`.
   """
   def migrations_applied? do
-    AshTemplate.Repo
-    |> Ecto.Migrator.migrations([Application.app_dir(:ash_template, "priv/repo/migrations")],
-      prefix: AshTemplate.Repo.default_prefix(),
+    UpliftFactory.Repo
+    |> Ecto.Migrator.migrations([Application.app_dir(:uplift_factory, "priv/repo/migrations")],
+      prefix: UpliftFactory.Repo.default_prefix(),
       skip_table_creation: true,
       migration_lock: false,
       timeout: 1_000,

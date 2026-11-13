@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.AgentTools do
+defmodule UpliftFactoryWeb.Components.AgentTools do
   @moduledoc """
   The WebMCP tools every page offers an agent, read when this module compiles
   from `priv/tool_manifest.json`, the file the pages register them from
@@ -10,9 +10,9 @@ defmodule AshTemplateWeb.Components.AgentTools do
 
   use Phoenix.Component
 
-  alias AshTemplate.SiteTools
+  alias UpliftFactory.SiteTools
 
-  manifest = Application.app_dir(:ash_template, "priv/tool_manifest.json")
+  manifest = Application.app_dir(:uplift_factory, "priv/tool_manifest.json")
   @external_resource manifest
 
   @tools (for %{"scope" => "site"} = tool <-
@@ -24,7 +24,7 @@ defmodule AshTemplateWeb.Components.AgentTools do
   @label "Agents see #{@count}"
 
   @markdown """
-  # Ash Template: #{@label}
+  # Uplift Factory: #{@label}
 
   #{Enum.map_join(@tools, "\n\n", &"## #{&1.title}\n\n`#{&1.name}`\n\n#{&1.description}")}
   """

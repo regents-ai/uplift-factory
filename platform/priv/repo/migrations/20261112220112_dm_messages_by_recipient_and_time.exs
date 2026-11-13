@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.DmMessagesByRecipientAndTime do
+defmodule UpliftFactory.Repo.Migrations.DmMessagesByRecipientAndTime do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

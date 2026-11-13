@@ -1,28 +1,28 @@
-defmodule AshTemplate.Messages.Message do
+defmodule UpliftFactory.Messages.Message do
   @moduledoc """
   One message left for the site's team under a `topic` the site names, such as
   `agents`: its text, where the sender wants an answer (`reply_to`) and who left
   it. A signed-in person or a signed agent leaves one, a few an hour at most,
   from each of them and from each network (`:message` and `:message_address` in
-  `AshTemplate.Limits`). The sender is the actor, never an input (`SetSender`).
+  `UpliftFactory.Limits`). The sender is the actor, never an input (`SetSender`).
   Only the site's admins read messages (`RegentAgents.Checks.Admin`); the
   sender gets a receipt, `receipt/1`, and never reads them back.
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Messages,
+    domain: UpliftFactory.Messages,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Limits.LimitWrites
-  alias AshTemplate.Messages.Message.{AgentLeave, SetSender}
+  alias UpliftFactory.Limits.LimitWrites
+  alias UpliftFactory.Messages.Message.{AgentLeave, SetSender}
 
   @topic [max_length: 40, match: ~r/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/]
   @shown_text "Use letters, numbers and marks you can see."
 
   postgres do
     table "left_messages"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       index([:inserted_at, :id])
@@ -54,13 +54,13 @@ defmodule AshTemplate.Messages.Message do
 
   relationships do
     # The person it was left by or for: a signed-in person, or a paired agent's.
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
       public? true
     end
 
     # The agent that left it, paired or not.
-    belongs_to :agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :agent, UpliftFactory.Agents.Agent, public?: true
   end
 
   actions do
@@ -133,7 +133,7 @@ defmodule AshTemplate.Messages.Message do
 
   @doc """
   Who left `message`, as `%{name, wallet, ens_name}`
-  (`AshTemplate.PublicIdentity.person/1`).
+  (`UpliftFactory.PublicIdentity.person/1`).
   """
   def sender(message),
     do: %{

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Rooms.RoomListTest do
+defmodule UpliftFactory.Rooms.RoomListTest do
   # The list of rooms (Sean, 12 Nov 2026: limit the room list to 50). Every
   # reader reads it a page at a time, at most 50, the most recently active
   # first, and pages onward by the last room's cursor; agents page it as they
@@ -11,14 +11,14 @@ defmodule AshTemplate.Rooms.RoomListTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  alias AshTemplate.{Accounts, Repo, Rooms}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Rooms.{Message, Room}
+  alias UpliftFactory.{Accounts, Repo, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Rooms.{Message, Room}
 
   Code.require_file("priv/repo/migrations/20261112230808_rooms_last_active.exs")
-  alias AshTemplate.Repo.Migrations.RoomsLastActive
+  alias UpliftFactory.Repo.Migrations.RoomsLastActive
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: true)
@@ -42,7 +42,7 @@ defmodule AshTemplate.Rooms.RoomListTest do
 
   test "a post moves its room to the top and tells every open page what the list draws", %{n: n} do
     quiet = n |> seed_rooms(60) |> List.last()
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Room.topic())
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Room.topic())
 
     message = post!(person(n), quiet.slug)
 

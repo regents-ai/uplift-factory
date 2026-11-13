@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.ErrorsAdmin do
+defmodule UpliftFactoryWeb.ErrorsAdmin do
   @moduledoc """
   The site's admins, for the saved errors at /admin/errors and the messages left
   for the team at /admin/messages: a signed-in account the site's `:admins` setting
@@ -20,8 +20,8 @@ defmodule AshTemplateWeb.ErrorsAdmin do
 
   import Plug.Conn
 
-  alias AshTemplate.Accounts.SessionAuthority
-  alias AshTemplateWeb.ContentSecurityPolicy
+  alias UpliftFactory.Accounts.SessionAuthority
+  alias UpliftFactoryWeb.ContentSecurityPolicy
 
   @impl Plug
   def init(opts), do: opts
@@ -44,7 +44,7 @@ defmodule AshTemplateWeb.ErrorsAdmin do
   end
 
   @impl RegentPrivy.Owners
-  def owners, do: Application.fetch_env!(:ash_template, :admins)
+  def owners, do: Application.fetch_env!(:uplift_factory, :admins)
 
   @impl RegentPrivy.Owners
   def signed_in(session) do

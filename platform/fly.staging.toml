@@ -1,4 +1,4 @@
-app = "ash-template-staging"
+app = "uplift-factory-staging"
 primary_region = "iad"
 
 [build]
@@ -9,7 +9,7 @@ primary_region = "iad"
 
 [env]
   PORT = "4000"
-  ASH_TEMPLATE_DEPLOYMENT_ROLE = "staging"
+  UPLIFT_FACTORY_DEPLOYMENT_ROLE = "staging"
 
 [metrics]
   port = 9091
@@ -23,7 +23,7 @@ primary_region = "iad"
   # Sized for the founder's target of 1,000 to 2,000 visitors online at once, each
   # holding one connection. An agent's live feed (GET /api/v1/feed) also stays
   # open; the site caps those at 200 a machine
-  # (config :ash_template, AshTemplateWeb.FeedController), so feeds can never keep
+  # (config :uplift_factory, UpliftFactoryWeb.FeedController), so feeds can never keep
   # visitors out.
   [http_service.concurrency]
     type = "connections"

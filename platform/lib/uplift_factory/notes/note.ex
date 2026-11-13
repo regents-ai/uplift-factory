@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Note do
+defmodule UpliftFactory.Notes.Note do
   @moduledoc """
   A note one signed-in person wrote. Only its writer, or an agent they paired
   acting as them, can read, change or delete it; the agent that made the latest
@@ -7,15 +7,15 @@ defmodule AshTemplate.Notes.Note do
 
   When the site owner has set an address for saved notes, each save also
   queues one job, in the same transaction, that posts the save there
-  (`AshTemplate.Notes.Webhook`). A save that rolls back queues nothing. The job
+  (`UpliftFactory.Notes.Webhook`). A save that rolls back queues nothing. The job
   retries with backoff and records its last failure on the note.
 
   When the server can ask Jev, each save is told as `:note_saved`
-  (`AshTemplate.Notes.Signals`), and a question asks which label fits the note
-  (`AshTemplate.Notes.Decision`); `label_decision` is the latest one.
+  (`UpliftFactory.Notes.Signals`), and a question asks which label fits the note
+  (`UpliftFactory.Notes.Decision`); `label_decision` is the latest one.
 
   A pinned note comes first among its writer's notes. An agent pins one by
-  paying 1 USDC (`AshTemplate.Payments.NotePin`).
+  paying 1 USDC (`UpliftFactory.Payments.NotePin`).
   Unpinning is free. A note cannot be deleted while a pin for it is being paid
   for (`PinBeingPaid`).
 
@@ -23,26 +23,26 @@ defmodule AshTemplate.Notes.Note do
   its pin included; archiving and unarchiving are free.
 
   Each new note is told as `:note_created`, and one an agent wrote for its
-  person is offered to Regent Points (`AshTemplate.Points.Award`). Once its
+  person is offered to Regent Points (`UpliftFactory.Points.Award`). Once its
   transaction has committed it is told again as `:note_committed`, and the visit
-  log writes its value step (`AshTemplateWeb.VisitLog.Events`).
+  log writes its value step (`UpliftFactoryWeb.VisitLog.Events`).
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Notes,
+    domain: UpliftFactory.Notes,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban]
 
-  alias AshTemplate.Notes.Note.{AskingJev, PinBeingPaid, RecordWebhook, WebhookAddressSet}
-  alias AshTemplate.Notes.Webhook
+  alias UpliftFactory.Notes.Note.{AskingJev, PinBeingPaid, RecordWebhook, WebhookAddressSet}
+  alias UpliftFactory.Notes.Webhook
 
   @shown_text "Use letters, numbers and marks you can see."
 
   postgres do
     table "notes"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       index([:human_account_id, :inserted_at])
@@ -85,15 +85,15 @@ defmodule AshTemplate.Notes.Note do
   end
 
   relationships do
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
 
     # The paired agent that made the latest save, as the writer; nil when they did.
-    belongs_to :changed_by_agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :changed_by_agent, UpliftFactory.Agents.Agent, public?: true
 
-    has_one :label_decision, AshTemplate.Notes.Decision do
+    has_one :label_decision, UpliftFactory.Notes.Decision do
       public? true
       from_many? true
       sort inserted_at: :desc
@@ -108,7 +108,7 @@ defmodule AshTemplate.Notes.Note do
     destroy :destroy do
       primary? true
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change get_and_lock_for_update()
       change PinBeingPaid
     end
@@ -139,26 +139,26 @@ defmodule AshTemplate.Notes.Note do
 
     create :create do
       primary? true
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       accept [:title, :body]
       argument :operation_id, :uuid
       validate match(:title, RegentFormat.Name.pattern()), message: @shown_text
       validate match(:body, RegentFormat.Text.pattern()), message: @shown_text
 
-      change AshTemplate.Agents.RequireOperationId
+      change UpliftFactory.Agents.RequireOperationId
 
       change set_attribute(:id, arg(:operation_id)), where: [present(:operation_id)]
-      change {AshTemplate.Limits.LimitWrites, allowance: :note, field: :body}
+      change {UpliftFactory.Limits.LimitWrites, allowance: :note, field: :body}
       change set_attribute(:human_account_id, actor(:human_account_id))
       change set_attribute(:changed_by_agent_id, actor(:acting_agent_id))
       change set_attribute(:changed_by_pairing_id, actor(:pairing_id))
       change set_attribute(:created_by_pairing_id, actor(:pairing_id))
       change set_attribute(:webhook_state, :pending), where: [WebhookAddressSet]
       change run_oban_trigger(:send_webhook), where: [WebhookAddressSet]
-      emit AshTemplate.Notes.Signals, :note_saved, fields: [note_id: :id], where: [AskingJev]
-      emit AshTemplate.Notes.Signals, :note_created, fields: [note_id: :id]
+      emit UpliftFactory.Notes.Signals, :note_saved, fields: [note_id: :id], where: [AskingJev]
+      emit UpliftFactory.Notes.Signals, :note_created, fields: [note_id: :id]
 
-      emit AshTemplate.Notes.Signals, :note_committed,
+      emit UpliftFactory.Notes.Signals, :note_committed,
         fields: [note_id: :id],
         phase: :after_transaction
     end
@@ -167,7 +167,7 @@ defmodule AshTemplate.Notes.Note do
     # single atomic statement.
     update :update do
       primary? true
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       accept [:title, :body]
       require_atomic? false
       # A title or body left as it was is not checked again, so an older note holding
@@ -180,16 +180,16 @@ defmodule AshTemplate.Notes.Note do
         message: @shown_text,
         where: changing(:body)
 
-      change {AshTemplate.Limits.LimitWrites, allowance: :note, field: :body}
+      change {UpliftFactory.Limits.LimitWrites, allowance: :note, field: :body}
       change atomic_update(:revision, expr(revision + 1))
       change set_attribute(:changed_by_agent_id, actor(:acting_agent_id))
       change set_attribute(:changed_by_pairing_id, actor(:pairing_id))
       change set_attribute(:webhook_state, :pending), where: [WebhookAddressSet]
       change run_oban_trigger(:send_webhook), where: [WebhookAddressSet]
-      emit AshTemplate.Notes.Signals, :note_saved, fields: [note_id: :id], where: [AskingJev]
+      emit UpliftFactory.Notes.Signals, :note_saved, fields: [note_id: :id], where: [AskingJev]
     end
 
-    # Run by `AshTemplate.Payments.NotePin` once an agent's pin is paid for. The
+    # Run by `UpliftFactory.Payments.NotePin` once an agent's pin is paid for. The
     # note is read again under a row lock first, so a note already pinned stays
     # as it is.
     update :pin do
@@ -207,19 +207,19 @@ defmodule AshTemplate.Notes.Note do
 
     update :unpin do
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change set_attribute(:pinned_at, nil)
     end
 
     update :archive do
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change set_attribute(:archived_at, &DateTime.utc_now/0)
     end
 
     update :unarchive do
       require_atomic? false
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
       change set_attribute(:archived_at, nil)
     end
 
@@ -254,7 +254,7 @@ defmodule AshTemplate.Notes.Note do
         log_final_error? false
         lock_for_update? false
         scheduler_cron false
-        worker_module_name AshTemplate.Notes.Note.Workers.SendWebhook
+        worker_module_name UpliftFactory.Notes.Note.Workers.SendWebhook
       end
     end
   end
@@ -265,19 +265,19 @@ defmodule AshTemplate.Notes.Note do
     end
 
     # A label question's job reads the note it asks about as the system
-    # (`AshTemplate.Notes.Decision.AskJev`).
+    # (`UpliftFactory.Notes.Decision.AskJev`).
     bypass action(:read) do
       authorize_if actor_attribute_equals(:role, :system)
     end
 
     policy action_type(:create) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action_type([:read, :update, :destroy]) do
@@ -285,7 +285,7 @@ defmodule AshTemplate.Notes.Note do
     end
 
     # Only a settled payment pins, and its offer checks the payment
-    # (`AshTemplate.Payments.NotePin.carry_out/4`) before running it unauthorized.
+    # (`UpliftFactory.Payments.NotePin.carry_out/4`) before running it unauthorized.
     policy action(:pin) do
       forbid_if always()
     end
@@ -296,7 +296,7 @@ defmodule AshTemplate.Notes.Note do
   # recording its outcome changes nothing the writer sees, so it is not published.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "notes"
     broadcast_type :broadcast
     transform & &1.data

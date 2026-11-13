@@ -25,7 +25,7 @@ for adding one operator action when a product needs it. Staff lists stay per sit
 - Every staff or operator read and write is an Ash action behind a domain code
   interface, run with an actor.
 - The action's policy names the actor it admits: `actor_attribute_equals(:role, :system)`
-  for a release command (run as `AshTemplate.Actors.System`), and the staff actor's
+  for a release command (run as `UpliftFactory.Actors.System`), and the staff actor's
   role for a staff page.
 - The plug in front of a staff page only decides who sees it. It is never the only
   place authority lives.
@@ -37,16 +37,16 @@ for adding one operator action when a product needs it. Staff lists stay per sit
 
 Keyfleet's are the model (keyfleet@985dc31 `platform/lib/keyfleet/release.ex`,
 `platform/rel/overlays/bin/clear-fleet-stop`).
-The template's own are `AshTemplate.Release.room_reports/0` and
+The template's own are `UpliftFactory.Release.room_reports/0` and
 `remove_room_message/2` (`platform/rel/overlays/bin/room-reports` and
 `remove-room-message`): an operator reads reported room messages and removes one, through
-actions only the system actor may run (`AshTemplate.Rooms.Moderation`).
+actions only the system actor may run (`UpliftFactory.Rooms.Moderation`).
 
 - Each command is one `Release.<command>/n` function run through
   `with_release_repo/1`, which loads the app and starts only the database connection.
   Never `Application.ensure_all_started(@app)` for a one-off command: that starts the
   web server, readers and jobs beside the running site.
-- It calls domain code interfaces with `actor: %AshTemplate.Actors.System{}`, which the
+- It calls domain code interfaces with `actor: %UpliftFactory.Actors.System{}`, which the
   policy admits (keyfleet@985dc31 `platform/lib/keyfleet/chain.ex:145-153`).
 - It has one named script in `rel/overlays/bin/`, which takes its argument and passes
   it through an environment variable, never spliced into the code it evaluates:
@@ -85,7 +85,7 @@ actions only the system actor may run (`AshTemplate.Rooms.Moderation`).
 
 LiveDashboard, mail previews and any other development tool answer only a visitor on
 this machine, and never in production. The template's wallet lab is the model:
-`AshTemplateWeb.Showcase` with the `:lab` part lets `/showcase/onchain` answer only when
+`UpliftFactoryWeb.Showcase` with the `:lab` part lets `/showcase/onchain` answer only when
 the showcase setting is `local` (development) and the visitor and address are both
 loopback; everywhere else it is the site's own 404. A tool that must not even be
 compiled into production goes inside a `dev_routes` block the site turns on in

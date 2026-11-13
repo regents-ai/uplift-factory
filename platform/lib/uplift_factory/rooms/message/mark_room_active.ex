@@ -1,15 +1,15 @@
-defmodule AshTemplate.Rooms.Message.MarkRoomActive do
+defmodule UpliftFactory.Rooms.Message.MarkRoomActive do
   @moduledoc """
   Moves the post's room to the top of the list of rooms once the post is saved,
-  in the same transaction (`AshTemplate.Rooms.Room` `:mark_active`), so the
+  in the same transaction (`UpliftFactory.Rooms.Room` `:mark_active`), so the
   room's time and its messages never disagree. The room's notice, which carries
   all the list draws of it, goes out with the post's own, after the commit.
   """
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms
 
   @impl true
   def change(changeset, _opts, _context) do

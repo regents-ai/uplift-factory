@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.RouteCatalog do
+defmodule UpliftFactoryWeb.RouteCatalog do
   @moduledoc "The route specs the shell renders, and the design handoff built from them."
 
   # The site's own first room, which the migration that made the rooms table wrote.
@@ -114,7 +114,7 @@ defmodule AshTemplateWeb.RouteCatalog do
   # The product pages share one shell: rail, header controls and background.
   @product %{
     app_id: :product,
-    app_display_label: "Ash Template",
+    app_display_label: "Uplift Factory",
     canonical_root: "/app",
     header_controls: [:profile_actions],
     background_slot: :product,
@@ -128,7 +128,7 @@ defmodule AshTemplateWeb.RouteCatalog do
       destination: "/",
       app_id: nil,
       app_display_label: nil,
-      page_display_label: "Ash Template",
+      page_display_label: "Uplift Factory",
       canonical_root: "/",
       section: nil,
       sidebar_model: %{id: :public, title: nil, targets: []},
@@ -239,10 +239,10 @@ defmodule AshTemplateWeb.RouteCatalog do
 
   @doc """
   The rail's sections, in order. Design is there while the design pages are
-  (`AshTemplateWeb.Showcase.linked?/0`).
+  (`UpliftFactoryWeb.Showcase.linked?/0`).
   """
   def sections do
-    if AshTemplateWeb.Showcase.linked?(),
+    if UpliftFactoryWeb.Showcase.linked?(),
       do: @sections,
       else: Enum.reject(@sections, &(&1.id == :design))
   end
@@ -277,7 +277,7 @@ defmodule AshTemplateWeb.RouteCatalog do
   @doc "The spec of a live action as the catalog holds it."
   def fetch!(action), do: Keyword.fetch!(@routes, action)
 
-  @doc "The catalog as `mix ash_template.route_handoff` writes it, with its sha256 digest."
+  @doc "The catalog as `mix uplift_factory.route_handoff` writes it, with its sha256 digest."
   def design_handoff do
     handoff = %{"schema_version" => 1, "routes" => Enum.map(@routes, &handoff_route/1)}
     json = handoff |> ordered() |> Jason.encode!()

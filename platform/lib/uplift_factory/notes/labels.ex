@@ -1,4 +1,4 @@
-defmodule AshTemplate.Notes.Labels do
+defmodule UpliftFactory.Notes.Labels do
   @moduledoc """
   The labels Jev picks from for a note, and the settings it is asked with.
 
@@ -46,5 +46,5 @@ defmodule AshTemplate.Notes.Labels do
   @spec person_daily_questions() :: pos_integer()
   def person_daily_questions, do: Keyword.fetch!(settings(), :person_daily_questions)
 
-  defp settings, do: Application.fetch_env!(:ash_template, :note_labels)
+  defp settings, do: Application.fetch_env!(:uplift_factory, :note_labels)
 end

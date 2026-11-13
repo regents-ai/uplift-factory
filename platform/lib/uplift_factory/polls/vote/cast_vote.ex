@@ -1,9 +1,9 @@
-defmodule AshTemplate.Polls.Vote.CastVote do
+defmodule UpliftFactory.Polls.Vote.CastVote do
   @moduledoc """
   Records the actor's person's vote, or hands back the vote they already have.
 
   A first vote names one of the poll's choices and is counted on the poll's row
-  in the same transaction (`AshTemplate.Polls.Poll` `:count_vote`). That count
+  in the same transaction (`UpliftFactory.Polls.Poll` `:count_vote`). That count
   checks the poll is still open, so a poll closing or being ended at that moment
   either takes this vote or turns it away, never both. A person who already
   voted is answered with that vote whatever has happened to the poll since, so a
@@ -14,8 +14,8 @@ defmodule AshTemplate.Polls.Vote.CastVote do
 
   require Ash.Query
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Polls.Poll
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Polls.Poll
 
   @impl true
   def change(changeset, _opts, %{actor: actor}) do

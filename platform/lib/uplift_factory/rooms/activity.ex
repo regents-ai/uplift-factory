@@ -1,7 +1,7 @@
-defmodule AshTemplate.Rooms.Activity do
+defmodule UpliftFactory.Rooms.Activity do
   @moduledoc """
   How many messages each room holds and when its newest was posted, counted once
-  for every open page and held in `AshTemplate.SharedReading` under `key/1`. One
+  for every open page and held in `UpliftFactory.SharedReading` under `key/1`. One
   runs on each machine.
 
   This is a reread on notice, the second of the two shapes the `elixir-stack`
@@ -17,7 +17,7 @@ defmodule AshTemplate.Rooms.Activity do
   room the reading holds no key for, while every key is taken, is not counted.
 
   A notice is sent at most once and can be lost, so each minute
-  `AshTemplate.SharedReading.Heal` asks for those rooms to be counted again,
+  `UpliftFactory.SharedReading.Heal` asks for those rooms to be counted again,
   read afresh so a room started since is among them and a room that is gone is
   forgotten, its key deleted so it never holds one of the kind's places.
   That pass also keeps each key's age under the kind's `within`, so a quiet room
@@ -37,9 +37,9 @@ defmodule AshTemplate.Rooms.Activity do
 
   require Ash.Query
 
-  alias AshTemplate.Rooms
-  alias AshTemplate.Rooms.Message
-  alias AshTemplate.SharedReading
+  alias UpliftFactory.Rooms
+  alias UpliftFactory.Rooms.Message
+  alias UpliftFactory.SharedReading
 
   @kind :room_activity
 
@@ -51,7 +51,7 @@ defmodule AshTemplate.Rooms.Activity do
   @impl true
   def init(nil) do
     SharedReading.subscribe_heal(@kind)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Message.every_room_topic())
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Message.every_room_topic())
 
     case slugs() do
       {:ok, rooms} -> Enum.each(rooms, &count/1)

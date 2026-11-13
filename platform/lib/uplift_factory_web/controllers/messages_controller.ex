@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MessagesController do
+defmodule UpliftFactoryWeb.MessagesController do
   @moduledoc """
   An agent leaving a private message for the site's team, under a topic the site
   names, with per-request SIWA proof. Paired or not, it may leave a few an hour,
@@ -6,11 +6,11 @@ defmodule AshTemplateWeb.MessagesController do
   /admin/messages.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Messages
-  alias AshTemplate.Messages.Refused
-  alias AshTemplateWeb.{ClientAddress, FormErrors}
+  alias UpliftFactory.Messages
+  alias UpliftFactory.Messages.Refused
+  alias UpliftFactoryWeb.{ClientAddress, FormErrors}
   alias RegentHttp.UnexpectedFailure
 
   # Every refusal answers {"error": {"code", "message", "hint"}}, the shape of the
@@ -31,12 +31,12 @@ defmodule AshTemplateWeb.MessagesController do
 
   @doc """
   The `{status, message, hint}` of the refusal `code`, for the hosted MCP
-  server's tool errors (`AshTemplateWeb.ToolErrors`).
+  server's tool errors (`UpliftFactoryWeb.ToolErrors`).
   """
   def refusal(code), do: Map.fetch!(@errors, code)
 
   # A retry with the operation_id of a message this agent already left answers
-  # its receipt (200), and leaves nothing (`AshTemplate.Messages.Message.AgentLeave`).
+  # its receipt (200), and leaves nothing (`UpliftFactory.Messages.Message.AgentLeave`).
   def leave(conn, %{"topic" => topic}) do
     case Messages.agent_leave_message(
            topic,

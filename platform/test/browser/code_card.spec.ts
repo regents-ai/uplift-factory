@@ -4,7 +4,7 @@ import {expect, test} from "./support/test"
 
 // A code cube face's card copies what it lists as Markdown under the card's own
 // title, as the agent tools window copies its list. The walk's server answers each
-// site's tools from AshTemplate.WalkOffline. A face turns with the cube and never
+// site's tools from UpliftFactory.WalkOffline. A face turns with the cube and never
 // rests under a finger, so each card is opened from the keyboard.
 test.use({permissions: ["clipboard-read", "clipboard-write"]})
 

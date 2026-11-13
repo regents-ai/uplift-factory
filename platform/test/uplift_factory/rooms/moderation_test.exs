@@ -1,16 +1,16 @@
-defmodule AshTemplate.Rooms.ModerationTest do
+defmodule UpliftFactory.Rooms.ModerationTest do
   # The site's operator reads every report and removes a reported message with a
-  # reason that is kept (`AshTemplate.Rooms.Moderation`). Nobody else can do
+  # reason that is kept (`UpliftFactory.Rooms.Moderation`). Nobody else can do
   # either: a person reads only their own reports and removes no one else's
   # message.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Rooms}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Rooms.{Message, Moderation, Removal}
+  alias UpliftFactory.{Accounts, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Rooms.{Message, Moderation, Removal}
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     # A room and an author of their own: other tests leave messages in general,
@@ -53,7 +53,7 @@ defmodule AshTemplate.Rooms.ModerationTest do
     spam = Rooms.post_message!(%{room: room, body: "Buy now"}, author)
     Rooms.report_message!(spam.id, :spam, first)
     Rooms.like_message!(spam.id, second)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, Message.topic(room))
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Message.topic(room))
 
     assert {:ok, %{id: removed}} = Moderation.remove(spam.id, "Spam, reported by two people")
     assert removed == spam.id

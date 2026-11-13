@@ -1,16 +1,16 @@
-defmodule AshTemplateWeb.RoomDeleteTest do
+defmodule UpliftFactoryWeb.RoomDeleteTest do
   # A delete does its own work: the author's last message in a room takes them off
-  # its posters inside the delete (`AshTemplate.Rooms.Message.ForgetPoster`), so an
+  # its posters inside the delete (`UpliftFactory.Rooms.Message.ForgetPoster`), so an
   # open page of the room that hears it drops the message and reads nothing.
   use ExUnit.Case, async: false
 
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
 
-  alias AshTemplate.{Accounts, Repo, Rooms}
-  alias AshTemplate.Actors.{Human, System}
+  alias UpliftFactory.{Accounts, Repo, Rooms}
+  alias UpliftFactory.Actors.{Human, System}
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: true)
@@ -38,7 +38,7 @@ defmodule AshTemplateWeb.RoomDeleteTest do
 
     :telemetry.attach(
       handler,
-      [:ash_template, :repo, :query],
+      [:uplift_factory, :repo, :query],
       fn _event, _measure, meta, _ -> if self() == page, do: send(test, {:read, meta.query}) end,
       nil
     )

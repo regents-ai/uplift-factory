@@ -1,10 +1,10 @@
-defmodule AshTemplate.DatabaseConfigTest do
+defmodule UpliftFactory.DatabaseConfigTest do
   use ExUnit.Case, async: true
 
-  alias AshTemplate.DatabaseConfig
+  alias UpliftFactory.DatabaseConfig
 
   @serving "postgres://serving:secret@direct.dzx6qo6xqzvojpv5.flympg.net/regents_prod"
-  @env %{"ASH_TEMPLATE_DEPLOYMENT_ROLE" => "production", "DATABASE_POOLED_URL" => @serving}
+  @env %{"UPLIFT_FACTORY_DEPLOYMENT_ROLE" => "production", "DATABASE_POOLED_URL" => @serving}
 
   defp getenv(name), do: Map.get(@env, name)
 
@@ -19,7 +19,7 @@ defmodule AshTemplate.DatabaseConfigTest do
     assert serving[:ssl][:server_name_indication] == ~c"direct.dzx6qo6xqzvojpv5.flympg.net"
 
     assert serving[:parameters] == [
-             application_name: "ash-template-web",
+             application_name: "uplift-factory-web",
              statement_timeout: "15000",
              lock_timeout: "5000",
              idle_in_transaction_session_timeout: "15000"
@@ -35,7 +35,7 @@ defmodule AshTemplate.DatabaseConfigTest do
     assert listening[:ssl][:verify] == :verify_peer
     assert listening[:ssl][:server_name_indication] == ~c"direct.dzx6qo6xqzvojpv5.flympg.net"
     assert listening[:auto_reconnect]
-    assert listening[:parameters] == [application_name: "ash-template-listen"]
+    assert listening[:parameters] == [application_name: "uplift-factory-listen"]
 
     for pool_only <- [:pool_size, :max_lifetime],
         do: refute(Keyword.has_key?(listening, pool_only))
@@ -43,10 +43,10 @@ defmodule AshTemplate.DatabaseConfigTest do
 
   test "production admits the direct address alone, for serving and for release commands" do
     release_target = %{
-      "ASH_TEMPLATE_DEPLOYMENT_ROLE" => "production",
-      "ASH_TEMPLATE_DATABASE_TARGET_MODE" => "production",
-      "ASH_TEMPLATE_DATABASE_CLUSTER_ID" => "dzx6qo6xqzvojpv5",
-      "ASH_TEMPLATE_DATABASE_CLUSTER_NAME" => "regents-platform-prod"
+      "UPLIFT_FACTORY_DEPLOYMENT_ROLE" => "production",
+      "UPLIFT_FACTORY_DATABASE_TARGET_MODE" => "production",
+      "UPLIFT_FACTORY_DATABASE_CLUSTER_ID" => "dzx6qo6xqzvojpv5",
+      "UPLIFT_FACTORY_DATABASE_CLUSTER_NAME" => "regents-platform-prod"
     }
 
     for url <- [

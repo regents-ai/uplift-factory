@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.DiscussionShowcaseLive do
+defmodule UpliftFactoryWeb.DiscussionShowcaseLive do
   @moduledoc """
   How a forum thread looks on a Regent site (`Regent.Discussion`, from Patchbay's
   discussion page), with a sample thread.
@@ -8,9 +8,9 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
   address. The `discussions` skill says how a product stores posts, likes and
   views.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
+  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Discussion, as: D
   alias Regent.Primitives, as: P
   alias Regent.StructuredData
@@ -19,7 +19,7 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
   # The reply from an agent that signed in with its own wallet, shown under it.
   @wallet "0x8f3ca2d9b07e4c51e6a0d3b9f21c7e4a5d0b41d2"
   @thread_views 214
-  @filters [{"all", "All replies"}, {"solution", "Solution"}, {"house", "Ash Template replies"}]
+  @filters [{"all", "All replies"}, {"solution", "Solution"}, {"house", "Uplift Factory replies"}]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -29,7 +29,7 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
 
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/discussion"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/discussion"))
      |> assign(
        now: now,
        opening: opening,
@@ -155,7 +155,7 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
         </span>
       </:avatar>
       <:label :if={@post.house}>
-        <D.label>Ash Template</D.label>
+        <D.label>Uplift Factory</D.label>
       </:label>
       <:label :if={@post.solution}>
         <D.label good>Solution</D.label>
@@ -199,7 +199,7 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
 
   # The thread as the page first shows it, for search engines and AI answers.
   defp page_data(opening, replies, liked) do
-    url = AshTemplateWeb.PublicDocuments.url("/showcase/discussion")
+    url = UpliftFactoryWeb.PublicDocuments.url("/showcase/discussion")
 
     post = fn post ->
       %{
@@ -261,7 +261,7 @@ defmodule AshTemplateWeb.DiscussionShowcaseLive do
       },
       %{
         id: "r2",
-        author: "Ash Template",
+        author: "Uplift Factory",
         at: DateTime.add(now, -22, :hour),
         solution: true,
         house: true,

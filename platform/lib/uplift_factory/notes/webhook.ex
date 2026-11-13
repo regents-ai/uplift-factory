@@ -1,9 +1,9 @@
-defmodule AshTemplate.Notes.Webhook do
+defmodule UpliftFactory.Notes.Webhook do
   @moduledoc """
   Tells the site owner's outside address that a note was saved: the change that
   posts the save a note's `:send_webhook` job was queued for.
 
-  The address is the server setting `ASH_TEMPLATE_NOTES_WEBHOOK_URL`; with none
+  The address is the server setting `UPLIFT_FACTORY_NOTES_WEBHOOK_URL`; with none
   set, saving a note queues nothing. Each save is posted once as JSON, carrying
   only which note and which save it was, never the note's text:
 
@@ -23,14 +23,14 @@ defmodule AshTemplate.Notes.Webhook do
 
   alias Ash.Error.Unknown.UnknownError
   alias AshOban.Errors.{CancelJob, SnoozeJob}
-  alias AshTemplate.Notes.Note
+  alias UpliftFactory.Notes.Note
 
   # The longest pause the other side may ask for with 429, in seconds.
   @longest_pause 3_600
 
   @doc "The address saved notes are posted to, or nil when none is set."
   @spec address() :: String.t() | nil
-  def address, do: Application.get_env(:ash_template, :notes_webhook_url)
+  def address, do: Application.get_env(:uplift_factory, :notes_webhook_url)
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -59,7 +59,7 @@ defmodule AshTemplate.Notes.Webhook do
     args = get_in(changeset.context, [:ash_oban, :job, Access.key(:args)]) || %{}
     pairing_id = args["pairing_id"]
 
-    if pairing_id && not RegentAgents.Authority.active_episode?(AshTemplate.Repo, pairing_id) do
+    if pairing_id && not RegentAgents.Authority.active_episode?(UpliftFactory.Repo, pairing_id) do
       {:cancel, :pairing_revoked}
     else
       case address() do

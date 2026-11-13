@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.DigestedLogoTest do
+defmodule UpliftFactoryWeb.DigestedLogoTest do
   # Regression: the header logo's path was built as a plain string, so it never
   # took its digested name and every return visit fetched both logos again. A
   # release reads the digested names from the manifest into the endpoint's static
@@ -8,14 +8,14 @@ defmodule AshTemplateWeb.DigestedLogoTest do
 
   import Phoenix.ConnTest
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @logos %{
     "/images/brand/mark-flat-light.svg" => "/images/brand/mark-flat-light-0123456789abcdef.svg?vsn=d",
     "/images/brand/mark-flat-dark.svg" => "/images/brand/mark-flat-dark-0123456789abcdef.svg?vsn=d"
   }
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo)
 
     for {path, digested} <- @logos do
       Phoenix.Config.cache(@endpoint, {:__phoenix_static__, path}, fn _ -> {:cache, {digested, nil}} end)

@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddAiChat do
+defmodule UpliftFactory.Repo.Migrations.AddAiChat do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 
@@ -58,7 +58,7 @@ defmodule AshTemplate.Repo.Migrations.AddAiChat do
           column: :id,
           name: "chat_messages_conversation_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         ), null: false)
 
       add(
@@ -67,7 +67,7 @@ defmodule AshTemplate.Repo.Migrations.AddAiChat do
           column: :id,
           name: "chat_messages_response_to_id_fkey",
           type: :uuid,
-          prefix: "ash_template_app"
+          prefix: "uplift_factory_app"
         )
       )
     end

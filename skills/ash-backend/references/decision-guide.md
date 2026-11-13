@@ -88,7 +88,7 @@ Page every read of a list that grows this way, including the list a page loads o
 mount and the one a tool or API reads, and never set `required?: false`, since an
 unpaged read costs more with every row the site gains. Never load a `list` aggregate
 to count it: use a `count` aggregate, or keep the tally on the row with
-`atomic_update` in the change's own transaction (`AshTemplate.Polls.Poll`
+`atomic_update` in the change's own transaction (`UpliftFactory.Polls.Poll`
 `:count_vote`).
 
 ## Debug an unfamiliar DSL/compiler error

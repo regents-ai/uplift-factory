@@ -1,4 +1,4 @@
-defmodule AshTemplate.Accounts.LinkedIdentity do
+defmodule UpliftFactory.Accounts.LinkedIdentity do
   @moduledoc """
   A social account Privy verified for one human account, one per provider.
 
@@ -8,13 +8,13 @@ defmodule AshTemplate.Accounts.LinkedIdentity do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Accounts,
+    domain: UpliftFactory.Accounts,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "linked_identities"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     custom_indexes do
       # Each sign-in reads the person's linked accounts by their account alone.
@@ -39,7 +39,7 @@ defmodule AshTemplate.Accounts.LinkedIdentity do
   end
 
   relationships do
-    belongs_to :human_account, AshTemplate.Accounts.HumanAccount do
+    belongs_to :human_account, UpliftFactory.Accounts.HumanAccount do
       allow_nil? false
       attribute_type :integer
     end
@@ -69,7 +69,7 @@ defmodule AshTemplate.Accounts.LinkedIdentity do
       # `inserted_at` is always when this subject was linked.
       upsert_fields [:subject, :username, :display_name, :verified_at, :metadata, :inserted_at]
 
-      emit AshTemplate.Accounts.Signals, :social_linked
+      emit UpliftFactory.Accounts.Signals, :social_linked
     end
 
     # A sign-in that finds the same subject already linked to the account.

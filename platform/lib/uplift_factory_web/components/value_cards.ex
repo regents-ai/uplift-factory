@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.ValueCards do
+defmodule UpliftFactoryWeb.Components.ValueCards do
   @moduledoc """
   Value cards: a row of cards for a home page or any other section, shown at
   `/animations/cards`. Every site takes this same row and gives it its own cards.
@@ -47,7 +47,7 @@ defmodule AshTemplateWeb.Components.ValueCards do
   """
 
   use Phoenix.Component
-  use AshTemplateWeb, :verified_routes
+  use UpliftFactoryWeb, :verified_routes
 
   alias Phoenix.LiveView.JS
 

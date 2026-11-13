@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.StaticCacheTest do
+defmodule UpliftFactoryWeb.StaticCacheTest do
   use ExUnit.Case, async: false
 
   import Plug.Conn, only: [get_resp_header: 2]
@@ -17,6 +17,6 @@ defmodule AshTemplateWeb.StaticCacheTest do
   defp request(path) do
     :get
     |> conn(path)
-    |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+    |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
   end
 end

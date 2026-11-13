@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.FrostedGlassLive do
+defmodule UpliftFactoryWeb.FrostedGlassLive do
   @moduledoc """
   The frosted glass: one large branching tree seen through a leaning pane of
   frosted glass, with a lamp in front of it. At the top of the page the
@@ -10,9 +10,9 @@ defmodule AshTemplateWeb.FrostedGlassLive do
   where it stands. Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.{NotFoundError, PublicDocuments}
+  alias UpliftFactoryWeb.{NotFoundError, PublicDocuments}
 
   @looks [
     %{id: "lifelike", name: "Lifelike"},
@@ -54,7 +54,7 @@ defmodule AshTemplateWeb.FrostedGlassLive do
     <main id="frosted-glass-lab" class="motion-lab motion-lab--glass">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Frosted Glass
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Frosted Glass
         </p>
         <h1>Frosted Glass</h1>
         <p class="motion-lab__lede">{lede(@look)}</p>

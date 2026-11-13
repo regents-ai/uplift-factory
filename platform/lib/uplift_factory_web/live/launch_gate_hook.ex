@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Live.LaunchGateHook do
+defmodule UpliftFactoryWeb.Live.LaunchGateHook do
   @moduledoc """
   Keeps product LiveViews closed while the launch gate is closed: on mounts that
   reach the socket without a fresh request (reconnects, live navigation from a
@@ -8,16 +8,16 @@ defmodule AshTemplateWeb.Live.LaunchGateHook do
   passing here; the gate is read from the release's settings, so closing it
   restarts the site and no product page, nor any component in one, mounts again.
 
-  The reading pages (`AshTemplateWeb.Components.Reading.pages/0`) stay open in
-  either state, as `AshTemplateWeb.Plugs.LaunchGate` leaves them, and the Agent
+  The reading pages (`UpliftFactoryWeb.Components.Reading.pages/0`) stay open in
+  either state, as `UpliftFactoryWeb.Plugs.LaunchGate` leaves them, and the Agent
   Message form on `/agents` with them; while the gate is closed their own events
   stop here like any other page's.
   """
 
   import Phoenix.LiveView, only: [attach_hook: 4, redirect: 2]
 
-  alias AshTemplateWeb.Components.Reading
-  alias AshTemplateWeb.Plugs.LaunchGate
+  alias UpliftFactoryWeb.Components.Reading
+  alias UpliftFactoryWeb.Plugs.LaunchGate
 
   def on_mount(:default, _params, _session, socket) do
     with {:cont, socket} <- gate(socket) do

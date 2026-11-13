@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.VisitLog.Cohorts do
+defmodule UpliftFactoryWeb.VisitLog.Cohorts do
   @moduledoc """
   Weekly sign-in cohorts, read from Sentinel's day export of the site's visit
   lines (`mix visit_log.cohorts`): for each week and source, the accounts that
@@ -21,7 +21,7 @@ defmodule AshTemplateWeb.VisitLog.Cohorts do
     line names is counted apart.
   - **Source:** the `arrival` of the visit the account first signed in on, or
     `unknown` when that visit has none.
-  - **Activated:** at least one value step (`AshTemplateWeb.VisitLog.values/0`)
+  - **Activated:** at least one value step (`UpliftFactoryWeb.VisitLog.values/0`)
     for the account at or after its first sign-in.
   - **D1, D7:** a line from the account 24 to 48 hours, or 7 to 8 days, after its
     first sign-in, as returned out of covered: an account counts only once the
@@ -34,8 +34,8 @@ defmodule AshTemplateWeb.VisitLog.Cohorts do
   Times are kept to the millisecond.
   """
 
-  alias AshTemplate.TextTable
-  alias AshTemplateWeb.VisitLog
+  alias UpliftFactory.TextTable
+  alias UpliftFactoryWeb.VisitLog
 
   @headers ["Week", "Source", "Accounts", "Activated", "D1", "D7", "Median value"]
   # A day in milliseconds.

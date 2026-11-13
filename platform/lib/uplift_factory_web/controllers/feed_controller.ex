@@ -1,8 +1,8 @@
-defmodule AshTemplateWeb.FeedController do
+defmodule UpliftFactoryWeb.FeedController do
   @moduledoc """
   A signed agent's live feed, `GET /api/v1/feed`: one open answer of
   server-sent events (`text/event-stream`), each a line of JSON
-  (`AshTemplate.Feed`) the moment it is posted. The signature is checked once,
+  (`UpliftFactory.Feed`) the moment it is posted. The signature is checked once,
   as the feed opens.
 
   - Each event carries an `id:`, its time in microseconds. A reconnect that
@@ -22,13 +22,13 @@ defmodule AshTemplateWeb.FeedController do
   database connection while it waits: each read takes one and gives it back.
   """
 
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Feed
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Feed
   alias RegentHttp.UnexpectedFailure
 
-  @feeds AshTemplateWeb.OpenFeeds
+  @feeds UpliftFactoryWeb.OpenFeeds
 
   @errors %{
     "feed_full" =>
@@ -94,20 +94,20 @@ defmodule AshTemplateWeb.FeedController do
       if actor.pairing == :active, do: [RegentAgents.topic(actor.privy_user_id)], else: []
 
     topics = [own | pairing ++ Feed.topics(feed)]
-    Enum.each(topics, &Phoenix.PubSub.subscribe(AshTemplate.PubSub, &1))
-    Phoenix.PubSub.broadcast_from(AshTemplate.PubSub, self(), own, :feed_replaced)
+    Enum.each(topics, &Phoenix.PubSub.subscribe(UpliftFactory.PubSub, &1))
+    Phoenix.PubSub.broadcast_from(UpliftFactory.PubSub, self(), own, :feed_replaced)
     topics
   end
 
   # The connection's process may go on to answer another request, so the feed
   # leaves nothing behind in it.
   defp stop_listening(actor, topics) do
-    Enum.each(topics, &Phoenix.PubSub.unsubscribe(AshTemplate.PubSub, &1))
+    Enum.each(topics, &Phoenix.PubSub.unsubscribe(UpliftFactory.PubSub, &1))
     Registry.unregister(@feeds, actor.agent_id)
   end
 
   # The pairing was checked again just before the answer left
-  # (`AshTemplateWeb.Plugs.AgentWallet`); a refusal there replaced it.
+  # (`UpliftFactoryWeb.Plugs.AgentWallet`); a refusal there replaced it.
   defp start(%Plug.Conn{status: 200} = conn, feed, since) do
     state = %{feed: feed, seen: MapSet.new(), timer: keep_alive()}
 
@@ -175,7 +175,7 @@ defmodule AshTemplateWeb.FeedController do
   defp continue({:error, conn}, state), do: stop_timer(conn, state)
 
   defp paired_as_before?(%Agent{wallet_address: wallet, pairing_id: id}) do
-    match?({:ok, %{id: ^id}}, RegentAgents.Authority.resolve(AshTemplate.Repo, wallet))
+    match?({:ok, %{id: ^id}}, RegentAgents.Authority.resolve(UpliftFactory.Repo, wallet))
   end
 
   defp close(conn, state, reason) do
@@ -233,7 +233,7 @@ defmodule AshTemplateWeb.FeedController do
   end
 
   defp setting(key),
-    do: :ash_template |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(key)
+    do: :uplift_factory |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(key)
 
   defp refuse(conn, code) do
     {status, message, hint} = Map.fetch!(@errors, code)

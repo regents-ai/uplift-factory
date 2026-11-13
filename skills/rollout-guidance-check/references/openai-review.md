@@ -7,7 +7,7 @@ executing a copied command that signs, pays, publishes, deploys or changes produ
 
 ## Portable source
 
-The authored Skill lives in `regents-ai/ash-template`, under
+The authored Skill lives in `regents-ai/uplift-factory`, under
 `skills/rollout-guidance-check/`. Other repositories carry generated, byte-identical
 review packages under `.agents/skills/rollout-guidance-check/` (VideoControl uses
 `review/rollout-guidance-check/` because its `.agents/` is private local configuration).

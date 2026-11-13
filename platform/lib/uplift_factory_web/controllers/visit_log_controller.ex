@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.VisitLogController do
+defmodule UpliftFactoryWeb.VisitLogController do
   @moduledoc """
   The few visit lines only the browser can see (visit_log.ts), up to 20 a post:
 
@@ -11,9 +11,9 @@ defmodule AshTemplateWeb.VisitLogController do
   anything else is dropped. The answer is the same whatever was sent, and nothing
   is stored.
   """
-  use AshTemplateWeb, :controller
+  use UpliftFactoryWeb, :controller
 
-  alias AshTemplateWeb.VisitLog
+  alias UpliftFactoryWeb.VisitLog
 
   @most 20
   @name ~r/\A[a-z][a-z0-9_]{0,63}\z/
@@ -34,7 +34,7 @@ defmodule AshTemplateWeb.VisitLogController do
 
   defp line(%{"name" => "page.error", "where" => "/" <> _ = path, "outcome" => outcome}, host)
        when outcome in ~w(error unhandledrejection),
-       do: [{"page.error", VisitLog.route(AshTemplateWeb.Router, "GET", path, host), outcome}]
+       do: [{"page.error", VisitLog.route(UpliftFactoryWeb.Router, "GET", path, host), outcome}]
 
   defp line(%{"name" => "tool.unsent", "where" => tool, "outcome" => outcome}, _host)
        when is_binary(tool) and outcome in ~w(unreachable outcome_unknown),

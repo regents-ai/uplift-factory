@@ -1,4 +1,4 @@
-defmodule AshTemplate.Application do
+defmodule UpliftFactory.Application do
   @moduledoc false
 
   use Application
@@ -12,61 +12,61 @@ defmodule AshTemplate.Application do
     :ok = :public_key.cacerts_load(CAStore.file_path())
     # The Claude connector stays off until its one switch turns it on
     # (config/runtime.exs); these only check and store its settings.
-    :ok = RegentOAuth.configure(AshTemplate.OAuth)
+    :ok = RegentOAuth.configure(UpliftFactory.OAuth)
     :ok = RegentMCPAgents.configure!()
     :ok = RegentHttp.UnexpectedFailure.attach_jobs()
     :ok = RegentHttp.ErrorSaving.attach()
-    :ok = AshTemplate.IdleDisconnects.attach()
-    :ok = AshTemplateWeb.VisitLog.Events.attach()
-    :ok = AshTemplate.Health.attach()
+    :ok = UpliftFactory.IdleDisconnects.attach()
+    :ok = UpliftFactoryWeb.VisitLog.Events.attach()
+    :ok = UpliftFactory.Health.attach()
     # Visit lines' own handler (config/runtime.exs), and the default handler leaves them to it.
-    :ok = Logger.add_handlers(:ash_template)
-    :ok = :logger.add_handler_filter(:default, :visits, AshTemplateWeb.VisitLog.default_filter())
+    :ok = Logger.add_handlers(:uplift_factory)
+    :ok = :logger.add_handler_filter(:default, :visits, UpliftFactoryWeb.VisitLog.default_filter())
 
-    serving? = Phoenix.Endpoint.server?(:ash_template, AshTemplateWeb.Endpoint)
+    serving? = Phoenix.Endpoint.server?(:uplift_factory, UpliftFactoryWeb.Endpoint)
 
     children =
       [
-        AshTemplateWeb.Telemetry,
-        AshTemplate.Accounts.RequestRateLimiter,
-        {Task.Supervisor, name: AshTemplate.SiteTools.Reads},
-        AshTemplate.SiteTools,
-        AshTemplate.Repo,
+        UpliftFactoryWeb.Telemetry,
+        UpliftFactory.Accounts.RequestRateLimiter,
+        {Task.Supervisor, name: UpliftFactory.SiteTools.Reads},
+        UpliftFactory.SiteTools,
+        UpliftFactory.Repo,
         # The payment service's connections, after the repository its records use.
         RegentPayments.Supervisor,
-        {Phoenix.PubSub, name: AshTemplate.PubSub},
-        AshTemplateWeb.Presence,
+        {Phoenix.PubSub, name: UpliftFactory.PubSub},
+        UpliftFactoryWeb.Presence,
         # The figures every visitor sees alike, then the readers that keep them.
         # Each reader stores its first reading as it starts, so every key is
         # there before the endpoint below serves a page.
-        AshTemplate.SharedReading,
-        AshTemplate.Agents.ActivityReading,
+        UpliftFactory.SharedReading,
+        UpliftFactory.Agents.ActivityReading,
         # The wallet of each connected app's own identity, asked for once.
-        AshTemplate.Agents.HostedAddress,
+        UpliftFactory.Agents.HostedAddress,
         # Each agent's reading for an open account menu, unlinked from the page.
-        {Task.Supervisor, name: AshTemplate.Agents.Reads},
+        {Task.Supervisor, name: UpliftFactory.Agents.Reads},
         # The chain is read, rooms counted and the Points board read only where
         # pages are served, so a task or a test never calls a node or reads the
         # database before it asks to.
-        if(serving?, do: AshTemplate.ChainHead.children()),
-        if(serving?, do: AshTemplate.Rooms.Activity),
-        if(serving?, do: AshTemplate.Points.Board),
+        if(serving?, do: UpliftFactory.ChainHead.children()),
+        if(serving?, do: UpliftFactory.Rooms.Activity),
+        if(serving?, do: UpliftFactory.Points.Board),
         # After PubSub: a pairing made or ended on any Regent site reaches the
         # pages showing it.
-        AshTemplate.SharedChanges,
-        {Oban, oban(Application.fetch_env!(:ash_template, Oban))},
-        AshTemplateWeb.Live.OpenPages,
+        UpliftFactory.SharedChanges,
+        {Oban, oban(Application.fetch_env!(:uplift_factory, Oban))},
+        UpliftFactoryWeb.Live.OpenPages,
         # Counts this machine's open agent feeds.
-        AshTemplateWeb.FeedController,
-        AshTemplateWeb.Telemetry.site_poller(),
-        AshTemplateWeb.Endpoint,
+        UpliftFactoryWeb.FeedController,
+        UpliftFactoryWeb.Telemetry.site_poller(),
+        UpliftFactoryWeb.Endpoint,
         # Metrics are served beside the site, never by a process that only runs a task.
-        if(serving?, do: AshTemplateWeb.Metrics)
+        if(serving?, do: UpliftFactoryWeb.Metrics)
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)
 
-    Supervisor.start_link(children, strategy: :one_for_one, name: AshTemplate.Supervisor)
+    Supervisor.start_link(children, strategy: :one_for_one, name: UpliftFactory.Supervisor)
   end
 
   @doc """
@@ -75,14 +75,14 @@ defmodule AshTemplate.Application do
   triggers' jobs, so their queues need not be there.
   """
   def oban(settings) do
-    AshOban.config(Application.fetch_env!(:ash_template, :ash_domains), settings,
+    AshOban.config(Application.fetch_env!(:uplift_factory, :ash_domains), settings,
       require?: settings[:queues] != false
     )
   end
 
   @impl true
   def config_change(changed, _new, removed) do
-    AshTemplateWeb.Endpoint.config_change(changed, removed)
+    UpliftFactoryWeb.Endpoint.config_change(changed, removed)
     :ok
   end
 end

@@ -1,8 +1,8 @@
-defmodule AshTemplate.Agents.Connection do
+defmodule UpliftFactory.Agents.Connection do
   @moduledoc """
   The one Regents identity an app keeps when a person connects it to their
   account here, such as Claude: the identity tools of the hosted MCP server.
-  Only that app may run them (`AshTemplate.Agents.Connection.Caller`), with the
+  Only that app may run them (`UpliftFactory.Agents.Connection.Caller`), with the
   token its connection holds, as itself or as its paired identity;
   `RegentMCPAgents` does the work for the account the token names. register_identity prepares the identity, get_identity reads whether it
   is paired, pair_identity pairs it with the account's own pairing code, and
@@ -11,15 +11,15 @@ defmodule AshTemplate.Agents.Connection do
   `pairing_code_unknown` or `agent_not_paired`, the seconds to wait when the
   signer or the site answered 429 with them, and the library's words for where
   the connection stands when no answer came
-  (`AshTemplate.Agents.Connection.Refused`).
+  (`UpliftFactory.Agents.Connection.Refused`).
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Agents,
+    domain: UpliftFactory.Agents,
     authorizers: [Ash.Policy.Authorizer]
 
-  alias AshTemplate.Actors.{Agent, ConnectedApp}
-  alias AshTemplate.Agents.Connection.{Caller, Refused}
+  alias UpliftFactory.Actors.{Agent, ConnectedApp}
+  alias UpliftFactory.Agents.Connection.{Caller, Refused}
 
   actions do
     action :register_identity, :map do

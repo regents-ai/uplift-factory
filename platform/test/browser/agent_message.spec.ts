@@ -39,7 +39,7 @@ for (const {path, topic, dialogId} of [
     await expect.poll(() => copiesShown(copy)).toContainEqual(expect.objectContaining({answer: "copied"}))
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied).toBe(await cli.locator("code").textContent())
-    expect(copied).toContain(`regents ash-template messages leave ${topic}`)
+    expect(copied).toContain(`regents uplift-factory messages leave ${topic}`)
 
     await page.keyboard.press("Escape")
     await expect(dialog).toBeHidden()

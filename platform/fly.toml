@@ -15,7 +15,7 @@ kill_timeout = "60s"
 
 [env]
   PORT = "4000"
-  ASH_TEMPLATE_DEPLOYMENT_ROLE = "production"
+  UPLIFT_FACTORY_DEPLOYMENT_ROLE = "production"
 
 [metrics]
   port = 9091
@@ -29,7 +29,7 @@ kill_timeout = "60s"
   # Sized for the founder's target of 1,000 to 2,000 visitors online at once, each
   # holding one connection. An agent's live feed (GET /api/v1/feed) also stays
   # open; the site caps those at 200 a machine
-  # (config :ash_template, AshTemplateWeb.FeedController), so feeds can never keep
+  # (config :uplift_factory, UpliftFactoryWeb.FeedController), so feeds can never keep
   # visitors out.
   [http_service.concurrency]
     type = "connections"
@@ -37,7 +37,7 @@ kill_timeout = "60s"
     hard_limit = 2500
 
 # Keep one web instance: request limits are counted in each machine's memory
-# (AshTemplate.Accounts.RequestRateLimiter), so each machine added multiplies them.
+# (UpliftFactory.Accounts.RequestRateLimiter), so each machine added multiplies them.
 # Machine count is managed by `fly scale count 1`; deploy with `--ha=false`.
 # BEAM release + migrations OOM at Fly's 256MB default.
 [[vm]]

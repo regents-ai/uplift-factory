@@ -21,7 +21,7 @@
     },
     {
       "name": "about",
-      "title": "About Ash Template",
+      "title": "About Uplift Factory",
       "description": "Read the About page: its title and its Markdown. No sign-in; changes nothing.",
       "input_schema": {
         "type": "object",
@@ -1622,7 +1622,7 @@
       "availability": "available"
     }
   ],
-  "audience": "ash-template",
+  "audience": "uplift-factory",
   "proof_headers": [
     "x-siwa-signature",
     "x-siwa-signature-input",

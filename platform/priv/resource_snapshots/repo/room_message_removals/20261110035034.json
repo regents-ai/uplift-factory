@@ -98,7 +98,7 @@
     "global": null,
     "strategy": null
   },
-  "repo": "Elixir.AshTemplate.Repo",
+  "repo": "Elixir.UpliftFactory.Repo",
   "schema": null,
   "table": "room_message_removals",
   "temporal": null

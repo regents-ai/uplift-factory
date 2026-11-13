@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.PairedAgent do
+defmodule UpliftFactory.Points.PairedAgent do
   @moduledoc """
   Regent Points' check of a pairing: it reads the pairing, kept after an
   unpair, and answers with what Points records for the person who made the
@@ -10,8 +10,8 @@ defmodule AshTemplate.Points.PairedAgent do
   paired now.
   """
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Actors.System
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Actors.System
 
   def verify(%{"source_event_key" => id}) do
     case RegentAgents.pairing_history(id) do
@@ -31,7 +31,7 @@ defmodule AshTemplate.Points.PairedAgent do
 
     for %{privy_user_id: did} = pairing <- pairings, Map.has_key?(accounts, did) do
       {accounts[did],
-       %{source_app: AshTemplate.site(), source_kind: "pairing", source_event_key: pairing.id}}
+       %{source_app: UpliftFactory.site(), source_kind: "pairing", source_event_key: pairing.id}}
     end
   end
 
@@ -52,7 +52,7 @@ defmodule AshTemplate.Points.PairedAgent do
 
   defp facts(pairing, account) do
     %{
-      source_app: AshTemplate.site(),
+      source_app: UpliftFactory.site(),
       source_kind: "pairing",
       source_event_key: pairing.id,
       account_id: account.id,

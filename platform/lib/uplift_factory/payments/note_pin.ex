@@ -1,4 +1,4 @@
-defmodule AshTemplate.Payments.NotePin do
+defmodule UpliftFactory.Payments.NotePin do
   @moduledoc """
   A paired agent pinning one of its person's notes pays for the pin: 1 USDC on
   Base from its own wallet, settled through x402, into the Regents wallet this
@@ -11,8 +11,8 @@ defmodule AshTemplate.Payments.NotePin do
 
   @behaviour RegentPayments.Offer
 
-  alias AshTemplate.Actors.Agent
-  alias AshTemplate.Notes
+  alias UpliftFactory.Actors.Agent
+  alias UpliftFactory.Notes
   alias RegentPayments.AgentAuthority
 
   @price_atomic 1_000_000
@@ -23,7 +23,7 @@ defmodule AshTemplate.Payments.NotePin do
 
   @doc "The Regents wallet pins are paid into, or nil while this site names none."
   @spec pay_to() :: String.t() | nil
-  def pay_to, do: Application.get_env(:ash_template, :payments_wallet_address)
+  def pay_to, do: Application.get_env(:uplift_factory, :payments_wallet_address)
 
   @impl true
   def kind, do: :note_pin

@@ -1,8 +1,8 @@
-defmodule AshTemplate.Repo.Migrations.RoomsLikeCountsAndPosters do
+defmodule UpliftFactory.Repo.Migrations.RoomsLikeCountsAndPosters do
   @moduledoc """
   Each room message keeps its own count of likes and the order marker of its like
-  notices (`AshTemplate.Rooms.Message`), and each room keeps the names people have
-  posted under in it (`AshTemplate.Rooms.Poster`), for mentions. Both are filled
+  notices (`UpliftFactory.Rooms.Message`), and each room keeps the names people have
+  posted under in it (`UpliftFactory.Rooms.Poster`), for mentions. Both are filled
   here from what is saved: a message's count is its likes as they stand, its
   marker starts at 0, and every name a person's messages in a room were posted
   under becomes a poster row, worked out exactly as mentions matched it before.
@@ -30,7 +30,7 @@ defmodule AshTemplate.Repo.Migrations.RoomsLikeCountsAndPosters do
 
     flush()
 
-    Enum.each(fill(AshTemplate.Repo.default_prefix()), &execute/1)
+    Enum.each(fill(UpliftFactory.Repo.default_prefix()), &execute/1)
   end
 
   def down do

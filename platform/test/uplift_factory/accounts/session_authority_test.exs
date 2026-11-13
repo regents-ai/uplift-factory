@@ -1,12 +1,12 @@
-defmodule AshTemplate.Accounts.SessionAuthorityTest do
+defmodule UpliftFactory.Accounts.SessionAuthorityTest do
   # Every sign-in, refresh and sign-out ran in a transaction Ash did not start, so
   # production logged a missed notification for each; the test settings raise on
   # one. An exhausted lineage is revoked and refused in one transaction, and the
   # revocation must commit although the answer is an error.
   use ExUnit.Case, async: true
 
-  alias AshTemplate.Accounts.{SessionAuthority, VerifiedSession}
-  alias AshTemplate.Repo
+  alias UpliftFactory.Accounts.{SessionAuthority, VerifiedSession}
+  alias UpliftFactory.Repo
 
   @maximum_generation 9_223_372_036_854_775_807
 
@@ -41,7 +41,7 @@ defmodule AshTemplate.Accounts.SessionAuthorityTest do
     {:ok, :bind, bound} = SessionAuthority.sign_in(claim, person.id)
 
     Repo.query!(
-      "UPDATE ash_template_app.session_authorities SET generation = $1 WHERE lineage_digest = $2",
+      "UPDATE uplift_factory_app.session_authorities SET generation = $1 WHERE lineage_digest = $2",
       [@maximum_generation, :crypto.hash(:sha256, bound.lineage)]
     )
 
@@ -50,7 +50,7 @@ defmodule AshTemplate.Accounts.SessionAuthorityTest do
 
     assert %{rows: [[revoked_at]]} =
              Repo.query!(
-               "SELECT revoked_at FROM ash_template_app.session_authorities WHERE lineage_digest = $1",
+               "SELECT revoked_at FROM uplift_factory_app.session_authorities WHERE lineage_digest = $1",
                [:crypto.hash(:sha256, bound.lineage)]
              )
 

@@ -1,10 +1,10 @@
-defmodule AshTemplate.Repo do
-  use AshPostgres.Repo, otp_app: :ash_template
+defmodule UpliftFactory.Repo do
+  use AshPostgres.Repo, otp_app: :uplift_factory
 
   # This product's own tables live in this schema of the shared database, beside
   # the other products' schemas (`regents_app`, `autolaunch_app`, ...). Resources
   # that read tables owned elsewhere name their schema themselves.
-  @schema "ash_template_app"
+  @schema "uplift_factory_app"
 
   # The shared database runs PostgreSQL 17.
   def min_pg_version, do: %Version{major: 17, minor: 0, patch: 0}

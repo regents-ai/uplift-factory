@@ -1,5 +1,5 @@
 @layer regents-product {
-/* The glow lab (`/animations/glow`, `AshTemplateWeb.GlowLabLive`): three status
+/* The glow lab (`/animations/glow`, `UpliftFactoryWeb.GlowLabLive`): three status
    rows on one GPU picture (the `GlowLight` hook) that lights the chosen row in
    its status colour. The picture paints the page's own ground everywhere else,
    so it only ever adds light. Until it has drawn, and wherever it never does,

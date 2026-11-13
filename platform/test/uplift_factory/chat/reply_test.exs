@@ -1,18 +1,18 @@
-defmodule AshTemplate.Chat.ReplyTest do
+defmodule UpliftFactory.Chat.ReplyTest do
   # Invariant: the assistant's reply is saved twice, unfinished when it starts
   # and whole when it ends, however many pieces it streams in; the pieces in
   # between are only broadcast, and together they are the whole reply. A message
   # has one reply however many attempts write it.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: AshTemplate.Repo, prefix: "ash_template_app"
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
-  alias AshTemplate.{Accounts, Chat}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Chat.Message.Workers.Respond
+  alias UpliftFactory.{Accounts, Chat}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Chat.Message.Workers.Respond
   alias Phoenix.Socket.Broadcast
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     wallet = "0x" <> String.duplicate("c", 40)
@@ -23,7 +23,7 @@ defmodule AshTemplate.Chat.ReplyTest do
   test "a reply is saved when it starts and when it ends, and only broadcast in between",
        %{actor: actor} do
     {:ok, message} = Chat.create_message(%{text: "Where do the pines go?"}, actor: actor)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:messages:#{message.conversation_id}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:messages:#{message.conversation_id}")
 
     assert %{success: 1} = Oban.drain_queue(queue: :chat_responses)
 
@@ -50,7 +50,7 @@ defmodule AshTemplate.Chat.ReplyTest do
   test "attempts cut off mid-reply and run again leave one reply, complete",
        %{actor: actor} do
     {:ok, message} = Chat.create_message(%{text: "Where do the pines go?"}, actor: actor)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "chat:messages:#{message.conversation_id}")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "chat:messages:#{message.conversation_id}")
     [job] = all_enqueued(worker: Respond)
 
     # The first attempt stops partway through, as when its machine stops.

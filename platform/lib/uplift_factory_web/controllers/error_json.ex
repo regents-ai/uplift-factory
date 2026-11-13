@@ -1,7 +1,7 @@
-defmodule AshTemplateWeb.ErrorJSON do
+defmodule UpliftFactoryWeb.ErrorJSON do
   @moduledoc "Errors on JSON requests, in the site's `error: code, message, hint` shape."
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   # An address that names nothing says so, and where to find what exists.
   def render("404.json", _assigns) do

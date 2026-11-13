@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.PairedAgentAttribution do
+defmodule UpliftFactory.Repo.Migrations.PairedAgentAttribution do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

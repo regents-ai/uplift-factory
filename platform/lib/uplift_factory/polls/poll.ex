@@ -1,9 +1,9 @@
-defmodule AshTemplate.Polls.Poll do
+defmodule UpliftFactory.Polls.Poll do
   @moduledoc """
   One poll: its question, its choices, who started it and when it closes.
 
   A signed-in person, or an agent they paired acting for them, starts one, a
-  few a day at most (`:poll` in `AshTemplate.Limits`), open for the 1 to 60
+  few a day at most (`:poll` in `UpliftFactory.Limits`), open for the 1 to 60
   minutes they chose. An agent starts with an `operation_id`, which becomes the
   poll's id, so a retry answers the poll it already started
   (`:started_by_actor`). Only its starter ends it early.
@@ -15,23 +15,23 @@ defmodule AshTemplate.Polls.Poll do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Polls,
+    domain: UpliftFactory.Polls,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
   require Ash.Query
 
-  alias AshTemplate.Limits.LimitWrites
-  alias AshTemplate.Polls
-  alias AshTemplate.Polls.Poll.{Starter, StillOpen, Totals}
+  alias UpliftFactory.Limits.LimitWrites
+  alias UpliftFactory.Polls
+  alias UpliftFactory.Polls.Poll.{Starter, StillOpen, Totals}
 
   @shown [:open, :votes_cast, :totals, :starter, :mine, :my_choice]
   @shown_text "Use letters, numbers and marks you can see."
 
   postgres do
     table "polls"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
 
     check_constraints do
       check_constraint(:choices, "polls_choices_count",
@@ -66,15 +66,15 @@ defmodule AshTemplate.Polls.Poll do
   end
 
   relationships do
-    belongs_to :started_by, AshTemplate.Accounts.HumanAccount do
+    belongs_to :started_by, UpliftFactory.Accounts.HumanAccount do
       attribute_type :integer
       allow_nil? false
     end
 
     # The paired agent that started it for its person; nil when the person did.
-    belongs_to :via_agent, AshTemplate.Agents.Agent, public?: true
+    belongs_to :via_agent, UpliftFactory.Agents.Agent, public?: true
 
-    has_many :votes, AshTemplate.Polls.Vote
+    has_many :votes, UpliftFactory.Polls.Vote
   end
 
   calculations do
@@ -128,7 +128,7 @@ defmodule AshTemplate.Polls.Poll do
       argument :minutes, :integer, allow_nil?: false, constraints: [min: 1, max: 60]
       argument :operation_id, :uuid
 
-      change AshTemplate.Agents.RequireOperationId
+      change UpliftFactory.Agents.RequireOperationId
 
       validate match(:question, RegentFormat.Name.pattern()), message: @shown_text
 
@@ -173,7 +173,7 @@ defmodule AshTemplate.Polls.Poll do
 
       change load(@shown)
       # An agent's start rechecks its pairing inside the transaction.
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
     end
 
     update :end do
@@ -182,7 +182,7 @@ defmodule AshTemplate.Polls.Poll do
 
       # Only a poll still open ends. It is read again under a lock first: it may
       # have closed or been ended since, and a vote being counted at that moment
-      # finishes before it ends (`AshTemplate.Polls.Vote.CastVote`). Ending it
+      # finishes before it ends (`UpliftFactory.Polls.Vote.CastVote`). Ending it
       # was authorized; this only reads it again.
       change before_action(fn %{data: poll} = changeset, _context ->
                current =
@@ -203,11 +203,11 @@ defmodule AshTemplate.Polls.Poll do
 
       change load(@shown)
       # An agent's end rechecks its pairing inside the transaction.
-      change {RegentAgents.RequirePairing, repo: AshTemplate.Repo}
+      change {RegentAgents.RequirePairing, repo: UpliftFactory.Repo}
     end
 
     # One vote counted, inside the vote's own transaction and only once the vote
-    # is saved (`AshTemplate.Polls.Vote.CastVote`). The update checks the poll is
+    # is saved (`UpliftFactory.Polls.Vote.CastVote`). The update checks the poll is
     # still open, so a vote racing the poll's close or its end is either counted
     # before it or turned away with the whole vote.
     update :count_vote do
@@ -243,7 +243,7 @@ defmodule AshTemplate.Polls.Poll do
 
     policy action([:start, :end]) do
       authorize_if actor_attribute_equals(:role, :human)
-      authorize_if {RegentAgents.Checks.Paired, repo: AshTemplate.Repo}
+      authorize_if {RegentAgents.Checks.Paired, repo: UpliftFactory.Repo}
     end
 
     policy action(:end) do
@@ -257,12 +257,12 @@ defmodule AshTemplate.Polls.Poll do
   end
 
   # Delivered after the transaction commits. A start or an end goes to
-  # `AshTemplate.Polls.topic/0` with the poll's `summary/1`; a vote counted goes
-  # to that poll's own `AshTemplate.Polls.topic/1` with how many have voted, and
+  # `UpliftFactory.Polls.topic/0` with the poll's `summary/1`; a vote counted goes
+  # to that poll's own `UpliftFactory.Polls.topic/1` with how many have voted, and
   # never which way.
   pub_sub do
     module Phoenix.PubSub
-    name AshTemplate.PubSub
+    name UpliftFactory.PubSub
     prefix "public"
     broadcast_type :broadcast
 

@@ -11,7 +11,7 @@ Keep intentional Markdown and JSON document routes working. Do not implement a
 Jason encoder for safe HTML or widen an authentication contract to align files.
 
 The canonical regression is
-`platform/test/ash_template_web/content_negotiation_test.exs`. It checks both
+`platform/test/uplift_factory_web/content_negotiation_test.exs`. It checks both
 ways of selecting JSON, browser HTML fallback, and the existing JSON session
 fetch. It runs under the normal `mix test` runner.
 

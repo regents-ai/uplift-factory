@@ -1,7 +1,7 @@
-defmodule AshTemplate.Release do
+defmodule UpliftFactory.Release do
   @moduledoc false
 
-  @app :ash_template
+  @app :uplift_factory
   @platform_schema "regent_names"
 
   @table_exists """
@@ -83,15 +83,15 @@ defmodule AshTemplate.Release do
   staging-only copy of the tables this repository reads but does not own
   (`regent_names.platform_human_users`), in the local fixture's shape, applies
   every shared change this release carries, as `migrate_shared/0` does in
-  production, then runs every migration into `ash_template_app`. It refuses a database that already
+  production, then runs every migration into `uplift_factory_app`. It refuses a database that already
   carries migration state or the regent_names schema and repairs nothing: recovery
   from a half-finished bootstrap is to destroy and recreate the staging database.
   """
   def bootstrap_staging do
     # Read before anything opens a connection, so no configuration mistake can
     # point this command at a database outside staging.
-    if System.get_env("ASH_TEMPLATE_DEPLOYMENT_ROLE") != "staging",
-      do: raise("bootstrap-staging requires ASH_TEMPLATE_DEPLOYMENT_ROLE to be exactly staging")
+    if System.get_env("UPLIFT_FACTORY_DEPLOYMENT_ROLE") != "staging",
+      do: raise("bootstrap-staging requires UPLIFT_FACTORY_DEPLOYMENT_ROLE to be exactly staging")
 
     with_release_repo(fn repo ->
       prefix = repo.default_prefix()
@@ -108,7 +108,7 @@ defmodule AshTemplate.Release do
       end
 
       # The fixture is the only definition of these tables' shape in the repository.
-      AshTemplate.LocalDatabaseFixture.create_shared_tables!()
+      UpliftFactory.LocalDatabaseFixture.create_shared_tables!()
       apply_shared(repo)
       repo.migrate!(migrations_path())
     end)
@@ -142,13 +142,13 @@ defmodule AshTemplate.Release do
 
   @doc """
   Prints the `count` statements on this site's schema that took the most
-  database time (`AshTemplate.TopQueries`), `count` being a whole number from 1
+  database time (`UpliftFactory.TopQueries`), `count` being a whole number from 1
   to 100 as text. Run as `/app/bin/top-queries [count]`. It only reads, and
   never creates `pg_stat_statements`.
   """
   def top_queries(count) do
-    limit = AshTemplate.TopQueries.limit!(count)
-    IO.puts(with_serving_repo(&AshTemplate.TopQueries.report(&1, limit)))
+    limit = UpliftFactory.TopQueries.limit!(count)
+    IO.puts(with_serving_repo(&UpliftFactory.TopQueries.report(&1, limit)))
   end
 
   @doc """
@@ -157,7 +157,7 @@ defmodule AshTemplate.Release do
   `none`. Run as `/app/bin/room-reports`. It changes nothing.
   """
   def room_reports do
-    {:ok, reported} = with_site_data(&AshTemplate.Rooms.Moderation.reported/0)
+    {:ok, reported} = with_site_data(&UpliftFactory.Rooms.Moderation.reported/0)
 
     case reported do
       [] -> IO.puts("none")
@@ -170,7 +170,7 @@ defmodule AshTemplate.Release do
     first_line = message.body |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 120)
 
     "#{message.id}  #{message.room}  #{reports} #{if reports == 1, do: "report", else: "reports"} (#{why})  " <>
-      "by #{message |> AshTemplate.Rooms.Message.author() |> AshTemplate.PublicIdentity.words()}, " <>
+      "by #{message |> UpliftFactory.Rooms.Message.author() |> UpliftFactory.PublicIdentity.words()}, " <>
       "#{Calendar.strftime(message.inserted_at, "%Y-%m-%d %H:%M UTC")}\n  #{first_line}"
   end
 
@@ -182,7 +182,7 @@ defmodule AshTemplate.Release do
   next time it loads: this command runs beside the site, not inside it.
   """
   def remove_room_message(message_id, reason) do
-    case with_site_data(fn -> AshTemplate.Rooms.Moderation.remove(message_id, reason) end) do
+    case with_site_data(fn -> UpliftFactory.Rooms.Moderation.remove(message_id, reason) end) do
       {:ok, message} ->
         IO.puts("Removed #{message.id} from #{message.room}. The reason is on record.")
 
@@ -202,7 +202,7 @@ defmodule AshTemplate.Release do
       {:ok, _started} = Application.ensure_all_started(:phoenix_pubsub)
 
       {:ok, publisher} =
-        Supervisor.start_link([{Phoenix.PubSub, name: AshTemplate.PubSub}],
+        Supervisor.start_link([{Phoenix.PubSub, name: UpliftFactory.PubSub}],
           strategy: :one_for_one
         )
 
@@ -260,8 +260,8 @@ defmodule AshTemplate.Release do
   # login, for as long as `fun` runs; returns what `fun` returns.
   defp with_release_repo(fun) do
     :ok = Application.ensure_loaded(@app)
-    Application.put_env(@app, AshTemplate.Repo, AshTemplate.DatabaseConfig.release_config!())
-    {:ok, result, _started} = Ecto.Migrator.with_repo(AshTemplate.Repo, fun)
+    Application.put_env(@app, UpliftFactory.Repo, UpliftFactory.DatabaseConfig.release_config!())
+    {:ok, result, _started} = Ecto.Migrator.with_repo(UpliftFactory.Repo, fun)
     result
   end
 
@@ -273,11 +273,11 @@ defmodule AshTemplate.Release do
 
     Application.put_env(
       @app,
-      AshTemplate.Repo,
-      Keyword.put(AshTemplate.DatabaseConfig.runtime_config!(:prod), :pool_size, 1)
+      UpliftFactory.Repo,
+      Keyword.put(UpliftFactory.DatabaseConfig.runtime_config!(:prod), :pool_size, 1)
     )
 
-    {:ok, result, _started} = Ecto.Migrator.with_repo(AshTemplate.Repo, fun)
+    {:ok, result, _started} = Ecto.Migrator.with_repo(UpliftFactory.Repo, fun)
     result
   end
 

@@ -110,7 +110,7 @@ an origin the Privy application admits, and says in the report which were run:
 - a change of account or selected wallet, which is not a sign-out;
 - the server refusing forged, expired, wrong-audience, swapped-subject and
   mismatched-session proofs (send them with `curl`; each refusal raises
-  `ash_template.privy.session_refused.total` with its stage and reason);
+  `uplift_factory.privy.session_refused.total` with its stage and reason);
 - logs that record the step and time taken but never tokens, cookies, raw linked
   accounts, authorization headers or provider objects.
 

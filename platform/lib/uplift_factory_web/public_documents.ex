@@ -1,9 +1,9 @@
-defmodule AshTemplateWeb.PublicDocuments do
+defmodule UpliftFactoryWeb.PublicDocuments do
   @moduledoc "Public documents only; never projects a signed-in page or account."
 
-  alias AshTemplateWeb.{AgentGuides, AgentSkills, Capabilities}
+  alias UpliftFactoryWeb.{AgentGuides, AgentSkills, Capabilities}
 
-  @directory Application.app_dir(:ash_template, "priv/public")
+  @directory Application.app_dir(:uplift_factory, "priv/public")
   @files Enum.map(
            ~w(docs about changelog llms llms-showcase skill skills agents build-skill supported-host),
            &Path.join(@directory, &1 <> ".md")
@@ -17,21 +17,21 @@ defmodule AshTemplateWeb.PublicDocuments do
   @external_resource @openapi_path
   @openapi @openapi_path |> File.read!() |> Jason.decode!()
   # The agents' pages join these when served (`documents/0`): which are shown is
-  # read at runtime (AshTemplateWeb.AgentGuides).
+  # read at runtime (UpliftFactoryWeb.AgentGuides).
   @documents ~w(/ /docs /about /changelog /privacy /terms)
-  # Listed in the sitemap only when the showcase is public (AshTemplateWeb.Showcase).
+  # Listed in the sitemap only when the showcase is public (UpliftFactoryWeb.Showcase).
   @showcase_pages ~w(/showcase /showcase/privy /showcase/wallet /showcase/payments /showcase/funds /showcase/discussion /showcase/figures /showcase/grammar /showcase/grammar/verbs /showcase/grammar/layers /animations /animations/cube /animations/foil /animations/buttons /animations/twin-cube /animations/crown /animations/keyfleet /animations/header-footer /animations/harbour /animations/harbour/inn /animations/harbour/forge /animations/harbour/castle /animations/wonders /animations/swarm-city /animations/swarm-city/inn /animations/swarm-city/forge /animations/swarm-city/castle /animations/datascape /animations/frosted-glass /animations/menu /animations/parts /animations/value /animations/ask /animations/glow /animations/ink /animations/grain /animations/cards /animations/particles /animations/cells /skills)
-  @site_name "Ash Template"
+  @site_name "Uplift Factory"
   # The lens agent-readiness readers take: `business` for a company site, `app` for a product.
   @site_type "business"
   @security_contact "mailto:build@regents.sh"
-  @description "Ash Template: sign in, manage your account and read the developer documentation."
+  @description "Uplift Factory: sign in, manage your account and read the developer documentation."
 
   # The browser-tab title and search description of every page. A title names
   # the page alone; `metadata/3` adds the site name once.
   @pages %{
-    "/" => {"Ash Template", @description},
-    "/app" => {"Overview", "Your Ash Template overview, with the wallet you signed in with."},
+    "/" => {"Uplift Factory", @description},
+    "/app" => {"Overview", "Your Uplift Factory overview, with the wallet you signed in with."},
     "/app/activity" => {"Activity", "Your mentions in rooms lately, newest first."},
     "/notes" => {"Notes", "Notes only you can read, kept current on every page you have open."},
     "/chat" => {"Chat", "Talk with the assistant; its replies arrive a few words at a time."},
@@ -39,7 +39,7 @@ defmodule AshTemplateWeb.PublicDocuments do
     "/polls" => {"Polls", "Ask a quick question and see how people vote."},
     "/design" =>
       {"Design",
-       "The shared components and every motion Ash Template uses, each on its own page."},
+       "The shared components and every motion Uplift Factory uses, each on its own page."},
     "/account" => {"Account", "Your profile and the session on this browser."},
     "/account/agents" => {"Agents", "The agents you paired, and pairing a new one."},
     "/account/points" => {"Points", "Your points and activity."},
@@ -49,7 +49,7 @@ defmodule AshTemplateWeb.PublicDocuments do
     "/pair" =>
       {"Pair New Agent",
        "Pair your agent with your account, and send it to the page you came from."},
-    "/animations" => {"Motion lab", "Every motion Ash Template uses, side by side."},
+    "/animations" => {"Motion lab", "Every motion Uplift Factory uses, side by side."},
     "/animations/crown" =>
       {"Crown",
        "The glass crown: thirteen cubes and three beams of light that follow the pointer and take its colour."},
@@ -128,24 +128,24 @@ defmodule AshTemplateWeb.PublicDocuments do
        "A meter of small square cells that twinkle, grow with a bright edge while a total is counted, and break into sparks when a part is let go."},
     "/docs" =>
       {"Docs",
-       "Start reading Ash Template without an account: the agent guide, public reads and the service description."},
-    "/about" => {"About", "Ash Template, the people who run it and how to reach them."},
-    "/changelog" => {"Changelog", "Changes to Ash Template, newest first."},
+       "Start reading Uplift Factory without an account: the agent guide, public reads and the service description."},
+    "/about" => {"About", "Uplift Factory, the people who run it and how to reach them."},
+    "/changelog" => {"Changelog", "Changes to Uplift Factory, newest first."},
     "/privacy" =>
       {"Privacy Policy",
-       "The ways Ash Template collects, uses, shares and protects personal information."},
-    "/terms" => {"Terms of Use", "The terms that apply when you use Ash Template."},
-    :holding => {"Coming soon", "This part of Ash Template isn't open to visitors yet."},
+       "The ways Uplift Factory collects, uses, shares and protects personal information."},
+    "/terms" => {"Terms of Use", "The terms that apply when you use Uplift Factory."},
+    :holding => {"Coming soon", "This part of Uplift Factory isn't open to visitors yet."},
     :too_many_pages =>
       {"Limit reached", "Too many pages are open from this connection. Close one and try again."},
     "/showcase" =>
       {"Showcase",
-       "Every shared Ash Template component, in light and dark, with the page layouts they build."},
+       "Every shared Uplift Factory component, in light and dark, with the page layouts they build."},
     "/showcase/privy" =>
-      {"Privy sign-in", "Sign-in with Privy, working as an Ash Template page runs it."},
+      {"Privy sign-in", "Sign-in with Privy, working as an Uplift Factory page runs it."},
     "/skills" =>
       {"Build skills",
-       "The guides Ash Template's builders follow, written for coding agents and open to everyone."},
+       "The guides Uplift Factory's builders follow, written for coding agents and open to everyone."},
     "/showcase/wallet" =>
       {"Wallet buttons",
        "Sign in and press real wallet buttons on Base Sepolia, a test network where nothing moves real money."},
@@ -198,16 +198,16 @@ defmodule AshTemplateWeb.PublicDocuments do
     }
   ]
 
-  def url(path), do: AshTemplateWeb.Endpoint.url() <> path
+  def url(path), do: UpliftFactoryWeb.Endpoint.url() <> path
 
   def document("/agents" = path), do: AgentGuides.document(path)
   def document("/agents/" <> _slug = path), do: AgentGuides.document(path)
   def document(path) when path in @documents, do: %{title: title(path), markdown: markdown(path)}
   def document(_path), do: nil
 
-  defp markdown("/"), do: AshTemplateWeb.HomeLive.agent_markdown()
-  defp markdown("/privacy"), do: AshTemplate.Legal.markdown(:privacy)
-  defp markdown("/terms"), do: AshTemplate.Legal.markdown(:terms)
+  defp markdown("/"), do: UpliftFactoryWeb.HomeLive.agent_markdown()
+  defp markdown("/privacy"), do: UpliftFactory.Legal.markdown(:privacy)
+  defp markdown("/terms"), do: UpliftFactory.Legal.markdown(:terms)
   defp markdown(path), do: source(String.trim_leading(path, "/"))
 
   def llms, do: source("llms")
@@ -225,9 +225,9 @@ defmodule AshTemplateWeb.PublicDocuments do
   # sobelow_skip ["XSS.Raw"]
   def html(markdown) do
     markdown
-    |> AshTemplate.Markdown.parse!(extension: [table: true])
+    |> UpliftFactory.Markdown.parse!(extension: [table: true])
     |> MDEx.traverse_and_update(&label_cells/1)
-    |> AshTemplate.Markdown.to_html!(extension: [table: true], sanitize: @sanitize)
+    |> UpliftFactory.Markdown.to_html!(extension: [table: true], sanitize: @sanitize)
     |> Phoenix.HTML.raw()
   end
 
@@ -259,7 +259,7 @@ defmodule AshTemplateWeb.PublicDocuments do
     {title, description} =
       if key in AgentGuides.paths(),
         do: AgentGuides.page(key),
-        else: Map.get(@pages, key) || raise(AshTemplateWeb.NotFoundError)
+        else: Map.get(@pages, key) || raise(UpliftFactoryWeb.NotFoundError)
 
     [page_title: title, page_description: description]
   end
@@ -272,7 +272,7 @@ defmodule AshTemplateWeb.PublicDocuments do
       suffix: suffix,
       description: description,
       canonical: url(path),
-      image: url(AshTemplateWeb.Endpoint.static_path("/images/og-image.png")),
+      image: url(UpliftFactoryWeb.Endpoint.static_path("/images/og-image.png")),
       markdown?: path in documents(),
       site_type: @site_type
     }
@@ -300,7 +300,7 @@ defmodule AshTemplateWeb.PublicDocuments do
   @doc "Every public page's address, as the sitemap lists them."
   def sitemap_urls do
     pages =
-      if AshTemplateWeb.Showcase.public?(),
+      if UpliftFactoryWeb.Showcase.public?(),
         do: documents() ++ @showcase_pages,
         else: documents()
 
@@ -358,7 +358,7 @@ defmodule AshTemplateWeb.PublicDocuments do
         %{
           "@type" => "Organization",
           "@id" => organization_id(),
-          "name" => "Ash Template",
+          "name" => "Uplift Factory",
           "legalName" => "Regents Labs, Inc.",
           "url" => url("/"),
           "logo" => url("/mark.png"),
@@ -377,7 +377,7 @@ defmodule AshTemplateWeb.PublicDocuments do
           "@type" => "WebSite",
           "@id" => url("/#website"),
           "url" => url("/"),
-          "name" => "Ash Template",
+          "name" => "Uplift Factory",
           "publisher" => %{"@id" => organization_id()}
         }
       ]
@@ -409,9 +409,9 @@ defmodule AshTemplateWeb.PublicDocuments do
   # all name it.
   defp source(name) do
     @sources[name]
-    |> String.replace("{{showcase}}\n\n", showcase_section(AshTemplateWeb.Showcase.public?()))
-    |> String.replace("{{claude_connector}}\n\n", claude_connector(AshTemplate.OAuth.enabled?()))
-    |> String.replace("{{hosted_mcp}}", hosted_mcp(AshTemplate.OAuth.enabled?()))
+    |> String.replace("{{showcase}}\n\n", showcase_section(UpliftFactoryWeb.Showcase.public?()))
+    |> String.replace("{{claude_connector}}\n\n", claude_connector(UpliftFactory.OAuth.enabled?()))
+    |> String.replace("{{hosted_mcp}}", hosted_mcp(UpliftFactory.OAuth.enabled?()))
     |> String.replace("{{key_facts}}", @key_facts)
     |> String.replace("{{supported_host}}", String.trim_trailing(@sources["supported-host"]))
     |> String.replace("{{what_you_can_do}}", what_you_can_do())
@@ -442,7 +442,7 @@ defmodule AshTemplateWeb.PublicDocuments do
     """
     ## Permissions
 
-    Check your status first, with `regents ash-template agents whoami --json` or the \
+    Check your status first, with `regents uplift-factory agents whoami --json` or the \
     `agents_whoami` browser tool: `status` is one of the three below, `allowed` lists what \
     you may do in it and `next_step` says what to do next.
 
@@ -461,7 +461,7 @@ defmodule AshTemplateWeb.PublicDocuments do
         "command line or key of its own. [Claude]({{origin}}/agents/claude) has the setup.\n\n"
 
   defp hosted_mcp(connector?) do
-    "Ash Template's hosted MCP endpoint is {{origin}}/mcp. Every call there carries your " <>
+    "Uplift Factory's hosted MCP endpoint is {{origin}}/mcp. Every call there carries your " <>
       "agent's signature, as for a signed request: `rooms_messages` reads a room, " <>
       "`rooms_post` posts as your agent and `messages_leave` leaves a private message for " <>
       "the site's team. Their inputs, answers and refusals are the same as " <>

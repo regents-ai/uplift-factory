@@ -1,7 +1,7 @@
-defmodule AshTemplate.Points.Board do
+defmodule UpliftFactory.Points.Board do
   @moduledoc """
   The Points board every signed-in reader shares (`RegentPoints.leaderboard/1`),
-  read once for all of them and held in `AshTemplate.SharedReading` under `key/0`.
+  read once for all of them and held in `UpliftFactory.SharedReading` under `key/0`.
   One runs on each machine.
 
   This is a reread on notice, the second of the two shapes the `elixir-stack`
@@ -11,14 +11,14 @@ defmodule AshTemplate.Points.Board do
   queue, no copy of rows, and it never writes the database.
 
   An award on another Regent site changes the shared totals without a notice
-  here, and a notice can be lost, so each minute `AshTemplate.SharedReading.Heal`
+  here, and a notice can be lost, so each minute `UpliftFactory.SharedReading.Heal`
   asks for the board to be read again; that also keeps the reading inside its
   kind's `within`.
 
   The reading holds the ten highest rows with their account ids, highest first.
   Pages and the agent's answer keep the ids on the server: a reader gets the rows
   without ids and a mark on their own row, and their own place comes with their
-  own summary (`AshTemplateWeb.PointsEntries`). A board too large for its kind is
+  own summary (`UpliftFactoryWeb.PointsEntries`). A board too large for its kind is
   refused and marked degraded, and the last one stays shown as behind.
 
   The first read happens as it starts, so the key holds a reading or its
@@ -27,7 +27,7 @@ defmodule AshTemplate.Points.Board do
 
   use GenServer
 
-  alias AshTemplate.SharedReading
+  alias UpliftFactory.SharedReading
 
   @kind :points_board
 
@@ -39,7 +39,7 @@ defmodule AshTemplate.Points.Board do
   @impl true
   def init(nil) do
     SharedReading.subscribe_heal(@kind)
-    Phoenix.PubSub.subscribe(AshTemplate.PubSub, "points:board")
+    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, "points:board")
     read()
     {:ok, false}
   end

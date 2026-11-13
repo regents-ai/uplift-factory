@@ -1,4 +1,4 @@
-defmodule AshTemplate.Agents.Operation do
+defmodule UpliftFactory.Agents.Operation do
   @moduledoc """
   An operation key an agent spent: one row for each agent (`principal`, its
   record's id), capability and `operation_key`, written in the same transaction
@@ -14,13 +14,13 @@ defmodule AshTemplate.Agents.Operation do
   """
 
   use Ash.Resource,
-    domain: AshTemplate.Agents,
+    domain: UpliftFactory.Agents,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
   postgres do
     table "agent_operations"
-    repo(AshTemplate.Repo)
+    repo(UpliftFactory.Repo)
   end
 
   attributes do

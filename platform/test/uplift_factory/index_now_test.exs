@@ -1,24 +1,24 @@
-defmodule AshTemplate.IndexNowTest do
+defmodule UpliftFactory.IndexNowTest do
   # Invariants for telling search engines about public pages:
   # - each release's sitemap is queued once, however often the hourly job runs;
   # - the list carries this site's host, key and key file, and only this site's pages;
   # - an answer that would fail again stops for good; a busy one waits.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: AshTemplate.Repo, prefix: "ash_template_app"
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
   import Phoenix.ConnTest
 
-  alias AshTemplate.IndexNow
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactory.IndexNow
+  alias UpliftFactoryWeb.PublicDocuments
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
-    key = Application.get_env(:ash_template, :indexnow_key)
-    Application.put_env(:ash_template, :indexnow_key, "test-indexnow-key")
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
+    key = Application.get_env(:uplift_factory, :indexnow_key)
+    Application.put_env(:uplift_factory, :indexnow_key, "test-indexnow-key")
 
     on_exit(fn ->
       if key,
-        do: Application.put_env(:ash_template, :indexnow_key, key),
-        else: Application.delete_env(:ash_template, :indexnow_key)
+        do: Application.put_env(:uplift_factory, :indexnow_key, key),
+        else: Application.delete_env(:uplift_factory, :indexnow_key)
 
       Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
     end)
@@ -33,7 +33,7 @@ defmodule AshTemplate.IndexNowTest do
   end
 
   test "with no key set, the hourly job queues nothing" do
-    Application.delete_env(:ash_template, :indexnow_key)
+    Application.delete_env(:uplift_factory, :indexnow_key)
 
     assert :ok = perform_job(IndexNow, %{})
     assert [] = all_enqueued(worker: IndexNow)
@@ -75,11 +75,11 @@ defmodule AshTemplate.IndexNowTest do
     assert conn.status == 200
     assert conn.resp_body == "test-indexnow-key"
 
-    Application.delete_env(:ash_template, :indexnow_key)
+    Application.delete_env(:uplift_factory, :indexnow_key)
     assert_error_sent 404, fn -> get_page("/indexnow-key.txt") end
   end
 
-  defp get_page(path), do: dispatch(build_conn(), AshTemplateWeb.Endpoint, :get, path, nil)
+  defp get_page(path), do: dispatch(build_conn(), UpliftFactoryWeb.Endpoint, :get, path, nil)
 
   defp outcome(:ok), do: :ok
   defp outcome({outcome, _detail}), do: outcome

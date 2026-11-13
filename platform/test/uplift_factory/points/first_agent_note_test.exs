@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.FirstAgentNoteTest do
+defmodule UpliftFactory.Points.FirstAgentNoteTest do
   # Invariant: a one-time award yields exactly one ledger entry per account,
   # however many qualifying events arrive, in whatever order or at once, and an
   # award already earned records nothing more and queues no award. The agent's
@@ -11,8 +11,8 @@ defmodule AshTemplate.Points.FirstAgentNoteTest do
 
   import Ecto.Query
   require Ash.Query
-  alias AshTemplate.{Accounts, Agents, Notes, Repo}
-  alias AshTemplate.Actors.{Agent, System}
+  alias UpliftFactory.{Accounts, Agents, Notes, Repo}
+  alias UpliftFactory.Actors.{Agent, System}
   alias RegentPoints.{Entry, Event, IntakeWorker, Store, Worker}
 
   @rule "template.first_agent_note"
@@ -20,7 +20,7 @@ defmodule AshTemplate.Points.FirstAgentNoteTest do
   @no_board %{top: []}
 
   setup do
-    AshTemplate.RealCommits.start()
+    UpliftFactory.RealCommits.start()
     starts_at = Application.get_env(:regent_points, :starts_at)
     rules = Application.get_env(:regent_points, :approved_rules)
     Application.put_env(:regent_points, :starts_at, ~U[2020-01-01 00:00:00Z])
@@ -68,10 +68,10 @@ defmodule AshTemplate.Points.FirstAgentNoteTest do
                  actor: Store.system()
                )
 
-      {:ok, standing} = AshTemplate.Points.my_points(actor: hd(actors))
+      {:ok, standing} = UpliftFactory.Points.my_points(actor: hd(actors))
 
       assert [%{by: "agent", agent: name, status: :counted}] =
-               AshTemplateWeb.PointsEntries.answer(standing, @no_board, account_id).entries
+               UpliftFactoryWeb.PointsEntries.answer(standing, @no_board, account_id).entries
 
       assert name in names
     end

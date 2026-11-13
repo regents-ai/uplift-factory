@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.SwarmCityLive do
+defmodule UpliftFactoryWeb.SwarmCityLive do
   @moduledoc """
   The swarm city: a dense city of thin outlined towers with three downtowns,
   and each agent a disc flying to the district of its last action and circling
@@ -23,9 +23,9 @@ defmodule AshTemplateWeb.SwarmCityLive do
   the page's theme, light or dark.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.{NotFoundError, PublicDocuments, SampleCrew}
+  alias UpliftFactoryWeb.{NotFoundError, PublicDocuments, SampleCrew}
 
   # A themed look paints the city one way while the page is light and another while it is dark.
   @looks [
@@ -127,10 +127,10 @@ defmodule AshTemplateWeb.SwarmCityLive do
     <main id="swarm-city-lab" class="motion-lab">
       <header class="motion-lab__head">
         <p :if={!@place} class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Swarm city
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Swarm city
         </p>
         <p :if={@place} class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a>
+          <a href={~p"/"}>Uplift Factory</a>
           / <a href={~p"/animations"}>Motion lab</a>
           / <.link patch={city_path(nil, @look)}>Swarm city</.link>
           / {@place.name}

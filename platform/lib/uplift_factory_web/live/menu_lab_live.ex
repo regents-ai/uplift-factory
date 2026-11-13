@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MenuLabLive do
+defmodule UpliftFactoryWeb.MenuLabLive do
   @moduledoc """
   The menu: two buttons, one at each side of the page, each opening a short
   menu that grows from the corner it hangs from. A menu is the shared details
@@ -8,9 +8,9 @@ defmodule AshTemplateWeb.MenuLabLive do
   simply there. Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   @menus [
     %{
@@ -33,7 +33,7 @@ defmodule AshTemplateWeb.MenuLabLive do
     <main id="menu-lab" class="motion-lab motion-lab--menu">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Menu
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Menu
         </p>
         <h1>Menu</h1>
         <p class="motion-lab__lede">Each menu grows from its button.</p>

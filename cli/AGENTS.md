@@ -1,4 +1,4 @@
-# Ash Template commands
+# Uplift Factory commands
 
 `COMMANDS.md` describes every command first; `commands.json` is the same list in the form
 the command line reads, whose code lives in `regents-cli`. Change the docs, then the route,

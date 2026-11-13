@@ -1,22 +1,22 @@
-defmodule AshTemplateWeb.FiguresShowcaseLive do
+defmodule UpliftFactoryWeb.FiguresShowcaseLive do
   @moduledoc """
   Figures every visitor sees alike, working. Base's newest block: one reader
-  (`AshTemplate.ChainHead`) asks Base for it once an hour, and again when anyone
-  presses the read-again icon (`AshTemplate.ChainRefresh`). Each room's activity: one counter
-  (`AshTemplate.Rooms.Activity`) counts a room again when someone posts in it.
-  Every open copy of this page shows what `AshTemplate.SharedReading` holds and
+  (`UpliftFactory.ChainHead`) asks Base for it once an hour, and again when anyone
+  presses the read-again icon (`UpliftFactory.ChainRefresh`). Each room's activity: one counter
+  (`UpliftFactory.Rooms.Activity`) counts a room again when someone posts in it.
+  Every open copy of this page shows what `UpliftFactory.SharedReading` holds and
   is told when it changes. The page reads the rooms the counter may hold, the
   most recently active, once when it opens and nothing else from the chain or
   the database, so a thousand open copies cost the one read; a room started
   while it is open shows after a reload. The `ash-frontend` skill's `public-figures.md` says
   when a product page uses this and when it must not.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplate.{ChainHead, ChainRefresh, Rooms, SharedReading}
-  alias AshTemplate.Rooms.Activity
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.Motion
+  alias UpliftFactory.{ChainHead, ChainRefresh, Rooms, SharedReading}
+  alias UpliftFactory.Rooms.Activity
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.Motion
   alias Regent.Primitives, as: P
 
   @key ChainHead.key(8453)
@@ -34,7 +34,7 @@ defmodule AshTemplateWeb.FiguresShowcaseLive do
 
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/figures"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/figures"))
      |> assign(head: head(), names: names)
      |> assign_rooms(), layout: false}
   end

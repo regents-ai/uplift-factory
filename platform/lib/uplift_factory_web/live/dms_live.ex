@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.DmsLive do
+defmodule UpliftFactoryWeb.DmsLive do
   @moduledoc """
-  Direct messages (`AshTemplate.Dms`): the reader's conversations in the shell's
+  Direct messages (`UpliftFactory.Dms`): the reader's conversations in the shell's
   sidebar, newest message first, with the ones they blocked folded under
   "Blocked", and the one open, a page of messages at a time, with its message
   box and its Block button. A conversation starts from Message on a room
   message someone wrote.
 
   Sending never touches the list directly. Each message and each block is
-  published on both people's topic (`AshTemplate.Dms.topic/1`); the shell hands
+  published on both people's topic (`UpliftFactory.Dms.topic/1`); the shell hands
   each on here as `send_update(DmsLive, id: "dms", change: {event, payload})`.
   A message moves only its own conversation to the top of its list, read as
   the reader; a block reads both lists again. The shell holds the open
@@ -18,18 +18,18 @@ defmodule AshTemplateWeb.DmsLive do
   message shown and whether older ones are left.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Dms
-  alias AshTemplate.Dms.Message
-  alias AshTemplate.PublicIdentity
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Live.Session
-  alias AshTemplateWeb.Read
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Dms
+  alias UpliftFactory.Dms.Message
+  alias UpliftFactory.PublicIdentity
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Live.Session
+  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
 
   @impl true
@@ -328,7 +328,7 @@ defmodule AshTemplateWeb.DmsLive do
               aria-describedby={"dms-message-hint #{field.described_by}"}
             >{Phoenix.HTML.Form.normalize_value("textarea", @form[:body].value)}</textarea>
           </Primitives.field>
-          <AshTemplateWeb.LiveConnection.offline
+          <UpliftFactoryWeb.LiveConnection.offline
             id="dms-message-offline"
             controls="#dms-message-actions"
           />

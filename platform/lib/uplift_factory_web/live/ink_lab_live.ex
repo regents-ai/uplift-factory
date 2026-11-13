@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.InkLabLive do
+defmodule UpliftFactoryWeb.InkLabLive do
   @moduledoc """
   Ink: hairlines in the page's own ink, in two views, each its own link
   (`?view=lines` and `?view=hero`) chosen by the shared tabs.
@@ -14,9 +14,9 @@ defmodule AshTemplateWeb.InkLabLive do
   anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
 
   @views [{"lines", "Lines"}, {"hero", "Hero"}]
@@ -40,7 +40,7 @@ defmodule AshTemplateWeb.InkLabLive do
     <main id="ink-lab" class="motion-lab motion-lab--ink">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Ink
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Ink
         </p>
         <h1>Ink</h1>
       </header>

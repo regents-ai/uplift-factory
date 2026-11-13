@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.BodyLimitTest do
+defmodule UpliftFactoryWeb.BodyLimitTest do
   # Every address that takes a body reads it up to its limit and refuses one byte
   # more with 413, before anything acts on it: 64 KB for what an agent signs (the
   # API and the hosted MCP server, under /api or /mcp), 256 KB for everything else
@@ -9,13 +9,13 @@ defmodule AshTemplateWeb.BodyLimitTest do
   import Plug.Conn
   import Plug.Test
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   @signed 65_536
   @unsigned 262_144
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
   end
 

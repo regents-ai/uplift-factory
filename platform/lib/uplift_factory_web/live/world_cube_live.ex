@@ -1,20 +1,20 @@
-defmodule AshTemplateWeb.WorldCubeLive do
+defmodule UpliftFactoryWeb.WorldCubeLive do
   @moduledoc """
   The world cube, shown by itself: the example a site copies when it wants the
   cube on a page of its own, with the homepage's six worlds. Nothing here reads
   or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.WorldCube
+  alias UpliftFactoryWeb.Components.WorldCube
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations/cube"))
-     |> assign(worlds: AshTemplateWeb.HomeLive.worlds())}
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations/cube"))
+     |> assign(worlds: UpliftFactoryWeb.HomeLive.worlds())}
   end
 
   @impl true
@@ -23,7 +23,7 @@ defmodule AshTemplateWeb.WorldCubeLive do
     <main id="world-cube-lab" class="motion-lab motion-lab--cube">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / World cube
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / World cube
         </p>
         <h1>World cube</h1>
         <p class="motion-lab__lede">

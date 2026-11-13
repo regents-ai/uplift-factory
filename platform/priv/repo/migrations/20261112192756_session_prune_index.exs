@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.SessionPruneIndex do
+defmodule UpliftFactory.Repo.Migrations.SessionPruneIndex do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

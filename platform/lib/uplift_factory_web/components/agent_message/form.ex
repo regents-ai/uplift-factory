@@ -1,6 +1,6 @@
-defmodule AshTemplateWeb.Components.AgentMessage.Form do
+defmodule UpliftFactoryWeb.Components.AgentMessage.Form do
   @moduledoc """
-  The form inside the Agent Message dialog (`AshTemplateWeb.Components.AgentMessage`):
+  The form inside the Agent Message dialog (`UpliftFactoryWeb.Components.AgentMessage`):
   a signed-in person leaves a private message for the site's team under the
   dialog's topic, through the same `leave` action an agent's message takes, and
   sees its receipt. A signed-out visitor sees nothing here. Each field is
@@ -8,16 +8,16 @@ defmodule AshTemplateWeb.Components.AgentMessage.Form do
 
   The page passes the signed-in `account` (or nil), its `session_lease` as
   `lease`, and its `client_key`. Every press re-reads the sign-in
-  (`AshTemplateWeb.Live.Session.check_component_lease/2`), and the message is left
+  (`UpliftFactoryWeb.Live.Session.check_component_lease/2`), and the message is left
   as the account it names at that moment.
   """
 
-  use AshTemplateWeb, :live_component
+  use UpliftFactoryWeb, :live_component
 
-  alias AshTemplate.Actors.Human
-  alias AshTemplate.Messages
-  alias AshTemplateWeb.FormErrors
-  alias AshTemplateWeb.Live.Session
+  alias UpliftFactory.Actors.Human
+  alias UpliftFactory.Messages
+  alias UpliftFactoryWeb.FormErrors
+  alias UpliftFactoryWeb.Live.Session
   alias Regent.Primitives
 
   @impl true
@@ -119,7 +119,7 @@ defmodule AshTemplateWeb.Components.AgentMessage.Form do
             />
             <:hint>Optional. An email, a room or a profile where the team can answer you.</:hint>
           </Primitives.field>
-          <AshTemplateWeb.LiveConnection.offline
+          <UpliftFactoryWeb.LiveConnection.offline
             id={"#{@id}-offline"}
             controls={"##{@id}-actions"}
           />

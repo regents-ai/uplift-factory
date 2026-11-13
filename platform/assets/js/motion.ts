@@ -3,7 +3,7 @@
  * shake when the answer is no, panels that slide or pop open, windows, the phone
  * menu and notes a finger can throw away, and on pages the
  * server draws once, the headline rising in word by word and the cards
- * settling into place the first time they scroll into view. The version of each is named in `AshTemplateWeb.Motion`
+ * settling into place the first time they scroll into view. The version of each is named in `UpliftFactoryWeb.Motion`
  * and every version that was tried is kept in the template's motion lab at
  * /animations.
  *

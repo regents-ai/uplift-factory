@@ -7,7 +7,7 @@
 # SIWA_AGENT_HOME is the folder holding the agent's key.json, as the regents CLI and
 # the SIWA client both read it; SIWA_CLIENT is that client's siwa_agent.py. Give both
 # as full paths.
-# 1. The CLI as the paired agent: regents ash-template doctor, then agents whoami;
+# 1. The CLI as the paired agent: regents uplift-factory doctor, then agents whoami;
 #    the agent must be paired.
 # 2. WebMCP in headless Chromium (platform/test/live): the public pages and
 #    documents at 1280 and 390 wide, the live commit from /capabilities.json, and
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 live_url="https://template.regents.sh"
-cli_site="ash-template"
+cli_site="uplift-factory"
 
 : "${SIWA_AGENT_HOME:?Set SIWA_AGENT_HOME to the folder holding the key of the agent this check runs as.}"
 : "${SIWA_CLIENT:?Set SIWA_CLIENT to the SIWA client (siwa_agent.py) that signs as that agent.}"

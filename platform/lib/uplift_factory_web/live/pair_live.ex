@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.PairLive do
+defmodule UpliftFactoryWeb.PairLive do
   @moduledoc """
   The page a "Pair New Agent" link opens: `/pair?to=<path>`, where `to` is a
   page on this site. A person pairs their agent in the same pairing box as the
-  pairing window's (`AshTemplateWeb.PairingBox`), and the message they paste ends by
+  pairing window's (`UpliftFactoryWeb.PairingBox`), and the message they paste ends by
   sending the agent to that page once it is paired. A link with no `to`, or one
   that is not a page on this site, opens plain pairing.
   """
-  use AshTemplateWeb, :html
-  import AshTemplateWeb.Components.PageHead, only: [page_head: 1, signed_out: 1]
+  use UpliftFactoryWeb, :html
+  import UpliftFactoryWeb.Components.PageHead, only: [page_head: 1, signed_out: 1]
 
   # A page on this site: one leading "/", never "//" or "/\", which browsers read
   # as another site, and no spaces or control characters.
@@ -29,14 +29,14 @@ defmodule AshTemplateWeb.PairLive do
         <:tip>Pair your agent with your account, then send it the message.</:tip>
       </.page_head>
       <p :if={@start} id="pair-start">
-        Once paired, it starts at <a href={@start}>{AshTemplateWeb.Endpoint.url() <> @start}</a>
+        Once paired, it starts at <a href={@start}>{UpliftFactoryWeb.Endpoint.url() <> @start}</a>
       </p>
       <.signed_out :if={is_nil(@account)} id="pair-signed-out">
         Sign in to pair your agent.
       </.signed_out>
       <.live_component
         :if={@account}
-        module={AshTemplateWeb.PairingBox}
+        module={UpliftFactoryWeb.PairingBox}
         id="pair-pairing-box"
         lease={@lease}
         account={@account}

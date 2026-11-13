@@ -7,7 +7,7 @@ import {signedIn, watch} from "./support/person"
 // and out still work: Sign in starts the sign-in bridge, which then needs one request
 // to /auth/privy/session and a reload; the page as served shows the account, and its
 // menu holds Sign out. A live form says it is not connected and its buttons are
-// disabled until the connection is back (AshTemplateWeb.LiveConnection).
+// disabled until the connection is back (UpliftFactoryWeb.LiveConnection).
 const live = /\/live\/websocket/
 
 const refuseWebsockets = (page: Page) =>

@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.AnimationsLive do
+defmodule UpliftFactoryWeb.AnimationsLive do
   @moduledoc """
   The motion lab. Every section offers a few versions of one kind of movement
   side by side; the standard one, which the real pages use, is shown until
   another is picked. Nothing here reads or changes anything outside the page.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Motion
+  alias UpliftFactoryWeb.Motion
   alias Regent.Primitives, as: P
 
   # The versions each section offers.
@@ -82,7 +82,7 @@ defmodule AshTemplateWeb.AnimationsLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/animations"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/animations"))
      |> assign(@static)
      |> assign(
        variants: Motion.standard(),
@@ -240,7 +240,7 @@ defmodule AshTemplateWeb.AnimationsLive do
     ~H"""
     <main id="motion-lab" class="motion-lab" data-lab={@lab_tab} data-motion={@reduced? && "reduced"}>
       <header class="motion-lab__head">
-        <p class="motion-lab__kicker"><a href={~p"/"}>Ash Template</a> / Motion lab</p>
+        <p class="motion-lab__kicker"><a href={~p"/"}>Uplift Factory</a> / Motion lab</p>
         <h1>Motion lab</h1>
         <p class="motion-lab__lede">
           Little movements, side by side. The version marked standard is the one the real pages
@@ -286,7 +286,7 @@ defmodule AshTemplateWeb.AnimationsLive do
         <.link patch={~p"/animations"} aria-current={@lab_tab == "library" && "page"}>Motion library</.link>
         <.link patch={~p"/animations?lab=feedback"} aria-current={@lab_tab == "feedback" && "page"}>Feedback</.link>
       </nav>
-      <AshTemplateWeb.FeedbackLab.content
+      <UpliftFactoryWeb.FeedbackLab.content
         :if={@lab_tab == "feedback"}
         name={@flair_name}
         validity={@flair_valid}

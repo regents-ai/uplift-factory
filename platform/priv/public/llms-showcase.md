@@ -1,6 +1,6 @@
 ## Showcase
 
-This site is also the public demo of the Ash Template starter kit, the one Regent's sites are built from, with its build skills and working examples.
+This site is also the public demo of the Uplift Factory starter kit, the one Regent's sites are built from, with its build skills and working examples.
 
 - [Agent guide to the build skills]({{origin}}/build/skill.md): how to fetch them and check each download.
 - [Build skills index]({{origin}}/.well-known/agent-skills/index.json) in the Agent Skills Discovery v0.2.0 format, and [the same skills for people]({{origin}}/skills).

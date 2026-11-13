@@ -1,11 +1,11 @@
-defmodule AshTemplateWeb.ToolErrors do
+defmodule UpliftFactoryWeb.ToolErrors do
   @moduledoc """
   What a hosted MCP tool says when its action refuses: the JSON the same refusal
   answers over HTTP, `{"error": {"code", "message", "hint"}}`, as the tool error's
   text (`AshAi.ToToolError`). A room's refusals take the rooms API's words
-  (`AshTemplateWeb.RoomsController.refusal/1`), with the deleted message's `id`
+  (`UpliftFactoryWeb.RoomsController.refusal/1`), with the deleted message's `id`
   or the seconds in `retry_after` where the API sends them; a message left for the
-  team takes the messages API's (`AshTemplateWeb.MessagesController.refusal/1`),
+  team takes the messages API's (`UpliftFactoryWeb.MessagesController.refusal/1`),
   with `details` for input it cannot take and the seconds in `retry_after` past
   its allowance; a connected app's
   identity refusal takes the site's own code and words, the library's
@@ -24,7 +24,7 @@ defmodule AshTemplateWeb.ToolErrors do
   which is how a tool listed with no inputs is called.
   """
 
-  alias AshTemplateWeb.{FormErrors, MessagesController, RoomsController}
+  alias UpliftFactoryWeb.{FormErrors, MessagesController, RoomsController}
 
   @doc """
   Casts a hosted tool's `input` as its action takes it. Input it takes goes on to
@@ -73,33 +73,33 @@ defmodule AshTemplateWeb.ToolErrors do
   end
 end
 
-defimpl AshAi.ToToolError, for: AshTemplate.Messages.Refused do
+defimpl AshAi.ToToolError, for: UpliftFactory.Messages.Refused do
   def to_tool_error(%{code: "too_many_requests", retry_after: seconds}),
-    do: AshTemplateWeb.ToolErrors.message("too_many_requests", %{retry_after: seconds})
+    do: UpliftFactoryWeb.ToolErrors.message("too_many_requests", %{retry_after: seconds})
 
-  def to_tool_error(%{code: code}), do: AshTemplateWeb.ToolErrors.message(code)
+  def to_tool_error(%{code: code}), do: UpliftFactoryWeb.ToolErrors.message(code)
 end
 
-defimpl AshAi.ToToolError, for: AshTemplate.Rooms.Refused do
+defimpl AshAi.ToToolError, for: UpliftFactory.Rooms.Refused do
   def to_tool_error(%{code: "message_removed", id: id}),
-    do: AshTemplateWeb.ToolErrors.room("message_removed", %{id: id})
+    do: UpliftFactoryWeb.ToolErrors.room("message_removed", %{id: id})
 
   def to_tool_error(%{code: "too_many_requests", retry_after: seconds}),
-    do: AshTemplateWeb.ToolErrors.room("too_many_requests", %{retry_after: seconds})
+    do: UpliftFactoryWeb.ToolErrors.room("too_many_requests", %{retry_after: seconds})
 
-  def to_tool_error(%{code: code}), do: AshTemplateWeb.ToolErrors.room(code)
+  def to_tool_error(%{code: code}), do: UpliftFactoryWeb.ToolErrors.room(code)
 end
 
-defimpl AshAi.ToToolError, for: AshTemplate.Rooms.Message.PostedBeforePairing do
-  def to_tool_error(_error), do: AshTemplateWeb.ToolErrors.room("posted_before_pairing")
+defimpl AshAi.ToToolError, for: UpliftFactory.Rooms.Message.PostedBeforePairing do
+  def to_tool_error(_error), do: UpliftFactoryWeb.ToolErrors.room("posted_before_pairing")
 end
 
-defimpl AshAi.ToToolError, for: AshTemplate.Rooms.Message.GuestPostsLimited do
+defimpl AshAi.ToToolError, for: UpliftFactory.Rooms.Message.GuestPostsLimited do
   def to_tool_error(%{retry_after: seconds}),
-    do: AshTemplateWeb.ToolErrors.room("guest_posts_limited", %{retry_after: seconds})
+    do: UpliftFactoryWeb.ToolErrors.room("guest_posts_limited", %{retry_after: seconds})
 end
 
-defimpl AshAi.ToToolError, for: AshTemplate.Agents.Connection.Refused do
+defimpl AshAi.ToToolError, for: UpliftFactory.Agents.Connection.Refused do
   def to_tool_error(%{error: %{} = error, retry_after: retry_after}),
     do: Jason.encode!(%{error: with_retry(error, retry_after)})
 

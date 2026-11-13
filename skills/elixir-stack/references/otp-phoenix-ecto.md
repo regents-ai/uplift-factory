@@ -92,6 +92,6 @@ or user text.
   the life of the machine.
 - Cap saved errors per fault (ErrorTracker's fingerprint: the kind and the line
   that raised it) over a window, and count a refused pool checkout as a
-  measurement instead of saving it (`AshTemplate.SavedErrors`). Saving a refusal
+  measurement instead of saving it (`UpliftFactory.SavedErrors`). Saving a refusal
   uses the pool that just refused it, and a cap on the kind alone lets one fault's
   flood hide another of the same kind.

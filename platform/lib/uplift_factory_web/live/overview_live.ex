@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.OverviewLive do
+defmodule UpliftFactoryWeb.OverviewLive do
   @moduledoc """
   The first page inside the shell. It renders for everyone; a signed-in person
   sees their own name and the places to go, an anonymous visitor sees the way in.
@@ -6,14 +6,14 @@ defmodule AshTemplateWeb.OverviewLive do
   """
 
   use Phoenix.Component
-  use AshTemplateWeb, :verified_routes
+  use UpliftFactoryWeb, :verified_routes
 
-  import AshTemplateWeb.Components.PageHead
+  import UpliftFactoryWeb.Components.PageHead
 
-  alias AshTemplateWeb.Components.AgentMessage
-  alias AshTemplateWeb.RouteCatalog
+  alias UpliftFactoryWeb.Components.AgentMessage
+  alias UpliftFactoryWeb.RouteCatalog
 
-  attr :account_control, AshTemplate.AccessContext.AccountControl, required: true
+  attr :account_control, UpliftFactory.AccessContext.AccountControl, required: true
   attr :account, :map, default: nil
   attr :lease, :map, default: nil, doc: "The page's `session_lease`, for the Agent Message form."
   attr :client_key, :string, required: true

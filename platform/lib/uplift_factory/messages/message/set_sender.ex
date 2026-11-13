@@ -1,4 +1,4 @@
-defmodule AshTemplate.Messages.Message.SetSender do
+defmodule UpliftFactory.Messages.Message.SetSender do
   @moduledoc """
   Makes the actor the message's sender: a signed-in person, with the agent acting
   for them if one is; or a signed agent, with its person once paired. Nothing a
@@ -7,7 +7,7 @@ defmodule AshTemplate.Messages.Message.SetSender do
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Actors.{Agent, Human}
+  alias UpliftFactory.Actors.{Agent, Human}
 
   @impl true
   def change(changeset, _opts, %{actor: %Human{} = human}) do
@@ -31,7 +31,7 @@ defmodule AshTemplate.Messages.Message.SetSender do
   # Anyone else is refused by the action's policy.
   def change(changeset, _opts, _context), do: changeset
 
-  # How others see the sender as they leave it (`AshTemplate.Messages.Message.sender/1`).
+  # How others see the sender as they leave it (`UpliftFactory.Messages.Message.sender/1`).
   defp sender(changeset, person) do
     Ash.Changeset.force_change_attributes(changeset,
       sender_name: person.name,

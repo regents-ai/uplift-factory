@@ -1,11 +1,11 @@
-defmodule AshTemplate.SharedReadingTest do
+defmodule UpliftFactory.SharedReadingTest do
   # Invariants of the figure every visitor sees alike, which all five sites
   # copy: a bad reading never replaces a good one, a failed first read is
   # visible, pages hear only about their own figure, and measuring survives the
   # table being away. Stops the table's owner, so it never runs beside another test.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.SharedReading
+  alias UpliftFactory.SharedReading
 
   @key {:chain_head, 900_001}
   @other {:chain_head, 900_002}
@@ -29,7 +29,7 @@ defmodule AshTemplate.SharedReadingTest do
 
     :telemetry.attach(
       "shared-reading-size-test",
-      [:ash_template, :shared_reading, :size],
+      [:uplift_factory, :shared_reading, :size],
       fn _, size, %{kind: kind}, _ -> send(test, {kind, size}) end,
       nil
     )
@@ -65,7 +65,7 @@ defmodule AshTemplate.SharedReadingTest do
 
   test "a measurement taken while the table is away is skipped, and measuring carries on" do
     test = self()
-    event = [:ash_template, :shared_reading, :table]
+    event = [:uplift_factory, :shared_reading, :table]
 
     :telemetry.attach(
       "shared-reading-test",
@@ -76,16 +76,16 @@ defmodule AshTemplate.SharedReadingTest do
 
     on_exit(fn ->
       :telemetry.detach("shared-reading-test")
-      Supervisor.restart_child(AshTemplate.Supervisor, SharedReading)
+      Supervisor.restart_child(UpliftFactory.Supervisor, SharedReading)
     end)
 
-    :ok = Supervisor.terminate_child(AshTemplate.Supervisor, SharedReading)
+    :ok = Supervisor.terminate_child(UpliftFactory.Supervisor, SharedReading)
 
     assert :ok = SharedReading.measure()
     refute_received %{bytes: _}
     assert :error = SharedReading.fetch(@key)
 
-    {:ok, _owner} = Supervisor.restart_child(AshTemplate.Supervisor, SharedReading)
+    {:ok, _owner} = Supervisor.restart_child(UpliftFactory.Supervisor, SharedReading)
 
     SharedReading.measure()
     assert_received %{bytes: bytes} when bytes > 0

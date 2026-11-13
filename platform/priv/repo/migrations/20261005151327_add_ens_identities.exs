@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddEnsIdentities do
+defmodule UpliftFactory.Repo.Migrations.AddEnsIdentities do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 

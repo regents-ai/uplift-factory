@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.HomeLiveTest do
+defmodule UpliftFactoryWeb.HomeLiveTest do
   # The homepage tracks regents.sh's: the datascape behind one glass panel. How the
   # panel sits over the picture is checked in the browser
   # (test/browser/homepage.spec.ts). Here: what the server renders, and that an
@@ -7,9 +7,9 @@ defmodule AshTemplateWeb.HomeLiveTest do
 
   import Phoenix.ConnTest
 
-  alias AshTemplateWeb.HomeLive
+  alias UpliftFactoryWeb.HomeLive
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   @line "We build tools for people and their agents. REGENT stakers share in the revenue."
 
@@ -28,7 +28,7 @@ defmodule AshTemplateWeb.HomeLiveTest do
 
   test "the page and its agent copy read in the same order", %{html: html} do
     order =
-      ["Ash Template", @line, "Enter App", "WebMCP Tools"] ++
+      ["Uplift Factory", @line, "Enter App", "WebMCP Tools"] ++
         ["Connect your agent from the command line"] ++
         ["Products"] ++ ~w(Autolaunch Techtree Patchbay Keyfleet Protocol)
 
@@ -52,9 +52,9 @@ defmodule AshTemplateWeb.HomeLiveTest do
   end
 
   test "the name stands once, then says one plain line", %{html: html} do
-    assert text(html, "h1") == "Ash Template"
+    assert text(html, "h1") == "Uplift Factory"
     assert text(html, "#home-content .rl-statement__line") == @line
-    assert HomeLive.agent_markdown() =~ ~r/\A# Ash Template\n\n#{Regex.escape(@line)}\n/
+    assert HomeLive.agent_markdown() =~ ~r/\A# Uplift Factory\n\n#{Regex.escape(@line)}\n/
   end
 
   test "the picture behind the panel is decoration, hidden from assistive technology", %{

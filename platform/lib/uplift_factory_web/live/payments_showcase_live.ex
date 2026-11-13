@@ -1,14 +1,14 @@
-defmodule AshTemplateWeb.PaymentsShowcaseLive do
+defmodule UpliftFactoryWeb.PaymentsShowcaseLive do
   @moduledoc """
   How a USDC payment looks on a Regent site: the USDC Balance, the frozen terms,
   the Pay button and the words for each answer, with sample figures and Pay
   switched off (founder, 2026-09-29). The `payments` skill says how a product
   page wires the real thing.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
-  alias AshTemplateWeb.OnchainSteps
+  alias UpliftFactoryWeb.Components.Shell
+  alias UpliftFactoryWeb.OnchainSteps
   alias Regent.Primitives, as: P
 
   # A sample wallet, plainly not anyone's: the one paid.
@@ -29,7 +29,7 @@ defmodule AshTemplateWeb.PaymentsShowcaseLive do
 
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/payments"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/payments"))
      |> assign(pay_to: @pay_to, answers: answers), layout: false}
   end
 

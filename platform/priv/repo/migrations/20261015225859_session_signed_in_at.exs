@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.SessionSignedInAt do
+defmodule UpliftFactory.Repo.Migrations.SessionSignedInAt do
   @moduledoc """
   A sign-in ends 30 days after it was made, so a bound lineage records when.
   """

@@ -1,10 +1,10 @@
-defmodule AshTemplate.Points.SeasonsTest do
+defmodule UpliftFactory.Points.SeasonsTest do
   # Invariant: Points runs in the configured number of 30-day seasons, back to back
   # from the start. Before a start is set they have no dates; at any moment at most
   # one is running, with the days left in it; after the last, all have ended.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.Points.Seasons
+  alias UpliftFactory.Points.Seasons
 
   @start ~U[2027-01-10 12:00:00Z]
 

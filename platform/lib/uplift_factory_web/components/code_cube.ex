@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.Components.CodeCube do
+defmodule UpliftFactoryWeb.Components.CodeCube do
   @moduledoc """
   The world cube's twin: a turning cube whose six faces are screens of falling
   code, one for each Regent site and one for siwa-server, each opening a card.

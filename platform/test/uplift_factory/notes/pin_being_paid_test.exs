@@ -1,21 +1,21 @@
-defmodule AshTemplate.Notes.PinBeingPaidTest do
+defmodule UpliftFactory.Notes.PinBeingPaidTest do
   # A note cannot be deleted while a pin for it is on offer or paid and not yet
-  # applied (`AshTemplate.Notes.Note.PinBeingPaid`), so nobody pays for a pin that
+  # applied (`UpliftFactory.Notes.Note.PinBeingPaid`), so nobody pays for a pin that
   # has no note left to pin. Every other state of a pin payment lets the delete
   # through: applied, expired, failed, or terms that ran out unpaid.
   use ExUnit.Case, async: false
 
-  alias AshTemplate.{Accounts, Notes}
-  alias AshTemplate.Actors.{Human, System}
-  alias AshTemplate.Notes.Note.PinBeingPaid
-  alias AshTemplate.Payments.NotePin
+  alias UpliftFactory.{Accounts, Notes}
+  alias UpliftFactory.Actors.{Human, System}
+  alias UpliftFactory.Notes.Note.PinBeingPaid
+  alias UpliftFactory.Payments.NotePin
   alias RegentPayments.PaymentIntent
 
   @soon 600
   @past -600
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
 
     wallet = "0x" <> String.duplicate("9", 40)

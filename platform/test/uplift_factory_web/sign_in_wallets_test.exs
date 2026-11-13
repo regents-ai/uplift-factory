@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.SignInWalletsTest do
+defmodule UpliftFactoryWeb.SignInWalletsTest do
   # Sean, 20 Oct 2026: the Wallets page shows "User wallet" only when the person
   # signed in to Privy with a wallet of their own, and the wallet Privy made for
   # everyone as the "Regents embedded wallet". An outside wallet must never show
@@ -11,28 +11,28 @@ defmodule AshTemplateWeb.SignInWalletsTest do
   import Phoenix.ConnTest
   import Plug.Conn, only: [put_req_header: 3]
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
   @own "0x" <> String.duplicate("e", 40)
   @made "0x" <> String.duplicate("7", 40)
 
   setup do
-    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AshTemplate.Repo, shared: true)
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(UpliftFactory.Repo, shared: true)
     key = JOSE.JWK.generate_key({:ec, "P-256"})
     {_, pem} = key |> JOSE.JWK.to_public() |> JOSE.JWK.to_pem()
-    privy = Application.fetch_env!(:ash_template, :privy)
-    open? = Application.fetch_env!(:ash_template, :app_surfaces)
+    privy = Application.fetch_env!(:uplift_factory, :privy)
+    open? = Application.fetch_env!(:uplift_factory, :app_surfaces)
 
     Application.put_env(
-      :ash_template,
+      :uplift_factory,
       :privy,
       privy |> Keyword.put(:app_id, "test-app") |> Keyword.put(:verification_key, pem)
     )
 
-    Application.put_env(:ash_template, :app_surfaces, true)
+    Application.put_env(:uplift_factory, :app_surfaces, true)
 
     on_exit(fn ->
-      Application.put_env(:ash_template, :privy, privy)
-      Application.put_env(:ash_template, :app_surfaces, open?)
+      Application.put_env(:uplift_factory, :privy, privy)
+      Application.put_env(:uplift_factory, :app_surfaces, open?)
       Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
     end)
 
@@ -65,8 +65,8 @@ defmodule AshTemplateWeb.SignInWalletsTest do
     ])
 
     {:ok, account} =
-      AshTemplate.Accounts.get_by_privy_did("did:privy:main-wallet",
-        actor: %AshTemplate.Actors.System{}
+      UpliftFactory.Accounts.get_by_privy_did("did:privy:main-wallet",
+        actor: %UpliftFactory.Actors.System{}
       )
 
     assert account.wallet_address == @own
@@ -108,12 +108,12 @@ defmodule AshTemplateWeb.SignInWalletsTest do
     signed_in = sign_in(key, "did:privy:settings", [wallet(@own, 5_000, "metamask")])
     assert %{"authenticated" => true} = signed_in |> get("/auth/session") |> json_response(200)
 
-    privy = Application.fetch_env!(:ash_template, :privy)
+    privy = Application.fetch_env!(:uplift_factory, :privy)
     proof = proof(key, "did:privy:settings", [wallet(@own, 5_000, "metamask")])
 
     # A key that is missing, and one that is there but cannot be read.
     for wrong <- [nil, "-----BEGIN PUBLIC KEY-----\nnot a key\n-----END PUBLIC KEY-----"] do
-      Application.put_env(:ash_template, :privy, Keyword.put(privy, :verification_key, wrong))
+      Application.put_env(:uplift_factory, :privy, Keyword.put(privy, :verification_key, wrong))
       csrf = signed_in |> get("/auth/csrf")
 
       refreshed =

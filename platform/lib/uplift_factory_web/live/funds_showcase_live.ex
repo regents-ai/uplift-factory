@@ -1,13 +1,13 @@
-defmodule AshTemplateWeb.FundsShowcaseLive do
+defmodule UpliftFactoryWeb.FundsShowcaseLive do
   @moduledoc """
   How a person's money looks on a Regent site, with sample figures and every money
   button switched off (founder, 2026-10-05). Wallet funds, commitments and money on
   its way are shown apart and never added into one spendable amount; the plan is
   `docs/wallet-funds-plan.md`.
   """
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.Components.Shell
+  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Primitives, as: P
 
   # Sample wallets, plainly not anyone's: the one signed in with and one sent to.
@@ -34,7 +34,7 @@ defmodule AshTemplateWeb.FundsShowcaseLive do
 
     {:ok,
      socket
-     |> assign(AshTemplateWeb.PublicDocuments.page("/showcase/funds"))
+     |> assign(UpliftFactoryWeb.PublicDocuments.page("/showcase/funds"))
      |> assign(
        signed_in: @signed_in,
        send_to: @send_to,

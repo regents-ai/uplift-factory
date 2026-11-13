@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PageRateLimitTest do
+defmodule UpliftFactoryWeb.PageRateLimitTest do
   # Invariant: each page load renders the page and runs its reads, so one
   # address loads at most 600 pages or documents a minute; another address is
   # still served.
@@ -8,7 +8,7 @@ defmodule AshTemplateWeb.PageRateLimitTest do
   defp load(from) do
     conn(:get, "/llms.txt")
     |> Map.put(:remote_ip, from)
-    |> AshTemplateWeb.Endpoint.call([])
+    |> UpliftFactoryWeb.Endpoint.call([])
   end
 
   test "one address loads 600 pages a minute; the next waits, and another address does not" do

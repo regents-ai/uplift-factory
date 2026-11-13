@@ -1,25 +1,25 @@
-defmodule AshTemplate.LaunchGateTest do
+defmodule UpliftFactory.LaunchGateTest do
   # Invariant: closing the site never closes the reading pages, the agent's guide
   # first among them. Changes the site-wide gate, so it never runs beside another test.
   use ExUnit.Case, async: false
   import Plug.Test
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
 
   @reading ~w(/agents /agents/dots /docs /changelog /about /privacy /terms)
 
   setup do
-    open? = Application.fetch_env!(:ash_template, :app_surfaces)
-    on_exit(fn -> Application.put_env(:ash_template, :app_surfaces, open?) end)
-    Application.put_env(:ash_template, :app_surfaces, false)
+    open? = Application.fetch_env!(:uplift_factory, :app_surfaces)
+    on_exit(fn -> Application.put_env(:uplift_factory, :app_surfaces, open?) end)
+    Application.put_env(:uplift_factory, :app_surfaces, false)
   end
 
-  # From this machine, where the build skills answer too (AshTemplateWeb.Showcase).
+  # From this machine, where the build skills answer too (UpliftFactoryWeb.Showcase).
   defp request(path),
-    do: :get |> conn("http://localhost" <> path) |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+    do: :get |> conn("http://localhost" <> path) |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
 
   test "the reading pages stay open, inside the shell, while the rest of the site is closed" do
-    :ok = Ecto.Adapters.SQL.Sandbox.checkout(AshTemplate.Repo)
+    :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     for path <- ["/skills" | @reading] do
       assert %{status: 200, resp_body: body} = request(path)
@@ -42,7 +42,7 @@ defmodule AshTemplate.LaunchGateTest do
   end
 
   test "the health read and the documents' JSON stay open while the site is closed" do
-    :ok = Ecto.Adapters.SQL.Sandbox.checkout(AshTemplate.Repo)
+    :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     assert %{status: 200} = request("/api/v1/health")
     assert %{status: 200, resp_body: docs} = request("/api/v1/docs")
@@ -58,7 +58,7 @@ defmodule AshTemplate.LaunchGateTest do
       :get
       |> conn("/mcp")
       |> Plug.Conn.put_req_header("accept", "text/event-stream")
-      |> AshTemplateWeb.Endpoint.call(AshTemplateWeb.Endpoint.init([]))
+      |> UpliftFactoryWeb.Endpoint.call(UpliftFactoryWeb.Endpoint.init([]))
 
     assert closed.status == 503
     assert %{"error" => %{"code" => "not_open_yet"}} = Jason.decode!(closed.resp_body)

@@ -66,7 +66,7 @@
 }
 
 /* Send keeps the form's full width inside the fieldset the page disables while it
-   has no live connection (AshTemplateWeb.LiveConnection). */
+   has no live connection (UpliftFactoryWeb.LiveConnection). */
 .agent-message__actions {
   display: grid;
   min-inline-size: 0;

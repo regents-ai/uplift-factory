@@ -1,13 +1,13 @@
-defmodule AshTemplate.Points.Accounts do
+defmodule UpliftFactory.Points.Accounts do
   @moduledoc "Verified account lookups supplied to the shared Points package."
   @behaviour RegentPoints.Accounts
 
   require Ash.Query
 
-  alias AshTemplate.Accounts
-  alias AshTemplate.Accounts.HumanAccount
-  alias AshTemplate.Actors.System
-  alias AshTemplate.PublicIdentity
+  alias UpliftFactory.Accounts
+  alias UpliftFactory.Accounts.HumanAccount
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.PublicIdentity
 
   @impl true
   def human(id), do: Accounts.points_account!(id, actor: %System{})

@@ -1,19 +1,19 @@
-defmodule AshTemplateWeb.AccountLive do
+defmodule UpliftFactoryWeb.AccountLive do
   @moduledoc """
   The signed-in person's Account, one tab each: Account (their profile, in the
   layout every Regent site shares, `Regent.Account.layout`),
   Agents (the agents they paired, whose Pair New Agent opens the pairing window),
   Wallets (the wallets their sign-in verified) and Connections (the accounts they
-  have connected). Points has its own tab (`AshTemplateWeb.PointsLive`).
+  have connected). Points has its own tab (`UpliftFactoryWeb.PointsLive`).
 
   Everything here is read from the sign-in the shell already holds; nothing on
   the page asks the visitor to sign in again.
   """
 
-  use AshTemplateWeb, :html
+  use UpliftFactoryWeb, :html
 
-  import AshTemplateWeb.Components.PageHead, only: [page_head: 1]
-  import AshTemplateWeb.Components.VerifiedConnections
+  import UpliftFactoryWeb.Components.PageHead, only: [page_head: 1]
+  import UpliftFactoryWeb.Components.VerifiedConnections
 
   attr :account, :map, default: nil
   attr :signed_out_reason, :atom, default: :signed_out
@@ -37,7 +37,7 @@ defmodule AshTemplateWeb.AccountLive do
             ens_name={@account_control.ens_name}
           >
             <:picture>
-              <AshTemplateWeb.Components.Shell.account_picture
+              <UpliftFactoryWeb.Components.Shell.account_picture
                 id="account-identity-picture"
                 squares={@account_control.squares}
                 picture={@account_control.picture}
@@ -75,7 +75,7 @@ defmodule AshTemplateWeb.AccountLive do
     >
       <:tip>The agents you paired.</:tip>
       <.live_component
-        module={AshTemplateWeb.AgentsPanel}
+        module={UpliftFactoryWeb.AgentsPanel}
         id="account-agents"
         lease={@lease}
         account={@account}
@@ -133,7 +133,7 @@ defmodule AshTemplateWeb.AccountLive do
 
   attr :account, :map, default: nil
   attr :signed_out_reason, :atom, default: :signed_out
-  attr :verified_connections, AshTemplateWeb.Read, required: true
+  attr :verified_connections, UpliftFactoryWeb.Read, required: true
   attr :verified_connections_notice, :map, default: nil
 
   def connections(assigns) do

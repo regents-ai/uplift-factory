@@ -1,7 +1,7 @@
-defmodule AshTemplate.Rooms.Like.CountLike do
+defmodule UpliftFactory.Rooms.Like.CountLike do
   @moduledoc """
   Moves the liked message's `like_count` by `:by` once the like is saved or
-  taken back, in the same transaction (`AshTemplate.Rooms.Message`
+  taken back, in the same transaction (`UpliftFactory.Rooms.Message`
   `:count_like`), so the count and the likes never disagree. A like given again
   saves nothing new (`upsert_fields []`), so it moves nothing. The message's
   notice of its new count goes out with the like's own, after the commit.
@@ -9,8 +9,8 @@ defmodule AshTemplate.Rooms.Like.CountLike do
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Rooms
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Rooms
 
   @impl true
   def init(opts) do

@@ -1,10 +1,10 @@
 # The end of a browser walk: drop the database made for this run
 # (test/browser/walk.sh), even while the walk's server is still connected to it.
 # It refuses any database but a walk's own local one.
-repo = AshTemplate.Repo.config()
+repo = UpliftFactory.Repo.config()
 
 unless to_string(repo[:hostname]) in ["127.0.0.1", "::1"] and
-         Regex.match?(~r/\Aash_template_browser_\d+_dev\z/, to_string(repo[:database])),
+         Regex.match?(~r/\Auplift_factory_browser_\d+_dev\z/, to_string(repo[:database])),
        do: raise("the browser walk drops only its own local database")
 
 case Ecto.Adapters.Postgres.storage_down(Keyword.put(repo, :force_drop, true)) do

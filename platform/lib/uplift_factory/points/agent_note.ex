@@ -1,4 +1,4 @@
-defmodule AshTemplate.Points.AgentNote do
+defmodule UpliftFactory.Points.AgentNote do
   @moduledoc """
   Regent Points' check of a note an agent wrote: it reads the saved note and
   answers with what Points records. Attribution uses the creation-time episode,
@@ -6,7 +6,7 @@ defmodule AshTemplate.Points.AgentNote do
   cannot be attributed by guessing from the current wallet owner.
   """
 
-  alias AshTemplate.Notes
+  alias UpliftFactory.Notes
 
   def verify(%{"source_event_key" => id}) do
     # No person is asking: Points' server check reads the committed note it was given.
@@ -29,7 +29,7 @@ defmodule AshTemplate.Points.AgentNote do
 
   defp facts(note, pairing) do
     %{
-      source_app: AshTemplate.site(),
+      source_app: UpliftFactory.site(),
       source_kind: "note",
       source_event_key: note.id,
       account_id: note.human_account_id,

@@ -153,7 +153,7 @@ export const Conversation: Hook = {
       if (window.matchMedia("(pointer: coarse)").matches) return
       event.preventDefault()
       // Enter is Send, so it waits whenever Send does: while sending, and while the
-      // page has no live connection (AshTemplateWeb.LiveConnection).
+      // page has no live connection (UpliftFactoryWeb.LiveConnection).
       if (box.form.querySelector("button[type=submit]")?.matches(":disabled")) return
       box.form.requestSubmit()
     }

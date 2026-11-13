@@ -1,4 +1,4 @@
-defmodule AshTemplate.Dms.Message.SendInConversation do
+defmodule UpliftFactory.Dms.Message.SendInConversation do
   @moduledoc """
   Sends the message from the actor's person to the other side of
   `conversation_id`, a conversation they are in, marked with the paired agent
@@ -8,9 +8,9 @@ defmodule AshTemplate.Dms.Message.SendInConversation do
 
   use Ash.Resource.Change
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Dms
-  alias AshTemplate.Dms.Conversation
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Dms
+  alias UpliftFactory.Dms.Conversation
 
   @impl true
   def change(changeset, _opts, %{actor: actor} = context) do

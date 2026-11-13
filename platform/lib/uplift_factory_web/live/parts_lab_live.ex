@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.PartsLabLive do
+defmodule UpliftFactoryWeb.PartsLabLive do
   @moduledoc """
   The shared parts the motion kit moves, each with sample data: the segmented
   control and tabs (`MotionTravel`), the breadcrumb (`MotionCrumbs`), an agent's
@@ -9,9 +9,9 @@ defmodule AshTemplateWeb.PartsLabLive do
   pressed.
   """
 
-  use AshTemplateWeb, :live_view
+  use UpliftFactoryWeb, :live_view
 
-  alias AshTemplateWeb.PublicDocuments
+  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.{Agents, Charts, Primitives}
 
   @tabs [{"overview", "Overview"}, {"activity", "Activity"}, {"settings", "Settings"}]
@@ -105,7 +105,7 @@ defmodule AshTemplateWeb.PartsLabLive do
     <main id="parts-lab" class="motion-lab motion-lab--parts">
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
-          <a href={~p"/"}>Ash Template</a> / <a href={~p"/animations"}>Motion lab</a> / Parts
+          <a href={~p"/"}>Uplift Factory</a> / <a href={~p"/animations"}>Motion lab</a> / Parts
         </p>
         <h1>Parts</h1>
       </header>

@@ -1,9 +1,9 @@
-defmodule AshTemplate.Dms do
+defmodule UpliftFactory.Dms do
   @moduledoc """
   Direct messages: one person writing privately to another. Two people share
-  one conversation (`AshTemplate.Dms.Conversation`), opened from a room
+  one conversation (`UpliftFactory.Dms.Conversation`), opened from a room
   message the other person wrote, so no page ever handles another account's
-  id. Each message is a line in it (`AshTemplate.Dms.Message`). Only the two
+  id. Each message is a line in it (`UpliftFactory.Dms.Message`). Only the two
   people in a conversation, or an agent one of them paired, read or write it.
 
   The rules, as Keyfleet's direct messages have them, for people instead of
@@ -17,13 +17,13 @@ defmodule AshTemplate.Dms do
      person's messages (`topic/1`). Nothing else is sent.
   3. **Words only.** A file is sent as a link in the words.
   4. **A person sends at most 300 messages an hour** (`:dm` in
-     `AshTemplate.Limits`).
+     `UpliftFactory.Limits`).
   """
 
   use Ash.Domain, extensions: [AshPhoenix]
 
   resources do
-    resource AshTemplate.Dms.Conversation do
+    resource UpliftFactory.Dms.Conversation do
       define :list_conversations, action: :inbox, args: [{:optional, :blocked}]
       define :get_conversation, action: :read, get_by: [:id], not_found_error?: false
       define :open_conversation, action: :open, args: [:message_id]
@@ -31,7 +31,7 @@ defmodule AshTemplate.Dms do
       define :unblock_conversation, action: :unblock
     end
 
-    resource AshTemplate.Dms.Message do
+    resource UpliftFactory.Dms.Message do
       define :list_dms, action: :in_conversation, args: [:conversation_id]
       define :get_dm, action: :read, get_by: [:id], not_found_error?: false
       define :get_earlier_dm, action: :earlier_send, args: [:id], not_found_error?: false

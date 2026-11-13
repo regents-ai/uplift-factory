@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddOAuthProvider do
+defmodule UpliftFactory.Repo.Migrations.AddOAuthProvider do
   use Ecto.Migration
 
   def up do

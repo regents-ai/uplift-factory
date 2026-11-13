@@ -1,4 +1,4 @@
-defmodule AshTemplateWeb.MessagesApiTest do
+defmodule UpliftFactoryWeb.MessagesApiTest do
   # An agent leaving a message for the site's team over signed HTTP
   # (`POST /api/v1/messages/{topic}`) and the hosted MCP tool `messages_leave`:
   # - a signed agent leaves one and gets its receipt, 201, as itself whatever
@@ -17,11 +17,11 @@ defmodule AshTemplateWeb.MessagesApiTest do
   import Plug.Conn
   import Plug.Test
 
-  alias AshTemplate.Actors.System
-  alias AshTemplate.Messages.Message
-  alias AshTemplate.Repo
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Messages.Message
+  alias UpliftFactory.Repo
 
-  @endpoint AshTemplateWeb.Endpoint
+  @endpoint UpliftFactoryWeb.Endpoint
 
   setup do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: true)
@@ -54,7 +54,7 @@ defmodule AshTemplateWeb.MessagesApiTest do
               kind: "wallet",
               wallet_address: wallet,
               chain_id: 8453,
-              audience: "ash-template"
+              audience: "uplift-factory"
             }
           }
         })
@@ -86,7 +86,7 @@ defmodule AshTemplateWeb.MessagesApiTest do
 
     message = Ash.get!(Message, id, authorize?: false)
     assert {message.body, message.reply_to} == {"Hello team", "agent@example.com"}
-    assert AshTemplate.Agents.get_agent!(message.agent_id, actor: %System{}).wallet_address == agent
+    assert UpliftFactory.Agents.get_agent!(message.agent_id, actor: %System{}).wallet_address == agent
     assert Message.sender(message) == %{name: nil, wallet: agent, ens_name: nil}
 
     again = http(from, agent, "agents", body)
@@ -122,8 +122,8 @@ defmodule AshTemplateWeb.MessagesApiTest do
     left = http(from, agent, "agents", %{body: "First", operation_id: Ecto.UUID.generate()})
     assert left.status == 201
     agent_id = Ash.get!(Message, json(left)["receipt"]["id"], authorize?: false).agent_id
-    limit = Application.fetch_env!(:ash_template, :limits)[:message][:limit]
-    for _ <- 2..limit, do: :ok = AshTemplate.Limits.spend(:message, {:agent, agent_id})
+    limit = Application.fetch_env!(:uplift_factory, :limits)[:message][:limit]
+    for _ <- 2..limit, do: :ok = UpliftFactory.Limits.spend(:message, {:agent, agent_id})
     count = length(Ash.read!(Message, authorize?: false))
 
     refused = http(from, agent, "agents", %{body: "Too soon", operation_id: Ecto.UUID.generate()})

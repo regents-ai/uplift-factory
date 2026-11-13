@@ -1,4 +1,4 @@
-defmodule AshTemplate.Repo.Migrations.AddRoomMessageRemovals do
+defmodule UpliftFactory.Repo.Migrations.AddRoomMessageRemovals do
   @moduledoc """
   Updates resources based on their most recent snapshots.
 
