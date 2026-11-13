@@ -13,12 +13,17 @@ follows, what runs and what is planned. Read it first.
   `mix uplift_factory.skill_check` and `mix uplift_factory.agree`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
   reach any of it.
-- Each kind of step is one module implementing `Step.Kind` (its tool, its
-  arguments, how its report is read, where its job goes next), named in
-  `Step`'s `kind` attribute and mapped to its module in `Step.Kind`; `Step.Run`
-  runs them all. Add a step the same way.
+- Each kind of step is one module implementing `Step.Kind` (what it takes from
+  its job, its tool, its arguments, how its report is read, where its job goes
+  next), named in `Step`'s `kind` attribute and mapped to its module in
+  `Step.Kind`; `Step.Run` runs them all. The `Job` action that moves a job to a
+  step queues it (`Job.QueueStep`), so a Skill job runs from its agreement to
+  its report on its own. Add a step the same way.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
-  `Success`) and never changes; a changed agreement is a new job.
+  `Success`) and never changes; a changed agreement is a new job. It names two
+  task sets: the learning tasks, the only ones the improvement step is ever
+  given, and the unseen tasks, which only the baseline and the final test
+  read. Keep it so: never pass the unseen tasks to an improvement tool.
 - Each moving part uses its standard tool: a job's state AshStateMachine; each
   step an Oban job through its AshOban trigger (queue `factory`, one at a time,
   three tries); a tool's time limit and its stopping MuonTrap; the spend cap an
@@ -43,10 +48,16 @@ follows, what runs and what is planned. Read it first.
   have no code, stubs or switches, only their "Planned" row.
 - `mix test --include skill_evaluator` runs the real SkillEvaluator, after
   `uv sync --frozen` in `runners/skill_evaluator`. `mix test --include ollama`
-  runs the real baseline, after `uv sync --frozen` in `runners/skill_baseline`
-  and `ollama pull nemotron-3-nano:4b`, with Ollama running.
+  runs the real Skill chain, baseline to report, after `uv sync --frozen` in
+  `runners/skill_measure` and `runners/skill_improvement` and
+  `ollama pull nemotron-3-nano:4b`, with Ollama running.
+- SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
+  whose wheel leaves out the prompts its optimiser reads
+  (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or
+  release that carries them.
 - Make and migrate only local databases whose names start with
-  `uplift_factory`.
+  `uplift_factory`. `mix ash.migrate` keeps its record of run migrations in
+  `uplift_factory_app`, beside the tables; never migrate without that prefix.
 
 ## Repository
 

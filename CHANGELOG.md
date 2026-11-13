@@ -10546,3 +10546,39 @@ needs his own named go.
   the agreement, waits for the baseline and prints both scores and the report. Public
   sample tasks under `samples/tasks/hello-world/`; the end-to-end test runs with
   `mix test --include ollama`.
+
+## 2026-11-13 — Factory phase three: the Skill's improvement, final test and report
+
+- The Skills line runs end to end, free and with no key, on `nemotron-3-nano:4b` served
+  by Ollama on the same machine: agreement, baseline, improvement, final test, report.
+  Once success is agreed the job moves itself on: each step, once it has run, moves the
+  job to `improvement`, `final_test` and then `reported`, queuing the next step in the
+  same transaction. `awaiting_improvement` is gone.
+- The agreement names two task folders: the learning tasks, which the improvement may
+  learn from, and the unseen tasks, kept for the final test; no prompt may be in both.
+  They are copied to `intake/learning-tasks` and `intake/unseen-tasks`. The pass bar is
+  now the share of the unseen tasks the Skill must solve.
+- The baseline measures both sets without the Skill and with it, and reports them apart.
+  Every measurement now runs with the model's thinking on, at most 4096 tokens per reply,
+  temperature 0, the same in every arm. `runners/skill_baseline/` is now
+  `runners/skill_measure/` (`measure.py`), shared by the baseline and the final test.
+- The improvement step runs one round of Microsoft's SkillOpt (pinned in
+  `runners/skill_improvement/` to main at 45f65ca, as the 0.2.0 release leaves out the
+  prompts its optimiser reads) on the learning tasks alone, with at most four edits,
+  keeping an edit only when it solves more of them. The candidate Skill is written into
+  the step's folder; the original is never changed. Its inputs and the tool's arguments
+  never name the unseen tasks.
+- The final test measures the original and the candidate on the unseen tasks and writes
+  the customer's report, `report.md`: the agreement, the baseline, the improvement, the
+  final scores, whether the pass bar was met, the versions, and a plain reading, "no
+  improvement" included.
+- `mix uplift_factory.agree <job> --learning-tasks … --unseen-tasks … --statement …
+  --pass-bar … --agreed-by …` prints each step's results as it finishes, then the
+  verdict and the report's path.
+- The `hello-world` sample is replaced by `samples/skills/release-slug` and its learning
+  and unseen tasks; the end-to-end test (`chain_test.exs`) runs with
+  `mix test --include ollama`.
+- A tool's printed output is kept with paths inside the workspace made relative to it.
+- `mix ash.migrate` keeps its record of run migrations in `uplift_factory_app`, beside the
+  tables, as the release and the local setup do; before, it read an empty record in
+  `public` and stopped on a table that already existed.

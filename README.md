@@ -17,8 +17,7 @@ public sample material and its test is in this repository.
 | Line | Step | Status |
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
-| Skills | Success and baseline: a person records what success means and the tasks it is measured on, then Prime Intellect's Verifiers runs each task without the Skill and with it on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/baseline_test.exs`) |
-| Skills | One round of Microsoft's SkillOpt, then the final comparison on unseen cases through Prime Intellect's Verifiers, and the report | Planned |
+| Skills | Success, baseline, improvement, final test and report: a person records what success means, the tasks the improvement may learn from and the unseen tasks kept for the final test; Prime Intellect's Verifiers measures both sets without the Skill and with it; one round of Microsoft's SkillOpt proposes a candidate Skill from the learning tasks alone; Verifiers then measures the original and the candidate on the unseen tasks, and the job ends with a report. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
 | Evals | A reviewed suite defined with Prime Intellect's Verifiers and run with prime-rl's evaluation, with a rerun command | Planned |
 | Environments | NVIDIA's Skill2Env and Hugging Face's Repo2RLEnv generating Harbor tasks from a sample, then the checks that the tests accept good work and reject bad work | Planned |
 | Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
@@ -59,16 +58,18 @@ project's material through the chain; its state says which step it is on. A
 **step** is one run of one pinned tool, done as a background job, and an
 **artifact** is a file a step left, with its sha256 and size. Each kind of step
 is one module (`Step.Kind`): the tool it runs, what it is given, how its report
-is read and where its job goes next. Today a job goes from `intake` to
-`awaiting_success`; once a person agrees what success means, to `baseline`,
-and once the baseline is measured, to `awaiting_improvement`. At any point it
-may end as `failed` or `cancelled`. The later states come with the steps that
-reach them.
+is read and where its job goes next. A Skill job goes from `intake` to
+`awaiting_success`; once a person agrees what success means, to `baseline`, and
+from there on its own: each step, once it has run, moves the job on and queues
+the next, to `improvement`, `final_test` and `reported`. At any point it may end
+as `failed` or `cancelled`. Every step so far is free; a step that costs money
+would start only within its project's spend cap.
 
 ## Skill check
 
 Once per machine, fetch the pinned SkillEvaluator into uv's cache (this and
-the [baseline](#baseline)'s setup are the only steps that download anything):
+the [chain's](#agreement-to-report) setup are the only steps that download
+anything):
 
 ```sh
 cd runners/skill_evaluator
@@ -79,7 +80,7 @@ Then, from `platform/`, with the local database set up as in the
 [platform quickstart](platform/README.md#quickstart):
 
 ```sh
-mix uplift_factory.skill_check hello-world ../samples/skills/hello-world-starter-v1
+mix uplift_factory.skill_check release-slug ../samples/skills/release-slug
 ```
 
 The first word names the project (lowercase letters and numbers, with single
@@ -88,23 +89,23 @@ the folder that holds `SKILL.md`. The command copies the folder into the
 project's workspace, runs the quality check and prints what it found:
 
 ```text
-Project       hello-world (skill)
-Workspace     /Users/sean/uplift-factory-workspaces/hello-world
-Job           e51e888d-5e22-476a-ad52-9eca1a59b619, awaiting_success
+Project       release-slug (skill)
+Workspace     /Users/sean/uplift-factory-workspaces/release-slug
+Job           73a9f619-b8ca-450d-9867-b432c7461fa4, awaiting_success
 Check         skillevaluator 0.9.0, exit status 0
-Score         84.8, grade B, passed
+Score         82.0, grade B, passed
 Findings      9
   low     No examples provided
-  low     Description doesn't mention WHEN to use this skill
   low     No troubleshooting section documented
   low     No prerequisites/requirements documented
   low     No mention of error handling or validation
   low     No '## Purpose' section
   medium  SKILL_SPEC recommended field missing: 'metadata.author'
+  medium  Guide-only skill has very little content (15 lines)
   medium  SKILL_SPEC recommended field missing: 'metadata.tags'
   low     No limitations documented
-Report        jobs/e51e888d-5e22-476a-ad52-9eca1a59b619/steps/f2a0f956-380f-4994-9165-11894b4b695a/skillevaluator-quality.json
-Next          A person agrees what success means: mix uplift_factory.agree e51e888d-5e22-476a-ad52-9eca1a59b619
+Report        jobs/73a9f619-b8ca-450d-9867-b432c7461fa4/steps/b0f828b4-87ef-4352-bebd-f99bbb150dbf/skillevaluator-quality.json
+Next          A person agrees what success means: mix uplift_factory.agree 73a9f619-b8ca-450d-9867-b432c7461fa4
 ```
 
 The report's path is inside the workspace. A Skill below the bar (try
@@ -121,15 +122,15 @@ The check runs `skillevaluator quality-check`, which needs no key and no
 network. SkillEvaluator's `validate` is not used: it downloads its scanners on
 first use.
 
-## Baseline
+## Agreement to report
 
-Once per machine, fetch the pinned Verifiers into uv's cache and the model into
-Ollama's, and keep Ollama running on `http://127.0.0.1:11434` (its app, or
-`ollama serve`):
+Once per machine, fetch the pinned Verifiers and SkillOpt into uv's cache and
+the model into Ollama's, and keep Ollama running on `http://127.0.0.1:11434`
+(its app, or `ollama serve`):
 
 ```sh
-cd runners/skill_baseline
-uv sync --frozen
+(cd runners/skill_measure && uv sync --frozen)
+(cd runners/skill_improvement && uv sync --frozen)
 ollama pull nemotron-3-nano:4b
 ```
 
@@ -137,66 +138,116 @@ Then, from `platform/`, agree what success means for the job the Skill check
 printed:
 
 ```sh
-mix uplift_factory.agree e51e888d-5e22-476a-ad52-9eca1a59b619 ../samples/tasks/hello-world \
-  --statement "Given a word, the agent returns its BranchCode v1 token and nothing else." \
-  --pass-bar 0.75 --agreed-by "Techtree operator (sample)"
+mix uplift_factory.agree 73a9f619-b8ca-450d-9867-b432c7461fa4 \
+  --learning-tasks ../samples/tasks/release-slug/learning \
+  --unseen-tasks ../samples/tasks/release-slug/unseen \
+  --statement "Given a release title, the agent replies with its release slug and nothing else." \
+  --pass-bar 0.8 --agreed-by "Techtree operator (sample)"
 ```
 
-The second word is the folder of tasks: one `<id>.json` file for each, holding
-a `prompt` and its exact `answer`. The pass bar is the share of the tasks the
-Skill must solve, from 0 to 1. The command records the statement, the tasks,
-the pass bar, who agreed and when; copies the tasks into the job's workspace;
-and measures the baseline. Each task runs once without the Skill and once with
-its `SKILL.md` as the system message, on the model Ollama serves here, at
-temperature 0, with at most 512 tokens and thinking off. A task is solved when
-the reply, trimmed, is exactly its answer.
+Each task folder holds one `<id>.json` file for each task, with a `prompt` and
+its exact `answer`. The learning tasks are the only ones the improvement may
+learn from; the unseen tasks are kept for the final test, and no prompt may be
+in both. The pass bar is the share of the unseen tasks the Skill must solve,
+from 0 to 1. The command records the agreement, copies both folders into the
+job's workspace, and the job runs its three steps one after another, printing
+each as it finishes:
+
+1. **Baseline**: each learning and unseen task once without the Skill and once
+   with its `SKILL.md` as the system message.
+2. **Improvement**: one round of Microsoft's SkillOpt on the learning tasks
+   alone. The model tries the tasks, reflects on what failed and what worked,
+   proposes at most four edits, and the edited Skill is kept only when it solves
+   more of the learning tasks. The candidate is written into the step's folder;
+   the Skill the job took in never changes.
+3. **Final test**: the original Skill and the candidate on the unseen tasks,
+   then the report.
+
+Every step runs on the model Ollama serves here, at temperature 0, with at most
+4096 tokens per reply and the model's thinking on, the same in every
+measurement. A task is solved when the reply, trimmed, is exactly its answer; a
+reply the model never finishes within the limit solves nothing.
 
 ```text
-Project       hello-world (skill)
-Job           e51e888d-5e22-476a-ad52-9eca1a59b619, awaiting_improvement
-Success       Given a word, the agent returns its BranchCode v1 token and nothing else.
-Tasks         jobs/e51e888d-5e22-476a-ad52-9eca1a59b619/intake/tasks
-Pass bar      75.0% of the tasks solved
-Agreed        Techtree operator (sample), 2026-11-13 18:36 UTC
+Project       release-slug (skill)
+Job           73a9f619-b8ca-450d-9867-b432c7461fa4
+Success       Given a release title, the agent replies with its release slug and nothing else.
+Learning      jobs/73a9f619-b8ca-450d-9867-b432c7461fa4/intake/learning-tasks
+Unseen        jobs/73a9f619-b8ca-450d-9867-b432c7461fa4/intake/unseen-tasks
+Pass bar      80.0% of the unseen tasks solved
+Agreed        Techtree operator (sample), 2026-11-13 19:16 UTC
+
 Baseline      verifiers 0.4.1, exit status 0
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
-Without Skill 0 of 12 solved (0.0%)
-With Skill    0 of 12 solved (0.0%), below the pass bar
-Report        jobs/e51e888d-5e22-476a-ad52-9eca1a59b619/steps/c502481a-4c92-4f5c-8d0e-80fd926d38b0/baseline.json
-Next          One round of improvement on the Skill, which is not built yet.
+Without Skill learning 4 of 10 (40.0%), unseen 5 of 10 (50.0%)
+With Skill    learning 3 of 10 (30.0%), unseen 4 of 10 (40.0%)
+
+Improvement   skillopt 0.2.0+45f65ca, exit status 0
+Rounds        1 of 1 kept its edits
+Learning      original 30.0%, candidate 80.0%
+Candidate     jobs/73a9f619-b8ca-450d-9867-b432c7461fa4/steps/135e6dfe-81b2-4156-ba20-9bb73b9c1c08/candidate/SKILL.md
+
+Final test    verifiers 0.4.1, exit status 0
+Original      4 of 10 unseen tasks solved (40.0%)
+Candidate     7 of 10 unseen tasks solved (70.0%)
+Pass bar      not met
+Report        jobs/73a9f619-b8ca-450d-9867-b432c7461fa4/steps/f87bc70b-9119-4b8b-8090-aff45cb69783/report.md
+Job           73a9f619-b8ca-450d-9867-b432c7461fa4, reported
 ```
 
-On the sample, the 4B model without the Skill echoes the word back; with it, it
-answers in the token's format (`BRANCH-01`, `BRANCH-07`) but with the wrong
-number. The
-report keeps both replies to every task, and `traces.jsonl` beside it every
-message sent and received. Both runs use the same model, weights and settings,
-so the next step's change is the only thing that differs.
+The whole run took under two minutes on an Apple M4 Max. On the sample, the
+Skill as it arrives leaves out two rules ("&" becomes "and"; "a", "an" and
+"the" are dropped), and with it the 4B model does no better than without it.
+SkillOpt's edit told the model to drop "the", "a", "an" and "and": right about
+the articles, wrong about "and", which the titles with "&" need. It lifted the
+learning tasks from 3 to 8 of 10 and the unseen tasks from 4 to 7, short of the
+agreed 8, and the report says so. Another run can differ: the model's thinking
+runs long on some tasks, and SkillOpt's analyst does not always return an edit
+it can read, in which case the round keeps nothing and the report says "no
+improvement".
+
+The report (`report.md`) is written for the customer: the agreement, the
+baseline, the improvement, the final test, whether the pass bar was met, the
+tools' and the model's versions, and a plain reading of the result. The step
+folders keep every reply (`baseline.json`, `final_test.json`), every message
+(`traces.jsonl`), and everything SkillOpt wrote (`skillopt/`: each attempt, the
+proposed edits and every Skill version).
 
 An agreement is made once: a second one is refused, and a changed agreement is
-a new job. Without Ollama running, or without its model, the step fails naming
+a new job. Without Ollama running, or without its model, a step fails naming
 what is missing; no other model is tried. As with the Skill check, stop any
 local server on the same database first.
 
-The baseline uses Verifiers 0.4.1, with the tasks, a scorer and a harness that
-asks the model once (`runners/skill_baseline/`). NVIDIA SkillEvaluator 0.9.0
-also compares an agent without a Skill and with it (`evaluate`), but runs a
-coding agent (Codex, Claude Code or OpenCode) installed at run time in Docker
+The measurements use Verifiers 0.4.1, with the tasks, a scorer and a harness
+that asks the model once (`runners/skill_measure/`). NVIDIA SkillEvaluator
+0.9.0 also compares an agent without a Skill and with it (`evaluate`), but runs
+a coding agent (Codex, Claude Code or OpenCode) installed at run time in Docker
 containers through Harbor, and asks for a model provider's key even for a
 server on the same machine. Verifiers runs the same comparison from one pinned,
 offline environment and keeps every message.
+
+The improvement uses SkillOpt as a library (`runners/skill_improvement/`): its
+trainer, reflection, edit merging, selection and gate unchanged, with the
+learning tasks plugged in through its documented environment adapter. It is
+pinned to a commit of its main branch (45f65ca, 10 November 2026), which still
+calls itself 0.2.0: the 0.2.0 release on PyPI leaves out the prompt files its
+optimiser reads (fixed on main in July 2026), and its backend for a local,
+OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
+end-of-round "slow update" and its meta-Skill are off, as they change the Skill
+outside the gate.
 
 ## Layout
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, the Skill check and the baseline
+  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skill line's steps
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.agree.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  skill_baseline/                               Verifiers 0.4.1, with the baseline's tasks, scorer and harness
+  skill_measure/                                Verifiers 0.4.1, with the tasks, scorer and harness the baseline and the final test share
+  skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -224,10 +275,10 @@ process supervisor.
 | `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only | Yes |
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
 | [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
-| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts | Planned |
-| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline today | Yes, 0.4.1 |
-| [Ollama](https://ollama.com) | Ollama | Serves the baseline's model on the same machine, free and with no key | Yes |
-| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model the baseline runs on (NVIDIA Open Model License); its weights' digest is kept with each baseline | Yes |
+| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
+| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test | Yes, 0.4.1 |
+| [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
+| [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
 | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training | Planned |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | Planned |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | Planned |
@@ -248,7 +299,9 @@ process supervisor.
   addresses. Nothing a tool does leaves the machine, and the factory's steps
   run only on macOS.
 - An agreement on what success means, once recorded, never changes, and the
-  tasks it names are copied into the job's workspace.
+  tasks it names are copied into the job's workspace. The improvement step is
+  given the learning tasks alone; the unseen tasks reach only the baseline and
+  the final test.
 - Reports are kept with every path relative to the workspace, so a report can
   leave the machine without naming its folders.
 - A step that costs money must say what it expects to cost, and starts only
@@ -273,8 +326,8 @@ process supervisor.
 `mix test` leaves out the two end-to-end tests that run real tools. After
 `uv sync --frozen` in `runners/skill_evaluator`, run the Skill check's from
 `platform/` with `mix test --include skill_evaluator`. After `uv sync --frozen`
-in `runners/skill_baseline`, with Ollama running and its model pulled, run the
-baseline's with `mix test --include ollama`.
+in `runners/skill_measure` and `runners/skill_improvement`, with Ollama running
+and its model pulled, run the chain's with `mix test --include ollama`.
 
 `make release` runs the checks on the committed tree, then builds and starts
 the release image; see [Release](platform/README.md#release). Nothing of the
