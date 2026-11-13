@@ -2,13 +2,16 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
   # Invariant: an environment job runs through the job queue from its source
   # check to the check of its supplied tasks, with the real, pinned tools.
   # - The source check finds the sample Skill usable and whole.
-  # - Harbor's own loader finds every sample task usable, and the job waits for
-  #   its soundness check.
+  # - Harbor's own loader finds every sample task usable, and the job's soundness
+  #   check is queued.
   # - Tasks Harbor refuses, tasks with no known-good solution, tasks that may
-  #   reach the network and too few usable tasks are findings, each naming its
-  #   tasks, and the job waits for its tasks again.
+  #   reach the network, tasks whose container would be built and too few usable
+  #   tasks are findings, each naming its tasks, and the job waits for its tasks
+  #   again.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
+  # - The Harbor internals the no-network environment replaces are still the ones
+  #   it was read against, in the Harbor version pinned.
   #
   # Runs the real, pinned checks, so only when asked for: with the wheels in this
   # machine's uv cache (`uv sync --frozen` in `runners/environment_check`),
@@ -18,8 +21,9 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.Step
+  alias UpliftFactory.Factory.{Step, TaskCheck}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Runner.Uv
 
   @moduletag :environment_check
   @moduletag timeout: :timer.minutes(10)
@@ -53,11 +57,12 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
     job.id |> Factory.get_job!(actor: @actor) |> Factory.agree_environment!(@terms, actor: @actor)
 
     # A broken copy of the sample's tasks: one Harbor refuses, one with no
-    # solution, one that may reach the network.
+    # solution and a container to build, one that may reach the network.
     broken = Path.join(project.workspace, "broken-tasks")
     File.cp_r!(Path.join(@sample, "tasks"), broken)
     File.write!(Path.join([broken, "dedupe-exact", "task.toml"]), "schema_version = [")
     File.rm!(Path.join([broken, "dedupe-by-key", "solution", "solve.sh"]))
+    File.write!(Path.join([broken, "dedupe-by-key", "environment", "Dockerfile"]), "FROM scratch\n")
     toml = Path.join([broken, "dedupe-trimmed", "task.toml"])
     File.write!(toml, String.replace(File.read!(toml), ~s("no-network"), ~s("public")))
 
@@ -72,6 +77,7 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
              "harbor" => ["dedupe-exact"],
              "solution" => ["dedupe-by-key"],
              "network" => ["dedupe-trimmed"],
+             "image" => ["dedupe-by-key"],
              "too_few" => []
            }
 
@@ -80,7 +86,10 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
     |> Factory.supply_tasks!(Path.join(@sample, "tasks"), actor: @actor)
 
     checked = run(job, :task_check)
-    assert Factory.get_job!(job.id, actor: @actor).state == :awaiting_soundness
+    assert Factory.get_job!(job.id, actor: @actor).state == :soundness
+    soundness = step(job, :soundness)
+    assert soundness.finished_at == nil
+    assert_enqueued(worker: Run, args: args(soundness))
 
     assert %{
              "harbor" => "0.24.0",
@@ -96,6 +105,16 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
       assert artifact.size_bytes == byte_size(file)
       refute file =~ project.workspace
     end
+  end
+
+  # Each Harbor version may change what the no-network environment replaces, so
+  # a version change fails here until that file is read again against it.
+  @tag :tmp_dir
+  test "the Harbor internals the no-network environment replaces are the ones it was read against",
+       %{tmp_dir: dir} do
+    tool = TaskCheck.tool()
+    result = Uv.run(tool, [tool |> Uv.environment() |> Path.join("internals.py")], dir, [])
+    assert result.exit_status == 0, result.output
   end
 
   # Runs the job's latest step of `kind` as its background job would, and gives

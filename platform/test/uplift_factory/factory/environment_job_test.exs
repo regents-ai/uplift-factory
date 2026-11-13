@@ -7,9 +7,12 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
   # - Its coverage is agreed only once its source check found the material
   #   usable, and only with the Environments line's agreement.
   # - Once agreed, it waits for tasks; each supply is copied into a folder of its
-  #   own and queues the task check in the same transaction. Usable tasks leave
-  #   the job waiting for its soundness check, tasks with findings waiting for
-  #   tasks again.
+  #   own and queues the task check in the same transaction. Usable tasks queue
+  #   their soundness check, tasks with findings leave it waiting for tasks again.
+  # - The soundness check sends refused tasks back to waiting for tasks, reports
+  #   a job with too few sound tasks with no baseline, and otherwise queues the
+  #   baseline on the sound tasks with the agreed repeats and sound bar; only the
+  #   machine moves the job on.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
@@ -135,8 +138,51 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     assert File.dir?(Path.join(project.workspace, tasks))
     assert [_source, _first, %Step{kind: :task_check, inputs: %{"tasks" => ^again}}] = steps(job)
 
-    assert {:ok, %Job{state: :awaiting_soundness} = job} = Factory.accept_tasks(job, actor: @actor)
+    assert {:ok, %Job{state: :soundness} = job} = Factory.accept_tasks(job, actor: @actor)
+    assert [_source, _first, _second, %Step{kind: :soundness} = soundness] = steps(job)
+    assert {soundness.tool, soundness.tool_version} == {"harbor", "0.24.0"}
+    assert soundness.inputs == %{"tasks" => again, "sound_bar" => 1.0}
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => soundness.id}})
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
+  end
+
+  test "the soundness check sends refused tasks back, stops with too few sound tasks, or queues the baseline",
+       %{project: project} do
+    # Refused before anything started: the job waits for its tasks again.
+    job = soundness(project)
+    assert {:ok, %Job{state: :awaiting_tasks}} = by_the_machine(job, &Factory.refuse_tasks/2)
+
+    # Too few sound tasks: the job is reported, with no baseline.
+    job = soundness(project)
+    assert {:ok, %Job{state: :reported} = job} = by_the_machine(job, &Factory.stop_soundness/2)
+    refute Enum.any?(steps(job), &(&1.kind == :environment_baseline))
+
+    # Enough: the baseline is queued on the sound tasks, with the agreed repeats and sound bar.
+    job = soundness(project)
+    sound = ["dedupe-by-key", "dedupe-exact"]
+    step = job |> steps() |> Enum.filter(&(&1.kind == :soundness)) |> List.last()
+    UpliftFactory.Repo.update!(Ecto.Changeset.change(step, summary: %{"sound_tasks" => sound}))
+
+    assert {:ok, %Job{state: :environment_baseline} = job} =
+             by_the_machine(job, &Factory.finish_soundness/2)
+
+    baseline = job |> steps() |> List.last()
+    ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+    assert %Step{kind: :environment_baseline, tool: "harbor", tool_version: "0.24.0"} = baseline
+
+    assert baseline.inputs == %{
+             "tasks" => job.tasks,
+             "sound_tasks" => sound,
+             "repeats" => 3,
+             "pass_bar" => 1.0,
+             "model" => ollama[:model],
+             "ollama" => ollama[:address]
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => baseline.id}})
+
+    assert {:ok, %Job{state: :reported}} =
+             by_the_machine(job, &Factory.finish_environment_baseline/2)
   end
 
   test "only an operator or the machine opens an environment job, agrees it or supplies tasks",
@@ -157,6 +203,22 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     job = project.id |> Factory.open_environment!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
     found(job, :source_check, true)
     Factory.agree_environment!(job, @terms, actor: @actor)
+  end
+
+  # Moves the job as only the machine may: no one signed out or signed in moves it.
+  defp by_the_machine(job, move) do
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} = move.(job, actor: actor)
+    end
+
+    move.(job, actor: @actor)
+  end
+
+  # A job whose supplied tasks were found usable, waiting on its soundness check.
+  defp soundness(project) do
+    job = project |> agreed() |> Factory.supply_tasks!(@tasks, actor: @actor)
+    found(job, :task_check, true)
+    Factory.accept_tasks!(job, actor: @actor)
   end
 
   # Records what the job's latest check of `kind` found, as its run would. Only a

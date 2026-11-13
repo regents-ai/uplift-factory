@@ -40,6 +40,9 @@ defmodule UpliftFactory.Factory do
       define :supply_tasks, action: :supply_tasks, args: [:tasks]
       define :accept_tasks, action: :accept_tasks
       define :refuse_tasks, action: :refuse_tasks
+      define :finish_soundness, action: :finish_soundness
+      define :stop_soundness, action: :stop_soundness
+      define :finish_environment_baseline, action: :finish_environment_baseline
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

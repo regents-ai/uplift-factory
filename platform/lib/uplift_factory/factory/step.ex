@@ -50,7 +50,9 @@ defmodule UpliftFactory.Factory.Step do
           :eval_baseline,
           :eval_rerun,
           :source_check,
-          :task_check
+          :task_check,
+          :soundness,
+          :environment_baseline
         ]
       ]
 

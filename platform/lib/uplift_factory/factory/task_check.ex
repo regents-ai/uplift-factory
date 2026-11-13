@@ -5,15 +5,16 @@ defmodule UpliftFactory.Factory.TaskCheck do
   own task loader (Harbor 0.24.0), as Harbor would load it to run it. It finds
   a task Harbor refuses, one that asks nothing, one with no known-good solution
   (`solution/solve.sh`), one whose environment, agent or check may reach the
-  network (each must be Harbor's `no-network`), and fewer usable tasks than the
-  job's coverage agreed. It runs no task, starts no container, and needs no
-  network, no model and no key.
+  network (each must be Harbor's `no-network`), one whose container is not an
+  image named by digest, or that would be built or run beside other
+  containers, one in more than one step or with its check in a container of its
+  own, and fewer usable tasks than the job's coverage agreed. It runs no task,
+  starts no container, and needs no network, no model and no key.
 
   Tasks with findings are a finished step, not a failed one: the step keeps the
   findings and `usable: false` in its summary, and the job waits for its tasks
-  again. Usable tasks leave the job waiting for its soundness check, which does
-  not run yet: no way to run a Harbor task here keeps the factory's network
-  rule (see the README).
+  again. Usable tasks go on to their soundness check
+  (`UpliftFactory.Factory.Soundness`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind

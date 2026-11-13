@@ -3,19 +3,29 @@
     python tasks.py --tasks DIR --wanted N --report FILE
 
 DIR holds one folder per task in Harbor's task format (Harbor 0.24.0, task schema 1.4):
-`instruction.md`, `task.toml`, `environment/` (how the task's container is built),
-`tests/test.sh` (the check, which writes the task's reward) and `solution/solve.sh` (a
-known-good solution). Each task is loaded as Harbor loads it (`harbor.models.task.task.
-Task`), which reads `task.toml` against Harbor's schema and checks that the tests and
-the solution stay inside the task's folder. Then:
+`instruction.md`, `task.toml` (whose `[environment]` names the task's image by digest
+alone, `docker_image = "name@sha256:..."`, with no tag), `environment/` (files copied
+into the task's container), `tests/test.sh` (the check, which writes the task's reward) and
+`solution/solve.sh` (a known-good solution). Each task is loaded as Harbor loads it
+(`harbor.models.task.task.Task`), which reads `task.toml` against Harbor's schema and
+checks that the tests and the solution stay inside the task's folder. Then:
 
 - `harbor`: Harbor refuses to load the task, with its reason;
 - `instruction`: the task asks nothing (an empty `instruction.md`);
 - `solution`: the task has no known-good solution (`solution/solve.sh`), so it cannot
   be shown to be sound;
+- `shape`: the task has steps, or its check runs in a container of its own: the
+  factory runs each task as one step, checked in the task's own container;
 - `network`: the task's environment, agent or check may reach the network: every one
   must be Harbor's `no-network`, as the factory runs nothing with a network;
+- `image`: the task's container is not an image named by digest alone, or would be
+  built (`environment/Dockerfile`) or run beside services of its own
+  (`environment/docker-compose.yaml`), as nothing is built or pulled during a job
+  (`no_network_docker.definition_problem`);
 - `too_few`: fewer usable tasks than the N agreed.
+
+Whether the image is on this machine is known only to Docker, which this check does not
+reach: the soundness check (`soundness.py`) refuses a task whose image is not.
 
 Writes FILE: Harbor's version, the number of task folders, the number agreed, the usable
 tasks by name, whether the set is usable (no findings), and each finding with the tasks
@@ -33,12 +43,17 @@ from typing import Any
 
 from harbor.models.task.config import NetworkMode
 from harbor.models.task.task import Task
+from harbor.models.task.verifier_mode import task_has_any_separate_verifier
+
+from no_network_docker import definition_problem
 
 CHECKS = {
     "harbor": "Harbor cannot load the task",
     "instruction": "The task's instruction.md asks nothing",
     "solution": "The task has no known-good solution, solution/solve.sh",
+    "shape": "The task must be one step, checked in its own container",
     "network": "The task may reach the network; set network_mode = \"no-network\"",
+    "image": "The task's container must be an image already built, named by digest alone",
 }
 
 
@@ -50,17 +65,22 @@ def problems(folder: Path) -> list[tuple[str, str]]:
         reason = str(error).strip()
         return [("harbor", reason.splitlines()[0] if reason else type(error).__name__)]
 
+    config = task.config
+    if task.has_steps:
+        return [("shape", "it has steps")]
     found = []
-    if not task.has_steps and not task.instruction.strip():
+    if not task.instruction.strip():
         found.append(("instruction", ""))
     if task.paths.discovered_solve_path is None:
         found.append(("solution", ""))
-    config = task.config
+    if task_has_any_separate_verifier(config):
+        found.append(("shape", "its check runs in a container of its own"))
     phases = [config.environment.network_mode, config.agent.network_mode, config.verifier.network_mode]
-    if config.verifier.environment is not None:
-        phases.append(config.verifier.environment.network_mode)
     if any(mode not in (None, NetworkMode.NO_NETWORK) for mode in phases):
         found.append(("network", ""))
+    image = definition_problem(task.paths.environment_dir, config.environment.docker_image)
+    if image is not None:
+        found.append(("image", image))
     return found
 
 

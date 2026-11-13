@@ -1,7 +1,9 @@
-# The pinned environment Uplift Factory takes environment material in with
-# (UpliftFactory.Factory.SourceCheck and UpliftFactory.Factory.TaskCheck): it checks the
-# Skill or repository folder a customer brings, and checks the tasks an operator
-# supplies with Harbor's own task loader. It runs no task and starts no container.
+# The pinned environment Uplift Factory's Environments line runs in: it checks the Skill
+# or repository folder a customer brings (UpliftFactory.Factory.SourceCheck), checks the
+# tasks an operator supplies with Harbor's own task loader (TaskCheck), and runs them with
+# Harbor's own trial runner (Soundness, EnvironmentBaseline), each in a container with no
+# network, from an image already on this machine (no_network_docker.py). Harbor's version
+# here and HARBOR in no_network_docker.py change together (internals.py checks both).
 # uv.lock pins every wheel by address and sha256; the factory runs it with
 # `uv run --frozen --offline`, so a job never resolves or downloads anything.
 # `uv sync --frozen` here fetches the wheels once.

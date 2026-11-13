@@ -7,7 +7,10 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   the pass bar was met. For a Skill job, also where the candidate Skill is and
   whether the difference between the original and the candidate is more than
   asking again alone produces; for an eval job, where the environment package
-  and its wheel are. It only reads the job's records; it runs nothing.
+  and its wheel are. For an environment job, what it must cover, the sound bar,
+  how many tasks are sound and how many attempts at them passed in the
+  baseline, or that no baseline ran. It only reads the job's records; it runs
+  nothing.
 
       mix uplift_factory.report <job>
   """
@@ -18,7 +21,16 @@ defmodule Mix.Tasks.UpliftFactory.Report do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{EvalBaseline, Improvement, Job, Measurement}
+
+  alias UpliftFactory.Factory.{
+    EnvironmentBaseline,
+    EvalBaseline,
+    Improvement,
+    Job,
+    Measurement,
+    Soundness
+  }
+
   alias UpliftFactory.Factory.Step.Run
 
   @usage "Usage: mix uplift_factory.report <job>"
@@ -105,10 +117,44 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     ]
   end
 
+  defp lines(
+         %Job{state: :reported, project: %{kind: :environment} = project, coverage: coverage} =
+           job
+       ) do
+    soundness = latest(job, :soundness)
+    baseline = latest(job, :environment_baseline)
+
+    [
+      line("Project", "#{project.name} (#{project.kind})"),
+      line("Job", "#{job.id}, reported"),
+      line("Coverage", coverage.statement),
+      line(
+        "Sound bar",
+        "a known-good solution scores at least #{coverage.sound_bar}, doing nothing less"
+      ),
+      line("Sound", Soundness.sound(soundness.summary)),
+      line("Repeats", "each sound task attempted #{coverage.repeats} times in its baseline"),
+      line("Baseline", attempted(baseline)),
+      line("Report", Path.join(project.workspace, report_path(baseline || soundness)))
+    ]
+  end
+
   defp lines(%Job{id: id, state: state}),
     do: Mix.raise("Job #{id} is #{state}: only a reported job has a report.")
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  # An environment job may have checked more than one supply of tasks.
+  defp latest(job, kind) do
+    job.steps
+    |> Enum.filter(&(&1.kind == kind))
+    |> Enum.max_by(& &1.inserted_at, DateTime, fn -> nil end)
+  end
+
+  defp attempted(nil), do: "none: too few tasks are sound"
+
+  defp attempted(%{summary: summary}),
+    do: "#{EnvironmentBaseline.passed(summary)} passed, one reply each, not an agent run"
 
   defp report_path(step), do: Enum.find(step.artifacts, &(&1.kind == :report)).path
 

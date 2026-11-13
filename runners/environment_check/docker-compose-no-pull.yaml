@@ -1,0 +1,5 @@
+# Laid over every task's Compose files (no_network_docker.NoNetworkDockerEnvironment):
+# the task's container runs only from an image already on this machine.
+services:
+  main:
+    pull_policy: never

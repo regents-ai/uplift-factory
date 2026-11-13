@@ -24,6 +24,10 @@ defmodule UpliftFactory.Factory.Step.Kind do
     intake.
   - `:task_check`, `UpliftFactory.Factory.TaskCheck`: the tasks supplied for an
     environment, checked in Harbor's format.
+  - `:soundness`, `UpliftFactory.Factory.Soundness`: each task run with its
+    known-good solution and with nothing, in Harbor's own trials.
+  - `:environment_baseline`, `UpliftFactory.Factory.EnvironmentBaseline`: the
+    sound tasks attempted with one reply from the model, and the job's report.
   """
 
   alias UpliftFactory.Actors.System
@@ -32,6 +36,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
   alias UpliftFactory.Factory.{
     Baseline,
     CaseCheck,
+    EnvironmentBaseline,
     EvalBaseline,
     EvalBuild,
     EvalRerun,
@@ -39,6 +44,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     Improvement,
     Job,
     SkillCheck,
+    Soundness,
     SourceCheck,
     TaskCheck
   }
@@ -55,7 +61,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
     eval_baseline: EvalBaseline,
     eval_rerun: EvalRerun,
     source_check: SourceCheck,
-    task_check: TaskCheck
+    task_check: TaskCheck,
+    soundness: Soundness,
+    environment_baseline: EnvironmentBaseline
   }
 
   @doc "The pinned tool the step runs."

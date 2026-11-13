@@ -8,9 +8,11 @@ defmodule UpliftFactory.Factory.Job do
   again (`:rerun`): it is in `rerun` while its rerun step
   (`UpliftFactory.Factory.EvalRerun`) runs, and `reported` again once it has
   run or failed. An environment job waits in `awaiting_tasks` for an operator
-  to supply its tasks, has them checked in `task_check`, and waits in
-  `awaiting_soundness`; nothing takes it further yet. A job still under way can
-  end as `failed` or `cancelled`.
+  to supply its tasks, has them checked in `task_check`, then goes through
+  `soundness` and `environment_baseline` to `reported`; with too few sound
+  tasks it is `reported` from `soundness`, and tasks its soundness check
+  refuses leave it waiting for tasks again. A job still under way can end as
+  `failed` or `cancelled`.
 
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
@@ -35,15 +37,18 @@ defmodule UpliftFactory.Factory.Job do
   `UpliftFactory.Factory.Coverage`) and leaves the job waiting for its tasks:
   no task maker runs free and offline here, so an operator supplies tasks in
   Harbor's format (`:supply_tasks`), which are copied in (`tasks`) and checked
-  (`UpliftFactory.Factory.TaskCheck`). Usable tasks leave the job waiting for
-  its soundness check; tasks with findings leave it waiting for tasks again.
-  From there the job moves itself on: each step, once it has run, moves the job
-  to the next state and queues that state's step in the same transaction. For a
-  Skill: the improvement (`UpliftFactory.Factory.Improvement`), then the final
-  test (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
-  (`UpliftFactory.Factory.EvalBaseline`). The last step's report leaves the job
-  `reported`. Every step so far is free; a step that costs money is queued only
-  within its project's spend cap.
+  (`UpliftFactory.Factory.TaskCheck`); tasks with findings leave it waiting for
+  tasks again. From there the job moves itself on: each step, once it has run,
+  moves the job to the next state and queues that state's step in the same
+  transaction. For a Skill: the improvement
+  (`UpliftFactory.Factory.Improvement`), then the final test
+  (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
+  (`UpliftFactory.Factory.EvalBaseline`); for an environment, the soundness
+  check of its usable tasks (`UpliftFactory.Factory.Soundness`), then, with
+  enough sound tasks, their baseline
+  (`UpliftFactory.Factory.EnvironmentBaseline`). The last step's report leaves
+  the job `reported`. Every step so far is free; a step that costs money is
+  queued only within its project's spend cap.
 
   Each job that finishes a step, fails or is cancelled is published on its
   project's topic (`topic/1`), so the command that started the step can wait
@@ -86,7 +91,8 @@ defmodule UpliftFactory.Factory.Job do
     :eval_baseline,
     :awaiting_tasks,
     :task_check,
-    :awaiting_soundness
+    :soundness,
+    :environment_baseline
   ]
 
   postgres do
@@ -117,8 +123,11 @@ defmodule UpliftFactory.Factory.Job do
       transition :fail_rerun, from: :rerun, to: :reported
       transition :agree_environment, from: :awaiting_success, to: :awaiting_tasks
       transition :supply_tasks, from: :awaiting_tasks, to: :task_check
-      transition :accept_tasks, from: :task_check, to: :awaiting_soundness
-      transition :refuse_tasks, from: :task_check, to: :awaiting_tasks
+      transition :accept_tasks, from: :task_check, to: :soundness
+      transition :refuse_tasks, from: [:task_check, :soundness], to: :awaiting_tasks
+      transition :finish_soundness, from: :soundness, to: :environment_baseline
+      transition :stop_soundness, from: :soundness, to: :reported
+      transition :finish_environment_baseline, from: :environment_baseline, to: :reported
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -322,11 +331,27 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     update :accept_tasks do
-      change transition_state(:awaiting_soundness)
+      require_atomic? false
+      change transition_state(:soundness)
+      change {QueueStep, kind: :soundness}
     end
 
     update :refuse_tasks do
       change transition_state(:awaiting_tasks)
+    end
+
+    update :finish_soundness do
+      require_atomic? false
+      change transition_state(:environment_baseline)
+      change {QueueStep, kind: :environment_baseline}
+    end
+
+    update :stop_soundness do
+      change transition_state(:reported)
+    end
+
+    update :finish_environment_baseline do
+      change transition_state(:reported)
     end
 
     update :fail do
@@ -373,6 +398,9 @@ defmodule UpliftFactory.Factory.Job do
              :fail_rerun,
              :accept_tasks,
              :refuse_tasks,
+             :finish_soundness,
+             :stop_soundness,
+             :finish_environment_baseline,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
@@ -382,9 +410,9 @@ defmodule UpliftFactory.Factory.Job do
   # Delivered after the transaction commits, as %{topic: topic, event:
   # "finish_intake" | "finish_baseline" | "finish_improvement" |
   # "finish_final_test" | "finish_build" | "finish_eval_baseline" |
-  # "finish_rerun" | "fail_rerun" | "accept_tasks" | "refuse_tasks" | "fail" |
-  # "cancel", payload: job}, to
-  # `topic/1` of the job's project.
+  # "finish_rerun" | "fail_rerun" | "accept_tasks" | "refuse_tasks" |
+  # "finish_soundness" | "stop_soundness" | "finish_environment_baseline" |
+  # "fail" | "cancel", payload: job}, to `topic/1` of the job's project.
   pub_sub do
     module Phoenix.PubSub
     name UpliftFactory.PubSub
@@ -402,6 +430,9 @@ defmodule UpliftFactory.Factory.Job do
     publish :fail_rerun, [:project_id]
     publish :accept_tasks, [:project_id]
     publish :refuse_tasks, [:project_id]
+    publish :finish_soundness, [:project_id]
+    publish :stop_soundness, [:project_id]
+    publish :finish_environment_baseline, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end
