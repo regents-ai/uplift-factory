@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.UpliftFactory.Report do
-  @shortdoc "Prints where a reported job's report is, and its headline numbers"
+  @shortdoc "Prints where a job's report is, and its headline numbers"
 
   @moduledoc """
   Prints, for the reported job `<job>`, where its report is in the project's
@@ -9,8 +9,11 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   asking again alone produces; for an eval job, where the environment package
   and its wheel are. For an environment job, what it must cover, the sound bar,
   how many tasks are sound and how many attempts at them passed in the
-  baseline, or that no baseline ran. It only reads the job's records; it runs
-  nothing.
+  baseline, or that no baseline ran. For a model job, which stops waiting for
+  a person to approve training, what was agreed, the split, the baseline on the
+  held-out cases, where the training environment and plan are, and whether
+  prime-rl's own loader accepts the plan; nothing has trained. It only reads
+  the job's records; it runs nothing.
 
       mix uplift_factory.report <job>
   """
@@ -28,6 +31,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     Improvement,
     Job,
     Measurement,
+    ModelBaseline,
     Soundness
   }
 
@@ -139,8 +143,58 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     ]
   end
 
+  defp lines(
+         %Job{
+           state: :awaiting_training_approval,
+           project: %{kind: :model} = project,
+           model_success: success
+         } = job
+       ) do
+    %{summary: baseline} = step(job, :model_baseline)
+    package = step(job, :training_package)
+    plan = step(job, :training_plan)
+
+    [
+      line("Project", "#{project.name} (#{project.kind})"),
+      line("Job", "#{job.id}, awaiting training approval"),
+      line("Success", success.statement),
+      line(
+        "Candidate",
+        "#{success.candidate_model}, from the weights #{success.candidate_weights}"
+      ),
+      line(
+        "Training bar",
+        Measurement.percent(success.training_bar) <> " more, not yet measured"
+      ),
+      line("Replace bar", Measurement.percent(success.replacement_bar) <> ", not yet measured"),
+      line(
+        "Split",
+        "#{length(success.training_cases)} training cases, #{length(success.held_out_cases)} held out"
+      ),
+      line("Before", ModelBaseline.measured(baseline, "candidate") <> " at the held-out cases"),
+      line(
+        "Reference",
+        "#{success.reference_model}, #{ModelBaseline.measured(baseline, "reference")}"
+      ),
+      line("Training", "none has run; it waits for a person's approval"),
+      line("Report", Path.join(project.workspace, report_path(plan))),
+      line(
+        "Environment",
+        Path.join([project.workspace, Run.folder(package), package.summary["environment"]])
+      ),
+      line(
+        "Settings",
+        Path.join([project.workspace, Run.folder(plan), plan.summary["plan"]["settings"]])
+      ),
+      line("Loader", loader(plan.summary["settings"]))
+    ]
+  end
+
   defp lines(%Job{id: id, state: state}),
-    do: Mix.raise("Job #{id} is #{state}: only a reported job has a report.")
+    do:
+      Mix.raise(
+        "Job #{id} is #{state}: only a reported job, or a model job waiting for training approval, has a report."
+      )
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 
@@ -157,6 +211,9 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     do: "#{EnvironmentBaseline.passed(summary)} passed, one reply each, not an agent run"
 
   defp report_path(step), do: Enum.find(step.artifacts, &(&1.kind == :report)).path
+
+  defp loader(%{"valid" => true}), do: "prime-rl's own loader accepts the settings"
+  defp loader(%{"valid" => false}), do: "prime-rl's own loader refuses the settings"
 
   defp met(true), do: "met"
   defp met(false), do: "not met"

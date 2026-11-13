@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.UpliftFactory.Agree do
-  @shortdoc "Records what success means for a job, then runs a Skill job to its report"
+  @shortdoc "Records what success means for a job, then runs a Skill or model job on"
 
   @moduledoc """
   Records what success means for the job `<job>`, which waits for it once its
@@ -38,11 +38,33 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   material must have passed its intake check. The job then waits for its tasks
   (`mix uplift_factory.supply_tasks`).
 
+  For a model job, the statement says what the customer wants from the model;
+  `--candidate-model` is the small model to train, as Ollama serves it here,
+  and `--candidate-weights` the Hugging Face repository (`org/name`) training
+  would start from; `--reference-model` the model it would replace;
+  `--training-bar` the share (0 to 1) of the held-out attempts the trained
+  model must solve beyond what it did before, by more than chance;
+  `--replacement-bar` the share of them it must solve to replace the
+  reference; `--held-out` the share of the cases held back from training to
+  measure it. The job's cases must have been found fit. The cases are split
+  once, and the steps run one after another:
+
+  1. the baseline: the candidate and the reference on the held-out cases, each
+     asked `repeats` times (a reference Ollama does not serve here is recorded
+     as not measured; nothing is pulled);
+  2. the training environment: the training cases alone, packaged as a
+     Verifiers environment;
+  3. the training plan: prime-rl's settings and the training data, checked
+     with prime-rl's own loader but not run, and the job's report.
+
+  The job then waits for a person to approve training. Nothing trains.
+
   Nothing leaves the machine and nothing costs money.
 
       mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what a pass is>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what it must cover>" --task-count 3 --sound-bar 1.0 [--repeats 3] --agreed-by "<who agreed>"
+      mix uplift_factory.agree <job> --statement "<what the model must do>" --candidate-model <ollama name> --candidate-weights <org/name> --reference-model <ollama name> --training-bar 0.1 --replacement-bar 0.9 --held-out 0.3 [--repeats 3] --agreed-by "<who agreed>"
 
   Each task file is `<id>.json`, holding a `prompt` and its `answer`; no prompt
   may be in both folders. Once recorded, the agreement does not change: a
@@ -56,10 +78,10 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Job, Measurement, Step}
+  alias UpliftFactory.Factory.{Improvement, Job, Measurement, ModelBaseline, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s{Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
+  @usage ~s{Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
   @switches [
     learning_tasks: :string,
     unseen_tasks: :string,
@@ -67,6 +89,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     pass_bar: :float,
     task_count: :integer,
     sound_bar: :float,
+    candidate_model: :string,
+    candidate_weights: :string,
+    reference_model: :string,
+    training_bar: :float,
+    replacement_bar: :float,
+    held_out: :float,
     repeats: :integer,
     agreed_by: :string
   ]
@@ -97,7 +125,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     |> print()
 
     case job.project.kind do
-      :skill ->
+      kind when kind in [:skill, :model] ->
         follow(job.id, actor)
 
       :eval ->
@@ -125,6 +153,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp agree(job, :eval, options, actor), do: Factory.agree_eval(job, options, actor: actor)
 
+  defp agree(job, :model, options, actor), do: Factory.agree_model(job, options, actor: actor)
+
   defp agree(job, :environment, options, actor) do
     {count, options} = Map.pop(options, :task_count)
     Factory.agree_environment(job, Map.put(options, :tasks, count), actor: actor)
@@ -135,11 +165,14 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     %Job{state: state} = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
-    if state in [:improvement, :final_test], do: follow(job_id, actor)
+
+    if state in [:improvement, :final_test, :training_package, :training_plan],
+      do: follow(job_id, actor)
   end
 
   defp agreed(%Job{project: project} = job) do
-    %{agreed_by: agreed_by, agreed_at: agreed_at} = job.success || job.coverage
+    %{agreed_by: agreed_by, agreed_at: agreed_at} =
+      job.success || job.coverage || job.model_success
 
     [line("Project", "#{project.name} (#{project.kind})"), line("Job", job.id)] ++
       terms(job) ++
@@ -173,6 +206,28 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         "a known-good solution scores at least #{coverage.sound_bar}, an empty or wrong attempt less"
       ),
       line("Repeats", "each task asked #{coverage.repeats} times in its baseline")
+    ]
+  end
+
+  defp terms(%Job{project: %{kind: :model}, model_success: success}) do
+    [
+      line("Success", success.statement),
+      line(
+        "Candidate",
+        "#{success.candidate_model}, from the weights #{success.candidate_weights}"
+      ),
+      line("Reference", success.reference_model),
+      line(
+        "Training bar",
+        "#{percent(success.training_bar)} more of the held-out attempts solved after training, by more than chance"
+      ),
+      line("Replace bar", "#{percent(success.replacement_bar)} of the held-out attempts solved"),
+      line(
+        "Split",
+        "#{length(success.training_cases)} training cases, #{length(success.held_out_cases)} held out"
+      ),
+      line("Held out", Enum.join(success.held_out_cases, ", ")),
+      line("Repeats", "each case asked #{success.repeats} times in every measurement")
     ]
   end
 
@@ -217,7 +272,57 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     ]
   end
 
+  defp moved(:training_package, job) do
+    %{summary: summary} = step = step(job, :model_baseline)
+
+    [
+      ran("Baseline", step),
+      line("Candidate", ModelBaseline.measured(summary, "candidate") <> " at the held-out cases"),
+      line("Reference", ModelBaseline.measured(summary, "reference"))
+    ] ++
+      Enum.map(
+        summary["comparisons"],
+        &line("Difference", Measurement.difference(&1) <> ", candidate against reference")
+      )
+  end
+
+  defp moved(:training_plan, job) do
+    %{summary: summary} = step = step(job, :training_package)
+
+    [
+      ran("Training env", step),
+      line(
+        "Package",
+        "#{summary["package"]} #{summary["version"]}, #{summary["cases"]} training cases"
+      ),
+      line("Wheel", Path.join(Run.folder(step), summary["wheel"]))
+    ]
+  end
+
+  defp moved(:awaiting_training_approval, job) do
+    %{summary: summary} = step = step(job, :training_plan)
+    folder = Run.folder(step)
+
+    [
+      ran("Training plan", step),
+      line("Settings", Path.join(folder, summary["plan"]["settings"])),
+      line(
+        "Data",
+        "#{Path.join(folder, summary["plan"]["dataset"])}, #{summary["dataset"]["rows"]} rows"
+      ),
+      line("Loader", loader(summary["settings"])),
+      line("Steps", "#{summary["plan"]["max_steps"]} planned; nothing has trained"),
+      line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
+      line("Job", "#{job.id}, awaiting training approval")
+    ]
+  end
+
   defp moved(_stopped, job), do: Command.stopped(job)
+
+  defp loader(%{"valid" => true}), do: "prime-rl's own loader accepts the settings"
+
+  defp loader(%{"valid" => false}),
+    do: "prime-rl's own loader refuses the settings; see the report"
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 
