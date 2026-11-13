@@ -12,8 +12,8 @@ defmodule UpliftFactory.ErrorPruner do
 
   import Ecto.Query
 
-  alias UpliftFactory.Repo
   alias ErrorTracker.{Error, Occurrence}
+  alias UpliftFactory.Repo
 
   @batch 5_000
 

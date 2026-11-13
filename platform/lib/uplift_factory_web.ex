@@ -64,8 +64,8 @@ defmodule UpliftFactoryWeb do
 
   defp html_helpers do
     quote do
-      alias UpliftFactoryWeb.Layouts
       alias Phoenix.LiveView.JS
+      alias UpliftFactoryWeb.Layouts
 
       unquote(verified_routes())
     end

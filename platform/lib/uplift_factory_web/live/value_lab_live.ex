@@ -15,8 +15,8 @@ defmodule UpliftFactoryWeb.ValueLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
+  alias UpliftFactoryWeb.PublicDocuments
 
   @cards [
     %{id: "value-points", label: "Points", value: "1,240", unit: nil, line: "This week"},

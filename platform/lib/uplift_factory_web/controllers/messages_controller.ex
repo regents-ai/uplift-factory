@@ -8,10 +8,10 @@ defmodule UpliftFactoryWeb.MessagesController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Messages
   alias UpliftFactory.Messages.Refused
   alias UpliftFactoryWeb.{ClientAddress, FormErrors}
-  alias RegentHttp.UnexpectedFailure
 
   # Every refusal answers {"error": {"code", "message", "hint"}}, the shape of the
   # site's other JSON errors.

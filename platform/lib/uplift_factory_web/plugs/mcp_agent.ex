@@ -67,13 +67,13 @@ defmodule UpliftFactoryWeb.Plugs.McpAgent do
 
   import Plug.Conn
 
+  alias RegentAgentAccess.RateLimit
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Accounts.RequestRateLimiter
   alias UpliftFactory.Actors.{Agent, ConnectedApp}
   alias UpliftFactory.Agents.HostedAddress
   alias UpliftFactoryWeb.{ClientAddress, PublicDocuments}
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentAgentAccess.RateLimit
-  alias RegentHttp.UnexpectedFailure
 
   @address RateLimit.init(
              policy: "mcp_address",

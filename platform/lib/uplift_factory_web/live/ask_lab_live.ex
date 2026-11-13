@@ -15,8 +15,8 @@ defmodule UpliftFactoryWeb.AskLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.{AskLab, PublicDocuments}
   alias Regent.{Agents, Charts, Primitives}
+  alias UpliftFactoryWeb.{AskLab, PublicDocuments}
 
   @impl true
   def mount(_params, _session, socket) do

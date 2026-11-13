@@ -14,12 +14,12 @@ defmodule UpliftFactoryWeb.ChatController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Chat
   alias UpliftFactory.Chat.{Conversation, Message}
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent
 

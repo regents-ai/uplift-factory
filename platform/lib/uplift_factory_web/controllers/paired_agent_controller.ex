@@ -12,6 +12,8 @@ defmodule UpliftFactoryWeb.PairedAgentController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
+  alias RegentPayments.{Purchase, USDC}
   alias UpliftFactory.{Activity, Notes, Rooms, SharedReading}
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Notes.{Decision, Note}
@@ -20,8 +22,6 @@ defmodule UpliftFactoryWeb.PairedAgentController do
   alias UpliftFactory.Rooms.Mute
   alias UpliftFactoryWeb.{FormErrors, NotesJSON, PointsEntries}
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
-  alias RegentPayments.{Purchase, USDC}
 
   plug :paired_agent
 

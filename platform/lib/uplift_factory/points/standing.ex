@@ -18,8 +18,8 @@ defmodule UpliftFactory.Points.Standing do
     authorizers: [Ash.Policy.Authorizer]
 
   require Ash.Query
-  alias UpliftFactory.Points.Seasons
   alias RegentPoints.{Entry, Rules}
+  alias UpliftFactory.Points.Seasons
 
   actions do
     action :mine, :map do

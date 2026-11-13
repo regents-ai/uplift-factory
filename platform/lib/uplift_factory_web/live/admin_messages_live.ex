@@ -12,11 +12,11 @@ defmodule UpliftFactoryWeb.AdminMessagesLive do
 
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives
   alias UpliftFactory.Messages
   alias UpliftFactory.Messages.Message
   alias UpliftFactoryWeb.Components.Shell
   alias UpliftFactoryWeb.Read
-  alias Regent.Primitives
 
   @impl true
   def mount(_params, _session, socket) do

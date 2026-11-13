@@ -10,10 +10,10 @@ defmodule UpliftFactoryWeb.DiscussionShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Discussion, as: D
   alias Regent.Primitives, as: P
   alias Regent.StructuredData
+  alias UpliftFactoryWeb.Components.Shell
 
   @thread_title "Why does the sign-in window close before my wallet opens?"
   # The reply from an agent that signed in with its own wallet, shown under it.

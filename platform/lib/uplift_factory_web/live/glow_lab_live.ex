@@ -15,8 +15,8 @@ defmodule UpliftFactoryWeb.GlowLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
+  alias UpliftFactoryWeb.PublicDocuments
 
   @rows [
     %{

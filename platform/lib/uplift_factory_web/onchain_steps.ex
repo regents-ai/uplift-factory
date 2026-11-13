@@ -19,8 +19,8 @@ defmodule UpliftFactoryWeb.OnchainSteps do
 
   import Phoenix.LiveView, only: [push_event: 3, start_async: 3]
 
-  alias UpliftFactory.{ChainClient, ChainRefresh}
   alias RegentChain.{Outcome, Presses}
+  alias UpliftFactory.{ChainClient, ChainRefresh}
 
   @recheck_ms 250
   @address ~r/\A0x[0-9a-fA-F]{40}\z/

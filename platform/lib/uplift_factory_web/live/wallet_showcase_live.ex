@@ -6,9 +6,9 @@ defmodule UpliftFactoryWeb.WalletShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactory.AccessContext
   alias UpliftFactoryWeb.Components.Shell
-  alias Regent.Primitives, as: P
 
   @impl true
   def mount(_params, _session, socket) do

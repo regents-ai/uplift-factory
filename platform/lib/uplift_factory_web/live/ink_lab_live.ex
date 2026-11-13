@@ -16,8 +16,8 @@ defmodule UpliftFactoryWeb.InkLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Primitives
+  alias UpliftFactoryWeb.PublicDocuments
 
   @views [{"lines", "Lines"}, {"hero", "Hero"}]
 

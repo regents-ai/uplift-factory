@@ -10,8 +10,8 @@ defmodule UpliftFactoryWeb.OnchainShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactory.ChainClient
   alias Regent.Primitives, as: P
+  alias UpliftFactory.ChainClient
 
   # The lab chain's first three accounts (anvil's defaults).
   @wallets [

@@ -8,9 +8,9 @@ defmodule UpliftFactoryWeb.PointsLive do
   use UpliftFactoryWeb, :html
   import UpliftFactoryWeb.Components.PageHead, only: [page_head: 1]
   import UpliftFactoryWeb.Components.Shell, only: [account_picture: 1]
+  alias RegentPoints.{Amount, Rules}
   alias UpliftFactory.Points.Seasons
   alias UpliftFactoryWeb.PointsEntries
-  alias RegentPoints.{Amount, Rules}
 
   attr :account, :map, default: nil
   attr :signed_out_reason, :atom, default: :signed_out

@@ -13,11 +13,11 @@ defmodule UpliftFactoryWeb.FiguresShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactory.{ChainHead, ChainRefresh, Rooms, SharedReading}
   alias UpliftFactory.Rooms.Activity
   alias UpliftFactoryWeb.Components.Shell
   alias UpliftFactoryWeb.Motion
-  alias Regent.Primitives, as: P
 
   @key ChainHead.key(8453)
 

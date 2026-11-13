@@ -15,9 +15,9 @@ defmodule UpliftFactoryWeb.ParticlesLabLive do
 
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactoryWeb.Components.ParticleField
   alias UpliftFactoryWeb.PublicDocuments
-  alias Regent.Primitives, as: P
 
   # The reference film's sequence, which the stage plays when no shape is chosen.
   @loop ~w(switch ring slider)

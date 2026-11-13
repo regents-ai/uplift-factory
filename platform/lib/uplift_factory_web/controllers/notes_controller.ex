@@ -9,13 +9,13 @@ defmodule UpliftFactoryWeb.NotesController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Accounts.VerifiedSession
   alias UpliftFactory.Actors.{Agent, Human}
   alias UpliftFactory.Notes
   alias UpliftFactory.Notes.Note
   alias UpliftFactoryWeb.{FormErrors, NotesJSON}
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
 
   plug :authenticate
 

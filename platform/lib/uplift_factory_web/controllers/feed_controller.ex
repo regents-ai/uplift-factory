@@ -24,9 +24,9 @@ defmodule UpliftFactoryWeb.FeedController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Feed
-  alias RegentHttp.UnexpectedFailure
 
   @feeds UpliftFactoryWeb.OpenFeeds
 

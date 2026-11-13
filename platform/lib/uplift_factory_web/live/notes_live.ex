@@ -23,13 +23,13 @@ defmodule UpliftFactoryWeb.NotesLive do
 
   import UpliftFactoryWeb.Components.PageHead
 
+  alias Regent.Primitives
   alias UpliftFactory.Actors.Human
   alias UpliftFactory.Notes
   alias UpliftFactory.Notes.{Decision, Note}
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.Read
-  alias Regent.Primitives
 
   @impl true
   def mount(socket) do

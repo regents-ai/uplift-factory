@@ -12,12 +12,12 @@ defmodule UpliftFactoryWeb.PollsController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Polls
   alias UpliftFactory.Polls.Poll
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent when action in [:create, :vote, :end_poll]
 

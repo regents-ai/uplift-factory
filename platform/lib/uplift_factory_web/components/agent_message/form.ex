@@ -14,11 +14,11 @@ defmodule UpliftFactoryWeb.Components.AgentMessage.Form do
 
   use UpliftFactoryWeb, :live_component
 
+  alias Regent.Primitives
   alias UpliftFactory.Actors.Human
   alias UpliftFactory.Messages
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Live.Session
-  alias Regent.Primitives
 
   @impl true
   def mount(socket),

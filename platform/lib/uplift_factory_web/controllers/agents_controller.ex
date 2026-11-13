@@ -8,9 +8,9 @@ defmodule UpliftFactoryWeb.AgentsController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Agents
   alias UpliftFactoryWeb.FormErrors
-  alias RegentHttp.UnexpectedFailure
 
   @errors %{
     "agent_not_found" =>

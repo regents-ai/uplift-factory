@@ -15,8 +15,8 @@ defmodule UpliftFactory.Notes.Note.PinBeingPaid do
 
   require Ash.Query
 
-  alias UpliftFactory.Payments.NotePin
   alias RegentPayments.PaymentIntent
+  alias UpliftFactory.Payments.NotePin
 
   defmodule Refused do
     @moduledoc "A note delete refused because a pin for the note is being paid for."

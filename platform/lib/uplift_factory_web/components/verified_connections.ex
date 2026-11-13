@@ -3,8 +3,8 @@ defmodule UpliftFactoryWeb.Components.VerifiedConnections do
 
   use Phoenix.Component
 
-  alias UpliftFactory.Accounts.LinkedIdentity.Providers
   alias Regent.Primitives, as: P
+  alias UpliftFactory.Accounts.LinkedIdentity.Providers
 
   attr :id, :string, required: true
   attr :identities, :list, default: [], doc: "nil until the account's connections are read"

@@ -9,8 +9,8 @@ defmodule UpliftFactoryWeb.ActivityLive do
 
   import UpliftFactoryWeb.Components.PageHead
 
-  alias UpliftFactoryWeb.Read
   alias Regent.Primitives
+  alias UpliftFactoryWeb.Read
 
   attr :account, :map, default: nil
   attr :notifications, Read, required: true

@@ -1,11 +1,11 @@
 defmodule UpliftFactoryWeb.ShowcaseLive do
   @moduledoc "The component workshop. Demo state lives in this LiveView."
   use UpliftFactoryWeb, :live_view
+  alias Regent.Primitives, as: P
+  alias Regent.Structure, as: S
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Read
   alias UpliftFactoryWeb.Showcase.{Catalog, Domain, Utilities}
-  alias Regent.Primitives, as: P
-  alias Regent.Structure, as: S
 
   # Fixture wallets for the slow-read example: how long each takes to answer
   # and what it holds. A zero balance is a real reading, unlike a failed one.

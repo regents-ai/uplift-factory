@@ -10,9 +10,9 @@ defmodule UpliftFactoryWeb.GrammarShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Primitives, as: P
   alias Regent.Structure, as: S
+  alias UpliftFactoryWeb.Components.Shell
 
   @views [
     nouns: {"Nouns", "/showcase/grammar"},

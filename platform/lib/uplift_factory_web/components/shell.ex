@@ -22,10 +22,10 @@ defmodule UpliftFactoryWeb.Components.Shell do
   use Phoenix.Component
   use UpliftFactoryWeb, :verified_routes
 
+  alias Phoenix.LiveView.JS
   alias UpliftFactoryWeb.Components.AgentTools
   alias UpliftFactoryWeb.Components.RegentLinks
   alias UpliftFactoryWeb.RouteCatalog
-  alias Phoenix.LiveView.JS
 
   @footer_links [
     {"Help", "/docs"},

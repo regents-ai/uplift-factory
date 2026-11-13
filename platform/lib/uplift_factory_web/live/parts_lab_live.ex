@@ -11,8 +11,8 @@ defmodule UpliftFactoryWeb.PartsLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.{Agents, Charts, Primitives}
+  alias UpliftFactoryWeb.PublicDocuments
 
   @tabs [{"overview", "Overview"}, {"activity", "Activity"}, {"settings", "Settings"}]
 

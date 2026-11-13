@@ -25,9 +25,9 @@ defmodule UpliftFactoryWeb.MenuAgents do
 
   require Logger
 
+  alias RegentAgents.{Activity, Person}
   alias UpliftFactory.Agents.ActivityReading
   alias UpliftFactoryWeb.Live.Session
-  alias RegentAgents.{Activity, Person}
 
   @impl true
   def mount(socket),

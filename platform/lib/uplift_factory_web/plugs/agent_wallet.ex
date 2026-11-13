@@ -19,9 +19,9 @@ defmodule UpliftFactoryWeb.Plugs.AgentWallet do
 
   require Logger
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.{Accounts, Agents}
   alias UpliftFactory.Actors.{Agent, System}
-  alias RegentHttp.UnexpectedFailure
 
   @hint "Sign in with regents auth login --site uplift-factory (how: https://template.regents.sh/agents.md), then send the request again."
 

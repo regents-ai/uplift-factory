@@ -19,6 +19,7 @@ defmodule UpliftFactoryWeb.PollsLive do
 
   import UpliftFactoryWeb.Components.PageHead
 
+  alias Regent.Primitives
   alias UpliftFactory.Actors.Human
   alias UpliftFactory.Polls
   alias UpliftFactory.Polls.Poll
@@ -27,7 +28,6 @@ defmodule UpliftFactoryWeb.PollsLive do
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.Motion
   alias UpliftFactoryWeb.Read
-  alias Regent.Primitives
 
   @minutes [1, 5, 15, 30, 60]
 

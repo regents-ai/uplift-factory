@@ -22,6 +22,7 @@ defmodule UpliftFactoryWeb.DmsLive do
 
   import UpliftFactoryWeb.Components.PageHead
 
+  alias Regent.Primitives
   alias UpliftFactory.Actors.Human
   alias UpliftFactory.Dms
   alias UpliftFactory.Dms.Message
@@ -30,7 +31,6 @@ defmodule UpliftFactoryWeb.DmsLive do
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.Read
-  alias Regent.Primitives
 
   @impl true
   def mount(socket) do

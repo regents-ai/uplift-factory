@@ -7,8 +7,8 @@ defmodule UpliftFactoryWeb.FundsShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.Components.Shell
   alias Regent.Primitives, as: P
+  alias UpliftFactoryWeb.Components.Shell
 
   # Sample wallets, plainly not anyone's: the one signed in with and one sent to.
   @signed_in "0x2222222222222222222222222222222222222222"

@@ -19,10 +19,10 @@ defmodule UpliftFactoryWeb.PairingBox do
   """
   use UpliftFactoryWeb, :live_component
 
+  alias RegentAgents.{Harness, PairingCode, PairingMessage, Person}
   alias UpliftFactoryWeb.AccountSite
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.VisitLog
-  alias RegentAgents.{Harness, PairingCode, PairingMessage, Person}
 
   require Logger
 

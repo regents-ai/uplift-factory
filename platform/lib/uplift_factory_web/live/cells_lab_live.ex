@@ -13,9 +13,9 @@ defmodule UpliftFactoryWeb.CellsLabLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.PublicDocuments
   alias Regent.Cells
   alias Regent.Primitives, as: P
+  alias UpliftFactoryWeb.PublicDocuments
 
   # Millions of the sample token.
   @capacity 100

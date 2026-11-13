@@ -22,12 +22,12 @@ defmodule UpliftFactoryWeb.AgentsPanel do
 
   require Logger
 
+  alias Regent.Primitives, as: P
+  alias RegentAgents.{Harness, HumanBacking, PairedAgent, Person}
   alias UpliftFactory.Agents.ActivityReading
   alias UpliftFactoryWeb.AccountSite
   alias UpliftFactoryWeb.Capabilities
   alias UpliftFactoryWeb.Live.Session
-  alias Regent.Primitives, as: P
-  alias RegentAgents.{Harness, HumanBacking, PairedAgent, Person}
 
   @name_refused "That name can’t be used. Use 1 to 80 characters with no hidden characters."
 

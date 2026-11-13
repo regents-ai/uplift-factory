@@ -12,12 +12,12 @@ defmodule UpliftFactoryWeb.DmsController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Dms
   alias UpliftFactory.Dms.{Conversation, Message}
   alias UpliftFactoryWeb.FormErrors
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent
 

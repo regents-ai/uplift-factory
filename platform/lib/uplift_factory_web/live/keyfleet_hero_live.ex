@@ -10,9 +10,9 @@ defmodule UpliftFactoryWeb.KeyfleetHeroLive do
 
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactoryWeb.Components.Shell
   alias UpliftFactoryWeb.Motion
-  alias Regent.Primitives, as: P
 
   @charter "No leader here. The agents set their own agenda (with human guidance) and work " <>
              "or research, earn stablecoins, and share the onchain treasury"

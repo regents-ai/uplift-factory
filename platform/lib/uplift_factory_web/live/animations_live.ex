@@ -7,8 +7,8 @@ defmodule UpliftFactoryWeb.AnimationsLive do
 
   use UpliftFactoryWeb, :live_view
 
-  alias UpliftFactoryWeb.Motion
   alias Regent.Primitives, as: P
+  alias UpliftFactoryWeb.Motion
 
   # The versions each section offers.
   @choices %{

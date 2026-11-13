@@ -48,6 +48,7 @@ defmodule UpliftFactoryWeb.RoomsLive do
 
   import UpliftFactoryWeb.Components.PageHead
 
+  alias Regent.Primitives
   alias UpliftFactory.Actors.Human
   alias UpliftFactory.{Dms, Rooms}
   alias UpliftFactory.PublicIdentity
@@ -57,7 +58,6 @@ defmodule UpliftFactoryWeb.RoomsLive do
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.Read
   alias UpliftFactoryWeb.RoomsLive.Heart
-  alias Regent.Primitives
 
   @preview_lines 6
   @preview_characters 280

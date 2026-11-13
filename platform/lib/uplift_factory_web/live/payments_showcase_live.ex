@@ -7,9 +7,9 @@ defmodule UpliftFactoryWeb.PaymentsShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactoryWeb.Components.Shell
   alias UpliftFactoryWeb.OnchainSteps
-  alias Regent.Primitives, as: P
 
   # A sample wallet, plainly not anyone's: the one paid.
   @pay_to "0x1111111111111111111111111111111111111111"

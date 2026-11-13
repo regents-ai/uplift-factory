@@ -6,8 +6,8 @@ defmodule UpliftFactoryWeb.PointsEntries do
   entry, season and place.
   """
 
-  alias UpliftFactory.Points.Seasons
   alias RegentPoints.{Amount, Rules}
+  alias UpliftFactory.Points.Seasons
 
   @doc "What became of an entry: counted, cut to nothing by a daily limit, or a correction."
   def status(%{reversal_of_entry_id: id}) when not is_nil(id), do: :correction

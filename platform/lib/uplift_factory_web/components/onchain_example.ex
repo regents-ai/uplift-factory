@@ -14,11 +14,11 @@ defmodule UpliftFactoryWeb.OnchainExample do
   """
   use UpliftFactoryWeb, :live_component
 
+  alias Regent.Primitives, as: P
+  alias RegentChain.{Call, Presses, Review}
   alias UpliftFactory.{AccessContext, ChainClient, Limits}
   alias UpliftFactoryWeb.Live.Session
   alias UpliftFactoryWeb.OnchainSteps
-  alias Regent.Primitives, as: P
-  alias RegentChain.{Call, Presses, Review}
 
   # The identity precompile accepts any input; the bn254 addition precompile
   # refuses these points, so the transaction reverts. Neither holds value.

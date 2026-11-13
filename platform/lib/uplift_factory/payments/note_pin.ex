@@ -11,9 +11,9 @@ defmodule UpliftFactory.Payments.NotePin do
 
   @behaviour RegentPayments.Offer
 
+  alias RegentPayments.AgentAuthority
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Notes
-  alias RegentPayments.AgentAuthority
 
   @price_atomic 1_000_000
 

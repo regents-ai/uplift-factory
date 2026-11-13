@@ -13,9 +13,9 @@ defmodule UpliftFactory.Notes.Decision.AskJev do
   use Ash.Resource.Change
 
   alias Ash.Error.Unknown.UnknownError
+  alias RegentJev.Error
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Notes.Labels
-  alias RegentJev.Error
 
   @impl true
   def change(changeset, _opts, _context) do

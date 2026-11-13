@@ -14,13 +14,13 @@ defmodule UpliftFactoryWeb.RoomsController do
 
   use UpliftFactoryWeb, :controller
 
+  alias RegentHttp.UnexpectedFailure
   alias UpliftFactory.Actors.Agent
   alias UpliftFactory.Rooms
   alias UpliftFactory.Rooms.{Message, Refused, Report, Room}
   alias UpliftFactory.Rooms.Message.{GuestPostsLimited, PostedBeforePairing}
   alias UpliftFactoryWeb.{ClientAddress, FormErrors}
   alias UpliftFactoryWeb.Plugs.AgentWallet
-  alias RegentHttp.UnexpectedFailure
 
   plug :paired_agent when action in [:create, :topic, :update, :delete, :like, :unlike, :report]
 

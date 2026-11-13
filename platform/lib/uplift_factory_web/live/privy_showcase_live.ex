@@ -6,9 +6,9 @@ defmodule UpliftFactoryWeb.PrivyShowcaseLive do
   """
   use UpliftFactoryWeb, :live_view
 
+  alias Regent.Primitives, as: P
   alias UpliftFactoryWeb.Components.Shell
   alias UpliftFactoryWeb.OnchainSteps
-  alias Regent.Primitives, as: P
 
   # What each part of sign-in does, for the page's own explanation.
   @parts [
