@@ -43,7 +43,8 @@ defmodule UpliftFactory.ChainHead do
   @doc "Wakes the reader of chain `chain_id` on every machine."
   @impl ChainRefresh
   def refresh(chain_id),
-    do: Phoenix.PubSub.broadcast(UpliftFactory.PubSub, topic(chain_id), {:chain_refresh, chain_id})
+    do:
+      Phoenix.PubSub.broadcast(UpliftFactory.PubSub, topic(chain_id), {:chain_refresh, chain_id})
 
   def start_link({chain_id, every_ms})
       when is_integer(chain_id) and every_ms > 2 * @wait_ms,

@@ -410,7 +410,10 @@ defmodule UpliftFactoryWeb.PublicDocuments do
   defp source(name) do
     @sources[name]
     |> String.replace("{{showcase}}\n\n", showcase_section(UpliftFactoryWeb.Showcase.public?()))
-    |> String.replace("{{claude_connector}}\n\n", claude_connector(UpliftFactory.OAuth.enabled?()))
+    |> String.replace(
+      "{{claude_connector}}\n\n",
+      claude_connector(UpliftFactory.OAuth.enabled?())
+    )
     |> String.replace("{{hosted_mcp}}", hosted_mcp(UpliftFactory.OAuth.enabled?()))
     |> String.replace("{{key_facts}}", @key_facts)
     |> String.replace("{{supported_host}}", String.trim_trailing(@sources["supported-host"]))

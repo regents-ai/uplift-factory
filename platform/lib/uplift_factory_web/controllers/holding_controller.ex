@@ -2,7 +2,8 @@ defmodule UpliftFactoryWeb.HoldingController do
   @moduledoc "Renders the page shown where a product area is not open yet."
   use UpliftFactoryWeb, :controller
 
-  def show(conn, _params), do: render(conn, :show, UpliftFactoryWeb.PublicDocuments.page(:holding))
+  def show(conn, _params),
+    do: render(conn, :show, UpliftFactoryWeb.PublicDocuments.page(:holding))
 end
 
 defmodule UpliftFactoryWeb.HoldingHTML do

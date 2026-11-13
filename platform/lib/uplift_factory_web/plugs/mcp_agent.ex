@@ -337,7 +337,12 @@ defmodule UpliftFactoryWeb.Plugs.McpAgent do
   # Accepted, or refused here, by the agent's sign-in or by the account's budget.
   defp counted(conn, mode) do
     outcome = if conn.halted, do: :refused, else: :accepted
-    :telemetry.execute([:uplift_factory, :mcp, :auth], %{count: 1}, %{mode: mode, outcome: outcome})
+
+    :telemetry.execute([:uplift_factory, :mcp, :auth], %{count: 1}, %{
+      mode: mode,
+      outcome: outcome
+    })
+
     conn
   end
 end

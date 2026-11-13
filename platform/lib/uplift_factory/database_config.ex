@@ -82,7 +82,10 @@ defmodule UpliftFactory.DatabaseConfig do
     |> runtime_config!(getenv)
     |> Keyword.drop([:pool, :pool_size, :max_lifetime, :parameters])
     |> connection_keys()
-    |> Keyword.merge(auto_reconnect: true, parameters: [application_name: "uplift-factory-listen"])
+    |> Keyword.merge(
+      auto_reconnect: true,
+      parameters: [application_name: "uplift-factory-listen"]
+    )
   end
 
   # Postgrex.Notifications takes connection keys, not the repository's URL.

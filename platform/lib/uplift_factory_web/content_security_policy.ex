@@ -13,7 +13,10 @@ defmodule UpliftFactoryWeb.ContentSecurityPolicy do
   """
 
   # The development code reloader runs in a frame from this site.
-  @own_frames if Application.compile_env(:uplift_factory, [UpliftFactoryWeb.Endpoint, :code_reloader]),
+  @own_frames if Application.compile_env(:uplift_factory, [
+                   UpliftFactoryWeb.Endpoint,
+                   :code_reloader
+                 ]),
                  do: ["'self'"],
                  else: []
 

@@ -167,7 +167,9 @@ defmodule UpliftFactoryWeb.PrivySessionController do
            ) do
       Logger.warning("Privy browser reported sign-in failure reason=#{reason}")
 
-      :telemetry.execute([:uplift_factory, :privy, :browser_failure], %{count: 1}, %{reason: reason})
+      :telemetry.execute([:uplift_factory, :privy, :browser_failure], %{count: 1}, %{
+        reason: reason
+      })
     end
   end
 

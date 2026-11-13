@@ -155,11 +155,12 @@ defmodule UpliftFactoryWeb.ShellLive do
   def handle_event("search", %{"q" => query}, socket) do
     query = String.trim(query)
 
-    if query == "" or UpliftFactory.Limits.spend(:search_address, socket.assigns.client_key) == :ok,
-      do:
-        {:noreply,
-         assign(socket, :search, %{query: query, results: search(query, human_actor(socket))})},
-      else: {:noreply, socket}
+    if query == "" or
+         UpliftFactory.Limits.spend(:search_address, socket.assigns.client_key) == :ok,
+       do:
+         {:noreply,
+          assign(socket, :search, %{query: query, results: search(query, human_actor(socket))})},
+       else: {:noreply, socket}
   end
 
   @impl true

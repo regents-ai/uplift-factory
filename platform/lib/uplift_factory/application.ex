@@ -21,7 +21,9 @@ defmodule UpliftFactory.Application do
     :ok = UpliftFactory.Health.attach()
     # Visit lines' own handler (config/runtime.exs), and the default handler leaves them to it.
     :ok = Logger.add_handlers(:uplift_factory)
-    :ok = :logger.add_handler_filter(:default, :visits, UpliftFactoryWeb.VisitLog.default_filter())
+
+    :ok =
+      :logger.add_handler_filter(:default, :visits, UpliftFactoryWeb.VisitLog.default_filter())
 
     serving? = Phoenix.Endpoint.server?(:uplift_factory, UpliftFactoryWeb.Endpoint)
 

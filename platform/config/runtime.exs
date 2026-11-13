@@ -292,7 +292,10 @@ if config_env() == :prod do
   # same shape.
   json = LoggerJSON.Formatters.Basic.new(metadata: UpliftFactoryWeb.VisitLog.fields())
   config :logger, :default_handler, formatter: json
-  config :uplift_factory, :logger, [UpliftFactoryWeb.VisitLog.handler(%{type: :standard_io}, json)]
+
+  config :uplift_factory, :logger, [
+    UpliftFactoryWeb.VisitLog.handler(%{type: :standard_io}, json)
+  ]
 
   unless migrating? do
     host = String.trim(System.fetch_env!("PHX_HOST"))

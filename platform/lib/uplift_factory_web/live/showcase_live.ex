@@ -100,7 +100,10 @@ defmodule UpliftFactoryWeb.ShowcaseLive do
        identities: [],
        connection_notice: nil,
        route_spec: UpliftFactoryWeb.RouteCatalog.fetch!(:app),
-       account: %UpliftFactory.AccessContext.AccountControl{kind: :preview, label: "Sample account"}
+       account: %UpliftFactory.AccessContext.AccountControl{
+         kind: :preview,
+         label: "Sample account"
+       }
      ), layout: false}
   end
 
@@ -119,7 +122,10 @@ defmodule UpliftFactoryWeb.ShowcaseLive do
       search={UpliftFactoryWeb.ShellLive.unsearched()}
     >
       <:pairing_panel>
-        <Regent.Account.pairing id="preview-pairing" harnesses={UpliftFactoryWeb.PairingBox.choices()} />
+        <Regent.Account.pairing
+          id="preview-pairing"
+          harnesses={UpliftFactoryWeb.PairingBox.choices()}
+        />
       </:pairing_panel>
       <:agents>
         <Regent.Account.agents_brief
