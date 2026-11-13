@@ -9,8 +9,9 @@ defmodule UpliftFactory.Factory.Workspace do
   `jobs/<job>/intake/` (a Skill job's Skill in `skill/` and, once agreed, its
   learning tasks in `learning-tasks/` and unseen tasks in `unseen-tasks/`; an
   eval job's material in `eval/`; an environment job's Skill or repository in
-  `source/` and each supply of its tasks in `tasks-<n>/`) and each step's files
-  under `jobs/<job>/steps/<step>/`.
+  `source/` and each supply of its tasks in `tasks-<n>/`; a model job's cases in
+  `eval/` and, once agreed, its training cases in `training/` and its held-out
+  cases in `held-out/`) and each step's files under `jobs/<job>/steps/<step>/`.
 
   A workspace's path is kept with every link in it followed, as the tools report
   the paths they read, so their paths can be made relative to the workspace.

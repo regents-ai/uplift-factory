@@ -52,7 +52,12 @@ defmodule UpliftFactory.Factory.Step do
           :source_check,
           :task_check,
           :soundness,
-          :environment_baseline
+          :environment_baseline,
+          :model_intake,
+          :qualify,
+          :model_baseline,
+          :training_package,
+          :training_plan
         ]
       ]
 

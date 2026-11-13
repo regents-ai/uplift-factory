@@ -28,6 +28,16 @@ defmodule UpliftFactory.Factory.Step.Kind do
     known-good solution and with nothing, in Harbor's own trials.
   - `:environment_baseline`, `UpliftFactory.Factory.EnvironmentBaseline`: the
     sound tasks attempted with one reply from the model, and the job's report.
+  - `:model_intake`, `UpliftFactory.Factory.ModelIntake`: a model job's intake,
+    the Evals line's check of its cases.
+  - `:qualify`, `UpliftFactory.Factory.Qualify`: whether the cases are fit to
+    train and measure a small model on.
+  - `:model_baseline`, `UpliftFactory.Factory.ModelBaseline`: the candidate and
+    reference models on the held-out cases, before training.
+  - `:training_package`, `UpliftFactory.Factory.TrainingPackage`: the training
+    cases alone, packaged as a Verifiers environment.
+  - `:training_plan`, `UpliftFactory.Factory.TrainingPlan`: the prime-rl
+    settings and training data, checked but not run, and the job's report.
   """
 
   alias UpliftFactory.Actors.System
@@ -43,10 +53,15 @@ defmodule UpliftFactory.Factory.Step.Kind do
     FinalTest,
     Improvement,
     Job,
+    ModelBaseline,
+    ModelIntake,
+    Qualify,
     SkillCheck,
     Soundness,
     SourceCheck,
-    TaskCheck
+    TaskCheck,
+    TrainingPackage,
+    TrainingPlan
   }
 
   alias UpliftFactory.Runner.Tool
@@ -63,7 +78,12 @@ defmodule UpliftFactory.Factory.Step.Kind do
     source_check: SourceCheck,
     task_check: TaskCheck,
     soundness: Soundness,
-    environment_baseline: EnvironmentBaseline
+    environment_baseline: EnvironmentBaseline,
+    model_intake: ModelIntake,
+    qualify: Qualify,
+    model_baseline: ModelBaseline,
+    training_package: TrainingPackage,
+    training_plan: TrainingPlan
   }
 
   @doc "The pinned tool the step runs."

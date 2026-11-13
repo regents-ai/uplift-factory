@@ -11,16 +11,25 @@ defmodule UpliftFactory.Factory.Job do
   to supply its tasks, has them checked in `task_check`, then goes through
   `soundness` and `environment_baseline` to `reported`; with too few sound
   tasks it is `reported` from `soundness`, and tasks its soundness check
-  refuses leave it waiting for tasks again. A job still under way can end as
-  `failed` or `cancelled`.
+  refuses leave it waiting for tasks again. A model job is qualified in
+  `qualify` after its intake, waits in `awaiting_success`, then goes through
+  `model_baseline`, `training_package` and `training_plan`, and stops in
+  `awaiting_training_approval`: training needs a person's approval, and
+  nothing after it is built. A job still under way can end as `failed` or
+  `cancelled`.
 
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
   Skill, the quality check (`UpliftFactory.Factory.SkillCheck`); for an eval,
   the check of its cases (`UpliftFactory.Factory.CaseCheck`); for an
   environment (`:open_environment`), the check of the Skill or repository
-  folder it is made from (`UpliftFactory.Factory.SourceCheck`). Once it has
-  run, the job waits for a person to agree what success means.
+  folder it is made from (`UpliftFactory.Factory.SourceCheck`). A model job
+  takes in an eval folder (`:open_model`) or a reported eval job's cases
+  (`:open_model_from_eval`, which records that job as `eval_job` and leaves
+  out the cases its review rejected); its intake is the Evals line's check
+  (`UpliftFactory.Factory.ModelIntake`), then its qualification
+  (`UpliftFactory.Factory.Qualify`). Once it has run, the job waits for a
+  person to agree what success means.
 
   Agreeing records the agreement on the job (`success`,
   `UpliftFactory.Factory.Success`) and queues the line's next step in the same
@@ -38,17 +47,24 @@ defmodule UpliftFactory.Factory.Job do
   no task maker runs free and offline here, so an operator supplies tasks in
   Harbor's format (`:supply_tasks`), which are copied in (`tasks`) and checked
   (`UpliftFactory.Factory.TaskCheck`); tasks with findings leave it waiting for
-  tasks again. From there the job moves itself on: each step, once it has run,
-  moves the job to the next state and queues that state's step in the same
-  transaction. For a Skill: the improvement
+  tasks again. A model job's agreement (`:agree_model`), only on cases its
+  qualification found fit, records both questions with their bars, the models
+  and the split of its cases into training and held-out cases
+  (`model_success`, `UpliftFactory.Factory.ModelSuccess`), and queues its
+  baseline (`UpliftFactory.Factory.ModelBaseline`). From there the job moves
+  itself on: each step, once it has run, moves the job to the next state and
+  queues that state's step in the same transaction. For a Skill: the improvement
   (`UpliftFactory.Factory.Improvement`), then the final test
   (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
   (`UpliftFactory.Factory.EvalBaseline`); for an environment, the soundness
   check of its usable tasks (`UpliftFactory.Factory.Soundness`), then, with
   enough sound tasks, their baseline
-  (`UpliftFactory.Factory.EnvironmentBaseline`). The last step's report leaves
-  the job `reported`. Every step so far is free; a step that costs money is
-  queued only within its project's spend cap.
+  (`UpliftFactory.Factory.EnvironmentBaseline`); for a model, its training
+  environment (`UpliftFactory.Factory.TrainingPackage`), then its training
+  plan and report (`UpliftFactory.Factory.TrainingPlan`). The last step's
+  report leaves the job `reported`, or a model job
+  `awaiting_training_approval`. Every step so far is free; a step that costs
+  money is queued only within its project's spend cap.
 
   Each job that finishes a step, fails or is cancelled is published on its
   project's topic (`topic/1`), so the command that started the step can wait
@@ -64,14 +80,18 @@ defmodule UpliftFactory.Factory.Job do
 
   alias UpliftFactory.Factory.Job.{
     AgreeCoverage,
+    AgreeModel,
     AgreeSuccess,
     CancelSteps,
+    EvalSource,
     Line,
     Material,
+    ModelTerms,
     OpenIntake,
     QueueStep,
     RecordReview,
     ReviewedCases,
+    TakeEvalCases,
     TakeSkillTasks,
     TakeTasks,
     TaskFiles,
@@ -92,7 +112,12 @@ defmodule UpliftFactory.Factory.Job do
     :awaiting_tasks,
     :task_check,
     :soundness,
-    :environment_baseline
+    :environment_baseline,
+    :qualify,
+    :model_baseline,
+    :training_package,
+    :training_plan,
+    :awaiting_training_approval
   ]
 
   postgres do
@@ -128,6 +153,16 @@ defmodule UpliftFactory.Factory.Job do
       transition :finish_soundness, from: :soundness, to: :environment_baseline
       transition :stop_soundness, from: :soundness, to: :reported
       transition :finish_environment_baseline, from: :environment_baseline, to: :reported
+      transition :finish_model_intake, from: :intake, to: :qualify
+      transition :finish_qualify, from: :qualify, to: :awaiting_success
+      transition :agree_model, from: :awaiting_success, to: :model_baseline
+      transition :finish_model_baseline, from: :model_baseline, to: :training_package
+      transition :finish_training_package, from: :training_package, to: :training_plan
+
+      transition :finish_training_plan,
+        from: :training_plan,
+        to: :awaiting_training_approval
+
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -145,11 +180,15 @@ defmodule UpliftFactory.Factory.Job do
     attribute :coverage, UpliftFactory.Factory.Coverage, public?: true
     # The tasks last supplied to an environment job, relative to its workspace.
     attribute :tasks, :string, public?: true
+    # What a model job must show and the split of its cases, agreed after its qualification.
+    attribute :model_success, UpliftFactory.Factory.ModelSuccess, public?: true
     timestamps(public?: true)
   end
 
   relationships do
     belongs_to :project, UpliftFactory.Factory.Project, allow_nil?: false, public?: true
+    # The reported eval job a model job took its cases from, if it took them from one.
+    belongs_to :eval_job, __MODULE__, public?: true
     has_many :steps, UpliftFactory.Factory.Step, public?: true
   end
 
@@ -182,6 +221,24 @@ defmodule UpliftFactory.Factory.Job do
       validate {Material, kind: :environment}, only_when_valid?: true
       change {OpenIntake, material: "source"}
       change {QueueStep, kind: :source_check}
+    end
+
+    # `material` is the folder to take in: an eval folder, holding description.md and cases/.
+    create :open_model do
+      accept [:project_id]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :model}, only_when_valid?: true
+      change {OpenIntake, material: "eval"}
+      change {QueueStep, kind: :model_intake}
+    end
+
+    # `eval_job_id` is the reported eval job whose cases to take in.
+    create :open_model_from_eval do
+      accept [:project_id, :eval_job_id]
+      require_attributes [:eval_job_id]
+      validate EvalSource, only_when_valid?: true
+      change TakeEvalCases
+      change {QueueStep, kind: :model_intake}
     end
 
     update :finish_intake do
@@ -354,6 +411,71 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    update :finish_model_intake do
+      require_atomic? false
+      change transition_state(:qualify)
+      change {QueueStep, kind: :qualify}
+    end
+
+    update :finish_qualify do
+      change transition_state(:awaiting_success)
+    end
+
+    # `statement` says what the customer wants from the model; `candidate_model`
+    # is the small model to train as Ollama serves it here, `candidate_weights`
+    # the Hugging Face repository (`org/name`) training would start from, and
+    # `reference_model` the model it would replace; `training_bar` the share of
+    # the held-out attempts the trained model must solve beyond what it did
+    # before, by more than chance; `replacement_bar` the share of them it must
+    # solve to replace the reference; `held_out` the share of the cases held
+    # back from training to measure it; `repeats` how many times each case is
+    # asked in every measurement; `agreed_by` who agreed.
+    update :agree_model do
+      require_atomic? false
+      argument :statement, :string, allow_nil?: false
+      argument :candidate_model, :string, allow_nil?: false
+
+      argument :candidate_weights, :string,
+        allow_nil?: false,
+        constraints: [match: ~r{\A[\w.-]+/[\w.-]+\z}]
+
+      argument :reference_model, :string, allow_nil?: false
+      argument :training_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
+      argument :replacement_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
+
+      argument :held_out, :float,
+        allow_nil?: false,
+        constraints: [greater_than: 0.0, less_than: 1.0]
+
+      argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+      argument :agreed_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_success),
+        message: "This job is not waiting for its agreement"
+
+      validate {Line, kind: :model}, only_when_valid?: true
+      validate ModelTerms, only_when_valid?: true
+      change transition_state(:model_baseline), only_when_valid?: true
+      change AgreeModel, only_when_valid?: true
+      change {QueueStep, kind: :model_baseline}, only_when_valid?: true
+    end
+
+    update :finish_model_baseline do
+      require_atomic? false
+      change transition_state(:training_package)
+      change {QueueStep, kind: :training_package}
+    end
+
+    update :finish_training_package do
+      require_atomic? false
+      change transition_state(:training_plan)
+      change {QueueStep, kind: :training_plan}
+    end
+
+    update :finish_training_plan do
+      change transition_state(:awaiting_training_approval)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -374,11 +496,14 @@ defmodule UpliftFactory.Factory.Job do
              :open_skill,
              :open_eval,
              :open_environment,
+             :open_model,
+             :open_model_from_eval,
              :agree_skill,
              :agree_eval,
              :review_cases,
              :agree_environment,
              :supply_tasks,
+             :agree_model,
              :rerun,
              :cancel
            ]) do
@@ -401,6 +526,11 @@ defmodule UpliftFactory.Factory.Job do
              :finish_soundness,
              :stop_soundness,
              :finish_environment_baseline,
+             :finish_model_intake,
+             :finish_qualify,
+             :finish_model_baseline,
+             :finish_training_package,
+             :finish_training_plan,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
@@ -412,7 +542,9 @@ defmodule UpliftFactory.Factory.Job do
   # "finish_final_test" | "finish_build" | "finish_eval_baseline" |
   # "finish_rerun" | "fail_rerun" | "accept_tasks" | "refuse_tasks" |
   # "finish_soundness" | "stop_soundness" | "finish_environment_baseline" |
-  # "fail" | "cancel", payload: job}, to `topic/1` of the job's project.
+  # "finish_model_intake" | "finish_qualify" | "finish_model_baseline" |
+  # "finish_training_package" | "finish_training_plan" | "fail" | "cancel",
+  # payload: job}, to `topic/1` of the job's project.
   pub_sub do
     module Phoenix.PubSub
     name UpliftFactory.PubSub
@@ -433,6 +565,11 @@ defmodule UpliftFactory.Factory.Job do
     publish :finish_soundness, [:project_id]
     publish :stop_soundness, [:project_id]
     publish :finish_environment_baseline, [:project_id]
+    publish :finish_model_intake, [:project_id]
+    publish :finish_qualify, [:project_id]
+    publish :finish_model_baseline, [:project_id]
+    publish :finish_training_package, [:project_id]
+    publish :finish_training_plan, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end

@@ -4,9 +4,10 @@ defmodule UpliftFactory.Factory.Job.Material do
   folder shaped as that line takes it in:
 
   - `:skill`: a folder that holds SKILL.md;
-  - `:eval`: a folder that holds `description.md` and a `cases/` folder. Whether
-    the cases are usable is the intake step's to say
-    (`UpliftFactory.Factory.CaseCheck`);
+  - `:eval` and `:model`: a folder that holds `description.md` and a `cases/`
+    folder. Whether the cases are usable is the intake step's to say
+    (`UpliftFactory.Factory.CaseCheck`, or for a model
+    `UpliftFactory.Factory.ModelIntake`);
   - `:environment`: a Skill folder or a repository folder, with no file whose
     name says it keeps a secret (`.env` and its variants, `.envrc`, `.netrc`,
     private keys and certificates), so nothing that holds a key is copied in.
@@ -55,7 +56,7 @@ defmodule UpliftFactory.Factory.Job.Material do
   end
 
   # sobelow_skip ["Traversal.FileModule"]
-  defp folder(:eval, material) do
+  defp folder(kind, material) when kind in [:eval, :model] do
     if File.regular?(Path.join(material, "description.md")) and
          File.dir?(Path.join(material, "cases")),
        do: :ok,

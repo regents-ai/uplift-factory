@@ -43,6 +43,18 @@ defmodule UpliftFactory.Factory do
       define :finish_soundness, action: :finish_soundness
       define :stop_soundness, action: :stop_soundness
       define :finish_environment_baseline, action: :finish_environment_baseline
+      define :open_model, action: :open_model, args: [:project_id, :material]
+
+      define :open_model_from_eval,
+        action: :open_model_from_eval,
+        args: [:project_id, :eval_job_id]
+
+      define :finish_model_intake, action: :finish_model_intake
+      define :finish_qualify, action: :finish_qualify
+      define :agree_model, action: :agree_model
+      define :finish_model_baseline, action: :finish_model_baseline
+      define :finish_training_package, action: :finish_training_package
+      define :finish_training_plan, action: :finish_training_plan
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end
