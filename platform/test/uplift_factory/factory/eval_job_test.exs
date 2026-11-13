@@ -11,6 +11,8 @@ defmodule UpliftFactory.Factory.EvalJobTest do
   #   A refused review leaves no review and no step.
   # - Once reviewed, each step moves the job on and queues the next in the same
   #   transaction: build, baseline, then reported, in that order only.
+  # - Only a reported eval job is rerun, each time as a new step with the model
+  #   named; once the rerun has run or failed, the job is reported again.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
@@ -176,6 +178,71 @@ defmodule UpliftFactory.Factory.EvalJobTest do
     assert {:ok, %Job{state: :reported}} = Factory.finish_eval_baseline(job, actor: @actor)
   end
 
+  test "a reported eval job is rerun as a new step on the model named, and reported again",
+       %{project: project} do
+    job = reported(project)
+    [build] = Enum.filter(steps(job), &(&1.kind == :eval_build))
+    [baseline] = Enum.filter(steps(job), &(&1.kind == :eval_baseline))
+
+    assert {:ok, %Job{state: :rerun} = job} = Factory.rerun_eval(job, "qwen3:0.6b", actor: @actor)
+    assert [rerun] = Enum.filter(steps(job), &(&1.kind == :eval_rerun))
+    assert {rerun.tool, rerun.tool_version} == {"verifiers", "0.4.1"}
+
+    assert rerun.inputs == %{
+             "environment" => Path.join(Step.Run.folder(build), "environment"),
+             "baseline" => Path.join(Step.Run.folder(baseline), "baseline.json"),
+             "repeats" => 3,
+             "model" => "qwen3:0.6b",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => rerun.id}})
+    assert {:error, %Ash.Error.Invalid{}} = Factory.rerun_eval(job, "qwen3:0.6b", actor: @actor)
+    assert {:ok, %Job{state: :reported} = job} = Factory.finish_rerun(job, actor: @actor)
+
+    assert {:ok, %Job{state: :rerun}} = Factory.rerun_eval(job, "nemotron-3-nano:4b", actor: @actor)
+    assert job |> steps() |> Enum.count(&(&1.kind == :eval_rerun)) == 2
+  end
+
+  test "only a reported eval job is rerun", %{project: project} do
+    job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.rerun_eval(job, "nemotron-3-nano:4b", actor: @actor)
+
+    skill = project("eval-job-test-skill", :skill)
+    skill_job = skill.id |> Factory.open_skill!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    UpliftFactory.Repo.update!(Ecto.Changeset.change(skill_job, state: :reported))
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             skill_job.id |> Factory.get_job!(actor: @actor) |> Factory.rerun_eval("nemotron-3-nano:4b", actor: @actor)
+
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               project |> reported() |> Factory.rerun_eval("nemotron-3-nano:4b", actor: actor)
+    end
+
+    refute Enum.any?(Ash.read!(Step, actor: @actor), &(&1.kind == :eval_rerun))
+  end
+
+  # Each failed attempt is logged as an error; the log is kept out of the test output.
+  @tag capture_log: true
+  test "a rerun that fails on its last attempt leaves its job reported", %{project: project} do
+    job = project |> reported() |> Factory.rerun_eval!("nemotron-3-nano:4b", actor: @actor)
+    [rerun] = Enum.filter(steps(job), &(&1.kind == :eval_rerun))
+
+    # No pinned environment is there, so the tool never starts and writes no report.
+    runners = Application.fetch_env!(:uplift_factory, :factory_runners)
+    Application.put_env(:uplift_factory, :factory_runners, Path.join(project.workspace, "no-runners"))
+    on_exit(fn -> Application.put_env(:uplift_factory, :factory_runners, runners) end)
+
+    args = %{"primary_key" => %{"id" => rerun.id}, "job_id" => job.id}
+    assert_raise Ash.Error.Unknown, fn -> perform_job(Run, args, attempt: 3, max_attempts: 3) end
+
+    assert [%Step{finished_at: %DateTime{}, summary: %{"error" => _why}}] =
+             Enum.filter(steps(job), &(&1.kind == :eval_rerun))
+
+    assert Factory.get_job!(job.id, actor: @actor).state == :reported
+  end
+
   test "only an operator or the machine opens an eval job or agrees its success",
        %{project: project} do
     job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
@@ -195,6 +262,25 @@ defmodule UpliftFactory.Factory.EvalJobTest do
 
     assert [%Job{state: :awaiting_review, review: nil}] = Ash.read!(Job, actor: @actor)
 
+  end
+
+  # An eval job through its chain to `reported`, its build's summary naming its
+  # package's folder, as the build's run would.
+  defp reported(project) do
+    job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(job, true)
+
+    job =
+      job
+      |> Factory.agree_eval!(@terms, actor: @actor)
+      |> Factory.review_cases!(%{reviewed_by: "Grace"}, actor: @actor)
+
+    [build] = Enum.filter(steps(job), &(&1.kind == :eval_build))
+    summarise(build, %{"environment" => "environment"})
+
+    job
+    |> Factory.finish_build!(actor: @actor)
+    |> Factory.finish_eval_baseline!(actor: @actor)
   end
 
   # Records what the job's case check found, as its run would.

@@ -47,7 +47,8 @@ defmodule UpliftFactory.Factory.Step do
           :final_test,
           :case_check,
           :eval_build,
-          :eval_baseline
+          :eval_baseline,
+          :eval_rerun
         ]
       ]
 

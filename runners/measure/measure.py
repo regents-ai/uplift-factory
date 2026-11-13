@@ -145,17 +145,21 @@ def solved(trace: vf.Trace) -> bool:
     return trace.reward == 1.0
 
 
-def p_value(a: dict[str, list[vf.Trace]], b: dict[str, list[vf.Trace]]) -> float:
-    """The Cochran-Mantel-Haenszel test of arms `a` and `b`, each task's attempts by
-    task: how likely a difference at least this large is when the repeats alone make it."""
+def counts(tasks: dict[str, list[vf.Trace]]) -> dict[str, tuple[int, int]]:
+    """Each task's solved attempts and attempts."""
+    return {key: (sum(map(solved, attempts)), len(attempts)) for key, attempts in tasks.items()}
+
+
+def p_value(a: dict[str, tuple[int, int]], b: dict[str, tuple[int, int]]) -> float:
+    """The Cochran-Mantel-Haenszel test of arms `a` and `b`, each task's solved attempts
+    and attempts by task: how likely a difference at least this large is when the
+    repeats alone make it."""
     deviation = 0.0
     variance = 0.0
-    for key, attempts_a in a.items():
-        attempts_b = b[key]
-        n_a, n_b = len(attempts_a), len(attempts_b)
+    for key, (solved_a, n_a) in a.items():
+        solved_b, n_b = b[key]
         total = n_a + n_b
-        solved_b = sum(map(solved, attempts_b))
-        solved_all = sum(map(solved, attempts_a)) + solved_b
+        solved_all = solved_a + solved_b
         deviation += solved_b - n_b * solved_all / total
         variance += n_a * n_b * solved_all * (total - solved_all) / (total**2 * (total - 1))
     if variance == 0:
@@ -244,7 +248,7 @@ def main() -> int:
                 "task_set": set_name,
                 "arms": [a, b],
                 "difference": score(traces[(b, set_name)])["solved"] - score(traces[(a, set_name)])["solved"],
-                "p_value": (p := p_value(tasks[(a, set_name)], tasks[(b, set_name)])),
+                "p_value": (p := p_value(counts(tasks[(a, set_name)]), counts(tasks[(b, set_name)]))),
                 "within_chance": p >= LEVEL,
             }
             for set_name in task_sets

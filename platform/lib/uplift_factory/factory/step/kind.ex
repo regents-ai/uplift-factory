@@ -18,6 +18,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     packaged as a Verifiers environment.
   - `:eval_baseline`, `UpliftFactory.Factory.EvalBaseline`: the environment
     run against the model, and the job's report.
+  - `:eval_rerun`, `UpliftFactory.Factory.EvalRerun`: a reported eval's
+    environment measured again, beside its baseline.
   """
 
   alias UpliftFactory.Actors.System
@@ -28,6 +30,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     CaseCheck,
     EvalBaseline,
     EvalBuild,
+    EvalRerun,
     FinalTest,
     Improvement,
     Job,
@@ -43,7 +46,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     final_test: FinalTest,
     case_check: CaseCheck,
     eval_build: EvalBuild,
-    eval_baseline: EvalBaseline
+    eval_baseline: EvalBaseline,
+    eval_rerun: EvalRerun
   }
 
   @doc "The pinned tool the step runs."

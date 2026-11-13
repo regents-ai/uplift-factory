@@ -8,6 +8,8 @@ defmodule UpliftFactory.Factory.EvalChainTest do
   #   number of times, records the settings and the repeats, and says whether the
   #   model met the pass bar; the report is written, naming the rejected cases,
   #   and the job is reported.
+  # - A rerun measures the same package again with Verifiers' run command, as a
+  #   step of its own, beside the baseline, and leaves the job reported.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's, the package's and the wheel's full
@@ -100,7 +102,21 @@ defmodule UpliftFactory.Factory.EvalChainTest do
     markdown = File.read!(Path.join(project.workspace, report.path))
     assert Enum.all?(rejected, &(markdown =~ &1))
 
-    for step <- [check, build, baseline], artifact <- step.artifacts do
+    job.id |> Factory.get_job!(actor: @actor) |> Factory.rerun_eval!("nemotron-3-nano:4b", actor: @actor)
+    rerun = run(job, :eval_rerun)
+    assert Factory.get_job!(job.id, actor: @actor).state == :reported
+
+    assert %{
+             "arms" => %{"baseline" => %{"cases" => ^score}, "rerun" => %{"cases" => again}},
+             "comparisons" => [%{"arms" => ["baseline", "rerun"], "p_value" => p}],
+             "baseline" => %{"model" => "nemotron-3-nano:4b"}
+           } = rerun.summary
+
+    assert again["attempts"] == cases * @repeats
+    assert p >= 0.0 and p <= 1.0
+    assert File.regular?(Path.join([project.workspace, Step.Run.folder(rerun), "runs/rerun/traces.jsonl"]))
+
+    for step <- [check, build, baseline, rerun], artifact <- step.artifacts do
       file = File.read!(Path.join(project.workspace, artifact.path))
       assert artifact.sha256 == Base.encode16(:crypto.hash(:sha256, file), case: :lower)
       assert artifact.size_bytes == byte_size(file)

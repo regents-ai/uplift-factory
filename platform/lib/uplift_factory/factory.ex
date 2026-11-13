@@ -32,6 +32,9 @@ defmodule UpliftFactory.Factory do
       define :review_cases, action: :review_cases
       define :finish_build, action: :finish_build
       define :finish_eval_baseline, action: :finish_eval_baseline
+      define :rerun_eval, action: :rerun, args: [:model]
+      define :finish_rerun, action: :finish_rerun
+      define :fail_rerun, action: :fail_rerun
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

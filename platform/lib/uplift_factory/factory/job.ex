@@ -4,8 +4,10 @@ defmodule UpliftFactory.Factory.Job do
   where it is. Every job starts in `intake` and waits in `awaiting_success`;
   then a Skill job goes through `baseline`, `improvement` and `final_test`, and
   an eval job waits in `awaiting_review` and goes through `build` and
-  `eval_baseline`, each to `reported`. A job still under way can end as
-  `failed` or `cancelled`.
+  `eval_baseline`, each to `reported`. A reported eval job can be measured
+  again (`:rerun`): it is in `rerun` while its rerun step
+  (`UpliftFactory.Factory.EvalRerun`) runs, and `reported` again once it has
+  run or failed. A job still under way can end as `failed` or `cancelled`.
 
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
@@ -91,6 +93,9 @@ defmodule UpliftFactory.Factory.Job do
       transition :review_cases, from: :awaiting_review, to: :build
       transition :finish_build, from: :build, to: :eval_baseline
       transition :finish_eval_baseline, from: :eval_baseline, to: :reported
+      transition :rerun, from: :reported, to: :rerun
+      transition :finish_rerun, from: :rerun, to: :reported
+      transition :fail_rerun, from: :rerun, to: :reported
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -224,6 +229,25 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    # `model` is the model Ollama serves on this machine to measure the
+    # environment with.
+    update :rerun do
+      require_atomic? false
+      argument :model, :string, allow_nil?: false
+
+      validate {Line, kind: :eval}
+      change transition_state(:rerun), only_when_valid?: true
+      change {QueueStep, kind: :eval_rerun, arguments: [:model]}, only_when_valid?: true
+    end
+
+    update :finish_rerun do
+      change transition_state(:reported)
+    end
+
+    update :fail_rerun do
+      change transition_state(:reported)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -240,7 +264,15 @@ defmodule UpliftFactory.Factory.Job do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:open_skill, :open_eval, :agree_skill, :agree_eval, :review_cases, :cancel]) do
+    policy action([
+             :open_skill,
+             :open_eval,
+             :agree_skill,
+             :agree_eval,
+             :review_cases,
+             :rerun,
+             :cancel
+           ]) do
       authorize_if actor_attribute_equals(:role, :system)
       authorize_if RegentAgents.Checks.Admin
     end
@@ -253,6 +285,8 @@ defmodule UpliftFactory.Factory.Job do
              :finish_final_test,
              :finish_build,
              :finish_eval_baseline,
+             :finish_rerun,
+             :fail_rerun,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
@@ -261,8 +295,9 @@ defmodule UpliftFactory.Factory.Job do
 
   # Delivered after the transaction commits, as %{topic: topic, event:
   # "finish_intake" | "finish_baseline" | "finish_improvement" |
-  # "finish_final_test" | "finish_build" | "finish_eval_baseline" | "fail" |
-  # "cancel", payload: job}, to `topic/1` of the job's project.
+  # "finish_final_test" | "finish_build" | "finish_eval_baseline" |
+  # "finish_rerun" | "fail_rerun" | "fail" | "cancel", payload: job}, to
+  # `topic/1` of the job's project.
   pub_sub do
     module Phoenix.PubSub
     name UpliftFactory.PubSub
@@ -276,6 +311,8 @@ defmodule UpliftFactory.Factory.Job do
     publish :finish_final_test, [:project_id]
     publish :finish_build, [:project_id]
     publish :finish_eval_baseline, [:project_id]
+    publish :finish_rerun, [:project_id]
+    publish :fail_rerun, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end
