@@ -23,7 +23,8 @@ public sample material and its test is in this repository.
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
 | Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs (`platform/test/uplift_factory/factory/environment_chain_test.exs`) |
 | Environments | **Task generation** with NVIDIA's Skill2Env or Hugging Face's Repo2RLEnv, which the public Environments page promises | **Does not run**: neither runs free, local and offline (see [What does not run](#what-does-not-run)); the job waits for supplied tasks instead |
-| Environments | **Soundness, baseline and report**: each task passing with its known-good solution and failing with an empty or wrong one, the kept tasks run against the model, and a report, which the public Environments page promises | **Does not run**: the factory's sandbox refuses Docker, and Harbor 0.24.0's own Docker runner does not turn off the network of every container it starts (see [What does not run](#what-does-not-run)); the job waits in `awaiting_soundness` |
+| Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (`platform/test/uplift_factory/factory/environment_docker_test.exs`) |
+| Environments | **An agent baseline**: the model working in the task's container over several turns, as Harbor's Terminus-2 agent does | **Does not run**: Terminus-2 needs tmux in the container and installs it over the network (see [What does not run](#what-does-not-run)); the baseline is one reply per attempt instead, and the report says so |
 | Models | One supervised fine-tune with Prime Intellect's prime-rl, with the base model and the trained one scored on the same held-out tasks | Planned |
 
 The website, sign-in and API this repository started with (from ash-template)
@@ -70,11 +71,14 @@ eval job waits in `awaiting_review` for a person to review its cases, then goes
 to `build`, `eval_baseline` and `reported`, and a reported eval job can be
 measured again (`rerun`, then `reported` again). An environment job waits in
 `awaiting_tasks` for an operator to supply its tasks, has them checked in
-`task_check`, and waits in `awaiting_soundness`, where it stops for now. Each
-line has its own open and agree actions on the job, and the engine (the state
-machine, the step queue, the runner) is the same for all of them. At any
-point a job may end as `failed` or `cancelled`. Every step so far is free; a step that costs money
-would start only within its project's spend cap.
+`task_check`, then goes through `soundness` and `environment_baseline` to
+`reported`; with too few sound tasks it is `reported` from `soundness`, with no
+baseline, and tasks the soundness check refuses leave it waiting for tasks
+again. Each line has its own open and agree actions on the job, and the
+engine (the state machine, the step queue, the runner) is the same for all of
+them. At any point a job may end as `failed` or `cancelled`. Every step so far
+is free; a step that costs money would start only within its project's spend
+cap.
 
 ## Skill check
 
@@ -451,13 +455,13 @@ large-file pointers (content fetched over the network):
 ```text
 Project       csv-dedupe (environment)
 Workspace     /Users/sean/uplift-factory-workspaces/csv-dedupe
-Job           9033534e-a7fe-480d-80b1-56f8c2be2cee, awaiting_success
+Job           bab54756-d5c3-484c-b255-fd0a1adda598, awaiting_success
 Check         uplift-factory-environment-check 0.1.0, exit status 0
 Material      skill, 1 file
 Usable        yes
 Findings      0
-Report        jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/steps/a8eb7a48-1915-473c-b0b4-e4bdcad7dd16/source.json
-Next          A person agrees what the environment must cover: mix uplift_factory.agree 9033534e-a7fe-480d-80b1-56f8c2be2cee
+Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/97abf191-5caa-4254-9dc6-9750eff714a5/source.json
+Next          A person agrees what the environment must cover: mix uplift_factory.agree bab54756-d5c3-484c-b255-fd0a1adda598
 ```
 
 ## Environment agreement and tasks
@@ -465,7 +469,7 @@ Next          A person agrees what the environment must cover: mix uplift_factor
 Agree what the environment must cover:
 
 ```sh
-mix uplift_factory.agree 9033534e-a7fe-480d-80b1-56f8c2be2cee \
+mix uplift_factory.agree bab54756-d5c3-484c-b255-fd0a1adda598 \
   --statement "Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces." \
   --task-count 3 --sound-bar 1.0 --repeats 3 --agreed-by "Uplift Factory sample"
 ```
@@ -476,51 +480,150 @@ must not; `--repeats` how many times each task is asked in its baseline.
 
 ```text
 Project       csv-dedupe (environment)
-Job           9033534e-a7fe-480d-80b1-56f8c2be2cee
+Job           bab54756-d5c3-484c-b255-fd0a1adda598
 Coverage      Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces.
 Tasks         3
 Sound bar     a known-good solution scores at least 1.0, an empty or wrong attempt less
 Repeats       each task asked 3 times in its baseline
-Agreed        Uplift Factory sample, 2026-11-13 20:58 UTC
-Next          An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks 9033534e-a7fe-480d-80b1-56f8c2be2cee <tasks folder>
+Agreed        Uplift Factory sample, 2026-11-13 22:31 UTC
+Next          An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks bab54756-d5c3-484c-b255-fd0a1adda598 <tasks folder>
 ```
 
 No task maker runs free and offline here, so the job waits for an operator to
 supply its tasks, one folder per task in [Harbor's task
-format](https://harborframework.com) (Harbor 0.24.0, task schema 1.4):
-`instruction.md`; `task.toml`, with every network mode `"no-network"`;
-`environment/` with the task's `Dockerfile`; `tests/test.sh`, which writes the
-task's reward to `/logs/verifier/reward.txt`; and `solution/solve.sh`, a
-known-good solution. `samples/environments/csv-dedupe/tasks/` holds three,
-written for this repository.
+format](https://harborframework.com) (Harbor 0.24.0, task schema 1.4), each one
+step, checked in its own container: `instruction.md`; `task.toml`, with every
+network mode `"no-network"` and, under `[environment]`, `docker_image` naming
+an image by digest alone, with no tag (`"name@sha256:..."`); `environment/`,
+files copied into the task's container, with no `Dockerfile` and no
+`docker-compose.yaml`, since nothing is built during a job; `tests/test.sh`,
+which writes the task's reward to `/logs/verifier/reward.txt`; and
+`solution/solve.sh`, a known-good solution.
+`samples/environments/csv-dedupe/tasks/` holds three, written for this
+repository, on Python's official slim image.
+
+Nothing is pulled during a job either, so pull each task's image once, by
+digest, before supplying the tasks, and have Ollama running with the model:
 
 ```sh
-mix uplift_factory.supply_tasks 9033534e-a7fe-480d-80b1-56f8c2be2cee ../samples/environments/csv-dedupe/tasks
+docker pull python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+ollama pull nemotron-3-nano:4b
+```
+
+```sh
+mix uplift_factory.supply_tasks bab54756-d5c3-484c-b255-fd0a1adda598 ../samples/environments/csv-dedupe/tasks
 ```
 
 Each supply is copied into its own folder in the job's workspace and loaded,
 task by task, with Harbor's own task loader, offline. A task Harbor refuses,
-one that asks nothing, one with no `solution/solve.sh`, one that may reach the
-network, and fewer usable tasks than agreed are findings; tasks with findings
-leave the job waiting for its tasks again.
+one that asks nothing, one with no `solution/solve.sh`, one with steps or a
+check in a container of its own, one that may reach the network, one whose
+image is not named by digest alone or would be built, and fewer usable tasks
+than agreed are findings; tasks with findings leave the job waiting for its
+tasks again. With none, the command follows the job through its soundness
+check and baseline to its report, printing each step as it ends (about two
+minutes for the sample on this Mac).
 
 ```text
 Project       csv-dedupe (environment)
-Job           9033534e-a7fe-480d-80b1-56f8c2be2cee, awaiting_soundness
+Job           bab54756-d5c3-484c-b255-fd0a1adda598
 Check         harbor 0.24.0, exit status 0
 Tasks         3 supplied, 3 agreed
 Usable        dedupe-by-key, dedupe-exact, dedupe-trimmed
 Findings      0
-Copied to     jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/intake/tasks-1
-Report        jobs/9033534e-a7fe-480d-80b1-56f8c2be2cee/steps/9c55eaea-8eca-48b0-8f64-a79393225f7d/tasks.json
-Next          The soundness check, which does not run yet: no way to run a Harbor task here keeps the factory's network rule.
+Copied to     jobs/bab54756-d5c3-484c-b255-fd0a1adda598/intake/tasks-1
+Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/e19a65df-bcb1-45b7-ab2f-4a9820ae4cb6/tasks.json
+Soundness     harbor 0.24.0, exit status 0
+Containers    6 started, every one with network none, 0 left
+Sound         3 of 3 tasks sound, 3 agreed: dedupe-by-key, dedupe-exact, dedupe-trimmed
+Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/b231a3c1-da3e-4074-979f-d2e626137b82/soundness.json
+Baseline      harbor 0.24.0, exit status 0
+Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
+Attempts      one reply each, not an agent run; each sound task 3 times
+Containers    9 started, every one with network none, 0 left
+Passed        1 of 9 attempts (11.1%)
+  dedupe-by-key: 0 of 3
+  dedupe-exact: 1 of 3
+  dedupe-trimmed: 0 of 3
+Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
+Job           bab54756-d5c3-484c-b255-fd0a1adda598, reported
 ```
+
+## Environment soundness and baseline
+
+Both steps run Harbor's own trials (`runners/environment_check/soundness.py`
+and `baseline.py`): Harbor's trial runner, its agents and each task's own
+check, each trial in a fresh container of the task.
+
+- **Soundness.** Each task runs twice: with Harbor's oracle agent, which runs
+  the task's known-good solution, and with its no-op agent, which does nothing.
+  A task is sound when its known-good solution reaches the agreed sound bar and
+  doing nothing does not; any other task is dropped, with the reason. With at
+  least as many sound tasks as were agreed, the job goes on to the baseline;
+  with fewer, it ends `reported`, with a report and no baseline.
+- **Baseline.** Each sound task is attempted the agreed number of times by the
+  small open model Ollama serves on the same machine, one reply per attempt
+  (`one_reply.py`): the model is asked once, from the tool over this machine's
+  own address, with the task's instruction and a request for one bash script;
+  the script runs once in the task's container, as root; and the task's own
+  check scores the container as the script left it. The model never sees the
+  container, what its script printed or its score. It is not an agent run, and
+  the report says so. An attempt passes when it reaches the sound bar.
+- **Report.** `report.md`, for the customer: the agreement, the tasks
+  supplied (task generation was not part of the job), the soundness table and
+  each dropped task's reason, the baseline with its repeats and each task's
+  scores, the containers, and the versions of Harbor, Docker, the image, the
+  model and its weights, with the settings.
+
+How the network stays off:
+
+- **The tool's own process.** It runs inside macOS's sandbox with the network
+  rule `:containers`: it may reach this machine's own addresses (Ollama) and
+  Docker Desktop's socket, `~/.docker/run/docker.sock` (from `docker context
+  inspect`, context `desktop-linux`; `:factory_docker` in
+  `platform/config/config.exs`), and no other socket or address. Its
+  `DOCKER_HOST` is that socket.
+- **Every container.** Harbor's trials run in the factory's own environment,
+  plugged into Harbor's plug-in point for environments
+  (`runners/environment_check/no_network_docker.py`): Harbor's local Docker
+  environment with four of its internals replaced. It never starts Harbor's
+  probe or network helper containers; it lays Harbor's own
+  `docker-compose-no-network.yaml` (`network_mode: none`) and a
+  `pull_policy: never` file over Harbor's compose files; it refuses any network
+  mode but `no-network`; and it accepts only an image already on this machine,
+  named by digest alone, with nothing to build. Each Harbor version must be read
+  again before it is used: `runners/environment_check/internals.py` fails when
+  the installed Harbor is not the one that file was read against, or a member
+  it replaces has changed.
+- **Refusals, before anything starts.** Harbor builds every trial before any
+  runs. A task asking for another network mode, or whose image is not on this
+  machine by digest, is refused then, with its reason, and the job waits for
+  its tasks again. The task check already finds a task asking for a network,
+  and an image that is not named by digest alone or would be built. A tag
+  beside the digest is refused: Docker ignores it, and while Docker Desktop
+  rests its engine, its stand-in answers that an image named by tag and digest
+  is not there.
+- **Proof.** While the trials run, the tool reads every container Docker
+  starts from Docker's own event stream and asks Docker for its network mode
+  while it runs. The step fails unless each trial had exactly one container,
+  every one with network mode `none`, and none was left. The step's
+  `soundness.json` or `baseline.json` lists each container with its id, name,
+  image and network mode; its summary and the report give the counts. Docker
+  counts every container started on the machine, so a container another program
+  starts while a step runs fails the step. The Docker test also reads Docker's
+  own events during each step and checks the containers they show starting
+  against that list, and that a container started alongside fails the step,
+  both one with no network and one sharing a trial's container's network
+  (network mode `container:<id>`, not `none`).
+- A step stopped at its time limit, or whose job is cancelled, is asked to stop;
+  Harbor then stops and removes the trial's container, and the tool is killed
+  only if it has not finished within 30 seconds.
 
 ## What does not run
 
-The public Environments page promises generated tasks and checks that tell
-good work from bad. Neither runs here yet, for these reasons, each checked
-against the tool's own source:
+The public Environments page promises generated tasks, checks that tell good
+work from bad, and a baseline. The checks and a one-reply baseline run; these
+do not, for these reasons, each checked against the tool's own source:
 
 - **NVIDIA Skill2Env** (0.3.0, Apache-2.0, main at 78a8d25) needs a Linux host
   with Docker, a Codex login (`~/.codex/auth.json`; it stops without one), its
@@ -533,37 +636,29 @@ against the tool's own source:
   on Docker's default network, pulling their base images. The factory's network
   rule cannot hold for the containers it starts. Its pull-request grading also
   needs a paid judge model.
-- **Running a Harbor task at all** (the soundness check, the baseline and the
-  report): Harbor runs each task in a container, and two things stand in the
-  way.
-  - Docker's daemon runs outside macOS's sandbox, and the sandbox that keeps
-    every factory tool off the network also refuses Docker's socket
-    (`sandbox-exec` with the factory's profile: "permission denied while trying
-    to connect to the docker API"). Docker Desktop's socket is
-    `~/.docker/run/docker.sock` (`docker context inspect`, context
-    `desktop-linux`). Opening that one path would keep customer material on the
-    machine only if every container Docker then starts had its network off.
-  - Harbor's own Docker runner does not turn it off (Harbor 0.24.0,
-    `harbor/environments/docker/docker.py`; 0.25.0 and its main branch do the
-    same). For a task whose network mode is `no-network`, the only mode the task
-    check lets through, it first runs a probe container (`alpine:3.23.4`) on
-    Docker's default network, then builds a helper image on `gogost/gost` and
-    starts the helper on the run's own Docker network, with the task's
-    container sharing the helper's network; either image is pulled from Docker
-    Hub during the run when it is not on the machine. "No network" is then
-    firewall rules inside the helper, which refuse outgoing TCP but let DNS
-    queries (which Docker's resolver passes on off the machine) and ICMP
-    through. A task that names no prebuilt image has its image built with
-    `docker compose build`, its network on. Harbor has a setting that turns a container's network off
-    (`docker-compose-no-network.yaml`, `network_mode: none`), but uses it only
-    on its hosted providers, never with local Docker, and no setting turns the
-    probe or the helper off.
-
-  Verifiers' Harbor tasks need a container too.
-
-So an environment job stops in `awaiting_soundness` with its tasks checked.
-The next step is a way to run a Harbor task in which every container has its
-network off and comes from an image already on this machine, named by digest.
+- **An agent baseline**: Harbor's Terminus-2 agent works in the task's
+  container through tmux and installs tmux with the container's package manager
+  when the image has none, over the network. The sample image has no tmux, and
+  the factory's containers have no network, so the baseline is one reply per
+  attempt (see [Environment soundness and
+  baseline](#environment-soundness-and-baseline)); the report calls it that,
+  never an agent run.
+- **Harbor's own local Docker runner, as it is** (Harbor 0.24.0,
+  `harbor/environments/docker/docker.py`; 0.25.0 and its main branch do the
+  same): for a task whose network mode is `no-network` it first runs a probe
+  container (`alpine:3.23.4`) on Docker's default network, then builds a helper
+  image on `gogost/gost` and starts the helper on the run's own Docker network,
+  with the task's container sharing the helper's network; either image is
+  pulled from Docker Hub during the run when it is not on the machine. "No
+  network" is then firewall rules inside the helper, which refuse outgoing TCP
+  but let DNS queries (which Docker's resolver passes on off the machine) and
+  ICMP through. A task that names no prebuilt image has its image built with
+  `docker compose build`, its network on. Harbor's own setting that turns a
+  container's network off (`docker-compose-no-network.yaml`, `network_mode:
+  none`) is used only on its hosted providers. The factory therefore runs
+  Harbor's trials in an environment of its own, through Harbor's plug-in point
+  for environments, which never starts the probe or the helper and uses that
+  setting for every container.
 
 ## Report
 
@@ -604,6 +699,20 @@ Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20
 Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
 ```
 
+For an environment job, how many tasks are sound and how the baseline did, or
+that no baseline ran because too few tasks are sound:
+
+```text
+Project       csv-dedupe (environment)
+Job           bab54756-d5c3-484c-b255-fd0a1adda598, reported
+Coverage      Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces.
+Sound bar     a known-good solution scores at least 1.0, doing nothing less
+Sound         3 of 3 tasks sound, 3 agreed
+Repeats       each sound task attempted 3 times in its baseline
+Baseline      1 of 9 attempts (11.1%) passed, one reply each, not an agent run
+Report        /Users/sean/uplift-factory-workspaces/csv-dedupe/jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
+```
+
 A job that is not reported yet is refused, saying which state it is in.
 
 ## Layout
@@ -625,7 +734,7 @@ runners/       One pinned uv environment for each tool
   measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, the comparison, and an eval's rerun
   skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check, and its package build
-  environment_check/                            Harbor 0.24.0: an environment's source check, and the check of its supplied tasks
+  environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -659,7 +768,8 @@ process supervisor.
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step | Yes |
 | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Runs evaluations and training; needs an NVIDIA GPU | Planned |
-| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line; its own loader checks each supplied task, offline (Apache-2.0). Running a task needs Docker, which the factory's sandbox refuses, and Harbor's Docker runner does not turn off every container's network ([why](#what-does-not-run)) | Yes, 0.24.0, for the task check |
+| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.24.0 |
+| [Docker Desktop](https://docs.docker.com/desktop/) | Docker | Runs each task's container, with no network, from an image already on the machine | Yes, Engine 29.9.2 |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | No: its containers run on Docker's default network ([why](#what-does-not-run)) |
 
@@ -675,8 +785,9 @@ process supervisor.
   the server's environment. No step names a key yet.
 - A tool runs inside macOS's sandbox, which refuses it the network. A step that
   talks to the model on the same machine may reach only this machine's own
-  addresses. Nothing a tool does leaves the machine, and the factory's steps
-  run only on macOS.
+  addresses; a step that runs tasks, those and Docker's own socket, and every
+  container it starts has no network. Nothing a tool does leaves the machine,
+  and the factory's steps run only on macOS.
 - An agreement on what success means, once recorded, never changes, and the
   tasks it names are copied into the job's workspace. An eval's cases are
   copied in when its job opens, and its package is built in the job's
@@ -711,10 +822,14 @@ process supervisor.
 `platform/` with `mix test --include skill_evaluator`; after it in
 `runners/eval_build`, the eval case check's with `mix test --include
 eval_build`; after it in `runners/environment_check`, the Environments line's
-with `mix test --include environment_check`. After `uv sync --frozen` in `runners/measure`,
-`runners/skill_improvement` and `runners/eval_build`, with Ollama running and
-its model pulled, run the Skills and Evals chains' (the eval's review and
-rerun included) with `mix test --include ollama`.
+with `mix test --include environment_check`. After `uv sync --frozen` in
+`runners/measure`, `runners/skill_improvement` and `runners/eval_build`, with
+Ollama running and its model pulled, run the Skills and Evals chains' (the
+eval's review and rerun included) with `mix test --include ollama`. With
+Docker running, the sample tasks' image pulled by digest and Ollama running
+with its model, run the Environments chain on Docker, to its report, with
+`mix test --include docker`; no other program may start a container
+meanwhile.
 
 `make release` runs the checks on the committed tree, then builds and starts
 the release image; see [Release](platform/README.md#release). Nothing of the

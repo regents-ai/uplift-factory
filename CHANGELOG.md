@@ -10704,3 +10704,57 @@ needs his own named go.
   soundness check, the baseline and the report are not built; an environment job still
   stops in `awaiting_soundness`. The README's "What does not run" and AGENTS.md say
   exactly why.
+
+## 2026-11-13 — Environments line: soundness, baseline and report, every container with no network
+
+- This replaces the entry above that said the soundness check could not run. Harbor's
+  trials now run through Harbor's own plug-in point for environments
+  (`EnvironmentConfig.import_path`), in `runners/environment_check/no_network_docker.py`:
+  Harbor 0.24.0's local Docker environment with four internals replaced. It never starts
+  Harbor's probe or network helper containers, lays Harbor's own
+  `docker-compose-no-network.yaml` (`network_mode: none`) and a new
+  `docker-compose-no-pull.yaml` (`pull_policy: never`) over Harbor's compose files,
+  refuses every network mode but `no-network`, and takes only an image already on the
+  machine, named by digest alone (`name@sha256:...`, no tag), with no Dockerfile or
+  compose file of its own; anything else is refused before any trial starts. A tag
+  beside the digest is refused because, while Docker Desktop rests its engine, its
+  stand-in answers that such an image is not there.
+  `runners/environment_check/internals.py` fails when Harbor's pinned version or a
+  replaced member changes, until the file is read again and `HARBOR` set.
+- A third network rule for tools, `:containers`: this machine's own addresses and Docker
+  Desktop's socket (`:factory_docker`, `~/.docker/run/docker.sock`, from
+  `docker context inspect`), no other socket, with `DOCKER_HOST` set to it. A stopped
+  tool now gets SIGTERM and 30 seconds before it is killed, time for Harbor to remove a
+  trial's container.
+- New steps and states. `accept_tasks` moves the job to `soundness` and queues
+  `:soundness` (`runners/environment_check/soundness.py`): each task once with Harbor's
+  oracle agent and once with its no-op agent, sound when the known-good solution reaches
+  the sound bar and doing nothing does not. Refused tasks send the job back to
+  `awaiting_tasks` (`refuse_tasks` from `soundness`); too few sound tasks end it
+  `reported` with a report and no baseline (`stop_soundness`); otherwise
+  `finish_soundness` moves it to `environment_baseline` and queues
+  `:environment_baseline` (`baseline.py`, `one_reply.py`): each sound task attempted the
+  agreed number of times with one reply from the model on loopback, run once in the
+  task's container and scored by the task's own check, never called an agent run. The
+  report (`EnvironmentReport`) covers the agreement, the tasks supplied, soundness and
+  dropped tasks, the baseline, the containers and the versions, and says task generation
+  was not part of the job. `awaiting_soundness` is gone.
+- Every container a step starts is read from Docker's event stream and inspected while
+  it runs (`runners/environment_check/trials.py`); the step fails unless each trial had
+  one container, every one with network mode `none`, and none was left.
+- The task check also finds tasks with steps or a check in a container of their own
+  (`shape`) and images not named by digest alone or that would be built (`image`).
+- `mix uplift_factory.supply_tasks` follows the job through the soundness check and the
+  baseline to its report; `mix uplift_factory.report` reports an environment job.
+- The sample tasks name `python@sha256:e48f…ed90` (`python:3.13-slim`) and copy their
+  files from `environment/`; their Dockerfiles are gone. That image was pulled once, by
+  digest, outside any job.
+- Tests: `environment_docker_test.exs` (`mix test --include docker`) runs the chain to
+  its report on Docker and Ollama, checks every container against Docker's own events,
+  the two refusals before anything starts, and that a container started alongside fails
+  the step, both one too many and one whose network mode is not `none`;
+  `environment_chain_test.exs` checks the Harbor internals; the job tests cover the new
+  transitions.
+- Not done: an agent baseline (Harbor's Terminus-2 installs tmux over the network) and
+  task generation. Two earlier development jobs stay in the removed `awaiting_soundness`
+  state and no longer load.

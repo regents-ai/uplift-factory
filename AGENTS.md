@@ -26,8 +26,12 @@ follows, what runs and what is planned. Read it first.
   Skills line `open_skill`, `agree_skill`, `baseline`, `improvement`,
   `final_test`; the Evals line `open_eval`, `agree_eval`, `review_cases`,
   `build`, `eval_baseline` and, on a reported job, `rerun`; the Environments
-  line `open_environment`, `agree_environment`, `supply_tasks`, `accept_tasks`
-  and `refuse_tasks`. `Job.Material` and `Job.Line` keep each action to its own
+  line `open_environment`, `agree_environment`, `supply_tasks`, `accept_tasks`,
+  `refuse_tasks` (from the task check or the soundness check),
+  `finish_soundness`, `stop_soundness` (too few sound tasks: reported, no
+  baseline) and `finish_environment_baseline`, through the states
+  `awaiting_tasks`, `task_check`, `soundness`, `environment_baseline` and
+  `reported`. `Job.Material` and `Job.Line` keep each action to its own
   line's projects and jobs. Add a line the same way: its own states, actions and
   step kinds, never a branch inside another line's.
 - What success means is agreed once per job (`Job` action `agree`, an embedded
@@ -55,11 +59,16 @@ follows, what runs and what is planned. Read it first.
   same way. Python is always `uv`.
 - A tool sees `PATH`, `HOME` and the settings its step names; never hand it the
   server's environment. It runs inside macOS's sandbox with the network its
-  tool names (`network: :none`, or `:loopback` for a step that talks to Ollama
-  on the same machine); never widen it.
+  tool names (`network: :none`; `:loopback` for a step that talks to Ollama
+  on the same machine; `:containers` for a step that runs Harbor's trials,
+  which adds Docker Desktop's one socket, `:factory_docker`, with
+  `DOCKER_HOST` set to it and Docker's command on its `PATH`); never widen it.
+  A stopped tool is asked to stop (SIGTERM) and killed 30 seconds later, time
+  for Harbor to remove a trial's container.
 - Customer material never enters git; it stays in the project's workspace
   (`UPLIFT_FACTORY_WORKSPACES`). Tests run only on `samples/`, and reach the
-  network for nothing but `uv` fetching a pinned wheel and the local Ollama.
+  network for nothing but `uv` fetching a pinned wheel, the local Ollama and
+  this machine's Docker.
   Nothing that spends money, calls a model provider or needs a key runs until
   the line that needs it is built, inside its project's spend cap. Models run on
   Ollama on the same machine (`:factory_ollama`); when it or its model is
@@ -75,8 +84,12 @@ follows, what runs and what is planned. Read it first.
   `runners/skill_improvement` and `runners/eval_build` and
   `ollama pull nemotron-3-nano:4b`, with Ollama running; the eval chain
   includes its review and its rerun. `mix test --include environment_check`
-  runs the Environments line's real source and task checks, after
-  `uv sync --frozen` in `runners/environment_check`. A test that holds its
+  runs the Environments line's real source and task checks and the check of
+  the Harbor internals below, after `uv sync --frozen` in
+  `runners/environment_check`. `mix test --include docker` runs the
+  Environments chain to its report on Docker and Ollama: with Docker running,
+  the sample tasks' image already pulled by digest, Ollama and its model, and
+  no other program starting containers meanwhile. A test that holds its
   sandbox connection while a real tool runs checks it out with an
   `ownership_timeout` that covers the run.
 - An eval's package is built and checked, never published: `prime env push`
@@ -88,17 +101,41 @@ follows, what runs and what is planned. Read it first.
   sampling, arms compared with the Cochran-Mantel-Haenszel test (p from
   `statistics.NormalDist`, within chance at 0.05 or more). Never compare two
   arms by their scores alone.
-- The Environments line takes tasks in Harbor's format (Harbor 0.24.0) and
-  checks them with Harbor's own loader, offline. Nothing runs a Harbor task
-  yet: Docker is unreachable inside the factory's sandbox, and the sandbox is
-  never widened for it while Harbor's own Docker runner does not turn every
-  container's network off (for `no-network` it starts a probe container on
-  Docker's default network and a firewalling helper on the run's network that
-  still lets DNS and ICMP out, pulling both images when missing; README, "What
-  does not run"). A job stops in `awaiting_soundness`. Neither Skill2Env
-  (Codex login, internet, Linux) nor Repo2RLEnv (containers on Docker's
-  default network) can run under the factory's rules; an operator supplies the
-  tasks (`supply_tasks`) instead.
+- The Environments line takes tasks in Harbor's format (Harbor 0.24.0), checks
+  them with Harbor's own loader, offline, and runs them with Harbor's own trial
+  runner, oracle and no-op agents and each task's own check, in
+  `runners/environment_check/no_network_docker.py`: Harbor's local Docker
+  environment through Harbor's own plug-in point for environments
+  (`EnvironmentConfig.import_path`), with four Harbor internals replaced:
+  `_requires_egress_control` (no probe or helper container),
+  `_docker_compose_paths` (Harbor's own `network_mode: none` file and a
+  `pull_policy: never` one laid on top), `validate_network_policy_support`
+  (anything but `no-network` refused) and `_validate_definition` (an image
+  already on this machine, named by digest with no tag, with no Dockerfile or
+  compose file of its own). Every Harbor version bump must read each one again
+  in the new Harbor and then set `HARBOR` in that file;
+  `runners/environment_check/internals.py` (run by the `environment_check`
+  tests) fails until the version matches and each replaced member keeps its
+  kind and signature. Never take
+  Harbor's own Docker runner as it is: for `no-network` it starts a probe
+  container on Docker's default network and a firewalling helper that still
+  lets DNS and ICMP out, pulling both images when missing.
+- Every step that starts containers reads each one back from Docker
+  (`runners/environment_check/trials.py`, `Containers`) and fails unless each
+  trial had one container, with network mode `none`, and none was left. It
+  counts every container Docker starts meanwhile, so another program's
+  container fails the step. Nothing is pulled or built during a job: an
+  operator pulls a task's image by digest beforehand. Keep images named by
+  digest alone: while Docker Desktop rests its engine, its stand-in answers
+  that an image named by tag and digest is not there.
+- The environment baseline is one reply per attempt
+  (`runners/environment_check/one_reply.py`): the model, asked once from the
+  tool on loopback, writes one bash script that runs once in the task's
+  container, and the task's own check scores it. Call it that, never an agent
+  run. Harbor's Terminus-2 agent installs tmux over the network and is not
+  used. Neither Skill2Env (Codex login, internet, Linux) nor Repo2RLEnv
+  (containers on Docker's default network) can run under the factory's rules;
+  an operator supplies the tasks (`supply_tasks`) instead.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or
