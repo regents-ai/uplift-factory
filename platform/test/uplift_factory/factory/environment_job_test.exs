@@ -1,0 +1,183 @@
+defmodule UpliftFactory.Factory.EnvironmentJobTest do
+  # Invariant: an environment job moves only along the Environments line's chain.
+  # - Opening one on a Skill or repository folder copies the folder into the
+  #   project's workspace and queues its source check in the same transaction; a
+  #   folder holding a file that keeps a secret is refused before anything is
+  #   copied, and a refused one leaves no job, no copy and no background job.
+  # - Its coverage is agreed only once its source check found the material
+  #   usable, and only with the Environments line's agreement.
+  # - Once agreed, it waits for tasks; each supply is copied into a folder of its
+  #   own and queues the task check in the same transaction. Usable tasks leave
+  #   the job waiting for its soundness check, tasks with findings waiting for
+  #   tasks again.
+  use ExUnit.Case, async: false
+  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.{Job, Step}
+  alias UpliftFactory.Factory.Step.Workers.Run
+
+  @sample Path.expand("../../../../samples/environments/csv-dedupe", __DIR__)
+  @skill Path.join(@sample, "skill")
+  @tasks Path.join(@sample, "tasks")
+  @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
+  @actor %System{}
+  @terms %{
+    statement: "Removing duplicate CSV rows.",
+    tasks: 3,
+    sound_bar: 1.0,
+    agreed_by: "Ada"
+  }
+
+  setup do
+    :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
+    %{project: project("environment-job-test", :environment)}
+  end
+
+  test "opening an environment job copies the material in and queues its source check",
+       %{project: project} do
+    assert {:ok, %Job{state: :intake} = job} =
+             Factory.open_environment(project.id, @skill, actor: @actor)
+
+    copy = Path.join([project.workspace, "jobs", job.id, "intake", "source"])
+    assert File.read!(Path.join(copy, "SKILL.md")) == File.read!(Path.join(@skill, "SKILL.md"))
+
+    assert [%Step{kind: :source_check, costs_money: false} = step] = steps(job)
+    assert {step.tool, step.tool_version} == {"uplift-factory-environment-check", "0.1.0"}
+    assert step.inputs == %{"material" => "jobs/#{job.id}/intake/source"}
+
+    assert_enqueued(
+      worker: Run,
+      queue: :factory,
+      args: %{"primary_key" => %{"id" => step.id}, "job_id" => job.id}
+    )
+  end
+
+  test "an environment job opens only on an environment project and a folder with no secrets",
+       %{project: project} do
+    eval = project("environment-job-test-eval", :eval)
+    repository = Path.join(project.workspace, "repository")
+    File.mkdir_p!(Path.join(repository, "config"))
+    File.write!(Path.join(repository, "main.py"), "print('hello')\n")
+    File.write!(Path.join(repository, ".env.example"), "TOKEN=\n")
+    File.write!(Path.join([repository, "config", ".env.local"]), "")
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_environment(eval.id, @skill, actor: @actor)
+
+    for folder <- [repository, Path.join(project.workspace, "missing")] do
+      assert {:error, %Ash.Error.Invalid{}} =
+               Factory.open_environment(project.id, folder, actor: @actor)
+    end
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.open_eval(project.id, @eval, actor: @actor)
+    assert Ash.read!(Job, actor: @actor) == []
+    refute File.exists?(Path.join(project.workspace, "jobs"))
+    refute_enqueued(worker: Run)
+
+    # A template of names without values is not a secret.
+    File.rm!(Path.join([repository, "config", ".env.local"]))
+    assert {:ok, %Job{}} = Factory.open_environment(project.id, repository, actor: @actor)
+  end
+
+  test "coverage is agreed only on material its check found usable, and only on this line",
+       %{project: project} do
+    job = Factory.open_environment!(project.id, @skill, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_environment(job, @terms, actor: @actor)
+
+    job = Factory.finish_intake!(job, actor: @actor)
+    found(job, :source_check, false)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_environment(job, @terms, actor: @actor)
+
+    eval = project("environment-job-test-eval", :eval)
+    eval_job = eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(eval_job, :case_check, true)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_environment(eval_job, @terms, actor: @actor)
+
+    found(job, :source_check, true)
+    eval_terms = %{statement: "A pass.", pass_bar: 0.5, agreed_by: "Ada"}
+    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(job, eval_terms, actor: @actor)
+
+    assert {:ok, %Job{state: :awaiting_tasks, coverage: coverage, success: nil}} =
+             Factory.agree_environment(job, @terms, actor: @actor)
+
+    assert %{statement: "Removing duplicate CSV rows.", tasks: 3, sound_bar: 1.0, repeats: 3} =
+             coverage
+
+    assert [%Step{kind: :source_check}] = steps(job)
+  end
+
+  test "each supply of tasks is copied in and checked; usable tasks wait for soundness",
+       %{project: project} do
+    job = agreed(project)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.supply_tasks(job, @skill, actor: @actor)
+
+    assert {:ok, %Job{state: :task_check, tasks: tasks} = job} =
+             Factory.supply_tasks(job, @tasks, actor: @actor)
+
+    assert tasks == "jobs/#{job.id}/intake/tasks-1"
+    assert project.workspace |> Path.join(tasks) |> File.ls!() |> Enum.sort() == Enum.sort(File.ls!(@tasks))
+
+    assert [_source, %Step{kind: :task_check} = check] = steps(job)
+    assert {check.tool, check.tool_version} == {"harbor", "0.24.0"}
+    assert check.inputs == %{"tasks" => tasks, "wanted" => 3}
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => check.id}})
+    assert {:error, %Ash.Error.Invalid{}} = Factory.supply_tasks(job, @tasks, actor: @actor)
+
+    # Findings: the job waits for its tasks again, and the next supply has its own folder.
+    found(job, :task_check, false)
+    assert {:ok, %Job{state: :awaiting_tasks} = job} = Factory.refuse_tasks(job, actor: @actor)
+
+    assert {:ok, %Job{state: :task_check, tasks: again} = job} =
+             Factory.supply_tasks(job, @tasks, actor: @actor)
+
+    assert again == "jobs/#{job.id}/intake/tasks-2"
+    assert File.dir?(Path.join(project.workspace, tasks))
+    assert [_source, _first, %Step{kind: :task_check, inputs: %{"tasks" => ^again}}] = steps(job)
+
+    assert {:ok, %Job{state: :awaiting_soundness} = job} = Factory.accept_tasks(job, actor: @actor)
+    assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
+  end
+
+  test "only an operator or the machine opens an environment job, agrees it or supplies tasks",
+       %{project: project} do
+    job = agreed(project)
+
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.open_environment(project.id, @skill, actor: actor)
+
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.supply_tasks(job, @tasks, actor: actor)
+    end
+
+    assert [%Job{state: :awaiting_tasks, tasks: nil}] = Ash.read!(Job, actor: @actor)
+  end
+
+  defp agreed(project) do
+    job = project.id |> Factory.open_environment!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(job, :source_check, true)
+    Factory.agree_environment!(job, @terms, actor: @actor)
+  end
+
+  # Records what the job's latest check of `kind` found, as its run would. Only a
+  # step's run records its summary, and running the real tools is the end-to-end
+  # tests' work (environment_chain_test.exs), so this writes it straight to the
+  # step's row.
+  defp found(job, kind, usable) do
+    step = job |> steps() |> Enum.filter(&(&1.kind == kind)) |> List.last()
+    UpliftFactory.Repo.update!(Ecto.Changeset.change(step, summary: %{"usable" => usable}))
+  end
+
+  defp project(prefix, kind) do
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    on_exit(fn -> File.rm_rf!(project.workspace) end)
+    project
+  end
+
+  defp steps(job) do
+    job.id
+    |> Factory.get_job!(load: :steps, actor: @actor)
+    |> Map.fetch!(:steps)
+    |> Enum.sort_by(& &1.inserted_at, DateTime)
+  end
+end

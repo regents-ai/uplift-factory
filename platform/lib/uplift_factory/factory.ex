@@ -22,6 +22,7 @@ defmodule UpliftFactory.Factory do
     resource UpliftFactory.Factory.Job do
       define :open_skill, action: :open_skill, args: [:project_id, :material]
       define :open_eval, action: :open_eval, args: [:project_id, :material]
+      define :open_environment, action: :open_environment, args: [:project_id, :material]
       define :get_job, action: :read, get_by: [:id]
       define :finish_intake, action: :finish_intake
       define :agree_skill, action: :agree_skill
@@ -35,6 +36,10 @@ defmodule UpliftFactory.Factory do
       define :rerun_eval, action: :rerun, args: [:model]
       define :finish_rerun, action: :finish_rerun
       define :fail_rerun, action: :fail_rerun
+      define :agree_environment, action: :agree_environment
+      define :supply_tasks, action: :supply_tasks, args: [:tasks]
+      define :accept_tasks, action: :accept_tasks
+      define :refuse_tasks, action: :refuse_tasks
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
     end

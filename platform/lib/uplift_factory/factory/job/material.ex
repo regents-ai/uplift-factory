@@ -6,7 +6,12 @@ defmodule UpliftFactory.Factory.Job.Material do
   - `:skill`: a folder that holds SKILL.md;
   - `:eval`: a folder that holds `description.md` and a `cases/` folder. Whether
     the cases are usable is the intake step's to say
-    (`UpliftFactory.Factory.CaseCheck`).
+    (`UpliftFactory.Factory.CaseCheck`);
+  - `:environment`: a Skill folder or a repository folder, with no file whose
+    name says it keeps a secret (`.env` and its variants, `.envrc`, `.netrc`,
+    private keys and certificates), so nothing that holds a key is copied in.
+    Whether the material is usable is the intake step's to say
+    (`UpliftFactory.Factory.SourceCheck`).
   """
 
   use Ash.Resource.Validation
@@ -33,6 +38,10 @@ defmodule UpliftFactory.Factory.Job.Material do
     end
   end
 
+  # Files whose names say they keep a secret; `.env.example` and its like are
+  # templates without values.
+  @secrets ~r{(^|/)(\.env(\.(?!example$|sample$|template$)[^/]+)?|\.envrc|\.netrc|id_(rsa|dsa|ecdsa|ed25519)|[^/]+\.(pem|key|p12|pfx))$}
+
   defp line(:eval), do: "an eval"
   defp line(:environment), do: "an environment"
   defp line(kind), do: "a #{kind}"
@@ -53,5 +62,29 @@ defmodule UpliftFactory.Factory.Job.Material do
        else:
          {:error,
           field: :material, message: "Give an eval folder that holds description.md and cases/"}
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp folder(:environment, material) do
+    with true <- File.dir?(material),
+         [] <- secrets(material) do
+      :ok
+    else
+      false ->
+        {:error, field: :material, message: "Give a Skill folder or a repository folder"}
+
+      secrets ->
+        {:error,
+         field: :material,
+         message: "Remove the files that keep secrets first: #{Enum.join(secrets, ", ")}"}
+    end
+  end
+
+  defp secrets(material) do
+    material
+    |> Path.join("**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.map(&Path.relative_to(&1, material))
+    |> Enum.filter(&Regex.match?(@secrets, &1))
   end
 end

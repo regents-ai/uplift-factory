@@ -31,10 +31,18 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   must have passed their intake check. The job then waits for a person to
   review its cases (`mix uplift_factory.review`).
 
+  For an environment job, the statement says what the environment must cover;
+  `--task-count` how many tasks it holds; `--sound-bar` the reward (0 to 1) a
+  task's known-good solution must reach and an empty or wrong attempt must
+  not; `--repeats` how many times each task is asked in its baseline. The job's
+  material must have passed its intake check. The job then waits for its tasks
+  (`mix uplift_factory.supply_tasks`).
+
   Nothing leaves the machine and nothing costs money.
 
       mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what a pass is>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
+      mix uplift_factory.agree <job> --statement "<what it must cover>" --task-count 3 --sound-bar 1.0 [--repeats 3] --agreed-by "<who agreed>"
 
   Each task file is `<id>.json`, holding a `prompt` and its `answer`; no prompt
   may be in both folders. Once recorded, the agreement does not change: a
@@ -51,12 +59,14 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias UpliftFactory.Factory.{Improvement, Job, Measurement, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s(Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" --pass-bar <0 to 1> [--repeats <count>] --agreed-by "<who agreed>")
+  @usage ~s{Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
   @switches [
     learning_tasks: :string,
     unseen_tasks: :string,
     statement: :string,
     pass_bar: :float,
+    task_count: :integer,
+    sound_bar: :float,
     repeats: :integer,
     agreed_by: :string
   ]
@@ -92,6 +102,14 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
       :eval ->
         print([line("Next", "A person reviews the cases: mix uplift_factory.review #{job.id}")])
+
+      :environment ->
+        print([
+          line(
+            "Next",
+            "An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks #{job.id} <tasks folder>"
+          )
+        ])
     end
   end
 
@@ -107,6 +125,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp agree(job, :eval, options, actor), do: Factory.agree_eval(job, options, actor: actor)
 
+  defp agree(job, :environment, options, actor) do
+    {count, options} = Map.pop(options, :task_count)
+    Factory.agree_environment(job, Map.put(options, :tasks, count), actor: actor)
+  end
+
   # Prints each step's results as its job moves on, until the job stops.
   defp follow(job_id, actor) do
     %Job{state: state} = Command.wait!(job_id, @wait)
@@ -115,15 +138,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     if state in [:improvement, :final_test], do: follow(job_id, actor)
   end
 
-  defp agreed(%Job{project: project, success: success} = job) do
+  defp agreed(%Job{project: project} = job) do
+    %{agreed_by: agreed_by, agreed_at: agreed_at} = job.success || job.coverage
+
     [line("Project", "#{project.name} (#{project.kind})"), line("Job", job.id)] ++
       terms(job) ++
-      [
-        line(
-          "Agreed",
-          "#{success.agreed_by}, #{Calendar.strftime(success.agreed_at, "%Y-%m-%d %H:%M UTC")}"
-        )
-      ]
+      [line("Agreed", "#{agreed_by}, #{Calendar.strftime(agreed_at, "%Y-%m-%d %H:%M UTC")}")]
   end
 
   defp terms(%Job{project: %{kind: :skill}, success: success, skill_tasks: tasks}) do
@@ -141,6 +161,18 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("A pass", success.statement),
       line("Pass bar", "#{percent(success.pass_bar)} of the attempts at the cases passed"),
       line("Repeats", "each case asked #{success.repeats} times")
+    ]
+  end
+
+  defp terms(%Job{project: %{kind: :environment}, coverage: coverage}) do
+    [
+      line("Coverage", coverage.statement),
+      line("Tasks", Integer.to_string(coverage.tasks)),
+      line(
+        "Sound bar",
+        "a known-good solution scores at least #{coverage.sound_bar}, an empty or wrong attempt less"
+      ),
+      line("Repeats", "each task asked #{coverage.repeats} times in its baseline")
     ]
   end
 

@@ -1,0 +1,8 @@
+order_id,customer,total
+1001,ada@example.com,12.50
+1002,grace@example.com,8.00
+1001,ada@example.com,12.50
+1003,alan@example.com,30.25
+1002,grace@example.com,8.00
+1004,"Lovelace, Ada",5.00
+1004,"Lovelace, Ada",5.00

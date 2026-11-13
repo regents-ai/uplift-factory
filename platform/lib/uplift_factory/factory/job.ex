@@ -7,13 +7,18 @@ defmodule UpliftFactory.Factory.Job do
   `eval_baseline`, each to `reported`. A reported eval job can be measured
   again (`:rerun`): it is in `rerun` while its rerun step
   (`UpliftFactory.Factory.EvalRerun`) runs, and `reported` again once it has
-  run or failed. A job still under way can end as `failed` or `cancelled`.
+  run or failed. An environment job waits in `awaiting_tasks` for an operator
+  to supply its tasks, has them checked in `task_check`, and waits in
+  `awaiting_soundness`; nothing takes it further yet. A job still under way can
+  end as `failed` or `cancelled`.
 
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
   Skill, the quality check (`UpliftFactory.Factory.SkillCheck`); for an eval,
-  the check of its cases (`UpliftFactory.Factory.CaseCheck`). Once it has run,
-  the job waits for a person to agree what success means.
+  the check of its cases (`UpliftFactory.Factory.CaseCheck`); for an
+  environment (`:open_environment`), the check of the Skill or repository
+  folder it is made from (`UpliftFactory.Factory.SourceCheck`). Once it has
+  run, the job waits for a person to agree what success means.
 
   Agreeing records the agreement on the job (`success`,
   `UpliftFactory.Factory.Success`) and queues the line's next step in the same
@@ -25,7 +30,14 @@ defmodule UpliftFactory.Factory.Job do
   cases; the review (`:review_cases`, `UpliftFactory.Factory.Review`) records
   who reviewed them, their notes and the cases they rejected, and queues the
   build (`UpliftFactory.Factory.EvalBuild`), which leaves the rejected cases
-  out. From there the job moves itself on: each step, once it has run, moves the job
+  out. An environment's (`:agree_environment`), only on material its intake
+  found usable, records what it must cover (`coverage`,
+  `UpliftFactory.Factory.Coverage`) and leaves the job waiting for its tasks:
+  no task maker runs free and offline here, so an operator supplies tasks in
+  Harbor's format (`:supply_tasks`), which are copied in (`tasks`) and checked
+  (`UpliftFactory.Factory.TaskCheck`). Usable tasks leave the job waiting for
+  its soundness check; tasks with findings leave it waiting for tasks again.
+  From there the job moves itself on: each step, once it has run, moves the job
   to the next state and queues that state's step in the same transaction. For a
   Skill: the improvement (`UpliftFactory.Factory.Improvement`), then the final
   test (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
@@ -46,6 +58,7 @@ defmodule UpliftFactory.Factory.Job do
     extensions: [AshStateMachine]
 
   alias UpliftFactory.Factory.Job.{
+    AgreeCoverage,
     AgreeSuccess,
     CancelSteps,
     Line,
@@ -55,8 +68,11 @@ defmodule UpliftFactory.Factory.Job do
     RecordReview,
     ReviewedCases,
     TakeSkillTasks,
+    TakeTasks,
     TaskFiles,
-    UsableCases
+    TaskFolder,
+    UsableCases,
+    UsableSource
   }
 
   @under_way [
@@ -67,7 +83,10 @@ defmodule UpliftFactory.Factory.Job do
     :final_test,
     :awaiting_review,
     :build,
-    :eval_baseline
+    :eval_baseline,
+    :awaiting_tasks,
+    :task_check,
+    :awaiting_soundness
   ]
 
   postgres do
@@ -96,6 +115,10 @@ defmodule UpliftFactory.Factory.Job do
       transition :rerun, from: :reported, to: :rerun
       transition :finish_rerun, from: :rerun, to: :reported
       transition :fail_rerun, from: :rerun, to: :reported
+      transition :agree_environment, from: :awaiting_success, to: :awaiting_tasks
+      transition :supply_tasks, from: :awaiting_tasks, to: :task_check
+      transition :accept_tasks, from: :task_check, to: :awaiting_soundness
+      transition :refuse_tasks, from: :task_check, to: :awaiting_tasks
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -109,6 +132,10 @@ defmodule UpliftFactory.Factory.Job do
     attribute :skill_tasks, UpliftFactory.Factory.SkillTasks, public?: true
     # An eval job's case review, recorded after its agreement.
     attribute :review, UpliftFactory.Factory.Review, public?: true
+    # What an environment job must deliver, agreed after its intake.
+    attribute :coverage, UpliftFactory.Factory.Coverage, public?: true
+    # The tasks last supplied to an environment job, relative to its workspace.
+    attribute :tasks, :string, public?: true
     timestamps(public?: true)
   end
 
@@ -136,6 +163,16 @@ defmodule UpliftFactory.Factory.Job do
       validate {Material, kind: :eval}, only_when_valid?: true
       change {OpenIntake, material: "eval"}
       change {QueueStep, kind: :case_check}
+    end
+
+    # `material` is the folder to take in: a Skill folder (holding SKILL.md) or a
+    # repository folder.
+    create :open_environment do
+      accept [:project_id]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :environment}, only_when_valid?: true
+      change {OpenIntake, material: "source"}
+      change {QueueStep, kind: :source_check}
     end
 
     update :finish_intake do
@@ -248,6 +285,50 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    # `statement` says what the environment must cover; `tasks` how many tasks
+    # it holds; `sound_bar` the reward a task's known-good solution must reach,
+    # which an empty or wrong attempt must not; `repeats` how many times each
+    # task is asked in its baseline; `agreed_by` who agreed.
+    update :agree_environment do
+      require_atomic? false
+      argument :statement, :string, allow_nil?: false
+      argument :tasks, :integer, allow_nil?: false, constraints: [min: 1]
+      argument :sound_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
+      argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+      argument :agreed_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_success),
+        message: "This job is not waiting for its agreement"
+
+      validate {Line, kind: :environment}, only_when_valid?: true
+      validate UsableSource, only_when_valid?: true
+      change transition_state(:awaiting_tasks), only_when_valid?: true
+      change AgreeCoverage, only_when_valid?: true
+    end
+
+    # `tasks` is the folder of tasks in Harbor's format, one folder per task.
+    update :supply_tasks do
+      require_atomic? false
+      argument :tasks, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_tasks),
+        message: "This job is not waiting for its tasks"
+
+      validate {Line, kind: :environment}, only_when_valid?: true
+      validate TaskFolder, only_when_valid?: true
+      change transition_state(:task_check), only_when_valid?: true
+      change TakeTasks, only_when_valid?: true
+      change {QueueStep, kind: :task_check}, only_when_valid?: true
+    end
+
+    update :accept_tasks do
+      change transition_state(:awaiting_soundness)
+    end
+
+    update :refuse_tasks do
+      change transition_state(:awaiting_tasks)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -267,9 +348,12 @@ defmodule UpliftFactory.Factory.Job do
     policy action([
              :open_skill,
              :open_eval,
+             :open_environment,
              :agree_skill,
              :agree_eval,
              :review_cases,
+             :agree_environment,
+             :supply_tasks,
              :rerun,
              :cancel
            ]) do
@@ -287,6 +371,8 @@ defmodule UpliftFactory.Factory.Job do
              :finish_eval_baseline,
              :finish_rerun,
              :fail_rerun,
+             :accept_tasks,
+             :refuse_tasks,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
@@ -296,7 +382,8 @@ defmodule UpliftFactory.Factory.Job do
   # Delivered after the transaction commits, as %{topic: topic, event:
   # "finish_intake" | "finish_baseline" | "finish_improvement" |
   # "finish_final_test" | "finish_build" | "finish_eval_baseline" |
-  # "finish_rerun" | "fail_rerun" | "fail" | "cancel", payload: job}, to
+  # "finish_rerun" | "fail_rerun" | "accept_tasks" | "refuse_tasks" | "fail" |
+  # "cancel", payload: job}, to
   # `topic/1` of the job's project.
   pub_sub do
     module Phoenix.PubSub
@@ -313,6 +400,8 @@ defmodule UpliftFactory.Factory.Job do
     publish :finish_eval_baseline, [:project_id]
     publish :finish_rerun, [:project_id]
     publish :fail_rerun, [:project_id]
+    publish :accept_tasks, [:project_id]
+    publish :refuse_tasks, [:project_id]
     publish :fail, [:project_id]
     publish :cancel, [:project_id]
   end

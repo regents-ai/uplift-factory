@@ -20,6 +20,10 @@ defmodule UpliftFactory.Factory.Step.Kind do
     run against the model, and the job's report.
   - `:eval_rerun`, `UpliftFactory.Factory.EvalRerun`: a reported eval's
     environment measured again, beside its baseline.
+  - `:source_check`, `UpliftFactory.Factory.SourceCheck`: an environment's
+    intake.
+  - `:task_check`, `UpliftFactory.Factory.TaskCheck`: the tasks supplied for an
+    environment, checked in Harbor's format.
   """
 
   alias UpliftFactory.Actors.System
@@ -34,7 +38,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
     FinalTest,
     Improvement,
     Job,
-    SkillCheck
+    SkillCheck,
+    SourceCheck,
+    TaskCheck
   }
 
   alias UpliftFactory.Runner.Tool
@@ -47,7 +53,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
     case_check: CaseCheck,
     eval_build: EvalBuild,
     eval_baseline: EvalBaseline,
-    eval_rerun: EvalRerun
+    eval_rerun: EvalRerun,
+    source_check: SourceCheck,
+    task_check: TaskCheck
   }
 
   @doc "The pinned tool the step runs."
