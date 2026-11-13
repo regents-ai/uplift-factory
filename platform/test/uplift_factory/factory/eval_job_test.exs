@@ -6,7 +6,10 @@ defmodule UpliftFactory.Factory.EvalJobTest do
   # - Its success is agreed only once its case check found the cases usable, and
   #   only with the Evals line's agreement; a Skill job takes only the Skills
   #   line's. A refused agreement leaves no agreement and no step.
-  # - Once agreed, each step moves the job on and queues the next in the same
+  # - Once agreed, it waits for its case review; the review rejects only cases
+  #   the job took in, leaves at least ten, and queues the build without them.
+  #   A refused review leaves no review and no step.
+  # - Once reviewed, each step moves the job on and queues the next in the same
   #   transaction: build, baseline, then reported, in that order only.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
@@ -102,23 +105,53 @@ defmodule UpliftFactory.Factory.EvalJobTest do
     end
   end
 
-  test "an agreed eval job queues its build, then its baseline, then is reported",
+  test "an agreed eval job waits for its case review, which rejects only its own cases",
        %{project: project} do
     job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
     found(job, true)
 
-    assert {:ok, %Job{state: :build, success: success} = job} =
+    assert {:ok, %Job{state: :awaiting_review, success: success, review: nil} = job} =
              Factory.agree_eval(job, @terms, actor: @actor)
 
     assert %{statement: "The reply is exactly the label.", pass_bar: 0.9, repeats: 3} = success
+    assert [%Step{kind: :case_check}] = steps(job)
+
+    # The sample has 12 cases: rejecting three leaves fewer than ten.
+    for rejected <- [["no-such-case"], ["dark-mode", "office-hours", "slack-alerts"]] do
+      assert {:error, %Ash.Error.Invalid{}} =
+               Factory.review_cases(job, %{reviewed_by: "Grace", rejected: rejected}, actor: @actor)
+    end
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.review_cases(job, %{}, actor: @actor)
+    assert %Job{state: :awaiting_review, review: nil} = Factory.get_job!(job.id, actor: @actor)
+    assert [%Step{kind: :case_check}] = steps(job)
+  end
+
+  test "a reviewed eval job queues its build, then its baseline, then is reported",
+       %{project: project} do
+    job = project.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    found(job, true)
+    job = Factory.agree_eval!(job, @terms, actor: @actor)
+
+    review = %{reviewed_by: "Grace", notes: "Two labels overlap.", rejected: ["office-hours", "dark-mode", "office-hours"]}
+
+    assert {:ok, %Job{state: :build, review: recorded} = job} =
+             Factory.review_cases(job, review, actor: @actor)
+
+    assert %{reviewed_by: "Grace", notes: "Two labels overlap.", rejected: ["dark-mode", "office-hours"]} =
+             recorded
+
     assert [_check, %Step{kind: :eval_build} = build] = steps(job)
     assert {build.tool, build.tool_version} == {"verifiers", "0.4.1"}
 
     assert build.inputs == %{
              "material" => "jobs/#{job.id}/intake/eval",
+             "rejected" => ["dark-mode", "office-hours"],
              "package" => project.name <> "-eval",
              "statement" => "The reply is exactly the label."
            }
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.review_cases(job, review, actor: @actor)
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => build.id}})
 
@@ -153,7 +186,15 @@ defmodule UpliftFactory.Factory.EvalJobTest do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.agree_eval(job, @terms, actor: actor)
     end
 
-    assert [%Job{state: :awaiting_success, success: nil}] = Ash.read!(Job, actor: @actor)
+    job = Factory.agree_eval!(job, @terms, actor: @actor)
+
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.review_cases(job, %{reviewed_by: "Grace"}, actor: actor)
+    end
+
+    assert [%Job{state: :awaiting_review, review: nil}] = Ash.read!(Job, actor: @actor)
+
   end
 
   # Records what the job's case check found, as its run would.

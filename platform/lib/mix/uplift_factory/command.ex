@@ -6,6 +6,7 @@ defmodule Mix.UpliftFactory.Command do
   """
 
   alias UpliftFactory.Factory.Job
+  alias UpliftFactory.Factory.Step.Run
 
   @doc """
   Starts the site with only its warnings and errors shown, so the command's lines
@@ -50,6 +51,22 @@ defmodule Mix.UpliftFactory.Command do
   @doc "One labelled line of a command's output."
   @spec line(String.t(), String.t()) :: String.t()
   def line(label, value), do: String.pad_trailing(label, 14) <> value
+
+  @doc """
+  Why a failed or cancelled job stopped: the step that failed, its error and
+  where its output is, or that someone cancelled it. `job` has its steps.
+  """
+  @spec stopped(Job.t()) :: [String.t()]
+  def stopped(%Job{state: :failed, steps: steps}) do
+    step = Enum.find(steps, &(&1.summary["error"] != nil))
+
+    [
+      line("Failed", "#{step.kind}: #{step.summary["error"]}"),
+      line("Output", Path.join(Run.folder(step), "output.log"))
+    ]
+  end
+
+  def stopped(%Job{state: :cancelled}), do: [line("Stopped", "Someone cancelled the job.")]
 
   @doc "A step's exit status, as it follows the tool's name."
   @spec exit_status(integer() | nil) :: String.t()

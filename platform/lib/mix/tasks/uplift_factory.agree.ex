@@ -1,9 +1,9 @@
 defmodule Mix.Tasks.UpliftFactory.Agree do
-  @shortdoc "Records what success means for a job, then runs it to its report"
+  @shortdoc "Records what success means for a job, then runs a Skill job to its report"
 
   @moduledoc """
   Records what success means for the job `<job>`, which waits for it once its
-  intake check has run, then runs the job's line to its report through the
+  intake check has run. A Skill job then runs to its report through the
   factory's job queue on this machine, on the small open model Ollama serves
   here. Every agreement has a short statement, the pass bar (a share from 0 to
   1), how many times each task or case is asked in every measurement
@@ -22,18 +22,16 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   3. the final test: the Skill and the candidate on the unseen tasks, asked
      `repeats` times each, and the job's report.
 
-  For an eval job, the statement says what a pass is, and the pass bar is the
-  share of the model's attempts at the cases that must pass. The job's cases
-  must have passed their intake check. Then:
-
-  1. the build: the cases packaged as a Verifiers environment, checked by
-     Verifiers and built into a wheel, not published;
-  2. the baseline: each case asked `repeats` times, and the job's report.
-
   It prints each step's results as the step finishes, with whether each
   difference is more than asking again alone produces, then whether the pass
-  bar was met and where the report is. Nothing leaves the machine and nothing
-  costs money.
+  bar was met and where the report is.
+
+  For an eval job, the statement says what a pass is, and the pass bar is the
+  share of the model's attempts at the cases that must pass. The job's cases
+  must have passed their intake check. The job then waits for a person to
+  review its cases (`mix uplift_factory.review`).
+
+  Nothing leaves the machine and nothing costs money.
 
       mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what a pass is>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
@@ -50,7 +48,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{EvalBaseline, Improvement, Job, Measurement, Step}
+  alias UpliftFactory.Factory.{Improvement, Job, Measurement, Step}
   alias UpliftFactory.Factory.Step.Run
 
   @usage ~s(Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" --pass-bar <0 to 1> [--repeats <count>] --agreed-by "<who agreed>")
@@ -88,7 +86,13 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     |> agreed()
     |> print()
 
-    follow(job.id, actor)
+    case job.project.kind do
+      :skill ->
+        follow(job.id, actor)
+
+      :eval ->
+        print([line("Next", "A person reviews the cases: mix uplift_factory.review #{job.id}")])
+    end
   end
 
   defp agree(job, :skill, options, actor) do
@@ -108,7 +112,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     %Job{state: state} = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
-    if state in [:improvement, :final_test, :eval_baseline], do: follow(job_id, actor)
+    if state in [:improvement, :final_test], do: follow(job_id, actor)
   end
 
   defp agreed(%Job{project: project, success: success} = job) do
@@ -167,34 +171,6 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     ]
   end
 
-  defp moved(:eval_baseline, job) do
-    %{summary: summary} = step = step(job, :eval_build)
-
-    [
-      ran("Build", step),
-      line("Package", "#{summary["package"]} #{summary["version"]}, #{summary["cases"]} cases"),
-      line(
-        "Validation",
-        "#{summary["validation"]["valid"]} of #{summary["cases"]} cases: known-good answer passes, empty attempt fails"
-      ),
-      line("Environment", Path.join(Run.folder(step), summary["environment"])),
-      line("Wheel", Path.join(Run.folder(step), summary["wheel"]))
-    ]
-  end
-
-  defp moved(:reported, %Job{project: %{kind: :eval}} = job) do
-    %{summary: summary} = step = step(job, :eval_baseline)
-
-    [
-      ran("Baseline", step),
-      line("Model", "#{summary["model"]} (#{summary["weights"]})"),
-      line("Passed", EvalBaseline.passed(summary)),
-      line("Pass bar", if(summary["pass_bar_met"], do: "met", else: "not met")),
-      line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
-      line("Job", "#{job.id}, reported")
-    ]
-  end
-
   defp moved(:reported, job) do
     %{summary: summary} = step = step(job, :final_test)
 
@@ -209,16 +185,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     ]
   end
 
-  defp moved(:failed, job) do
-    step = Enum.find(job.steps, &(&1.summary["error"] != nil))
-
-    [
-      line("Failed", "#{step.kind}: #{step.summary["error"]}"),
-      line("Output", Path.join(Run.folder(step), "output.log"))
-    ]
-  end
-
-  defp moved(:cancelled, _job), do: [line("Stopped", "Someone cancelled the job.")]
+  defp moved(_stopped, job), do: Command.stopped(job)
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 

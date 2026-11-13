@@ -1,8 +1,9 @@
 """Packages an eval's cases as a Prime Intellect Verifiers environment, without publishing it.
 
-    python build.py --material DIR --package NAME --statement TEXT --report FILE
+    python build.py --material DIR --package NAME --statement TEXT --report FILE [--reject ID ...]
 
 DIR is the eval's material, checked at intake: `description.md` and `cases/<id>.json`.
+Each `--reject ID` leaves the case `ID` out, as the job's review rejected it.
 Writes, into the working folder:
 
 - `environment/`: the package, in the shape Verifiers documents for an environment
@@ -14,8 +15,8 @@ Writes, into the working folder:
 - `validation/`: Verifiers' own model-free check of the package (`vf-validate`): on
   every case, the known-good answer passes and an untouched attempt fails;
 - `dist/`: the package's wheel, built by Hatchling, as the Hub would build it;
-- FILE: the package's name, version and id, the number of cases, the validation's
-  counts and the wheel's name.
+- FILE: the package's name, version and id, the number of cases, the rejected cases,
+  the validation's counts and the wheel's name.
 
 A package whose validation does not pass on every case says so on its last line and
 exits with status 1. Needs no network and no model.
@@ -91,10 +92,14 @@ The package exports its taskset and no harness: the agent under test brings its 
 """
 
 
-def write(material: Path, name: str, statement: str) -> tuple[str, int]:
+def write(material: Path, name: str, statement: str, rejected: list[str]) -> tuple[str, int]:
     module = name.replace("-", "_")
     source = ENVIRONMENT / "src" / module
-    shutil.copytree(material / "cases", source / "cases")
+    shutil.copytree(
+        material / "cases",
+        source / "cases",
+        ignore=lambda _folder, files: [file for file in files if Path(file).stem in rejected],
+    )
     shutil.copy(TEMPLATE, source / "taskset.py")
     (source / "__init__.py").write_text(
         'from .taskset import Cases\n\n__all__ = ["Cases"]\n'
@@ -137,9 +142,10 @@ def main() -> int:
     parser.add_argument("--package", required=True)
     parser.add_argument("--statement", required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--reject", action="append", default=[])
     args = parser.parse_args()
 
-    module, cases = write(args.material, args.package, args.statement)
+    module, cases = write(args.material, args.package, args.statement, args.reject)
     validation = validated(args.package, module)
     if validation["valid"] != cases:
         print(
@@ -157,6 +163,7 @@ def main() -> int:
         "hatchling": version("hatchling"),
         "environment": str(ENVIRONMENT),
         "cases": cases,
+        "rejected": sorted(args.reject),
         "validation": validation,
         "wheel": str(DIST / wheel()),
     }

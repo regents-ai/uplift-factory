@@ -1,12 +1,13 @@
 defmodule UpliftFactory.Factory.EvalChainTest do
   # Invariant: an eval job runs end to end through the job queue, from its case
   # check to its report, against the model Ollama serves on this machine.
-  # - The build packages the cases as a Verifiers environment in its documented
-  #   shape, Verifiers' own check passes on every case, and its wheel is built;
-  #   nothing is published.
+  # - The build packages the cases its review kept as a Verifiers environment in
+  #   its documented shape, Verifiers' own check passes on every case, and its
+  #   wheel is built; nothing is published.
   # - The baseline loads that package by its name and asks each case the agreed
   #   number of times, records the settings and the repeats, and says whether the
-  #   model met the pass bar; the report is written and the job is reported.
+  #   model met the pass bar; the report is written, naming the rejected cases,
+  #   and the job is reported.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's, the package's and the wheel's full
@@ -50,10 +51,15 @@ defmodule UpliftFactory.Factory.EvalChainTest do
     assert check.summary["usable"]
 
     terms = %{statement: "The reply is the label.", pass_bar: @pass_bar, repeats: @repeats, agreed_by: "Ada"}
-    job.id |> Factory.get_job!(actor: @actor) |> Factory.agree_eval!(terms, actor: @actor)
+    rejected = ["dark-mode", "office-hours"]
+
+    job.id
+    |> Factory.get_job!(actor: @actor)
+    |> Factory.agree_eval!(terms, actor: @actor)
+    |> Factory.review_cases!(%{reviewed_by: "Grace", rejected: rejected}, actor: @actor)
 
     build = run(job, :eval_build)
-    cases = @sample |> Path.join("cases") |> File.ls!() |> length()
+    cases = length(File.ls!(Path.join(@sample, "cases"))) - length(rejected)
     module = String.replace(project.name, "-", "_") <> "_eval"
 
     assert %{
@@ -70,7 +76,10 @@ defmodule UpliftFactory.Factory.EvalChainTest do
     for file <- ["pyproject.toml", "README.md", "src/#{module}/__init__.py", "src/#{module}/taskset.py"],
         do: assert(File.regular?(Path.join(environment, file)), file)
 
-    assert environment |> Path.join("src/#{module}/cases") |> File.ls!() |> length() == cases
+    kept = environment |> Path.join("src/#{module}/cases") |> File.ls!()
+    assert length(kept) == cases
+    assert build.summary["rejected"] == rejected
+    refute Enum.any?(rejected, &("#{&1}.json" in kept))
     assert File.regular?(Path.join(folder, build.summary["wheel"]))
 
     baseline = run(job, :eval_baseline)
@@ -88,6 +97,8 @@ defmodule UpliftFactory.Factory.EvalChainTest do
 
     report = Enum.find(baseline.artifacts, &(&1.kind == :report))
     assert Path.basename(report.path) == "report.md"
+    markdown = File.read!(Path.join(project.workspace, report.path))
+    assert Enum.all?(rejected, &(markdown =~ &1))
 
     for step <- [check, build, baseline], artifact <- step.artifacts do
       file = File.read!(Path.join(project.workspace, artifact.path))

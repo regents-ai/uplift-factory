@@ -41,6 +41,10 @@ defmodule UpliftFactory.Factory.CaseCheck do
   @impl true
   def tool, do: @tool
 
+  @doc "The fewest usable cases a suite is built from."
+  @spec min_cases() :: pos_integer()
+  def min_cases, do: @min_cases
+
   # The material the job took in, relative to the workspace.
   @impl true
   def inputs(job),

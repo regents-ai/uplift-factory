@@ -2,7 +2,8 @@ defmodule UpliftFactory.Factory.EvalBuild do
   @moduledoc """
   An eval's build step: its cases packaged as a Prime Intellect Verifiers
   environment (`runners/eval_build/build.py`), in the package shape Verifiers
-  documents and the Environments Hub takes, without publishing it.
+  documents and the Environments Hub takes, without publishing it. The cases
+  the job's review rejected (`UpliftFactory.Factory.Review`) are left out.
 
   Into its folder the step writes `environment/`: the package `<project>-eval`
   (`pyproject.toml`, a README with the work, the cases, the scoring and the
@@ -15,7 +16,8 @@ defmodule UpliftFactory.Factory.EvalBuild do
   fails the step. It needs no network, no model and no key.
 
   The step's summary keeps the package's name, version and module, the
-  Verifiers and Hatchling versions, the number of cases, the check's counts and
+  Verifiers and Hatchling versions, the number of cases, the rejected cases, the
+  check's counts and
   the wheel's path in the step's folder. Once it has run, the job moves on to
   its baseline.
   """
@@ -43,14 +45,16 @@ defmodule UpliftFactory.Factory.EvalBuild do
   @impl true
   def tool, do: @tool
 
-  # The material the job took in, relative to the workspace, the package's name
-  # and the agreed meaning of a pass, which the package's README states.
+  # The material the job took in, relative to the workspace, the cases its
+  # review rejected, the package's name and the agreed meaning of a pass, which
+  # the package's README states.
   @impl true
   def inputs(job) do
     %{project: project} = Ash.load!(job, :project, actor: %System{})
 
     %{
       "material" => Workspace.intake(job.id, "eval"),
+      "rejected" => job.review.rejected,
       "package" => project.name <> "-eval",
       "statement" => job.success.statement
     }
@@ -68,7 +72,7 @@ defmodule UpliftFactory.Factory.EvalBuild do
       inputs["statement"],
       "--report",
       @report
-    ]
+    ] ++ Enum.flat_map(inputs["rejected"], &["--reject", &1])
   end
 
   # The report names the package's files relative to the step's folder.

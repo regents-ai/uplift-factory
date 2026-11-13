@@ -3,8 +3,9 @@ defmodule UpliftFactory.Factory.Job do
   One pass of a project's material through its line's chain. Its `state` says
   where it is. Every job starts in `intake` and waits in `awaiting_success`;
   then a Skill job goes through `baseline`, `improvement` and `final_test`, and
-  an eval job through `build` and `eval_baseline`, each to `reported`. A job
-  still under way can end as `failed` or `cancelled`.
+  an eval job waits in `awaiting_review` and goes through `build` and
+  `eval_baseline`, each to `reported`. A job still under way can end as
+  `failed` or `cancelled`.
 
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
@@ -17,9 +18,12 @@ defmodule UpliftFactory.Factory.Job do
   transaction. A Skill's agreement (`:agree_skill`) also takes the learning and
   unseen tasks into the workspace (`skill_tasks`,
   `UpliftFactory.Factory.SkillTasks`) and queues the baseline
-  (`UpliftFactory.Factory.Baseline`); an eval's (`:agree_eval`), only on cases
-  its intake found usable, queues the build (`UpliftFactory.Factory.EvalBuild`).
-  From there the job moves itself on: each step, once it has run, moves the job
+  (`UpliftFactory.Factory.Baseline`). An eval's (`:agree_eval`), only on cases
+  its intake found usable, leaves the job waiting for a person to review the
+  cases; the review (`:review_cases`, `UpliftFactory.Factory.Review`) records
+  who reviewed them, their notes and the cases they rejected, and queues the
+  build (`UpliftFactory.Factory.EvalBuild`), which leaves the rejected cases
+  out. From there the job moves itself on: each step, once it has run, moves the job
   to the next state and queues that state's step in the same transaction. For a
   Skill: the improvement (`UpliftFactory.Factory.Improvement`), then the final
   test (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
@@ -46,6 +50,8 @@ defmodule UpliftFactory.Factory.Job do
     Material,
     OpenIntake,
     QueueStep,
+    RecordReview,
+    ReviewedCases,
     TakeSkillTasks,
     TaskFiles,
     UsableCases
@@ -57,6 +63,7 @@ defmodule UpliftFactory.Factory.Job do
     :baseline,
     :improvement,
     :final_test,
+    :awaiting_review,
     :build,
     :eval_baseline
   ]
@@ -80,7 +87,8 @@ defmodule UpliftFactory.Factory.Job do
       transition :finish_baseline, from: :baseline, to: :improvement
       transition :finish_improvement, from: :improvement, to: :final_test
       transition :finish_final_test, from: :final_test, to: :reported
-      transition :agree_eval, from: :awaiting_success, to: :build
+      transition :agree_eval, from: :awaiting_success, to: :awaiting_review
+      transition :review_cases, from: :awaiting_review, to: :build
       transition :finish_build, from: :build, to: :eval_baseline
       transition :finish_eval_baseline, from: :eval_baseline, to: :reported
       transition :fail, from: @under_way, to: :failed
@@ -94,6 +102,8 @@ defmodule UpliftFactory.Factory.Job do
     attribute :success, UpliftFactory.Factory.Success, public?: true
     # A Skill job's learning and unseen tasks, agreed with its success.
     attribute :skill_tasks, UpliftFactory.Factory.SkillTasks, public?: true
+    # An eval job's case review, recorded after its agreement.
+    attribute :review, UpliftFactory.Factory.Review, public?: true
     timestamps(public?: true)
   end
 
@@ -182,8 +192,25 @@ defmodule UpliftFactory.Factory.Job do
 
       validate {Line, kind: :eval}, only_when_valid?: true
       validate UsableCases, only_when_valid?: true
-      change transition_state(:build), only_when_valid?: true
+      change transition_state(:awaiting_review), only_when_valid?: true
       change AgreeSuccess, only_when_valid?: true
+    end
+
+    # `reviewed_by` is who reviewed the cases; `notes` what they noted, if
+    # anything; `rejected` the ids of the cases to leave out of the build.
+    update :review_cases do
+      require_atomic? false
+      argument :reviewed_by, :string, allow_nil?: false
+      argument :notes, :string
+      argument :rejected, {:array, :string}, allow_nil?: false, default: []
+
+      validate attribute_equals(:state, :awaiting_review),
+        message: "This job is not waiting for its case review"
+
+      validate {Line, kind: :eval}, only_when_valid?: true
+      validate ReviewedCases, only_when_valid?: true
+      change transition_state(:build), only_when_valid?: true
+      change RecordReview, only_when_valid?: true
       change {QueueStep, kind: :eval_build}, only_when_valid?: true
     end
 
@@ -213,7 +240,7 @@ defmodule UpliftFactory.Factory.Job do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:open_skill, :open_eval, :agree_skill, :agree_eval, :cancel]) do
+    policy action([:open_skill, :open_eval, :agree_skill, :agree_eval, :review_cases, :cancel]) do
       authorize_if actor_attribute_equals(:role, :system)
       authorize_if RegentAgents.Checks.Admin
     end

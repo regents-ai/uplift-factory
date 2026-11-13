@@ -15,8 +15,8 @@ defmodule UpliftFactory.Factory.EvalBaseline do
   keeps every reply, and `traces.jsonl` every message.
 
   Then it writes the job's report for the customer, `report.md`: the work, what
-  a pass was agreed to be, the suite and how it is scored (exact match, no judge
-  model), the baseline, each case that did not always pass with one of its
+  a pass was agreed to be, the case review and the cases it rejected, the suite
+  and how it is scored (exact match, no judge model), the baseline, each case that did not always pass with one of its
   replies, the tools' and the model's versions and settings, and that it is a
   Techtree-run evaluation, not an independent audit. Once it has run, the job
   is `reported`.
@@ -110,7 +110,11 @@ defmodule UpliftFactory.Factory.EvalBaseline do
 
   # The description is the job's own copy, inside the project's workspace.
   # sobelow_skip ["Traversal.FileModule"]
-  defp markdown(%{project: project, success: success, steps: steps} = job, summary, results) do
+  defp markdown(
+         %{project: project, success: success, review: review, steps: steps} = job,
+         summary,
+         results
+       ) do
     build = Enum.find(steps, &(&1.kind == :eval_build))
     package = build.summary
     folder = Path.join(Run.folder(build), package["environment"])
@@ -137,6 +141,10 @@ defmodule UpliftFactory.Factory.EvalBaseline do
     Pass bar: the model passes at least #{Measurement.percent(success.pass_bar)} of its attempts at the cases.
     Each case is asked #{times(success.repeats)}.
     Agreed by #{success.agreed_by}, #{Calendar.strftime(success.agreed_at, "%Y-%m-%d %H:%M UTC")}.
+
+    ## Review
+
+    #{reviewed(review)}
 
     ## Suite
 
@@ -166,6 +174,19 @@ defmodule UpliftFactory.Factory.EvalBaseline do
 
     This is a Techtree-run evaluation, not an independent audit.
     """
+  end
+
+  defp reviewed(review) do
+    rejected =
+      case review.rejected do
+        [] -> "No case was rejected."
+        ids -> "Rejected, and left out of the suite: #{Enum.join(ids, ", ")}."
+      end
+
+    notes = if review.notes, do: "\n\nNotes: #{String.trim(review.notes)}", else: ""
+
+    "Cases reviewed by #{review.reviewed_by}, #{Calendar.strftime(review.reviewed_at, "%Y-%m-%d %H:%M UTC")}. " <>
+      rejected <> notes
   end
 
   defp met(%{"pass_bar_met" => met, "pass_bar" => pass_bar} = summary) do
