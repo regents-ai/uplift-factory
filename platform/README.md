@@ -201,6 +201,7 @@ production.
 | `UPLIFT_FACTORY_DATABASE_CLUSTER_ID` | For a remote target | Must match the approved cluster. Set neither this nor the name to stay on the loopback database. On the remote database a development server runs no job queue and no Oban plugin, so the serving machines alone run the site's jobs, and starts only while it listens on 127.0.0.1 alone. |
 | `UPLIFT_FACTORY_DATABASE_CLUSTER_NAME` | For a remote target | Must match the approved cluster name. |
 | `UPLIFT_FACTORY_RELEASE_COMMAND` | Set by the release | `migrate` switches the boot into migration mode. |
+| `UPLIFT_FACTORY_WORKSPACES` | No | The folder each factory project keeps its customer material and results in, one folder per project, outside git (the root README's Customer material). Unset means `~/uplift-factory-workspaces`. Tests use a folder of their own under the system's temporary folder. |
 
 ### Two database logins
 
@@ -378,10 +379,12 @@ buckets count observations at or below their bound
 ## Repository layout
 
 ```text
-lib/uplift_factory/       Ash domains: accounts, sign-in, legal documents
+lib/uplift_factory/       Ash domains: accounts, sign-in, legal documents, and
+                          the factory (factory/, runner/; the root README)
 lib/uplift_factory_web/   Endpoint, router, live pages, controllers, components
-lib/mix/tasks/          Local setup, contract sync and route-handoff checks
-test/                   The sign-in, agent and Points tests (see Checks)
+lib/mix/tasks/          Local setup, contract sync and route-handoff checks, and
+                        the factory's Skill check (uplift_factory.skill_check)
+test/                   The sign-in, agent, Points and factory tests (see Checks)
 contracts/              The OpenAPI contract
 config/                 Compile-time and runtime configuration
 assets/                 TypeScript and CSS, built with esbuild; the hashed

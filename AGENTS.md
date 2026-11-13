@@ -1,5 +1,42 @@
 # Uplift Factory
 
+Private: the delivery system behind Techtree's Skills, Evals, Environments and
+Models. [README.md](README.md) says what it does, the chain every project
+follows, what runs and what is planned. Read it first.
+
+## Factory
+
+- The code: the `UpliftFactory.Factory` domain in
+  `platform/lib/uplift_factory/factory/` (Project; Job, whose states are an
+  AshStateMachine; Step, run by its AshOban trigger; Artifact), the tool runner
+  in `platform/lib/uplift_factory/runner/`, and the operator command
+  `mix uplift_factory.skill_check`. Only operators (`RegentAgents.Checks.Admin`)
+  and the machine (`UpliftFactory.Actors.System`) reach any of it.
+- Each moving part uses its standard tool: a job's state AshStateMachine; each
+  step an Oban job through its AshOban trigger (queue `factory`, one at a time,
+  three tries); a tool's time limit and its stopping MuonTrap; the spend cap an
+  Ash validation under a row lock. Never hand-build a queue, retry timer,
+  polling loop or process killer.
+- Each tool is pinned in its own uv project under `runners/`, every wheel by
+  sha256 in `uv.lock`, and runs with `uv run --frozen --offline`. Add a tool the
+  same way. Python is always `uv`.
+- A tool sees `PATH`, `HOME` and the settings its step names; never hand it the
+  server's environment.
+- Customer material never enters git; it stays in the project's workspace
+  (`UPLIFT_FACTORY_WORKSPACES`). Tests run only on `samples/`, and reach the
+  network for nothing but `uv` fetching a pinned wheel. Nothing that spends
+  money, calls a model provider or needs a key runs until the line that needs
+  it is built, inside its project's spend cap.
+- A line moves to "Runs" in the README's status table only when it has run end
+  to end on public sample material and its test is committed. Lines not built
+  have no code, stubs or switches, only their "Planned" row.
+- `mix test --include skill_evaluator` runs the real SkillEvaluator, after
+  `uv sync --frozen` in `runners/skill_evaluator`.
+- Make and migrate only local databases whose names start with
+  `uplift_factory`.
+
+## Repository
+
 - `platform/`: Phoenix/Ash application. Read its instructions for web changes.
 - `cli/`: `COMMANDS.md` and `commands.json`, the description of every
   `regents uplift-factory` command; the code lives in `regents-cli`. Docs first in
@@ -72,6 +109,14 @@ The public agent entry point is served at `/llms.txt` from
 [platform/priv/public/llms.md](platform/priv/public/llms.md); keep it
 consistent with the routes in `platform/lib/uplift_factory_web/router.ex` and the
 HTTP contract in `platform/contracts/api-contract.openapiv3.yaml`.
+
+Agent pairing uses the shared [SIWA client](https://siwa.regents.sh/skill.md).
+Its local Touch ID page belongs to `siwa-server`, with the branded visual shell in
+`design-system/standalone/agent-key.html`; the Regents CLI embeds the same page.
+Do not copy it into a site's Phoenix app or elixir-utils. Keep the pairing guide in
+`platform/priv/public/llms.md` pointed at SIWA. On macOS, explain the local Touch ID
+step before opening it: the page confirms the passkey step, and the agent checks
+pairing separately with `me`. Updating SIWA's clients needs no site dependency pin.
 
 <!-- BEGIN REGENT ROLLOUT REVIEW -->
 ## Code Review Rules

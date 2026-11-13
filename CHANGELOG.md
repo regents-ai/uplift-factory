@@ -10505,3 +10505,22 @@ needs his own named go.
 - Renamed the Ash Template placeholder to Uplift Factory (`uplift_factory`, `UpliftFactory`,
   `uplift-factory`, `UPLIFT_FACTORY_`) with `scripts/init.sh`, which removed itself,
   the template's reports on Regent's sites and its daily jobs' instructions.
+
+## 2026-11-13 — Factory phase one: the Skill check
+
+- The factory's records: projects (kind, spend cap, workspace folder), jobs whose
+  state follows the chain (AshStateMachine), steps run as background jobs through
+  AshOban on the `factory` queue, and the files each step left, with sha256 and size.
+  Only operators and the machine reach them. Migration `20261113172802_add_factory`.
+- Each tool runs from its own pinned uv environment under `runners/`, offline, as an
+  operating-system process (MuonTrap) that is stopped at its time limit or when its job
+  stops, and sees only `PATH`, `HOME` and the settings its step names.
+- A step that costs money starts only within its project's spend cap, which starts at
+  nothing. No step costs money yet.
+- The Skills line's intake runs end to end: `mix uplift_factory.skill_check <project>
+  <folder>` copies a Skill into the project's workspace (`UPLIFT_FACTORY_WORKSPACES`,
+  outside git), runs NVIDIA SkillEvaluator 0.9.0's offline quality check and keeps its
+  report, with paths relative to the workspace, and its findings. Public samples under
+  `samples/skills/`; the end-to-end test runs with `mix test --include skill_evaluator`.
+- The README and AGENTS.md describe the factory, its chain, its libraries and what runs;
+  `docs/factory-plan.md` is folded into them and removed.
