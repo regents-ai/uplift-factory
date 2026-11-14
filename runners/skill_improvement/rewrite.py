@@ -9,12 +9,10 @@ right, in rules and guidance only, never the tasks, their wording or their answe
 factory refuses a rewrite that holds one). Each FILE is one failed attempt at a working
 case, as the factory's measurement wrote it (its case, the answer and the reply); the
 case's prompt is read from its file in the cases DIR, the only cases this step is given.
-The model answers with its thinking on and its own sampling (temperature 1, top p 0.95,
-as nemotron-3-nano publishes them, the measurements' own), with a fixed seed: at
-temperature 0 its thinking repeats itself word for word until it runs out of tokens.
-The instruction keeps the new SKILL.md to twice the original's length, and the reply
-may use as many tokens as the thinking's allowance and that much SKILL.md (a token is at
-least a byte). Nothing is tried again, scored or chosen here.
+The model answers with its thinking on and its own sampling, with a fixed seed, and
+the reply may use as many tokens as the thinking's allowance and a SKILL.md twice the
+original's length (`sampling`); the instruction keeps the new SKILL.md to that length.
+Nothing is tried again, scored or chosen here.
 
 Writes, into the working folder:
 
@@ -42,12 +40,9 @@ import urllib.request
 from pathlib import Path
 
 from improve import Missing, weights
+from sampling import SEED, TEMPERATURE, TOP_P, max_tokens
 
-TEMPERATURE = 1.0
-TOP_P = 0.95
-THINKING_TOKENS = 6144
 TIMEOUT_SECONDS = 1200
-SEED = 42
 
 REWRITE = "rewrite"
 PROMPT = "prompt.md"
@@ -89,11 +84,6 @@ def message(skill: str, failures: list[dict]) -> str:
             f"Reply given:\n{failed['reply'] or ''}",
         ]
     return "\n\n".join(parts) + "\n"
-
-
-def max_tokens(skill: str) -> int:
-    """The thinking's allowance and a SKILL.md twice as long as `skill`."""
-    return THINKING_TOKENS + 2 * len(skill.encode())
 
 
 def ask(ollama: str, model: str, content: str, limit: int) -> dict:

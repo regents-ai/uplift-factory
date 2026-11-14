@@ -242,8 +242,10 @@ model's makers publish it to (temperature 1, top p 0.95), the same in every
 arm, so asking a case again can give another reply and the repeats show how
 much the score moves by chance alone. The rewrite samples the same way, with
 a fixed seed: at temperature 0 this model's thinking repeats itself word for
-word until it runs out of tokens. SkillOpt runs at temperature 0, so its
-check of an edit compares Skills and not sampling. An attempt solves its case
+word until it runs out of tokens. SkillOpt answers the cases at temperature 0,
+so its check of an edit compares Skills and not sampling; its proposing of
+edits samples as the rewrite does, without a fixed seed, as SkillOpt sets none.
+An attempt solves its case
 when the reply, trimmed, is exactly its answer; a reply the model never
 finishes within the limit solves nothing.
 
@@ -523,6 +525,17 @@ model's thinking on and its own sampling (temperature 1, top p 0.95) and a
 fixed seed, its instruction's sha256 recorded. The reply may use 6,144 tokens
 for the thinking and two tokens for each byte of the original `SKILL.md` (a
 token is at least a byte), room for a Skill twice the original's length.
+
+SkillOpt's optimiser, the part that reflects on the attempts and proposes the
+edits, samples the same way (`sampling.py` holds the settings and the limit for
+both): temperature 1 and the same limit sized to the Skill. At temperature 0,
+on the sample, its thinking repeated one sentence until all 16,384 tokens ran
+out on 4 of 39 requests, and the round then ended with no edit. SkillOpt's
+backend sends a request's temperature and token limit and nothing more, so
+Ollama applies the model's own top p (0.95) and no seed is fixed; the
+optimiser's proposals differ from run to run. The part that answers the cases
+stays at temperature 0 with 4096 tokens. `improvement.json` records both
+parts' settings.
 
 ## Eval check
 

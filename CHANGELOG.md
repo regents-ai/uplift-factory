@@ -11149,3 +11149,38 @@ needs his own named go.
   refused. Unpacked by hand into an empty folder under `/tmp` with an empty home folder,
   it made one folder; uv fetched Python 3.13.16 and 93 packages, the 24 attempts took 31
   seconds, and the rerun read inconclusive too (4 and 6 of 12).
+
+## 2026-11-14 — Factory phase eleven: SkillOpt's optimiser samples as the plain rewrite does
+
+- **The stall.** SkillOpt's optimiser, the part that reflects on the attempts and
+  proposes the edits, asked nemotron-3-nano:4b at temperature 0 with its thinking on and
+  16,384 tokens, and stalled as the plain rewrite had: its thinking repeated one sentence
+  word for word until the tokens ran out, and the round then ended with no edit. On the
+  sample, five rounds on five splits made 13 optimiser requests and one was cut off
+  (44,766 characters of thinking, no answer); sent again twice each at temperature 0, 3
+  of 26 were cut off, and one request that had finished the first time stalled the
+  second.
+- **The fix.** The optimiser now samples as the plain rewrite does, temperature 1 and
+  the limit sized to the Skill (6,144 tokens for the thinking and two for each byte of
+  the original SKILL.md, 7,192 for the sample). `runners/skill_improvement/sampling.py`
+  holds those settings and the limit for both. SkillOpt's backend sends a request's
+  temperature and token limit and nothing else: Ollama then applies the model's own top
+  p (0.95; checked on Ollama 0.40.16, a reply with none sent matching 0.95 and not 1.0,
+  three times of three), and no seed can be fixed, so the optimiser's proposals differ
+  from run to run. The target, which answers the cases for SkillOpt's check, stays at
+  temperature 0 with 4096 tokens. `improvement.json`'s `settings` now holds `target` and
+  `optimizer`, each with the settings it used, the optimiser's `seed` null.
+- **After.** The same 13 requests sent three times each with the model's own sampling
+  and the 7,192 limit: none cut off, 158 to 5,251 tokens. Five rounds on the same splits
+  through the changed step: 13 optimiser requests, none cut off, 234 to 6,244 tokens;
+  four rounds kept an edit, and one proposed none, its failure request answering with
+  nothing after 255 tokens.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`;
+  the default suite, 354 passed; the Skills chain (`ollama`) three times in a row, 3 of
+  3 passed each time. SkillOpt kept its edit every time, using 25,182, 21,987 and 17,762
+  tokens, target and optimiser together; it was never refused, and was selected once
+  (8 of 8 attempts at the selection cases, the original and the rewrite 6), the rewrite
+  the other two times.
+- Not done: SkillOpt's optimiser has no fixed seed, as SkillOpt offers no setting for
+  one; giving it one needs SkillOpt to pass a seed, or a model Ollama serves with its
+  seed set.

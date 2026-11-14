@@ -243,6 +243,11 @@ follows, what runs and what is planned. Read it first.
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or
   release that carries them.
+- The plain rewrite and SkillOpt's optimiser sample from one place,
+  `runners/skill_improvement/sampling.py`: the model's own sampling and a token
+  limit sized to the Skill. Never ask either at temperature 0: nemotron-3-nano's
+  thinking then repeats one sentence until the limit runs out. SkillOpt's
+  target, which answers the cases for its check, stays at temperature 0.
 - Make and migrate only local databases whose names start with
   `uplift_factory`. `mix ash.migrate` keeps its record of run migrations in
   `uplift_factory_app`, beside the tables; never migrate without that prefix.

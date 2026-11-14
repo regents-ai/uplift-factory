@@ -8,9 +8,13 @@ given (`skill_env.SkillTasks`): each round it runs the Skill on them, has the mo
 reflect on the failures and successes, merges what it proposes into at most
 `--edit-budget` edits, and keeps the edited Skill only when it solves more of them than
 the Skill it started the round with. The model Ollama serves at ADDRESS plays both of SkillOpt's
-parts, the target that answers the tasks and the optimiser that proposes the edits,
-with temperature 0, so its check compares the Skills and not the model's sampling,
-and thinking on. SkillOpt's
+parts, with its thinking on. The target, which answers the tasks, runs at temperature 0,
+so SkillOpt's check compares the Skills and not the model's sampling. The optimiser,
+which reflects and proposes the edits, samples as the plain rewrite does (`sampling`):
+at temperature 0 its thinking repeats one sentence until the token limit runs out, and
+the round then ends with no edit. SkillOpt sends the optimiser's temperature and token
+limit and nothing else, so Ollama applies the model's own top p (0.95) and no seed is
+fixed: its proposals differ from run to run. SkillOpt's
 epoch-end slow update and meta-Skill, which change the Skill outside that check, are
 off; so is its own test split.
 
@@ -19,9 +23,9 @@ Writes, into the working folder:
 - `candidate/`: the Skill folder as it came, with SKILL.md replaced by SkillOpt's best
   Skill. The original is never changed. When no edit was kept, it is the original.
 - `improvement.json`: SkillOpt's version and source, the model and its weights'
-  digest, the settings, the edit budget, the round budget and how many rounds kept
-  their edits, had them turned down or proposed none, the share of the tasks the
-  original and the candidate solved, and the tokens used.
+  digest, the target's and the optimiser's settings, the edit budget, the round
+  budget and how many rounds kept their edits, had them turned down or proposed none,
+  the share of the tasks the original and the candidate solved, and the tokens used.
 
 DIRs are best given relative to the working folder, as the factory gives them:
 SkillOpt records them in its own files.
@@ -48,11 +52,11 @@ from typing import Any
 from skillopt.config import flatten_config
 from skillopt.engine.trainer import ReflACTTrainer
 
+import sampling
 from skill_env import SkillTasks
 
 TEMPERATURE = 0.0
 MAX_TOKENS = 4096
-OPTIMIZER_MAX_TOKENS = 16384
 TIMEOUT_SECONDS = 600
 MINIBATCH_SIZE = 8
 SEED = 42
@@ -85,7 +89,9 @@ def skillopt_source() -> dict[str, str]:
     return {"version": dist.version, "source": json.loads(dist.read_text("direct_url.json"))["url"]}
 
 
-def config(*, tasks: int, skill: Path, model: str, ollama: str, rounds: int, edit_budget: int) -> dict[str, Any]:
+def config(
+    *, tasks: int, skill: Path, model: str, ollama: str, rounds: int, edit_budget: int, optimizer_max_tokens: int
+) -> dict[str, Any]:
     """SkillOpt's configuration for the run, in its own structured form."""
     return flatten_config(
         {
@@ -98,10 +104,11 @@ def config(*, tasks: int, skill: Path, model: str, ollama: str, rounds: int, edi
                 "reasoning_effort": "",
                 "rewrite_reasoning_effort": "",
                 "openai_compatible_base_url": f"{ollama}/v1",
-                "openai_compatible_temperature": TEMPERATURE,
                 "openai_compatible_timeout_seconds": TIMEOUT_SECONDS,
+                "target_openai_compatible_temperature": TEMPERATURE,
                 "target_openai_compatible_max_tokens": MAX_TOKENS,
-                "optimizer_openai_compatible_max_tokens": OPTIMIZER_MAX_TOKENS,
+                "optimizer_openai_compatible_temperature": sampling.TEMPERATURE,
+                "optimizer_openai_compatible_max_tokens": optimizer_max_tokens,
             },
             # One step per round: a round's batch is every task.
             "train": {"num_epochs": rounds, "batch_size": tasks, "accumulation": 1, "seed": SEED},
@@ -158,6 +165,8 @@ def main() -> int:
         return 2
 
     tasks = len(list(args.tasks.glob("*.json")))
+    original = (args.skill / "SKILL.md").read_text()
+    optimizer_max_tokens = sampling.max_tokens(original)
     cfg = config(
         tasks=tasks,
         skill=args.skill,
@@ -165,6 +174,7 @@ def main() -> int:
         ollama=args.ollama,
         rounds=args.rounds,
         edit_budget=args.edit_budget,
+        optimizer_max_tokens=optimizer_max_tokens,
     )
     adapter = SkillTasks(
         tasks=args.tasks,
@@ -175,7 +185,6 @@ def main() -> int:
     )
     summary = ReflACTTrainer(cfg, adapter).train()
 
-    original = (args.skill / "SKILL.md").read_text()
     best = Path(SKILLOPT, "best_skill.md").read_text()
     shutil.copytree(args.skill, CANDIDATE)
     Path(CANDIDATE, "SKILL.md").write_text(best)
@@ -185,10 +194,14 @@ def main() -> int:
         "model": args.model,
         "weights": digest,
         "settings": {
-            "temperature": TEMPERATURE,
-            "max_tokens": MAX_TOKENS,
-            "thinking": True,
-            "optimizer_max_tokens": OPTIMIZER_MAX_TOKENS,
+            "target": {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "thinking": True},
+            "optimizer": {
+                "temperature": sampling.TEMPERATURE,
+                "top_p": sampling.TOP_P,
+                "max_tokens": optimizer_max_tokens,
+                "thinking": True,
+                "seed": None,
+            },
         },
         "edit_budget": args.edit_budget,
         "rounds": {

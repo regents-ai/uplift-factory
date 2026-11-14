@@ -6,9 +6,13 @@ defmodule UpliftFactory.Factory.Improvement do
   them, has the model reflect on what failed and what worked, merges what it
   proposes into at most `edit_budget` edits, and keeps the edited Skill only
   when it solves more of the working cases than the Skill it started from. The
-  model Ollama serves on this machine plays both parts, at temperature 0, so
-  SkillOpt's check compares the Skills and not the model's sampling. It needs
-  no key and costs nothing.
+  model Ollama serves on this machine plays both parts, its thinking on. The
+  part that answers the cases runs at temperature 0, so SkillOpt's check
+  compares the Skills and not the model's sampling. The part that proposes the
+  edits samples as the plain rewrite does, with a limit sized to the Skill (at
+  temperature 0 its thinking repeats itself until no tokens are left, and the
+  round ends with no edit); SkillOpt fixes no seed for it, so its proposals
+  differ from run to run. It needs no key and costs nothing.
 
   The step is given the working cases and nothing else: its inputs, the
   tool's arguments and the folders it may read name no other cases, so the
@@ -20,10 +24,10 @@ defmodule UpliftFactory.Factory.Improvement do
   job took in is never changed. A revision that holds a working case's prompt
   or right answer is refused as a candidate
   (`UpliftFactory.Factory.CopiedCases`), the step's summary naming what it
-  copied (`copied`). The report (`improvement.json`) keeps
-  SkillOpt's version and source, the share of the working cases the original
-  and the revision solved, how many rounds kept their edits, and the tokens
-  used; `skillopt/` keeps every round's attempts, proposed edits and Skill
+  copied (`copied`). The report (`improvement.json`) keeps SkillOpt's version
+  and source, the settings each part used, the share of the working cases the
+  original and the revision solved, how many rounds kept their edits, and the
+  tokens used; `skillopt/` keeps every round's attempts, proposed edits and Skill
   versions. The tool reaches only this machine's own addresses; without Ollama
   or its model the step fails saying which. Once it has run, the job moves on
   to the selection (`UpliftFactory.Factory.Selection`).
