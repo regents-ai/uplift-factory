@@ -7,7 +7,8 @@ defmodule UpliftFactory.Runner.UvTest do
   #   server's own environment;
   # - reaches only the network its tool names: nothing; this machine's own
   #   addresses; or those and Docker's own socket, through Docker's command
-  #   pointed at that one Engine. Never an outside address or another socket.
+  #   pointed at that one Engine. Never an outside address or another socket,
+  #   but on the ports its step names, on any address.
   # - inside the workspaces, reads and writes its own folder, reads the paths
   #   named for it, lists the folders above its own, and can neither read, list
   #   nor write anything else there.
@@ -119,6 +120,27 @@ defmodule UpliftFactory.Runner.UvTest do
              none: blocked,
              loopback: %{blocked | "local" => "reached"},
              containers: %{blocked | "local" => "reached", "docker" => "reached"}
+           }
+  end
+
+  test "a tool given a port reaches it on any address, and nothing else beyond its network", %{dir: dir} do
+    {:ok, listener} = :gen_tcp.listen(0, ip: {127, 0, 0, 1}, active: false)
+    on_exit(fn -> :gen_tcp.close(listener) end)
+    {:ok, port} = :inet.port(listener)
+    other = Path.join(dir, "other.sock")
+    {:ok, unix} = :gen_tcp.listen(0, ifaddr: {:local, other}, active: false)
+    on_exit(fn -> :gen_tcp.close(unix) end)
+    docker = Application.fetch_env!(:uplift_factory, :factory_docker)[:socket]
+
+    # The probe tries the outside address on port 9: allowed, it is not blocked,
+    # only never answered. This machine's other port stays blocked.
+    assert %{exit_status: 0} = Uv.run(@tool, [@probe, "net", "#{port}", docker, other], dir, ports: [9])
+
+    assert dir |> Path.join("net.json") |> File.read!() |> Jason.decode!() == %{
+             "local" => "blocked",
+             "outside" => "unreachable",
+             "docker" => "blocked",
+             "socket" => "blocked"
            }
   end
 
