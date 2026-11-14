@@ -203,7 +203,7 @@ defmodule Mix.UpliftFactory.SkillChain do
   # The improver's model, its requests and tokens, and what the step cost.
   defp improver(%{"improver" => %{"model" => model, "tokens" => tokens}}, step),
     do:
-      "#{model}, #{tokens["calls"]} requests, #{tokens["prompt_tokens"]} prompt and #{tokens["completion_tokens"]} completion tokens, " <>
+      "#{model}, #{tokens["calls"]} #{if tokens["calls"] == 1, do: "request", else: "requests"}, #{tokens["prompt_tokens"]} prompt and #{tokens["completion_tokens"]} completion tokens, " <>
         "#{step.cost_cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents"
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
