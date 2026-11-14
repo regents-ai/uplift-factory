@@ -69,7 +69,11 @@ follows, what runs and what is planned. Read it first.
   (`unseen_cases_test.exs`). Keep it so: never pass a selection or final case
   to an improvement tool, nor a final case to the selection. A case revision
   (`CaseRevision`) fixes or drops a case where the split put it; it never moves
-  a case between sets.
+  a case between sets. A revision whose SKILL.md holds a working case's prompt
+  or right answer, normalised, that the original did not is refused as a
+  candidate (`CopiedCases`, the step's `copied`) and the selection never
+  measures it (`copied_cases_test.exs`); with both refused the original is
+  kept. Keep the check verbatim and in code, not a model's judgement.
   A model job's agreement (`ModelSuccess`: two questions with their own bars,
   the candidate model and its Hugging Face weights, the reference model,
   repeats, who agreed) is made only on cases its qualification found fit and

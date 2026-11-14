@@ -10994,3 +10994,25 @@ needs his own named go.
   `unseen_cases_test.exs` (no final or selection case's text in an earlier step's
   inputs, arguments or readable files, and the sandbox refusing the rest), and
   `chain_test.exs` (`ollama`: the whole chain on the sample, a held case fixed).
+- **Copied cases.** On the sample, the plain rewrite pasted the working cases it
+  failed, with their right answers, into the Skill it wrote. The rewrite's instruction
+  now asks for rules and guidance only, never the cases, their wording or their
+  answers, not even as examples (its sha256 changes with it). And the factory checks
+  both revisions in code (`CopiedCases`): a revised SKILL.md that holds a working
+  case's prompt or right answer, compared normalised (NFKC, lower case, white space
+  folded; an answer only whole) and not already in the Skill as it arrived, is refused
+  as a candidate. Its step records what it copied (`copied`), `agree`, `revise_cases`
+  and the report say so, and the selection measures only the candidates not refused
+  (its summary's `candidates` and `refused`); with both refused the original alone is
+  measured and kept, and the job runs on to its report.
+- Tests: `copied_cases_test.exs` (both refused and the original kept to the report;
+  one refused and the other selected; the original's own text and an answer inside a
+  longer word are no copy). `PlannedBaseline.revised!/3` now reads each revision's
+  report through its step's kind, so every Skill test runs the check, and
+  `agreement_test.exs` records each revision's run, with nothing copied, before its
+  job moves on.
+- README: the sample run made again after the change (job `736232cb`): the rewrite
+  held rules alone and nothing was refused; its first try was cut off at 16,384
+  tokens and its second ran; the final test was inconclusive (6 of 12 attempts
+  each, p = 1.000). Known limits: the prompt-token counts Ollama reports, and the
+  copy check's reach.

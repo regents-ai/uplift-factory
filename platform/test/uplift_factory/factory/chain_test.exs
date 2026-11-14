@@ -9,8 +9,8 @@ defmodule UpliftFactory.Factory.ChainTest do
   # - The plain rewrite and SkillOpt's improvement each write their revision into
   #   their own folder, from the working cases alone; the Skill the job took in
   #   is unchanged.
-  # - The selection measures the three candidates on the selection cases and
-  #   selects by the agreed rule; the final test measures the selected Skill and
+  # - The selection measures the candidates not refused for copying the working
+  #   cases on the selection cases and selects by the agreed rule; the final test measures the selected Skill and
   #   the original on the final cases, gives the verdict by the agreed rule, says
   #   whether the selected Skill met the pass bar, and writes the report; the
   #   job is then reported.
@@ -35,7 +35,7 @@ defmodule UpliftFactory.Factory.ChainTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, FinalTest, Measurement, Selection, Step}
+  alias UpliftFactory.Factory.{Attempt, CopiedCases, FinalTest, Measurement, Selection, Step}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Step.Workers.Run
   alias UpliftFactory.PlannedBaseline
@@ -140,8 +140,15 @@ defmodule UpliftFactory.Factory.ChainTest do
       assert (File.read!(revision) != File.read!(original)) == summary["changed"]
     end
 
-    # The selection: the three candidates on the selection cases, chosen by the rule.
-    candidates = ~w(original rewrite skillopt)
+    # The selection: the candidates not refused for copying the working cases, on
+    # the selection cases, chosen by the rule.
+    refused =
+      for {name, summary} <- [{"rewrite", rewrite.summary}, {"skillopt", improvement.summary}],
+          CopiedCases.refused?(summary),
+          do: name
+
+    candidates = ~w(original rewrite skillopt) -- refused
+    assert {selection.summary["candidates"], selection.summary["refused"]} == {candidates, refused}
     assert selection.summary["tasks"] == %{"selection" => 4}
     assert_scores(selection.summary, candidates, %{"selection" => terms.selection})
     selected = Selection.select(selection.summary, candidates)
@@ -162,7 +169,7 @@ defmodule UpliftFactory.Factory.ChainTest do
 
     # One attempt for each case, arm and repeat, each costing its tokens at the price.
     attempts = Ash.read!(Attempt, actor: @actor) |> Enum.filter(&(&1.job_id == job.id))
-    assert length(attempts) == (12 * 2 + 4 * 3 + 4 * length(arms)) * @repeats
+    assert length(attempts) == (12 * 2 + 4 * length(candidates) + 4 * length(arms)) * @repeats
 
     for attempt <- attempts do
       assert %Attempt{state: :finished, outcome: outcome, prompt_tokens: prompt, completion_tokens: completion} =

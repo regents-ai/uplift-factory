@@ -17,7 +17,10 @@ defmodule UpliftFactory.Factory.Improvement do
 
   SkillOpt's revision is written into the step's own folder, `candidate/`, a
   copy of the Skill with SKILL.md replaced by SkillOpt's best; the Skill the
-  job took in is never changed. The report (`improvement.json`) keeps
+  job took in is never changed. A revision that holds a working case's prompt
+  or right answer is refused as a candidate
+  (`UpliftFactory.Factory.CopiedCases`), the step's summary naming what it
+  copied (`copied`). The report (`improvement.json`) keeps
   SkillOpt's version and source, the share of the working cases the original
   and the revision solved, how many rounds kept their edits, and the tokens
   used; `skillopt/` keeps every round's attempts, proposed edits and Skill
@@ -30,7 +33,7 @@ defmodule UpliftFactory.Factory.Improvement do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{CopiedCases, SkillTerms, Workspace}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Runner.{Tool, Uv}
 
@@ -100,7 +103,7 @@ defmodule UpliftFactory.Factory.Improvement do
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, _job, output) do
+  def report(dir, job, output) do
     case File.read(Path.join(dir, @report)) do
       {:ok, json} ->
         summary =
@@ -109,6 +112,7 @@ defmodule UpliftFactory.Factory.Improvement do
           |> Map.take(
             ~w(skillopt model weights edit_budget rounds tasks original candidate changed tokens)
           )
+          |> Map.put("copied", CopiedCases.copied(job, Path.join(dir, candidate())))
 
         {:ok, summary, @report}
 

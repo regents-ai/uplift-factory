@@ -24,13 +24,13 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   Then it writes the job's report for the customer, `report.md`: what success
   was agreed to mean, the cases and their split, their scoring check and every
-  revision, the baseline, the candidates, the selection and its rule, the
-  final test case by case with its regressions and chance test, the verdict
-  and the pass bar, what the job's measurements and revisions used, the tools'
-  and the model's versions, that a new job with fresh final cases is needed to
-  change the Skill or improve it again, and that it is a Techtree-run
-  evaluation, not an independent audit. Once it has run, the job is
-  `reported`.
+  revision, the baseline, the candidates and any refused for copying the
+  working cases, the selection and its rule, the final test case by case with
+  its regressions and chance test, the verdict and the pass bar, what the
+  job's measurements and revisions used, the tools' and the model's versions,
+  that a new job with fresh final cases is needed to change the Skill or
+  improve it again, and that it is a Techtree-run evaluation, not an
+  independent audit. Once it has run, the job is `reported`.
   """
 
   @behaviour UpliftFactory.Factory.Measuring
@@ -39,7 +39,15 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, Measurement, Selection, SkillTerms, Workspace}
+
+  alias UpliftFactory.Factory.{
+    Attempt,
+    CopiedCases,
+    Measurement,
+    Selection,
+    SkillTerms,
+    Workspace
+  }
 
   @measured "final_test.json"
   @report "report.md"
@@ -241,18 +249,18 @@ defmodule UpliftFactory.Factory.FinalTest do
     ## Candidates
 
     - Original Skill: the Skill as it arrived.
-    - Plain rewrite: the same model, asked once with one fixed instruction to rewrite the Skill, #{failures(rewrite["failures"])}. #{changed(rewrite["changed"])}
-    - SkillOpt revision: #{improved(improvement.summary)}
+    - Plain rewrite: the same model, asked once with one fixed instruction to rewrite the Skill, #{failures(rewrite["failures"])}. #{changed(rewrite["changed"])}#{refusal(rewrite)}
+    - SkillOpt revision: #{improved(improvement.summary)}#{refusal(improvement.summary)}
 
     ## Selection
 
-    The rule, agreed with the success before anything ran: the candidate that solves the most attempts at the selection cases is selected; a tie goes to the original, then the plain rewrite, then the SkillOpt revision.
+    The rule, agreed with the success before anything ran: the candidate that solves the most attempts at the selection cases is selected; a tie goes to the original, then the plain rewrite, then the SkillOpt revision. A revision that holds a working case's prompt or right answer is refused and not measured.
 
     | | Selection cases |
     | --- | --- |
-    #{Enum.map_join(terms.candidates, "\n", &"| #{label(&1)} | #{Selection.solved(selection, &1)} |")}
+    #{Enum.map_join(terms.candidates, "\n", &"| #{label(&1)} | #{selection_solved(selection, &1)} |")}
 
-    Selected: #{label(selected)}.#{kept(selected)}
+    Selected: #{label(selected)}.#{kept(selected, selection)}
 
     ## Final test
 
@@ -274,7 +282,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     ## Result
 
-    #{reading(final, selected)}
+    #{reading(final, selected, selection)}
 
     #{met(final)}
 
@@ -347,10 +355,50 @@ defmodule UpliftFactory.Factory.FinalTest do
       "its revision solved #{percent(summary["candidate"]["score"])}, against #{percent(summary["original"]["score"])} for the original."
   end
 
-  defp kept("original"),
-    do: " Neither revision solved more attempts than the original, so the original is kept."
+  # A revision refused for copying the working cases says so, and what it copied.
+  defp refusal(%{"copied" => []}), do: ""
 
-  defp kept(_selected), do: ""
+  defp refusal(%{"copied" => copied}),
+    do:
+      " Refused as a candidate: it holds #{CopiedCases.words(copied)}, copied from the working cases, so it was not measured."
+
+  defp selection_solved(selection, candidate) do
+    if candidate in selection["refused"],
+      do: "refused, not measured",
+      else: Selection.solved(selection, candidate)
+  end
+
+  defp kept("original", selection),
+    do: " #{capitalise(why_kept(selection))}, so the original is kept."
+
+  defp kept(_selected, _selection), do: ""
+
+  # Why the selection kept the original: the revisions it measured solved no
+  # more attempts than the original, and the others were refused.
+  defp why_kept(%{"candidates" => candidates, "refused" => refused}) do
+    measured = candidates -- ["original"]
+
+    [
+      measured != [] &&
+        "#{listed(measured)} solved no more attempts at the selection cases than the original",
+      refused != [] && "#{listed(refused)} #{were(refused)} refused for copying the working cases"
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(", and ")
+  end
+
+  defp listed(candidates), do: Enum.map_join(candidates, " and ", &"the #{named(&1)}")
+
+  # What a candidate is called inside a sentence.
+  defp named("original"), do: "original Skill"
+  defp named("rewrite"), do: "plain rewrite"
+  defp named("skillopt"), do: "SkillOpt revision"
+
+  defp were([_one]), do: "was"
+  defp were(_names), do: "were"
+
+  # String.capitalize/1 would lower the rest: "SkillOpt" stays as it is.
+  defp capitalise(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
 
   defp final_measured("original"),
     do:
@@ -358,7 +406,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   defp final_measured(selected),
     do:
-      "The #{String.downcase(label(selected))} and the original Skill, each on the final cases, which no earlier step saw."
+      "The #{named(selected)} and the original Skill, each on the final cases, which no earlier step saw."
 
   defp regressed(_regressions, "original"), do: "Regressions: none; the original was kept."
 
@@ -373,37 +421,36 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   defp chance(final, selected),
     do:
-      "Chance test, the #{String.downcase(label(selected))} against the original: #{final |> comparison(selected) |> Measurement.difference()}."
+      "Chance test, the #{named(selected)} against the original: #{final |> comparison(selected) |> Measurement.difference()}."
 
-  defp reading(%{"verdict" => "not_improved"}, "original"),
-    do:
-      "#{verdict_words("not_improved")}: neither revision solved more attempts at the selection cases than the original, so the original was kept."
+  defp reading(%{"verdict" => "not_improved"}, "original", selection),
+    do: "#{verdict_words("not_improved")}: #{why_kept(selection)}, so the original was kept."
 
-  defp reading(%{"verdict" => "inconclusive"} = final, selected) do
+  defp reading(%{"verdict" => "inconclusive"} = final, selected, _selection) do
     comparison = comparison(final, selected)
 
-    "#{verdict_words("inconclusive")}: the #{String.downcase(label(selected))}'s difference from the original at the final cases " <>
+    "#{verdict_words("inconclusive")}: the #{named(selected)}'s difference from the original at the final cases " <>
       "(#{Measurement.change(comparison)}, #{Measurement.p(comparison)}) is within what asking again alone produces."
   end
 
-  defp reading(%{"verdict" => "improved"} = final, selected) do
+  defp reading(%{"verdict" => "improved"} = final, selected, _selection) do
     comparison = comparison(final, selected)
 
-    "#{verdict_words("improved")}: the #{String.downcase(label(selected))} solved #{Measurement.attempts(comparison["difference"])} more at the final cases than the original, " <>
+    "#{verdict_words("improved")}: the #{named(selected)} solved #{Measurement.attempts(comparison["difference"])} more at the final cases than the original, " <>
       "more than asking again alone produces (#{Measurement.p(comparison)})."
   end
 
-  defp reading(%{"verdict" => "not_improved"} = final, selected) do
+  defp reading(%{"verdict" => "not_improved"} = final, selected, _selection) do
     comparison = comparison(final, selected)
 
-    "#{verdict_words("not_improved")}: the #{String.downcase(label(selected))} did worse at the final cases, #{Measurement.attempts(abs(comparison["difference"]))} fewer than the original, " <>
+    "#{verdict_words("not_improved")}: the #{named(selected)} did worse at the final cases, #{Measurement.attempts(abs(comparison["difference"]))} fewer than the original, " <>
       "more than asking again alone produces (#{Measurement.p(comparison)}); keep the original."
   end
 
   defp met(%{"pass_bar_met" => met, "pass_bar" => pass_bar, "selected" => selected} = final) do
     verdict = if met, do: "meets", else: "does not meet"
 
-    "The #{String.downcase(label(selected))} #{verdict} the pass bar of #{percent(pass_bar)}: " <>
+    "The #{named(selected)} #{verdict} the pass bar of #{percent(pass_bar)}: " <>
       "it solved #{solved(final, selected)} at the final cases."
   end
 

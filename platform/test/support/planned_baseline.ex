@@ -8,7 +8,7 @@ defmodule UpliftFactory.PlannedBaseline do
   (`plan_step!/2`), an attempt finished as its run records it (`finish!/2`),
   a whole measurement run so (`measure!/3`), and a tool's step recorded as its
   run records it (`ran!/2`), the two revisions with their Skills
-  (`revised!/2`). Running the real tools is the end-to-end tests' work
+  (`revised!/3`). Running the real tools is the end-to-end tests' work
   (`chain_test.exs`).
   """
 
@@ -21,6 +21,8 @@ defmodule UpliftFactory.PlannedBaseline do
   @cases Path.expand("../../../samples/skill-cases/release-slug", __DIR__)
   @weights "sha256:" <> String.duplicate("0", 64)
   @actor %System{}
+  # The report each revision's tool writes.
+  @reports %{Rewrite => "rewrite.json", Improvement => "improvement.json"}
 
   @doc "The weights the planned model is served by."
   @spec weights() :: String.t()
@@ -127,25 +129,22 @@ defmodule UpliftFactory.PlannedBaseline do
 
   @doc """
   The job's plain rewrite and SkillOpt's revision recorded as their runs record
-  them, each with its own copy of the sample Skill, its SKILL.md changed: the
-  job at its selection.
+  them, each with its own copy of the sample Skill, `lines` (`"rewrite"`,
+  `"skillopt"`) added to its SKILL.md, and its report read by its step's kind:
+  the job at its selection.
   """
-  @spec revised!(UpliftFactory.Factory.Project.t(), struct()) :: struct()
-  def revised!(project, job) do
-    rewrite = step(job, :rewrite)
-    skill!(project, Path.join(Run.folder(rewrite), Rewrite.folder()), "Rewritten.")
-
-    ran!(rewrite, %{
+  @spec revised!(UpliftFactory.Factory.Project.t(), struct(), %{String.t() => String.t()}) ::
+          struct()
+  def revised!(project, job, lines \\ %{"rewrite" => "Rewritten.", "skillopt" => "Improved."}) do
+    reported!(project, job, step(job, :rewrite), Rewrite, lines["rewrite"], %{
       "failures" => [],
       "changed" => true,
       "tokens" => %{"prompt_tokens" => 100, "completion_tokens" => 200}
     })
 
     job = Factory.finish_rewrite!(job, actor: @actor)
-    improvement = step(job, :improvement)
-    skill!(project, Path.join(Run.folder(improvement), Improvement.candidate()), "Improved.")
 
-    ran!(improvement, %{
+    reported!(project, job, step(job, :improvement), Improvement, lines["skillopt"], %{
       "changed" => true,
       "rounds" => %{"budget" => 1, "kept" => 1},
       "edit_budget" => 4,
@@ -156,6 +155,19 @@ defmodule UpliftFactory.PlannedBaseline do
 
     Factory.finish_improvement!(job, actor: @actor)
   end
+
+  # The revision step `step` of `kind` run: its Skill written with `line`, its
+  # tool's `report`, read as the step's run reads it.
+  defp reported!(project, job, step, kind, line, report) do
+    dir = Path.join(project.workspace, Run.folder(step))
+    skill!(project, Path.join(Run.folder(step), revision(kind)), line)
+    File.write!(Path.join(dir, @reports[kind]), Jason.encode!(report))
+    {:ok, summary, _report} = kind.report(dir, Ash.load!(job, :project, actor: @actor), "")
+    ran!(step, summary)
+  end
+
+  defp revision(Rewrite), do: Rewrite.folder()
+  defp revision(Improvement), do: Improvement.candidate()
 
   @doc "`attempt` finished as its run records it, its case solved or not."
   @spec finish!(Attempt.t(), boolean()) :: Attempt.t()

@@ -5,10 +5,12 @@
 
 The model Ollama serves at ADDRESS is asked once, with the fixed instruction below, to
 rewrite the Skill's SKILL.md so that an agent following it answers like the failures
-right. Each FILE is one failed attempt at a working case, as the factory's measurement
-wrote it (its case, the answer and the reply); the case's prompt is read from its file
-in the cases DIR, the only cases this step is given. The model answers at temperature 0
-with its thinking on; nothing is tried again, scored or chosen here.
+right, in rules and guidance only, never the tasks, their wording or their answers (the
+factory refuses a rewrite that holds one). Each FILE is one failed attempt at a working
+case, as the factory's measurement wrote it (its case, the answer and the reply); the
+case's prompt is read from its file in the cases DIR, the only cases this step is given.
+The model answers at temperature 0 with its thinking on; nothing is tried again, scored
+or chosen here.
 
 Writes, into the working folder:
 
@@ -50,9 +52,11 @@ INSTRUCTION = """\
 You revise Skills: instructions an AI agent reads before it does a task. Below is a \
 Skill's SKILL.md, then the tasks an agent following it got wrong: for each, the task, \
 the answer it should have given and the reply it gave. Rewrite the SKILL.md so that an \
-agent following it gives the right answer to tasks like these. Keep its front matter \
-and everything in it that already works. Reply with the complete new SKILL.md and \
-nothing else."""
+agent following it gives the right answer to tasks like these. Write rules and guidance \
+that hold for every such task. Never put these tasks, their wording or their answers in \
+the SKILL.md, not even as examples: a SKILL.md that holds one is refused. Keep its \
+front matter and everything in it that already works. Reply with the complete new \
+SKILL.md and nothing else."""
 
 FENCED = re.compile(r"\A```[\w-]*\n(.*)\n```\Z", re.DOTALL)
 

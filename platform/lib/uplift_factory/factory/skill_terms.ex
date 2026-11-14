@@ -20,7 +20,9 @@ defmodule UpliftFactory.Factory.SkillTerms do
   The selection rule (`measure`, `candidates`): the candidate that solves the
   most attempts at the selection cases is chosen, a tie going to the earlier in
   `candidates`, the original, then the plain rewrite, then SkillOpt's revision;
-  so a revision is chosen over the original only when it solves more. The
+  so a revision is chosen over the original only when it solves more. A
+  revision that copied a working case's prompt or answer is refused and not
+  measured (`UpliftFactory.Factory.CopiedCases`). The
   final test's verdict: improved when the chosen revision solves more attempts
   at the final cases than the original, by more than chance (the chance test's
   p value below `level`); inconclusive within chance; not improved when the

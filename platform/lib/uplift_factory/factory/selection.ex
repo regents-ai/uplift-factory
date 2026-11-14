@@ -8,14 +8,18 @@ defmodule UpliftFactory.Factory.Selection do
   time, with the settings every measurement shares, against the same model
   (`UpliftFactory.Factory.Measurement`). It needs no key and costs nothing.
 
-  It chooses by the rule agreed with the job's success, before anything ran
+  A revision that copied the working cases' prompts or answers is refused
+  (`UpliftFactory.Factory.CopiedCases`) and not measured; with both refused,
+  the original is measured alone. It chooses among the rest by the rule
+  agreed with the job's success, before anything ran
   (`UpliftFactory.Factory.SkillTerms`): the candidate that solves the most
   attempts is selected, a tie going to the original, then the rewrite, then
-  SkillOpt's revision. When neither revision solves more than the original,
-  the original is selected and the job goes on. The step's summary keeps each
+  SkillOpt's revision. When no revision solves more than the original, the
+  original is selected and the job goes on. The step's summary keeps each
   candidate's solved attempts, the comparisons between them, how many
-  attempts at each case each solved, the candidates in the rule's order, and
-  the one selected with its folder; `selection.json` keeps every reply. Once
+  attempts at each case each solved, the candidates measured in the rule's
+  order, those refused, and the one selected with its folder;
+  `selection.json` keeps every reply. Once
   it has run, the job moves on to its one final test
   (`UpliftFactory.Factory.FinalTest`).
   """
@@ -24,7 +28,16 @@ defmodule UpliftFactory.Factory.Selection do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Measurement, Rewrite, SkillTerms, Workspace}
+
+  alias UpliftFactory.Factory.{
+    CopiedCases,
+    Improvement,
+    Measurement,
+    Rewrite,
+    SkillTerms,
+    Workspace
+  }
+
   alias UpliftFactory.Factory.Step.Run
 
   @report "selection.json"
@@ -34,17 +47,18 @@ defmodule UpliftFactory.Factory.Selection do
   def tool, do: Measurement.tool()
 
   # The selection cases and each candidate's folder, relative to the workspace,
-  # the candidates in the rule's order, the repeats, and the model and its
-  # address.
+  # the candidates not refused in the rule's order, the repeats, and the model
+  # and its address.
   @impl true
   def inputs(job) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
+    candidates = Enum.reject(job.skill_terms.candidates, &refused?(&1, steps))
 
     %{
       "set" => SkillTerms.folder(job.id, :selection),
-      "candidates" => job.skill_terms.candidates,
-      "skills" => Map.new(job.skill_terms.candidates, &{&1, skill(&1, job.id, steps)}),
+      "candidates" => candidates,
+      "skills" => Map.new(candidates, &{&1, skill(&1, job.id, steps)}),
       "repeats" => job.success.repeats,
       "model" => ollama[:model],
       "ollama" => ollama[:address]
@@ -69,12 +83,13 @@ defmodule UpliftFactory.Factory.Selection do
   # The report names no paths but the selected Skill's folder, relative to the workspace.
   @impl true
   def report(dir, job, %Measurement{plan: plan} = measurement) do
-    candidates = job.skill_terms.candidates
+    candidates = Enum.map(plan["arms"], & &1["name"])
     measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
     selected = select(measured, candidates)
 
     choice = %{
       "candidates" => candidates,
+      "refused" => job.skill_terms.candidates -- candidates,
       "selected" => selected,
       "skill" => Enum.find(plan["arms"], &(&1["name"] == selected))["skill"]
     }
@@ -121,6 +136,13 @@ defmodule UpliftFactory.Factory.Selection do
     do: Path.join(Run.folder(step(steps, :improvement)), Improvement.candidate())
 
   defp step(steps, kind), do: Enum.find(steps, &(&1.kind == kind))
+
+  # A revision that copied the working cases is not a candidate.
+  defp refused?("original", _steps), do: false
+  defp refused?("rewrite", steps), do: CopiedCases.refused?(step(steps, :rewrite).summary)
+
+  defp refused?("skillopt", steps),
+    do: CopiedCases.refused?(step(steps, :improvement).summary)
 
   defp count(measured, candidate), do: measured["arms"][candidate][@set]["solved"]
 end

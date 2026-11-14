@@ -211,6 +211,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => rewrite.id}})
 
+    PlannedBaseline.ran!(rewrite, %{"copied" => []})
     assert {:ok, %Job{state: :improvement} = job} = Factory.finish_rewrite(job, actor: @actor)
     improvement = PlannedBaseline.step(job, :improvement)
     assert {improvement.tool, improvement.tool_version} == {"skillopt", "0.2.0+45f65ca"}
@@ -226,6 +227,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => improvement.id}})
 
+    PlannedBaseline.ran!(improvement, %{"copied" => []})
     assert {:ok, %Job{state: :selection} = job} = Factory.finish_improvement(job, actor: @actor)
     selection = PlannedBaseline.step(job, :selection)
 

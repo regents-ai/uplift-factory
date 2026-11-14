@@ -17,7 +17,7 @@ public sample material and its test is in this repository.
 | Line | Step | Status |
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
-| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the model rewrites the Skill once, plainly, and one round of Microsoft's SkillOpt revises it, both from the working cases alone; Verifiers measures the original and both revisions on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
+| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the model rewrites the Skill once, plainly, and one round of Microsoft's SkillOpt revises it, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
 | Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs (`platform/test/uplift_factory/factory/selection_test.exs`) |
 | Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
@@ -199,19 +199,23 @@ another, printing each as it finishes:
 3. **Plain rewrite**: the same model asked once, at temperature 0 with its
    thinking on, with one fixed instruction to rewrite the Skill, the working
    cases the Skill failed in the baseline in view (each one's prompt, answer
-   and the reply given). Nothing is tried again, scored or chosen: it is the
-   plain revision SkillOpt's is measured against. It is written into the
-   step's folder (`rewrite/`).
+   and the reply given). The instruction asks for rules and guidance only,
+   never these cases, their wording or their answers, not even as examples.
+   Nothing is tried again, scored or chosen: it is the plain revision
+   SkillOpt's is measured against. It is written into the step's folder
+   (`rewrite/`).
 4. **Improvement**: one round of Microsoft's SkillOpt on the working cases
    alone. The model tries them, reflects on what failed and what worked,
    proposes at most four edits, and the edited Skill is kept only when it
    solves more of the working cases. The revision is written into the step's
    folder (`candidate/`); the Skill the job took in never changes.
 5. **Selection**: the original, the plain rewrite and SkillOpt's revision,
-   each on the selection cases, each case asked `repeats` times. The rule,
-   agreed before anything ran: the candidate that solves the most attempts is
-   selected, a tie going to the original, then the rewrite, then SkillOpt's
-   revision. When neither revision solves more than the original, the
+   each on the selection cases, each case asked `repeats` times. A revision
+   that holds a working case's prompt or right answer is refused first (see
+   [Copied cases](#copied-cases)) and not measured. The rule, agreed before
+   anything ran: the candidate that solves the most attempts is selected, a
+   tie going to the original, then the rewrite, then SkillOpt's revision.
+   When no revision solves more than the original, or both were refused, the
    original is selected and the job goes on.
 6. **Final test**: the selected Skill and the original on the final cases,
    once (the original alone when it was kept), then the report.
@@ -238,22 +242,22 @@ original was kept, or the revision did worse by more than chance. The pass bar
 is judged on the selected Skill.
 
 A run on the sample, in a project of its own (`release-slug-cases`), on
-`nemotron-3-nano:4b`, took about eight minutes from the agreement to the
+`nemotron-3-nano:4b`, took about ten minutes from the agreement to the
 report. To show a held case, its cases were a copy of the sample's in which
 one case's wrong answer had been set to its right one. The agreement printed:
 
 ```text
 Project       release-slug-cases (skill)
-Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51
+Job           736232cb-3403-40a5-b12f-7df75d138596
 Success       Given a release title, the agent replies with its release slug and nothing else.
 Split         12 working, 4 selection, 4 final cases
-Split sha256  0ecbb307a689afa679b90f98621372155ffa5ec98e19e013e66376fc2466a674
-Selection     its-always-dns, lessons-from-field, notes-and-queries, under-hood-of-scheduler
-Final         building-api-in-one-day, dont-panic-guide-to-outages, tour-of-postgres-indexes, writing-clear-error-messages
-Rule          the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt
+Split sha256  18ebd79fd6d4536776b9f3d98db4ef69b78e3c8a67d6ddca789a6b0db4397e7d
+Selection     introduction-to-queues, quiet-power-of-logs, rust-and-webassembly, tour-of-postgres-indexes
+Final         building-api-in-one-day, how-we-ship, notes-and-queries, why-tests-fail
+Rule          the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt; a revision holding a working case's prompt or answer is refused
 Pass bar      80.0% of the attempts at the final cases solved by the selected Skill
 Repeats       each case asked 3 times in every measurement
-Agreed        Techtree operator (sample), 2026-11-14 11:54 UTC
+Agreed        Techtree operator (sample), 2026-11-14 12:19 UTC
 ```
 
 Its scoring check held that case (see [Blocked cases](#blocked-cases)). Once
@@ -265,46 +269,69 @@ Cases         all 20 score right: each answer passes, each wrong answer and an e
 
 Baseline      verifiers 0.4.1
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
-Without Skill 14 of 36 attempts (38.9%)
-With Skill    14 of 36 attempts (38.9%)
-Difference    0 attempts, within chance (p = 1.000)
+Without Skill 13 of 36 attempts (36.1%)
+With Skill    15 of 36 attempts (41.7%)
+Difference    +2 attempts, within chance (p = 0.480)
 
 Rewrite       uplift-factory-skill-improvement 0.1.0, exit status 0
-Failures      8 working cases failed with the Skill, in view
+Failures      7 working cases failed with the Skill, in view
 Changed       yes
-Rewritten     jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/e0af407d-5a07-434e-ab02-3fdc1a412e69/rewrite/SKILL.md
+Rewritten     jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/00ca0456-5aa0-40f3-86b8-cf94a743fbfb/rewrite/SKILL.md
 
 Improvement   skillopt 0.2.0+45f65ca, exit status 0
-Rounds        1 of 1 kept its edits
-Working       original 41.7%, revision 58.3%
-Revision      jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/3bc8549e-eaf1-4297-ac82-35cf9bb79908/candidate/SKILL.md
+Rounds        1 run, no edit kept: the revision is the original
+Working       original 41.7%, revision 41.7%
+Revision      jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/40e753dc-96a5-4d86-ab6f-77639e05546a/candidate/SKILL.md
 
 Selection     verifiers 0.4.1
-Candidate     Original Skill: 3 of 12 attempts (25.0%)
-Candidate     Plain rewrite: 10 of 12 attempts (83.3%)
-Candidate     SkillOpt revision: 8 of 12 attempts (66.7%)
+Candidate     Original Skill: 0 of 12 attempts (0.0%)
+Candidate     Plain rewrite: 4 of 12 attempts (33.3%)
+Candidate     SkillOpt revision: 0 of 12 attempts (0.0%)
 Selected      Plain rewrite
 
 Final test    verifiers 0.4.1
-Original      3 of 12 attempts (25.0%) at the final cases
-Selected      Plain rewrite: 7 of 12 attempts (58.3%)
-Difference    +4 attempts, within chance (p = 0.073)
-Regressions   none
+Original      6 of 12 attempts (50.0%) at the final cases
+Selected      Plain rewrite: 6 of 12 attempts (50.0%)
+Difference    0 attempts, within chance (p = 1.000)
+Regressions   why-tests-fail
 Verdict       Inconclusive
 Pass bar      not met
-Report        jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/75bbca18-be33-4ef8-afa8-86f36af1f986/report.md
-Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
+Report        jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/48eb97a7-85cb-479b-b055-6a25e359117e/report.md
+Job           736232cb-3403-40a5-b12f-7df75d138596, reported
 Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
 ```
 
-On its working cases the Skill made no difference (14 of 36 attempts with it
-and without it). On the selection cases the plain rewrite solved 10 of 12
-attempts, SkillOpt's revision 8 and the original 3, so the rewrite was
-selected. On the final cases it solved 7 of 12 attempts to the original's 3,
-and no case less often; but four cases asked three times each are few, and a
-difference of four attempts (p = 0.073) is within what asking again alone
-produces. The verdict is inconclusive, and the rewrite's 58.3% is below the
-pass bar of 80%.
+On its working cases the Skill made no difference by more than chance (15 of
+36 attempts with it, 13 without). The rewrite's first try was cut off at its
+limit of 16,384 tokens and failed, and the command printed that error; the
+step's second try wrote the rewrite above. It holds rules alone and no case:
+one new step that reads "&" as "and" and drops the word "the", and also,
+wrongly, turns "a" into "and". Nothing was refused. SkillOpt kept no edit. On
+the selection cases the rewrite solved 4 of 12 attempts and the original and
+SkillOpt's revision (the same Skill) none, so the rewrite was selected. On the
+final cases it solved 6 of 12, as did the original, and one case less often
+(`why-tests-fail`): the verdict is inconclusive, and 50% is below the pass bar
+of 80%.
+
+### Copied cases
+
+A revision is rules and guidance for tasks like the working cases, never the
+cases themselves: a Skill handed back must not carry the customer's cases or
+their answers. The rewrite's instruction says so, and the factory checks both
+revisions whatever they were told. Once the rewrite or SkillOpt has run, its
+SKILL.md is compared with each working case's prompt and right answer
+(`CopiedCases`), all normalised the same way (Unicode NFKC, lower case, every
+run of white space one space). A prompt counts wherever it appears; an answer
+only whole, with no letter or digit either side, so an answer inside a longer
+word is not a copy; and text the Skill already held when it arrived is never
+a copy. A revision that holds any is refused as a candidate: its step records
+each case and part it copied (`copied`), the command prints them, the
+selection does not measure it, and the report names it and what it copied.
+With both refused, the original alone is measured, kept, and the job runs on
+to its report.
+
+The check is verbatim after normalising: a revision that rephrases a case, or
+quotes part of a prompt, passes it.
 
 ### Blocked cases
 
@@ -315,8 +342,8 @@ score could not tell them apart:
 
 ```text
 Scoring check verifiers 0.4.1, exit status 0
-Blocked       working case why-tests-fail: its wrong answer scores as passing
-Next          Fix or drop each blocked case: mix uplift_factory.revise_cases 69bd0eed-d3e0-48c4-9b57-e6e5301a6b51 --fixes <fixes.json> [--drop <case> --reason "<why>"] --revised-by "<who>"
+Blocked       final case why-tests-fail: its wrong answer scores as passing
+Next          Fix or drop each blocked case: mix uplift_factory.revise_cases 736232cb-3403-40a5-b12f-7df75d138596 --fixes <fixes.json> [--drop <case> --reason "<why>"] --revised-by "<who>"
 ```
 
 An operator fixes a case's answer, its wrong answer or both, or drops it
@@ -339,10 +366,10 @@ then runs again on the three sets, and the command follows the job on as
 on:
 
 ```text
-Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, scoring_check
+Job           736232cb-3403-40a5-b12f-7df75d138596, scoring_check
 Fixed         why-tests-fail
 Dropped       none
-Revised       Techtree operator (sample), 2026-11-14 11:54 UTC
+Revised       Techtree operator (sample), 2026-11-14 12:19 UTC
 ```
 
 ### One final test
@@ -362,22 +389,24 @@ selection's measurement of the same Skill, by the same chance test; never on
 the final cases. The job is `rerun` while it runs and `reported` again once
 it has run or failed; its report is left as it was.
 
-On the run above, the rerun took 41 seconds and solved what the selection had:
+On the run above, the rerun took 52 seconds and solved one attempt fewer than
+the selection had, within chance:
 
 ```text
 Project       release-slug-cases (skill)
-Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
+Job           736232cb-3403-40a5-b12f-7df75d138596, reported
 Run with      verifiers 0.4.1, one reply
-Selection     nemotron-3-nano:4b: Plain rewrite, 10 of 12 attempts (83.3%)
-Rerun         nemotron-3-nano:4b: 10 of 12 attempts (83.3%)
-Difference    0 attempts, within chance (p = 1.000)
+Selection     nemotron-3-nano:4b: Plain rewrite, 4 of 12 attempts (33.3%)
+Rerun         nemotron-3-nano:4b: 3 of 12 attempts (25.0%)
+Difference    -1 attempt, within chance (p = 1.000)
 Weights       selection sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754, rerun sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754
-Report        jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/3ea627bf-18a9-4c4b-b936-e43bc59bb6c9/rerun.json
+Report        jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/382aa571-5dd7-4473-aec0-5db6773402f2/rerun.json
 ```
 
 The report (`report.md`) is written for the customer: the agreement; the
 cases, their split and its sha256, their scoring check and every revision; the
-baseline; the candidates; the selection with its rule; the final test case by
+baseline; the candidates, and any refused with what it copied; the selection
+with its rule; the final test case by
 case, with each case's solved attempts for both Skills, the regressions (the
 final cases the selected revision solved less often than the original) and
 the chance test; the verdict and the pass bar; what the measurements, the
@@ -956,13 +985,29 @@ do not, for these reasons, each checked against the tool's own source:
   for environments, which never starts the probe or the helper and uses that
   setting for every container.
 
+## Known limits
+
+- **Prompt tokens.** An attempt keeps the prompt tokens Ollama reports
+  (`prompt_eval_count`), and Ollama counts only the part of a prompt it had
+  not already cached. A prompt asked again records 1 token, and a prompt that
+  begins with a Skill already asked records only what follows it: on the run
+  above, the 36 baseline attempts with the Skill recorded 224 prompt tokens in
+  all, at most 25 each. The prompt tokens on record are so less than each
+  attempt sent; completion tokens are whole. The local model is priced at
+  nothing, so no cost is wrong, and the spend cap's hold goes by the prompt's
+  bytes, not these counts.
+- **Copied cases.** The check is verbatim after normalising (see [Copied
+  cases](#copied-cases)): a revision that rephrases a working case passes it,
+  and a short answer that is also an ordinary word, newly written into a
+  revision, is refused.
+
 ## Report
 
 Once a job is reported, or a model job waits for training approval, from
 `platform/`:
 
 ```sh
-mix uplift_factory.report 69bd0eed-d3e0-48c4-9b57-e6e5301a6b51
+mix uplift_factory.report 736232cb-3403-40a5-b12f-7df75d138596
 ```
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
@@ -974,19 +1019,19 @@ verdict and where the selected Skill is:
 
 ```text
 Project       release-slug-cases (skill)
-Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
+Job           736232cb-3403-40a5-b12f-7df75d138596, reported
 Success       Given a release title, the agent replies with its release slug and nothing else.
 Repeats       each case asked 3 times in every measurement
-Split         12 working, 4 selection, 4 final cases, sha256 0ecbb307a689afa679b90f98621372155ffa5ec98e19e013e66376fc2466a674
+Split         12 working, 4 selection, 4 final cases, sha256 18ebd79fd6d4536776b9f3d98db4ef69b78e3c8a67d6ddca789a6b0db4397e7d
 Revisions     1
-Original      3 of 12 attempts (25.0%) at the final cases
-Selected      Plain rewrite: 7 of 12 attempts (58.3%)
-Difference    +4 attempts, within chance (p = 0.073)
-Regressions   none
+Original      6 of 12 attempts (50.0%) at the final cases
+Selected      Plain rewrite: 6 of 12 attempts (50.0%)
+Difference    0 attempts, within chance (p = 1.000)
+Regressions   why-tests-fail
 Verdict       Inconclusive
 Pass bar      80.0%, not met
-Report        /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/75bbca18-be33-4ef8-afa8-86f36af1f986/report.md
-Skill         /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/e0af407d-5a07-434e-ab02-3fdc1a412e69/rewrite/SKILL.md
+Report        /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/48eb97a7-85cb-479b-b055-6a25e359117e/report.md
+Skill         /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/00ca0456-5aa0-40f3-86b8-cf94a743fbfb/rewrite/SKILL.md
 Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
 Attempts      132, no retries
 Cost          0 cents

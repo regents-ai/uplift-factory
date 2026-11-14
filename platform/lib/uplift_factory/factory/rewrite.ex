@@ -12,15 +12,18 @@ defmodule UpliftFactory.Factory.Rewrite do
 
   The step is given the Skill, the working cases and the baseline's failed
   attempts at them, and reads nothing else: no selection or final case is in
-  its inputs, its arguments or the folders it may read. The rewrite is
-  written into the step's own folder, `rewrite/`, a copy of the Skill with
-  SKILL.md replaced; the Skill the job took in is never changed. The report
-  (`rewrite.json`) keeps the model and its weights, the settings, the
-  instruction's sha256, the failures' case ids, both SKILL.md files' sha256,
-  whether it changed and the tokens used; `prompt.md` and `reply.json` keep
-  the message sent and the reply. The tool reaches only this machine's own
-  addresses; without Ollama or its model the step fails saying which. Once it
-  has run, the job moves on to SkillOpt's improvement
+  its inputs, its arguments or the folders it may read. The instruction asks
+  for rules and guidance only, never the cases, their prompts or their
+  answers; a rewrite that holds one anyway is refused as a candidate
+  (`UpliftFactory.Factory.CopiedCases`), its summary naming what it copied
+  (`copied`). The rewrite is written into the step's own folder, `rewrite/`,
+  a copy of the Skill with SKILL.md replaced; the Skill the job took in is
+  never changed. The report (`rewrite.json`) keeps the model and its weights,
+  the settings, the instruction's sha256, the failures' case ids, both
+  SKILL.md files' sha256, whether it changed and the tokens used; `prompt.md`
+  and `reply.json` keep the message sent and the reply. The tool reaches only
+  this machine's own addresses; without Ollama or its model the step fails
+  saying which. Once it has run, the job moves on to SkillOpt's improvement
   (`UpliftFactory.Factory.Improvement`).
   """
 
@@ -30,7 +33,7 @@ defmodule UpliftFactory.Factory.Rewrite do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, Measurement, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{Attempt, CopiedCases, Measurement, SkillTerms, Workspace}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Runner.{Tool, Uv}
 
@@ -96,10 +99,14 @@ defmodule UpliftFactory.Factory.Rewrite do
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, _job, output) do
+  def report(dir, job, output) do
     case File.read(Path.join(dir, @report)) do
-      {:ok, json} -> {:ok, Jason.decode!(json), @report}
-      {:error, :enoent} -> {:error, Kind.last_line(output, @tool)}
+      {:ok, json} ->
+        copied = CopiedCases.copied(job, Path.join(dir, folder()))
+        {:ok, json |> Jason.decode!() |> Map.put("copied", copied), @report}
+
+      {:error, :enoent} ->
+        {:error, Kind.last_line(output, @tool)}
     end
   end
 

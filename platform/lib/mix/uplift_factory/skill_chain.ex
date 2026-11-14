@@ -12,7 +12,17 @@ defmodule Mix.UpliftFactory.SkillChain do
 
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{FinalTest, Improvement, Measurement, Rewrite, Selection, Step}
+
+  alias UpliftFactory.Factory.{
+    CopiedCases,
+    FinalTest,
+    Improvement,
+    Measurement,
+    Rewrite,
+    Selection,
+    Step
+  }
+
   alias UpliftFactory.Factory.Step.Run
 
   # The longest time without news: the improvement's three tries of at most 45
@@ -89,7 +99,7 @@ defmodule Mix.UpliftFactory.SkillChain do
       ),
       line("Changed", if(summary["changed"], do: "yes", else: "no: the rewrite is the original")),
       line("Rewritten", Path.join([Run.folder(step), Rewrite.folder(), "SKILL.md"]))
-    ]
+    ] ++ refusal(summary)
   end
 
   defp moved(:selection, job) do
@@ -103,7 +113,7 @@ defmodule Mix.UpliftFactory.SkillChain do
         "original #{percent(summary["original"]["score"])}, revision #{percent(summary["candidate"]["score"])}"
       ),
       line("Revision", Path.join([Run.folder(step), Improvement.candidate(), "SKILL.md"]))
-    ]
+    ] ++ refusal(summary)
   end
 
   defp moved(:final_test, job) do
@@ -113,6 +123,10 @@ defmodule Mix.UpliftFactory.SkillChain do
       Enum.map(
         summary["candidates"],
         &line("Candidate", "#{FinalTest.label(&1)}: #{Selection.solved(summary, &1)}")
+      ) ++
+      Enum.map(
+        summary["refused"],
+        &line("Candidate", "#{FinalTest.label(&1)}: refused, not measured")
       ) ++ [line("Selected", FinalTest.label(summary["selected"]))]
   end
 
@@ -154,6 +168,18 @@ defmodule Mix.UpliftFactory.SkillChain do
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  # A revision that copied the working cases is refused as a candidate.
+  defp refusal(summary) do
+    if CopiedCases.refused?(summary),
+      do: [
+        line(
+          "Refused",
+          "it holds #{CopiedCases.words(summary["copied"])}, copied from the working cases; it is not measured"
+        )
+      ],
+      else: []
+  end
 
   # A job checks its cases' scoring again after each revision.
   defp latest(job, kind) do

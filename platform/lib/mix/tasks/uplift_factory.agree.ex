@@ -29,7 +29,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
      alone;
   5. the selection: the original, the rewrite and SkillOpt's revision on the
      selection cases, and the one the agreed rule selects: the most solved
-     attempts, a tie going to the original, then the rewrite;
+     attempts, a tie going to the original, then the rewrite; a revision that
+     holds a working case's prompt or answer is refused and not measured;
   6. the final test: the selected Skill and the original, once, on the final
      cases, and the job's report.
 
@@ -201,7 +202,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("Final", Enum.join(terms.final, ", ")),
       line(
         "Rule",
-        "the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt"
+        "the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt; a revision holding a working case's prompt or answer is refused"
       ),
       line(
         "Pass bar",
