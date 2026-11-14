@@ -8,9 +8,11 @@ defmodule UpliftFactory.Factory.Improver do
 
   The factory knows each improver by name (`:factory_improvers`): the protocol
   it is asked in, its address, its model, the room its reply has for the
-  model's thinking (`thinking_tokens`), and, when it needs a key, the name of
-  the server's environment variable that holds the key (`key_env`), never the
-  key itself. Each protocol has its own settings, and only those:
+  model's thinking (`thinking_tokens`), how long each improving step may run
+  with it (`time_limits`, for the rewrite and the improvement, in
+  milliseconds), and, when it needs a key, the name of the server's
+  environment variable that holds the key (`key_env`), never the key itself.
+  Each protocol has its own settings, and only those:
 
   - `:openai_compatible`, an OpenAI-compatible chat completions address:
     `temperature`, `top_p` and `seed`, each sent when set and otherwise left
@@ -34,7 +36,7 @@ defmodule UpliftFactory.Factory.Improver do
   Its tokens cost its model's price, in cents per million prompt and completion
   tokens; a model's thinking is completion. Each improving step's inputs keep
   the improver, its price and the most each of its requests may use
-  (`inputs/4`): its prompt's bytes (a token is at least a byte) and room for
+  (`inputs/5`): its prompt's bytes (a token is at least a byte) and room for
   the framing, and its reply's token limit, which counts the thinking. One
   request at those limits (`request/1`) times the most requests the step
   makes is its estimate (`estimate/1`). A step that costs money is queued
@@ -45,6 +47,18 @@ defmodule UpliftFactory.Factory.Improver do
   it past the allowance, counted at its prompt's real bytes and its reply's
   limit. Once it has run, it costs the tokens its improver reported
   (`cost/2`).
+
+  The tool keeps a record of its improver's requests in the step's folder
+  (`record/0`), written as each is sent, counted at its most, and again once
+  it is answered: a tool stopped at its time limit or killed leaves what it
+  spent, a request it was still waiting on at its most (`recorded/1`).
+  `UpliftFactory.Factory.Step.Run` keeps it on a paid step however the tool
+  ended, and never runs a paid step whose folder already holds one.
+
+  Each improving step runs within its improver's time limit for it
+  (`limited/2`). Its kind's tool has the longest any improver the factory
+  knows has (`longest/1`), from which a factory background job's longest run
+  is reckoned (`UpliftFactory.Factory.Step.Kind.longest_run/0`).
 
   The step's tool is given the key's variable, and nothing else of the
   server's environment, and may reach the improver's port on any address,
@@ -58,6 +72,8 @@ defmodule UpliftFactory.Factory.Improver do
 
   # Room in each request for its instruction and framing, beyond the bytes it is given.
   @framing_tokens 4096
+  # The improving step's record of its improver's requests, in its own folder.
+  @record "spend.json"
   # The settings each protocol has; any other is refused at agreement.
   @settings %{openai_compatible: [:temperature, :top_p, :seed], anthropic: [:effort]}
   # Each effort an Anthropic improver may be asked at, as a report says it.
@@ -81,6 +97,17 @@ defmodule UpliftFactory.Factory.Improver do
     attribute :model, :string, allow_nil?: false, public?: true
     attribute :key_env, :string, public?: true
     attribute :thinking_tokens, :integer, allow_nil?: false, public?: true, constraints: [min: 0]
+
+    attribute :time_limits, :map,
+      allow_nil?: false,
+      public?: true,
+      constraints: [
+        fields: [
+          rewrite: [type: :integer, allow_nil?: false, constraints: [min: 1]],
+          improvement: [type: :integer, allow_nil?: false, constraints: [min: 1]]
+        ]
+      ]
+
     attribute :temperature, :float, public?: true
     attribute :top_p, :float, public?: true
     attribute :seed, :integer, public?: true
@@ -106,13 +133,15 @@ defmodule UpliftFactory.Factory.Improver do
   end
 
   @doc """
-  An improving step's inputs for `improver`, the job's: the improver with its
-  price, and the most each of its `calls` requests may use: a prompt of at
-  most `prompt_tokens` tokens and the framing, and a reply of at most
-  `reply_tokens`, thinking included.
+  The inputs of an improving step of `kind` (`:rewrite`, `:improvement`) for
+  `improver`, the job's: the improver with its price, the most each of its
+  `calls` requests may use, a prompt of at most `prompt_tokens` tokens and the
+  framing and a reply of at most `reply_tokens`, thinking included, and how
+  long the step may run.
   """
-  @spec inputs(struct(), pos_integer(), non_neg_integer(), pos_integer()) :: map()
-  def inputs(improver, calls, prompt_tokens, reply_tokens) do
+  @spec inputs(struct(), :rewrite | :improvement, pos_integer(), non_neg_integer(), pos_integer()) ::
+          map()
+  def inputs(improver, kind, calls, prompt_tokens, reply_tokens) do
     {:ok, price} = price(improver.model)
 
     %{
@@ -132,9 +161,30 @@ defmodule UpliftFactory.Factory.Improver do
         "calls" => calls,
         "prompt_tokens" => prompt_tokens + @framing_tokens,
         "completion_tokens" => reply_tokens
-      }
+      },
+      "time_limit" => Map.fetch!(improver.time_limits, kind)
     }
   end
+
+  @doc """
+  The longest any improver the factory knows may run an improving step of
+  `kind`, in milliseconds.
+  """
+  @spec longest(:rewrite | :improvement) :: pos_integer()
+  def longest(kind) do
+    :uplift_factory
+    |> Application.fetch_env!(:factory_improvers)
+    |> Enum.map(fn {_name, improver} -> Map.fetch!(improver.time_limits, kind) end)
+    |> Enum.max()
+  end
+
+  @doc """
+  `tool` as an improving step with `inputs` runs it: within its improver's
+  time limit for the step. Any other step's tool, as it is.
+  """
+  @spec limited(UpliftFactory.Runner.Tool.t(), map()) :: UpliftFactory.Runner.Tool.t()
+  def limited(tool, %{"time_limit" => time_limit}), do: %{tool | time_limit: time_limit}
+  def limited(tool, _inputs), do: tool
 
   @doc """
   The most tokens `improver`'s reply may use for a Skill of `skill_bytes`:
@@ -170,13 +220,33 @@ defmodule UpliftFactory.Factory.Improver do
 
   @doc """
   The tool's arguments giving an improving `step` its allowance
-  (`allowance_cents`, in cents). Any other step's, none.
+  (`allowance_cents`, in cents) and its record (`record/0`). Any other
+  step's, none.
   """
   @spec allowance(UpliftFactory.Factory.Step.t()) :: [String.t()]
   def allowance(%{inputs: %{"improver" => _improver}, allowance_cents: cents}),
-    do: ["--allowance-cents", Decimal.to_string(cents, :normal)]
+    do: ["--allowance-cents", Decimal.to_string(cents, :normal), "--spend-record", @record]
 
   def allowance(_step), do: []
+
+  @doc "The file in an improving step's folder that records its improver's requests."
+  @spec record() :: String.t()
+  def record, do: @record
+
+  @doc """
+  What the record in an improving step's folder `dir` says its improver's
+  requests used, as a summary keeps it (`improver`): every request's tokens
+  together, a request still waiting for its reply at its most, what they cost
+  against the allowance and each request. Nothing when there is no record:
+  the tool sent nothing.
+  """
+  @spec recorded(Path.t()) :: map()
+  def recorded(dir) do
+    case File.read(Path.join(dir, @record)) do
+      {:ok, json} -> %{"improver" => Jason.decode!(json)}
+      {:error, :enoent} -> %{}
+    end
+  end
 
   @doc """
   The most one request of an improving step with `inputs` can cost, in cents:

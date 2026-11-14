@@ -4,7 +4,8 @@
         --improver-protocol PROTOCOL --improver-address URL --improver-model NAME \
         [--improver-key-env NAME] --max-tokens N \
         [--temperature T] [--top-p P] [--seed N] [--effort LEVEL] \
-        --allowance-cents C --price-prompt P --price-completion P --report FILE
+        --allowance-cents C --price-prompt P --price-completion P \
+        --spend-record RECORD --report FILE
 
 The improver (`improver`), the model at URL, asked in its PROTOCOL, is asked once, with
 the fixed instruction below, to rewrite the Skill's SKILL.md so that an agent following
@@ -18,8 +19,8 @@ reply, thinking included; the instruction keeps the new SKILL.md to twice the or
 length. Nothing is tried again, scored or chosen here.
 
 The request is counted against the step's allowance, C cents at the improver's price of
-P cents a million prompt and completion tokens (`allowance`): one the allowance cannot
-cover at its most is not sent.
+P cents a million prompt and completion tokens (`allowance`), and kept in RECORD as it
+is sent and answered: one the allowance cannot cover at its most is not sent.
 
 Writes, into the working folder:
 

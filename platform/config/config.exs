@@ -55,13 +55,19 @@ config :uplift_factory, :factory_ollama,
 # (UpliftFactory.Factory.Improver): the protocol it is asked in, its address, the
 # model, the name of the server's environment variable holding its key (nil: no
 # key; never the key itself), its reply's room for thinking, besides two tokens for
-# each byte of the Skill, and its protocol's settings. An OpenAI-compatible one has
-# the sampling it is asked with (nil: not sent); an Anthropic one has its effort
-# and no sampling. `local` is the model Ollama serves on this machine, through
-# Ollama's OpenAI-compatible address, sampled as nemotron-3-nano publishes it.
+# each byte of the Skill, how long the plain rewrite and SkillOpt's improvement may
+# each run with it, and its protocol's settings. An OpenAI-compatible one has the
+# sampling it is asked with (nil: not sent); an Anthropic one has its effort and no
+# sampling. `local` is the model Ollama serves on this machine, through Ollama's
+# OpenAI-compatible address, sampled as nemotron-3-nano publishes it.
 # `opus-5-5-xhigh` is Claude Opus 5.5 at extra-high effort, whose thinking counts
 # against its reply's limit: 64,000 tokens of room, Anthropic's starting point at
-# that effort. Each needs its model's price below.
+# that effort. Its time limits assume it writes at least about 45 tokens a second, a
+# guess not yet measured: a whole reply of SkillOpt's, 80,384 tokens, then takes 30
+# minutes, 22 of them, a round's most at 80 working cases, 11 hours, and SkillOpt's
+# own work with the model it tests an hour more; the rewrite's one reply, 65,048
+# tokens for a Skill like the sample one, 25 minutes. Each needs its model's price
+# below.
 config :uplift_factory, :factory_improvers, %{
   "local" => %{
     protocol: :openai_compatible,
@@ -69,6 +75,7 @@ config :uplift_factory, :factory_improvers, %{
     model: "nemotron-3-nano:4b",
     key_env: nil,
     thinking_tokens: 6144,
+    time_limits: %{rewrite: :timer.minutes(25), improvement: :timer.minutes(45)},
     temperature: 1.0,
     top_p: 0.95,
     seed: 42
@@ -79,6 +86,7 @@ config :uplift_factory, :factory_improvers, %{
     model: "claude-opus-5-5",
     key_env: "ANTHROPIC_API_KEY",
     thinking_tokens: 64_000,
+    time_limits: %{rewrite: :timer.minutes(45), improvement: :timer.hours(12)},
     effort: :xhigh
   }
 }

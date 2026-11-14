@@ -67,11 +67,13 @@ defmodule UpliftFactory.Factory.Project do
       default 0
     end
 
-    # A step of a cancelled or failed job will not finish, so it holds nothing.
+    # A step of a failed job will not run, so it holds nothing. One of a
+    # cancelled job keeps holding its allowance: its tool may have been stopped
+    # as it ran, and what it spent then is known only to its record.
     sum :held_cents, [:jobs, :steps], :allowance_cents do
       public? true
       default 0
-      filter expr(is_nil(finished_at) and job.state not in [:cancelled, :failed])
+      filter expr(is_nil(finished_at) and job.state != :failed)
     end
 
     sum :attempts_spent_cents, [:jobs, :attempts], :cost_cents do

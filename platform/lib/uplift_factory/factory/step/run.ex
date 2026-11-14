@@ -10,11 +10,12 @@ defmodule UpliftFactory.Factory.Step.Run do
   workspace, `jobs/<job>/steps/<step>/`, reading nothing else in the
   workspaces but what its kind names (`reads/1`), and given what its improver
   needs, if it has one: its key's variable and its port
-  (`UpliftFactory.Factory.Improver.runs_with/1`), and the step's allowance
-  (`UpliftFactory.Factory.Improver.allowance/1`). What it printed is kept there, with
-  every path inside the workspace made relative to it, in `output.log`; the
-  report is the file meant to be read, written by the tool or, from what the
-  tool wrote, by the step's kind.
+  (`UpliftFactory.Factory.Improver.runs_with/1`), the step's allowance and its
+  record (`UpliftFactory.Factory.Improver.allowance/1`), and its time limit
+  (`UpliftFactory.Factory.Improver.limited/2`). What it printed is kept there,
+  with every path inside the workspace made relative to it, in `output.log`;
+  the report is the file meant to be read, written by the tool or, from what
+  the tool wrote, by the step's kind.
 
   Then, in one transaction, the step keeps its result and what it cost (its
   improver's tokens at its price, `UpliftFactory.Factory.Improver.cost/2`), each file in its folder
@@ -26,7 +27,20 @@ defmodule UpliftFactory.Factory.Step.Run do
   instead: a paid reply is never asked for again.
 
   A run that is stopped at its time limit or writes no report fails the attempt,
-  and the step's background job tries again.
+  and the step's background job tries again, unless the step costs money. A
+  paid step spends its allowance once:
+
+  - A run of it that ends without its report, stopped at its time limit,
+    killed or failing, fails the step and its job at once, keeping what the
+    tool's record says its improver's requests used
+    (`UpliftFactory.Factory.Improver.recorded/1`), a request still waiting for
+    its reply at its most, and is not tried again.
+  - A run of it that finds the record of an earlier run in its folder does not
+    run its tool: that run's end was never kept (its machine stopped, and
+    Oban's Lifeline took its background job back, say, or the step's
+    transaction failed and Oban tried again), so the step fails the same way,
+    keeping what the record says that run spent. A folder with no record had
+    nothing sent from it, and the step runs.
   """
 
   use Ash.Resource.Change
@@ -38,6 +52,7 @@ defmodule UpliftFactory.Factory.Step.Run do
   alias UpliftFactory.Factory.Workspace
 
   @output "output.log"
+  @again "An earlier run of this step left a record of its improver's requests and its end was never kept, so it is not run again"
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -50,19 +65,52 @@ defmodule UpliftFactory.Factory.Step.Run do
   @spec folder(UpliftFactory.Factory.Step.t()) :: Path.t()
   def folder(step), do: Path.join(["jobs", step.job_id, "steps", step.id])
 
-  # The step's folder is built from the project's checked name and ids.
-  # sobelow_skip ["Traversal.FileModule"]
   defp run(%{data: step} = changeset) do
     %{job: %{project: %{workspace: workspace}} = job} =
       Ash.load!(step, [job: [:project, :steps]], actor: %System{})
 
     kind = Kind.runner(step.kind)
-    tool = kind.tool()
-    folder = folder(step)
-    dir = Path.join(workspace, folder)
+    dir = Path.join(workspace, folder(step))
+
+    case run(step, kind, job, workspace, dir) do
+      {:ok, ran} ->
+        changeset
+        |> Ash.Changeset.force_change_attributes(%{
+          started_at: ran.started_at,
+          finished_at: DateTime.utc_now(),
+          exit_status: ran.exit_status,
+          summary: ran.summary,
+          cost_cents: Improver.cost(step.inputs, ran.summary)
+        })
+        |> Ash.Changeset.put_context(:run, %{
+          job: job,
+          kind: kind,
+          artifacts: artifacts(step, ran.files, ran.report, dir)
+        })
+
+      {:error, reason} ->
+        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+    end
+  end
+
+  # A paid step whose folder holds its tool's record has run before. The
+  # step's folder is built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp run(step, kind, job, workspace, dir) do
+    if step.costs_money and File.exists?(Path.join(dir, Improver.record())) do
+      ran = %{started_at: nil, exit_status: nil, files: Workspace.files(dir)}
+      {:ok, failed(ran, @again, dir)}
+    else
+      run_tool(step, kind, job, workspace, dir)
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp run_tool(%{costs_money: paid} = step, kind, job, workspace, dir) do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
+    tool = Improver.limited(kind.tool(), step.inputs)
     started_at = DateTime.utc_now()
     reads = step.inputs |> kind.reads() |> Enum.map(&Path.join(workspace, &1))
     options = [reads: reads] ++ Improver.runs_with(step.inputs)
@@ -71,23 +119,29 @@ defmodule UpliftFactory.Factory.Step.Run do
     result = %{result | output: Workspace.relative(result.output, workspace)}
     File.write!(Path.join(dir, @output), result.output)
 
+    ran = %{
+      started_at: started_at,
+      exit_status: exit_status(result.exit_status),
+      files: Enum.uniq([@output | result.files])
+    }
+
     with :ok <- finished(result, tool),
          {:ok, summary, report} <- kind.report(dir, job, result.output) do
-      artifacts = artifacts(step, Enum.uniq([@output, report | result.files]), report, dir)
-
-      changeset
-      |> Ash.Changeset.force_change_attributes(%{
-        started_at: started_at,
-        finished_at: DateTime.utc_now(),
-        exit_status: result.exit_status,
-        summary: summary,
-        cost_cents: Improver.cost(step.inputs, summary)
-      })
-      |> Ash.Changeset.put_context(:run, %{job: job, kind: kind, artifacts: artifacts})
+      files = Enum.uniq([report | ran.files])
+      {:ok, Map.merge(ran, %{files: files, summary: summary, report: report})}
     else
-      {:error, reason} ->
-        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+      {:error, reason} when paid -> {:ok, failed(ran, reason, dir)}
+      {:error, reason} -> {:error, reason}
     end
+  end
+
+  # A paid step that failed keeps why, and what the tool's record in `dir` says
+  # its improver's requests used: nothing when it sent none.
+  defp failed(ran, reason, dir) do
+    Map.merge(ran, %{
+      summary: Map.put(Improver.recorded(dir), "error", reason),
+      report: Improver.record()
+    })
   end
 
   defp record(%{context: %{run: %{job: job, kind: kind, artifacts: artifacts}}}, step) do
@@ -134,6 +188,10 @@ defmodule UpliftFactory.Factory.Step.Run do
   defp finished(%{exit_status: :timeout}, tool), do: {:error, Kind.timed_out(tool)}
 
   defp finished(_result, _tool), do: :ok
+
+  # A run stopped at its time limit has no exit status of its own.
+  defp exit_status(:timeout), do: nil
+  defp exit_status(status), do: status
 
   defp kind(@output, _report), do: :output
   defp kind(report, report), do: :report

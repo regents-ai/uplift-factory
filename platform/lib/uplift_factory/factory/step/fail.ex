@@ -9,22 +9,30 @@ defmodule UpliftFactory.Factory.Step.Fail do
   (`UpliftFactory.Factory.Step.Kind.last_line/2`) and otherwise the error's own
   message. Where the error came from and its stack trace stay in the server's
   log.
+
+  A step that costs money keeps what the record in its folder says its
+  improver's requests used, and what they cost
+  (`UpliftFactory.Factory.Improver.recorded/1`), as its run does when its tool
+  stops without a report (`UpliftFactory.Factory.Step.Run`).
   """
 
   use Ash.Resource.Change
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.Job
+  alias UpliftFactory.Factory.{Improver, Job}
+  alias UpliftFactory.Factory.Step.Run
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(%{data: step} = changeset, _opts, _context) do
     error = Ash.Changeset.get_argument(changeset, :error)
+    summary = Map.put(recorded(step), "error", reason(error))
 
     changeset
     |> Ash.Changeset.force_change_attributes(%{
       finished_at: DateTime.utc_now(),
-      summary: %{"error" => reason(error)}
+      summary: summary,
+      cost_cents: Improver.cost(step.inputs, summary)
     })
     |> Ash.Changeset.after_action(fn _changeset, step ->
       %{job: job} = Ash.load!(step, :job, actor: %System{})
@@ -32,6 +40,15 @@ defmodule UpliftFactory.Factory.Step.Fail do
       {:ok, step}
     end)
   end
+
+  defp recorded(%{costs_money: true} = step) do
+    %{job: %{project: %{workspace: workspace}}} =
+      Ash.load!(step, [job: :project], actor: %System{})
+
+    Improver.recorded(Path.join(workspace, Run.folder(step)))
+  end
+
+  defp recorded(_step), do: %{}
 
   @doc """
   The first line of each error a background job's last try gave, which AshOban

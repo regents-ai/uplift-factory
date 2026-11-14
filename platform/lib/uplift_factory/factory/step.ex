@@ -8,7 +8,11 @@ defmodule UpliftFactory.Factory.Step do
   Queuing a step queues its background job in the same transaction (`:run`, in
   the `factory` queue). Oban keeps one job per step while it is unfinished,
   retries a failed try with backoff, and after the last try records the
-  failure on the step and fails its job (`:fail`). A step whose job was paused,
+  failure on the step and fails its job (`:fail`). A step that costs money
+  spends its allowance once: a run of its tool that ends without its report,
+  or a try that finds an earlier run's record of its spending, fails it at
+  once, keeping what the record says was spent
+  (`UpliftFactory.Factory.Step.Run`). A step whose job was paused,
   cancelled or failed meanwhile does not run; a paused job's step runs once the
   job is resumed.
 

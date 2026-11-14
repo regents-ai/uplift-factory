@@ -66,18 +66,6 @@ defmodule UpliftFactory.Factory.Improvement do
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Runner.{Tool, Uv}
 
-  # SkillOpt from its main branch, which still calls itself 0.2.0: the 0.2.0
-  # release leaves out the prompts its optimiser reads (runners/skill_improvement).
-  @tool %Tool{
-    name: "skillopt",
-    version: "0.2.0+45f65ca",
-    command: "python",
-    environment: "skill_improvement",
-    runner: Uv,
-    time_limit: :timer.minutes(45),
-    network: :loopback
-  }
-
   @rounds 1
   @edit_budget 4
   # improve.py's MINIBATCH_SIZE and MAX_TOKENS: the cases in each of SkillOpt's
@@ -94,8 +82,22 @@ defmodule UpliftFactory.Factory.Improvement do
   @spec candidate() :: Path.t()
   def candidate, do: "candidate"
 
+  # SkillOpt from its main branch, which still calls itself 0.2.0: the 0.2.0
+  # release leaves out the prompts its optimiser reads (runners/skill_improvement).
+  # It may run as long as the slowest improver may take: each step runs within
+  # its own improver's time limit (`UpliftFactory.Factory.Improver.limited/2`).
   @impl true
-  def tool, do: @tool
+  def tool do
+    %Tool{
+      name: "skillopt",
+      version: "0.2.0+45f65ca",
+      command: "python",
+      environment: "skill_improvement",
+      runner: Uv,
+      time_limit: Improver.longest(:improvement),
+      network: :loopback
+    }
+  end
 
   # The Skill the job took in and its working cases, relative to the workspace,
   # the model that answers them and the address it is served at, the budgets,
@@ -120,6 +122,7 @@ defmodule UpliftFactory.Factory.Improvement do
 
     terms.improver
     |> Improver.inputs(
+      :improvement,
       @rounds * 2 * (groups + 1),
       skill_bytes + min(@minibatch, length(case_bytes)) * each,
       reply
@@ -139,7 +142,7 @@ defmodule UpliftFactory.Factory.Improvement do
   @impl true
   def args(inputs, workspace, dir) do
     [
-      @tool |> Uv.environment() |> Path.join("improve.py"),
+      tool() |> Uv.environment() |> Path.join("improve.py"),
       "--tasks",
       from(dir, Path.join(workspace, inputs["tasks"])),
       "--skill",
@@ -178,7 +181,7 @@ defmodule UpliftFactory.Factory.Improvement do
         {:ok, summary, @report}
 
       {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
+        {:error, Kind.last_line(output, tool())}
     end
   end
 

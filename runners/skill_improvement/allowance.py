@@ -7,10 +7,17 @@ totals the step's report gives (`report`) whatever its caller does with an error
 each request used, at the improver's price (`--price-prompt`, `--price-completion`, in
 cents a million tokens).
 
+It also keeps them in the step's record (`--spend-record`), a file in its working
+folder, written whole each time they change: as each request is sent, counted at its
+most, and again once it is answered or has failed. So a tool stopped at its time limit
+or killed leaves what it spent, a request it was still waiting on at its most, and the
+factory reads it however the tool ended (`UpliftFactory.Factory.Step.Run`). Nothing is
+sent before the record says so.
+
 A request is refused before it is sent (`Refused`) when what the requests so far have
-used, the most those still being answered can use, and this request's most would come
-to more than the allowance. A request's most is its prompt's bytes (a token is at least
-a byte) and room for its framing, at the prompt's price, and its reply's token limit at
+used, those still being answered at their most, and this request's most would come to
+more than the allowance. A request's most is its prompt's bytes (a token is at least a
+byte) and room for its framing, at the prompt's price, and its reply's token limit at
 the completion's price. One rule for every protocol: an improver priced at nothing is
 never refused.
 
@@ -24,16 +31,22 @@ tokens were counted at their most (`worst_case`).
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 
 import improver
 
 # Room for a request's framing around its text, its roles and turns: its bytes count
 # every token of the text itself.
 FRAMING_TOKENS = 256
+# What the record says of a request until it is answered or has failed: a tool that
+# stopped while it waited leaves it so.
+WAITING = "no reply was recorded: the tool stopped while it waited for one"
 
 
 class Refused(BaseException):
@@ -59,20 +72,23 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--allowance-cents", type=Decimal, required=True)
     parser.add_argument("--price-prompt", type=Decimal, required=True)
     parser.add_argument("--price-completion", type=Decimal, required=True)
+    parser.add_argument("--spend-record", type=Path, required=True)
 
 
 def from_args(args: argparse.Namespace) -> Allowance:
-    return Allowance(args.allowance_cents, Price(args.price_prompt, args.price_completion))
+    return Allowance(
+        args.allowance_cents, Price(args.price_prompt, args.price_completion), args.spend_record.resolve()
+    )
 
 
 class Allowance:
-    def __init__(self, cents: Decimal, price: Price) -> None:
+    def __init__(self, cents: Decimal, price: Price, record: Path) -> None:
         self.cents = cents
         self.price = price
+        self.record = record
+        # Each request sent; one still being answered at its most.
         self.requests: list[dict] = []
         self.refused = 0
-        # The most the requests still being answered can cost.
-        self.held = Decimal(0)
         self.lock = threading.Lock()
 
     def spent(self) -> Decimal:
@@ -84,14 +100,17 @@ class Allowance:
         most = {"prompt_tokens": len(prompt.encode()) + FRAMING_TOKENS, "completion_tokens": max_tokens}
         worst = self.price.cents(most)
         with self.lock:
-            left = self.cents - self.spent() - self.held
+            left = self.cents - self.spent()
             if worst > left:
                 self.refused += 1
+                self.keep()
                 raise Refused(
                     f"the step's allowance is too small: its next request could cost up to {worst:.2f} cents, "
                     f"and {left:.2f} of its {plain(self.cents)} cents are left"
                 )
-            self.held += worst
+            sent = len(self.requests)
+            self.requests.append({"max_tokens": max_tokens, "tokens": most, "worst_case": list(most), "error": WAITING})
+            self.keep()
 
         used, worst_case, error = most, list(most), None
         try:
@@ -111,11 +130,10 @@ class Allowance:
             raise
         finally:
             with self.lock:
-                self.held -= worst
-                self.requests.append(
-                    {"max_tokens": max_tokens, "tokens": used, "worst_case": worst_case}
-                    | ({"error": error} if error else {})
+                self.requests[sent] = {"max_tokens": max_tokens, "tokens": used, "worst_case": worst_case} | (
+                    {"error": error} if error else {}
                 )
+                self.keep()
 
     def report(self) -> dict:
         """The improver's tokens, every request's together, what they cost against the
@@ -134,6 +152,16 @@ class Allowance:
             },
             "requests": self.requests,
         }
+
+    def keep(self) -> None:
+        """Writes the report to the record, whole: into a file beside it, flushed to disk
+        before it takes the record's place, so the record is never half written."""
+        written = self.record.with_name(self.record.name + ".part")
+        with written.open("w") as file:
+            json.dump(self.report(), file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(written, self.record)
 
 
 def plain(cents: Decimal) -> str:

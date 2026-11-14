@@ -5,7 +5,7 @@
         --improver-model NAME [--improver-key-env NAME] \
         --max-tokens N [--temperature T] [--effort LEVEL] \
         --allowance-cents C --price-prompt P --price-completion P \
-        --rounds N --edit-budget N
+        --spend-record FILE --rounds N --edit-budget N
 
 SkillOpt's trainer runs on the job's working cases in DIR, the only cases this step is
 given (`skill_env.SkillTasks`): each round it runs the Skill on them, has its optimiser
@@ -24,9 +24,10 @@ update and meta-Skill, which change the Skill outside that check, are off; so is
 own test split.
 
 Every request to the improver is counted against the step's allowance, C cents at its
-price of P cents a million prompt and completion tokens (`allowance`). A request the
-allowance cannot cover is not sent, and the improving ends there: the candidate is the
-best Skill SkillOpt had kept by then, the original when no round had finished.
+price of P cents a million prompt and completion tokens (`allowance`), and kept in FILE
+as each one is sent and answered. A request the allowance cannot cover is not sent, and
+the improving ends there: the candidate is the best Skill SkillOpt had kept by then, the
+original when no round had finished.
 
 Writes, into the working folder:
 

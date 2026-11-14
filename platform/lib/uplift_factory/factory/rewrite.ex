@@ -48,25 +48,27 @@ defmodule UpliftFactory.Factory.Rewrite do
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Runner.{Tool, Uv}
 
-  # The factory's own runner, in SkillOpt's pinned environment.
-  @tool %Tool{
-    name: "uplift-factory-skill-improvement",
-    version: "0.1.0",
-    command: "python",
-    environment: "skill_improvement",
-    runner: Uv,
-    time_limit: :timer.minutes(25),
-    network: :loopback
-  }
-
   @report "rewrite.json"
 
   @doc "The folder, inside the step's own, that holds the rewritten Skill."
   @spec folder() :: Path.t()
   def folder, do: "rewrite"
 
+  # The factory's own runner, in SkillOpt's pinned environment, for as long as
+  # the slowest improver may take: each step runs within its own improver's
+  # time limit (`UpliftFactory.Factory.Improver.limited/2`).
   @impl true
-  def tool, do: @tool
+  def tool do
+    %Tool{
+      name: "uplift-factory-skill-improvement",
+      version: "0.1.0",
+      command: "python",
+      environment: "skill_improvement",
+      runner: Uv,
+      time_limit: Improver.longest(:rewrite),
+      network: :loopback
+    }
+  end
 
   # The Skill the job took in, its working cases and the baseline's failed
   # attempts with the Skill at them, relative to the workspace, and the
@@ -91,6 +93,7 @@ defmodule UpliftFactory.Factory.Rewrite do
 
     terms.improver
     |> Improver.inputs(
+      :rewrite,
       1,
       skill_bytes + Enum.sum(failed_bytes),
       Improver.reply_tokens(terms.improver, skill_bytes)
@@ -106,7 +109,7 @@ defmodule UpliftFactory.Factory.Rewrite do
   @impl true
   def args(inputs, workspace, _dir) do
     [
-      @tool |> Uv.environment() |> Path.join("rewrite.py"),
+      tool() |> Uv.environment() |> Path.join("rewrite.py"),
       "--skill",
       Path.join(workspace, inputs["skill"]),
       "--cases",
@@ -129,7 +132,7 @@ defmodule UpliftFactory.Factory.Rewrite do
         {:ok, json |> Jason.decode!() |> copied(job, dir), @report}
 
       {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
+        {:error, Kind.last_line(output, tool())}
     end
   end
 
