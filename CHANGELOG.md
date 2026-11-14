@@ -11107,3 +11107,45 @@ needs his own named go.
   chain stopping at the same cut-off plain rewrite, then passing on its own, its
   package rehearsed. Known limit, unchanged by this phase: the plain rewrite can run
   out of its 16,384 tokens on all three tries.
+
+## 2026-11-14 — Factory phase ten, follow-ups: one folder in the package, nothing of this service in it, the plain rewrite's cut-off
+
+- **One folder.** Every entry of a package's archive is now under one folder named as
+  the archive without its extension (`<project>-<the job's id, first 8 characters>/`),
+  so it unpacks into that folder alone; `manifest.json` sits directly inside it and the
+  manifest's paths stay relative to it. Still the same bytes from the same job.
+  `rerun/README.md` says the folder's name and `cd <folder>/rerun`; the chain test
+  checks that the empty folder it unpacks into holds that one folder and nothing else.
+- **Nothing of this service.** A package whose files name `uplift-factory`,
+  `uplift_factory`, `UpliftFactory` or `Uplift Factory`, in any case, is refused, as a
+  package naming a folder of this machine already was. The rerun's files are
+  `runners/measure`'s own, shipped as they are: its project is now
+  `techtree-final-test`, its `pyproject.toml` comment and `measure.py`'s docstring no
+  longer name this service or its modules, and `uv.lock` was locked again offline, the
+  root entry's name its only change (`uv lock --check --offline` and
+  `uv sync --frozen --offline` pass).
+- **The plain rewrite's cut-off.** At temperature 0 with its thinking on,
+  nemotron-3-nano:4b's thinking repeated one sentence word for word until the 16,384
+  tokens ran out: on the sample, two sets of failures of four were cut off, after 42,000
+  and 56,000 characters of thinking. Ollama offers this model's thinking only on or off,
+  with no budget, and with it off the reply pasted the failed tasks into the Skill.
+  `rewrite.py` now asks with the thinking on and the model's own sampling (temperature
+  1, top p 0.95, the measurements' own) and the fixed seed; its instruction keeps the new
+  SKILL.md to at most twice the original's length; and the reply may use 6,144 tokens
+  for the thinking and two for each byte of the original SKILL.md (7,192 for the
+  sample). The report records `top_p` and the limit used. On twelve sets of the sample's
+  failures every reply finished, using 546 to 3,626 tokens, with Skills of 503 to 830
+  characters against the original's 524, none copying a task.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`,
+  `xref` at 53; the default suite, 354 passed; the Skills chain (`ollama`) three times
+  in a row, 3 of 3 passed each time, the rewrite using 1,161, 918 and 2,238 of its 7,192
+  tokens.
+- Sample run, on a development database of its own: job `0cac79eb` reported, its plain
+  rewrite finishing on its first try in 848 tokens and selected (10 of 12 at the
+  selection, SkillOpt 6, the original 6), then 6 of 12 attempts at the final cases, as
+  the original, p = 1.000, inconclusive, pass bar not met, 132 attempts, no retries, 0
+  cents. Its package, `release-slug-0cac79eb.tar.gz`: 16 files, 80,076 bytes, sha256
+  `e3dc050c1e7e2b681c1427a83b085bb2850848d556576009ca854e8f6cb0f154`; built again,
+  refused. Unpacked by hand into an empty folder under `/tmp` with an empty home folder,
+  it made one folder; uv fetched Python 3.13.16 and 93 packages, the 24 attempts took 31
+  seconds, and the rerun read inconclusive too (4 and 6 of 12).

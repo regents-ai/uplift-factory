@@ -212,14 +212,14 @@ another, printing each as it finishes:
    [Blocked cases](#blocked-cases)).
 2. **Baseline**: each working case asked `repeats` times without the Skill and
    as many with its `SKILL.md` as the system message, each ask one attempt.
-3. **Plain rewrite**: the same model asked once, at temperature 0 with its
-   thinking on, with one fixed instruction to rewrite the Skill, the working
-   cases the Skill failed in the baseline in view (each one's prompt, answer
-   and the reply given). The instruction asks for rules and guidance only,
-   never these cases, their wording or their answers, not even as examples.
-   Nothing is tried again, scored or chosen: it is the plain revision
-   SkillOpt's is measured against. It is written into the step's folder
-   (`rewrite/`).
+3. **Plain rewrite**: the same model asked once, with its thinking on, with
+   one fixed instruction to rewrite the Skill, the working cases the Skill
+   failed in the baseline in view (each one's prompt, answer and the reply
+   given). The instruction asks for rules and guidance only, never these
+   cases, their wording or their answers, not even as examples, and a new
+   `SKILL.md` at most twice as long as the original. Nothing is tried again,
+   scored or chosen: it is the plain revision SkillOpt's is measured against.
+   It is written into the step's folder (`rewrite/`).
 4. **Improvement**: one round of Microsoft's SkillOpt on the working cases
    alone. The model tries them, reflects on what failed and what worked,
    proposes at most four edits, and the edited Skill is kept only when it
@@ -240,10 +240,12 @@ Every measurement runs on the model Ollama serves here, with at most 4096
 tokens per reply and the model's thinking on. The measurements sample as the
 model's makers publish it to (temperature 1, top p 0.95), the same in every
 arm, so asking a case again can give another reply and the repeats show how
-much the score moves by chance alone. The rewrite and SkillOpt run at
-temperature 0, so SkillOpt's check of an edit compares Skills and not
-sampling. An attempt solves its case when the reply, trimmed, is exactly its
-answer; a reply the model never finishes within the limit solves nothing.
+much the score moves by chance alone. The rewrite samples the same way, with
+a fixed seed: at temperature 0 this model's thinking repeats itself word for
+word until it runs out of tokens. SkillOpt runs at temperature 0, so its
+check of an edit compares Skills and not sampling. An attempt solves its case
+when the reply, trimmed, is exactly its answer; a reply the model never
+finishes within the limit solves nothing.
 
 Each measurement compares its arms with the Cochran-Mantel-Haenszel test, each
 case its own stratum (with one repeat it is McNemar's test), counted from the
@@ -366,8 +368,9 @@ Next          To change this Skill or improve it again, open a new job with fres
 
 On its working cases the Skill made no difference by more than chance (15 of
 36 attempts with it, 13 without). The rewrite's first try was cut off at its
-limit of 16,384 tokens and failed, and the command printed that error; the
-step's second try wrote the rewrite above. It holds rules alone and no case:
+limit of 16,384 tokens and failed (that run's rewrite still asked at
+temperature 0), and the command printed that error; the step's second try
+wrote the rewrite above. It holds rules alone and no case:
 one new step that reads "&" as "and" and drops the word "the", and also,
 wrongly, turns "a" into "and". Nothing was refused. SkillOpt kept no edit. On
 the selection cases the rewrite solved 4 of 12 attempts and the original and
@@ -515,8 +518,11 @@ optimiser reads (fixed on main in July 2026), and its backend for a local,
 OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
 outside the gate. The plain rewrite is the factory's own small runner in the
-same environment (`rewrite.py`): one request to Ollama's chat API, at
-temperature 0 with a fixed seed, its instruction's sha256 recorded.
+same environment (`rewrite.py`): one request to Ollama's chat API, with the
+model's thinking on and its own sampling (temperature 1, top p 0.95) and a
+fixed seed, its instruction's sha256 recorded. The reply may use 6,144 tokens
+for the thinking and two tokens for each byte of the original `SKILL.md` (a
+token is at least a byte), room for a Skill twice the original's length.
 
 ## Eval check
 
@@ -1090,7 +1096,7 @@ Once a job is reported, or a model job waits for training approval, from
 `platform/`:
 
 ```sh
-mix uplift_factory.report 851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3
+mix uplift_factory.report 0cac79eb-fa62-41b4-8d93-85b1b9c93e0e
 ```
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
@@ -1107,21 +1113,21 @@ in a folder under `/tmp`):
 Project       release-slug (skill)
 Title         Release slugs
 Customer      Sample Co; Sam Sample, sam@example.com
-Job           851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3, reported
+Job           0cac79eb-fa62-41b4-8d93-85b1b9c93e0e, reported
 Success       Given a release title, the agent replies with its release slug and nothing else.
 Repeats       each case asked 3 times in every measurement
-Split         12 working, 4 selection, 4 final cases, sha256 f7c3d99b44c509ce2a954b4e20a81e1b6e405ee80dfb06d8e4cb51a99a60bdb2
+Split         12 working, 4 selection, 4 final cases, sha256 dad8f858c8f5aa7e1711cb8ab04c72cfea07f7cc52bbcb19e9cc43d73168c964
 Revisions     0
-Original      2 of 12 attempts (16.7%) at the final cases
+Original      6 of 12 attempts (50.0%) at the final cases
 Selected      Plain rewrite: 6 of 12 attempts (50.0%)
-Difference    +4 attempts, within chance (p = 0.073)
+Difference    0 attempts, within chance (p = 1.000)
 Regressions   none
 Verdict       Inconclusive
 Pass bar      80.0%, not met
-Report        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/steps/a8096c96-f139-4005-98a4-7d6f76b672e2/report.md
-Skill         /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/steps/f686d53e-bd21-407b-ae37-e4eedd31da74/rewrite/SKILL.md
-Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff.tar.gz
-Archive       80275 bytes, sha256 6f7610ffe3b472d91d466e99019fe2baf9fde6f2c39925a2c8bb7dcb4e0d6a7c
+Report        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/0cac79eb-fa62-41b4-8d93-85b1b9c93e0e/steps/88148afc-e216-4396-a1d6-c2669574fbe1/report.md
+Skill         /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/0cac79eb-fa62-41b4-8d93-85b1b9c93e0e/steps/fdf8ed77-ed81-4de4-9470-ae4f9114c527/rewrite/SKILL.md
+Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/0cac79eb-fa62-41b4-8d93-85b1b9c93e0e/package/release-slug-0cac79eb.tar.gz
+Archive       80076 bytes, sha256 e3dc050c1e7e2b681c1427a83b085bb2850848d556576009ca854e8f6cb0f154
 Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
 Attempts      132, no retries
 Cost          0 cents
@@ -1195,7 +1201,7 @@ controls](#attempts-and-controls)), so it counts none.
 Once a Skills job is reported, from `platform/`:
 
 ```sh
-mix uplift_factory.package 851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3
+mix uplift_factory.package 0cac79eb-fa62-41b4-8d93-85b1b9c93e0e
 ```
 
 It builds the job's package for its customer: one folder, and one `.tar.gz` of
@@ -1207,14 +1213,17 @@ a person's job. It prints where both are, the archive's sha256 and size, and
 how many files it holds:
 
 ```text
-Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff.tar.gz
-Folder        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff
-Sha256        6f7610ffe3b472d91d466e99019fe2baf9fde6f2c39925a2c8bb7dcb4e0d6a7c
-Size          80275 bytes
+Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/0cac79eb-fa62-41b4-8d93-85b1b9c93e0e/package/release-slug-0cac79eb.tar.gz
+Folder        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/0cac79eb-fa62-41b4-8d93-85b1b9c93e0e/package/release-slug-0cac79eb
+Sha256        e3dc050c1e7e2b681c1427a83b085bb2850848d556576009ca854e8f6cb0f154
+Size          80076 bytes
 Files         16
 ```
 
-At the archive's root, as the manifest's schema fixes it:
+The archive unpacks into one folder and nothing else, named as the archive
+without its extension (`<project>-<the job's id, first 8 characters>/`), so a
+customer's Downloads folder gains one folder. Inside it, as the manifest's
+schema fixes it:
 
 ```text
 manifest.json      what the package holds and the result (uplift-package/1)
@@ -1239,18 +1248,25 @@ cost in cents and the attempts and retries), each candidate at the
 each final case's solved attempts in `cases`, the `setup` (the model, each tool
 with its maker and version, the limits every attempt ran within with the
 chance level, and the split's sizes and digest), and every other file's path,
-sha256 and size in `files`.
+sha256 and size in `files`, each path relative to the package's folder.
 
 A package holds only the customer's own Skill, their final cases, their report
 and public tools. Of the working and selection cases it holds only how many
 there were and the split's digest; of the project's customer, only the title;
-nothing of another customer, and no path, host or secret of this machine. It
-is refused, with the reason and leaving nothing behind, when:
+nothing of another customer, no path, host or secret of this machine, and
+nothing of this service's own name or code. The rerun's files are the
+measuring tool's own sources, written so that their words fit both its uses,
+the factory's measurements and the customer's rerun: its project is
+`techtree-final-test`, and none of them names this service, its folders or
+its modules. A package is refused, with the reason and leaving nothing
+behind, when:
 
 - the job is not a reported Skills job;
 - its package is already built: a job has one;
 - any of its files names the workspaces folder, the runners folder or this
   user's home folder, as a Skill that quotes a path would;
+- any of its files names this service: `uplift-factory`, `uplift_factory`,
+  `UpliftFactory` or `Uplift Factory`, in any case;
 - its files come to more than 5 MB.
 
 The archive is the same, byte for byte, each time it is built from the same
@@ -1270,10 +1286,11 @@ and nothing of ours but the package:
   uv's own folders;
 - an internet connection for that first run only.
 
-From the folder they unpacked it into, `cd rerun`, then
+From the folder they unpacked it in, `cd <the package's folder>/rerun`, then
 `uv run --frozen python final_test.py` (with `--ollama <its address>` when
-Ollama is elsewhere). It asks the model once per final case, Skill and repeat,
-each within the test's time limit and up to three tries, prints each case
+Ollama is elsewhere), as its `rerun/README.md` says with the folder's name.
+It asks the model once per final case, Skill and repeat, each within the
+test's time limit and up to three tries, prints each case
 beside ours, the totals, the chance test and the verdict by the agreed rule,
 and writes every reply to `rerun/result.json`. It exits with 2 when Ollama is
 not running or does not have the model, and with 1 when an attempt has no
@@ -1282,35 +1299,36 @@ result after three tries.
 The handover is rehearsed twice. `chain_test.exs` (`ollama`) builds the
 package of the job it runs, unpacks it in an empty folder of its own, runs
 that command there with uv and Ollama alone, and checks the result's chance
-test against the factory's. By hand, the sample's package was unpacked into a
-fresh folder under `/tmp`, outside this repository and the workspaces, and
-the command run there with nothing of this machine's settings but a `PATH`
-holding uv and an empty home folder: uv fetched Python 3.13.16 and the 93
-packages, and the 24 attempts took 34 seconds. The model's answers vary, and
-this rerun shows it: the original solved 0 of 12 attempts and the plain
-rewrite 6 of 12, so it read Improved (about 0.8 in 100 by chance), where the
-job's own final test had read Inconclusive (2 and 6 of 12):
+test against the factory's. By hand, the sample's package was unpacked into an
+empty folder under `/tmp`, outside this repository and the workspaces, where it
+made one folder, `release-slug-0cac79eb`, and nothing else; the command was run
+in its `rerun/` with nothing of this machine's settings but a `PATH` holding uv
+and the system's basic tools, and an empty home folder: uv fetched Python
+3.13.16 and the 93 packages, and the 24 attempts took 31 seconds. The model's
+answers vary, so the numbers moved a little, and the verdict held: the
+original solved 4 of 12 attempts and the plain rewrite 6 of 12, Inconclusive,
+as the job's own final test had read (6 and 6 of 12):
 
 ```text
-Asking the model ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 24/24 0:00:34
+Asking the model ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 24/24 0:00:31
 Attempts solved at each final case
 ┏━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
 ┃               ┃               ┃               ┃        Plain ┃         Plain ┃
 ┃               ┃     Original, ┃     Original, ┃     rewrite, ┃      rewrite, ┃
 ┃ Case          ┃          ours ┃         yours ┃         ours ┃         yours ┃
 ┡━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
-│ building-api… │        2 of 3 │        0 of 3 │       3 of 3 │        3 of 3 │
-│ dont-panic-g… │        0 of 3 │        0 of 3 │       3 of 3 │        3 of 3 │
+│ bread-butter… │        0 of 3 │        0 of 3 │       0 of 3 │        0 of 3 │
+│ getting-star… │        3 of 3 │        2 of 3 │       3 of 3 │        3 of 3 │
 │ notes-and-qu… │        0 of 3 │        0 of 3 │       0 of 3 │        0 of 3 │
-│ rust-and-web… │        0 of 3 │        0 of 3 │       0 of 3 │        0 of 3 │
+│ why-tests-fa… │        3 of 3 │        2 of 3 │       3 of 3 │        3 of 3 │
 ├───────────────┼───────────────┼───────────────┼──────────────┼───────────────┤
-│ All           │       2 of 12 │       0 of 12 │      6 of 12 │       6 of 12 │
+│ All           │       6 of 12 │       4 of 12 │      6 of 12 │       6 of 12 │
 └───────────────┴───────────────┴───────────────┴──────────────┴───────────────┘
 ╭─────────────────────────────────── Result ───────────────────────────────────╮
-│ Improved on your computer; ours was inconclusive.                            │
+│ Inconclusive on your computer; ours was inconclusive.                        │
 │                                                                              │
-│ A difference of 6 attempts or more, either way, would turn up by chance      │
-│ about 0.8 in 100 times if the two Skills were equally good.                  │
+│ A difference of 2 attempts or more, either way, would turn up by chance      │
+│ about 48 in 100 times if the two Skills were equally good.                   │
 │                                                                              │
 │ Model nemotron-3-nano:4b, weights                                            │
 │ sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754.     │

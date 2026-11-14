@@ -96,13 +96,18 @@ follows, what runs and what is planned. Read it first.
   recorded by the `Artifact` action `package`, `mix uplift_factory.package`)
   holds only the customer's own Skill, final cases and report, and public
   tools: never a working or selection case, another customer's material, or a
-  path, host or secret of this machine. Its layout and `manifest.json`
-  (`uplift-package/1`) are fixed: change them only with a new schema. Its
-  archive is deterministic (entries in order, one mtime, no owner, no time in
-  the gzip header). Its rerun (`runners/measure/final_test.py`) runs on the
-  customer's computer with uv and Ollama alone, and its chance test and
-  verdict stay the factory's, line for line; `chain_test.exs` rehearses the
-  handover.
+  path, host or secret of this machine, and nothing of this service's own
+  name or code: a package whose files name `uplift-factory`, `uplift_factory`,
+  `UpliftFactory` or `Uplift Factory`, in any case, is refused. Its layout and
+  `manifest.json` (`uplift-package/1`) are fixed: change them only with a new
+  schema. Its archive unpacks into one folder named as the archive, and is
+  deterministic (entries in order, one mtime, no owner, no time in the gzip
+  header). Its rerun is `runners/measure`'s own files, shipped as they are:
+  the project `techtree-final-test`, whose words must suit both the factory's
+  measurements and the customer, so never name this service, its folders or
+  its modules there. `final_test.py` runs on the customer's computer with uv
+  and Ollama alone, and its chance test and verdict stay the factory's, line
+  for line; `chain_test.exs` rehearses the handover.
 - The Models line's qualification thresholds are written once, in
   `Qualify.thresholds/0`, and passed to `runners/eval_build/qualify.py`; the
   split's minimums are the same numbers. Its intake and training environment
