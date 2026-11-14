@@ -8,11 +8,11 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
   #   carries a user name or password. The key itself is kept nowhere: the job
   #   keeps the name of the variable that holds it.
   # - A revision step that costs money is queued only within its project's
-  #   spend cap, holding its estimate; refused by the cap, it goes ahead once an
-  #   operator raises the cap.
+  #   spend cap, holding its allowance; refused by the cap, it goes ahead once
+  #   an operator raises the cap.
   # - The plain rewrite asks the improver with its key, and costs its tokens at
-  #   its price; the key is in nothing it wrote. Without the key when it runs,
-  #   it fails saying so.
+  #   its price, within its allowance; the key is in nothing it wrote. Without
+  #   the key when it runs, it fails saying so.
   # - A measuring step's tool never sees the key's variable.
   # - The package's report names the improver's model, and its cost counts the
   #   improver's tokens; the package holds neither the key, nor its variable's
@@ -94,13 +94,13 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
     short = rewrite |> Decimal.round(0, :floor) |> Decimal.to_integer()
     assert {:ok, project} = Factory.set_spend_cap(project, short, actor: @actor)
     error = assert_raise Ash.Error.Invalid, fn -> complete(baseline, 1) end
-    assert Exception.message(error) =~ "spend cap does not cover this step"
+    assert Exception.message(error) =~ "spend cap does not cover even one of this step's requests"
     assert %Job{state: :baseline} = Factory.get_job!(job.id, actor: @actor)
     refute_received {:improver_stub, _method, _path, _authorization}
 
     # Raised by the operator before the next try, the cap covers it: the rewrite
-    # is queued, holding its estimate, and runs; the cap then covers SkillOpt's
-    # revision too.
+    # is queued, allowed and holding its whole estimate, and runs; the cap then
+    # covers SkillOpt's revision too.
     assert {:ok, project} = Factory.set_spend_cap(project, 10_000, actor: @actor)
     assert {:ok, _baseline} = complete(baseline, 2)
     job = Factory.get_job!(job.id, actor: @actor)
@@ -108,13 +108,16 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
 
     assert %Step{costs_money: true} = step
     assert Decimal.equal?(step.estimate_cents, rewrite)
+    assert Decimal.equal?(step.allowance_cents, rewrite)
     assert Decimal.equal?(held(project), rewrite)
 
     :ok = StepJobs.run!(step)
     assert_received {:improver_stub, "POST", "/v1/chat/completions", ["Bearer " <> @key]}
     assert %Job{state: :improvement} = Factory.get_job!(job.id, actor: @actor)
     assert Decimal.equal?(PlannedBaseline.step(job, :rewrite).cost_cents, Decimal.new("1.56"))
-    assert Decimal.equal?(held(project), PlannedBaseline.step(job, :improvement).estimate_cents)
+    improvement = PlannedBaseline.step(job, :improvement)
+    assert Decimal.equal?(improvement.allowance_cents, improvement.estimate_cents)
+    assert Decimal.equal?(held(project), improvement.allowance_cents)
   end
 
   @tag capture_log: true
@@ -124,7 +127,7 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
 
     assert_raise Ash.Error.Invalid, fn -> complete(baseline, 3) end
     assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
-    assert PlannedBaseline.step(job, :baseline).summary["error"] =~ "spend cap does not cover this step"
+    assert PlannedBaseline.step(job, :baseline).summary["error"] =~ "spend cap does not cover even one of this step's requests"
     refute_received {:improver_stub, _method, _path, _authorization}
   end
 
@@ -140,11 +143,20 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
 
     step = PlannedBaseline.step(job, :rewrite)
     {prompt, completion} = ImproverStub.tokens()
+    limit = step.inputs["limit"]["completion_tokens"]
+    tokens = %{"prompt_tokens" => prompt, "completion_tokens" => completion}
 
     assert step.summary["improver"] == %{
              "model" => @model,
-             "settings" => %{"temperature" => 0.7, "max_tokens" => step.inputs["limit"]["completion_tokens"]},
-             "tokens" => %{"calls" => 1, "prompt_tokens" => prompt, "completion_tokens" => completion}
+             "settings" => %{"temperature" => 0.7, "max_tokens" => limit},
+             "tokens" => Map.put(tokens, "calls", 1),
+             "allowance" => %{
+               "cents" => step.allowance_cents |> Decimal.normalize() |> Decimal.to_string(:normal),
+               "spent_cents" => "1.56",
+               "sent" => 1,
+               "refused" => 0
+             },
+             "requests" => [%{"max_tokens" => limit, "tokens" => tokens, "worst_case" => []}]
            }
 
     # 1200 prompt tokens at 300 cents a million and 800 completion tokens at 1500: 1.56 cents.

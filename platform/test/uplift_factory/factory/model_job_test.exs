@@ -231,7 +231,11 @@ defmodule UpliftFactory.Factory.ModelJobTest do
                  kind: :training_plan,
                  tool: "prime-rl",
                  tool_version: "0.10.0",
-                 inputs: %{},
+                 # One request of at most 100 cents.
+                 inputs: %{
+                   "improver" => %{"price" => %{"prompt" => "0", "completion" => "1000000"}},
+                   "limit" => %{"calls" => 1, "prompt_tokens" => 0, "completion_tokens" => 100}
+                 },
                  costs_money: true,
                  estimate_cents: 100
                },

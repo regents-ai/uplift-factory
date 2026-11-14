@@ -18,8 +18,8 @@ defmodule UpliftFactory.Factory.ChainTest do
   #   with the repeats; each is one attempt for each case, arm and repeat, each
   #   its own background job, and its step's numbers are its attempts'.
   # - Each attempt costs its recorded tokens at its model's price; each revision
-  #   its improver's tokens, the same model's, within its estimate; and the
-  #   job's cost is theirs together.
+  #   its improver's tokens, the same model's, within its allowance and its
+  #   estimate; and the job's cost is theirs together.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's and the selected Skill's full paths.
@@ -155,7 +155,8 @@ defmodule UpliftFactory.Factory.ChainTest do
       assert completion in 1..(calls * step.inputs["limit"]["completion_tokens"])
       assert step.costs_money
       assert Decimal.equal?(step.cost_cents, Improver.cost(step.inputs, summary))
-      assert Decimal.compare(step.cost_cents, step.estimate_cents) != :gt
+      assert Decimal.compare(step.cost_cents, step.allowance_cents) != :gt
+      assert Decimal.compare(step.allowance_cents, step.estimate_cents) != :gt
     end
 
     # The selection: the candidates not refused for copying the working cases, on

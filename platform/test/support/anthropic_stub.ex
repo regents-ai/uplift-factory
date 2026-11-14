@@ -4,11 +4,12 @@ defmodule UpliftFactory.AnthropicStub do
   Anthropic's own SDK to be pointed at: it answers only requests carrying its
   made-up `key` as a bearer token, and streams every message as the API does,
   as server-sent events. How the message ends is its `stop` (`:end_turn`,
-  `:refusal` or `:max_tokens`): an answer holding `skill`, a refusal with no
-  text, or a reply cut off partway through. Each streams a thinking block first
-  and reports the fixed token counts `tokens/0`, its thinking among the output.
-  Each request's method, path, Authorization header and decoded body are sent
-  to the `test` process.
+  `:refusal`, `:max_tokens` or `:broken`): an answer holding `skill`, a
+  refusal with no text, a reply cut off partway through, or a stream that ends
+  after its thinking, before the message does. Each streams a thinking block
+  first and reports the fixed token counts `tokens/0`, its thinking among the
+  output; a broken one reports its input alone. Each request's method, path,
+  Authorization header and decoded body are sent to the `test` process.
   """
 
   @behaviour Plug
@@ -77,7 +78,24 @@ defmodule UpliftFactory.AnthropicStub do
     end)
   end
 
+  defp events(request, :broken, _skill), do: started(request)
+
   defp events(request, stop, skill) do
+    started(request) ++
+      text(stop, skill) ++
+      [
+        {"message_delta",
+         %{
+           type: "message_delta",
+           delta: %{stop_reason: stop, stop_sequence: nil, stop_details: details(stop)},
+           usage: %{output_tokens: @output_tokens, output_tokens_details: %{thinking_tokens: @thinking_tokens}}
+         }},
+        {"message_stop", %{type: "message_stop"}}
+      ]
+  end
+
+  # The message's start, with its input tokens, and its thinking.
+  defp started(request) do
     [
       {"message_start",
        %{
@@ -102,17 +120,7 @@ defmodule UpliftFactory.AnthropicStub do
        %{type: "content_block_start", index: 0, content_block: %{type: "thinking", thinking: "", signature: ""}}},
       {"content_block_delta", %{type: "content_block_delta", index: 0, delta: %{type: "signature_delta", signature: "stub"}}},
       {"content_block_stop", %{type: "content_block_stop", index: 0}}
-    ] ++
-      text(stop, skill) ++
-      [
-        {"message_delta",
-         %{
-           type: "message_delta",
-           delta: %{stop_reason: stop, stop_sequence: nil, stop_details: details(stop)},
-           usage: %{output_tokens: @output_tokens, output_tokens_details: %{thinking_tokens: @thinking_tokens}}
-         }},
-        {"message_stop", %{type: "message_stop"}}
-      ]
+    ]
   end
 
   defp text(:refusal, _skill), do: []

@@ -7,9 +7,9 @@ defmodule UpliftFactory.PlannedBaseline do
   each queuing its start. Any other measuring step is planned the same way
   (`plan_step!/2`), an attempt finished as its run records it (`finish!/2`),
   a whole measurement run so (`measure!/3`), and a tool's step recorded as its
-  run records it (`ran!/2`), the two revisions with their Skills
-  (`revised!/3`). Running the real tools is the end-to-end tests' work
-  (`chain_test.exs`).
+  run records it (`ran!/2`), the plain rewrite with its Skill (`rewritten!/3`)
+  and the two revisions with theirs (`revised!/3`). Running the real tools is
+  the end-to-end tests' work (`chain_test.exs`).
   """
 
   alias UpliftFactory.Actors.System
@@ -128,53 +128,80 @@ defmodule UpliftFactory.PlannedBaseline do
   end
 
   @doc """
-  The job's plain rewrite and SkillOpt's revision recorded as their runs record
-  them, each with its own copy of the sample Skill, `lines` (`"rewrite"`,
-  `"skillopt"`) added to its SKILL.md, its report read by its step's kind, its
-  improver the job's, and its cost the improver's tokens at its price: the job
-  at its selection.
+  The job's plain rewrite recorded as its run records it, with its own copy of
+  the sample Skill, `line` added to its SKILL.md, its report read by its
+  step's kind, its improver the job's, asked once within the step's
+  allowance, and its cost the improver's tokens at its price: the job at its
+  improvement.
+  """
+  @spec rewritten!(UpliftFactory.Factory.Project.t(), struct(), String.t()) :: struct()
+  def rewritten!(project, job, line \\ "Rewritten.") do
+    step = step(job, :rewrite)
+
+    reported!(project, job, step, Rewrite, line, %{
+      "failures" => [],
+      "changed" => true,
+      "improver" => improver(step, job, [:temperature, :top_p, :seed, :effort], 1)
+    })
+
+    Factory.finish_rewrite!(job, actor: @actor)
+  end
+
+  @doc """
+  The job's plain rewrite (`rewritten!/3`) and SkillOpt's revision recorded as
+  their runs record them, each with its own copy of the sample Skill, `lines`
+  (`"rewrite"`, `"skillopt"`) added to its SKILL.md, its report read by its
+  step's kind, its improver the job's, asked within the step's allowance, and
+  its cost the improver's tokens at its price: the job at its selection.
   """
   @spec revised!(UpliftFactory.Factory.Project.t(), struct(), %{String.t() => String.t()}) ::
           struct()
   def revised!(project, job, lines \\ %{"rewrite" => "Rewritten.", "skillopt" => "Improved."}) do
-    %{model: model} = improver = job.skill_terms.improver
+    job = rewritten!(project, job, lines["rewrite"])
+    step = step(job, :improvement)
 
-    reported!(project, job, step(job, :rewrite), Rewrite, lines["rewrite"], %{
-      "failures" => [],
+    reported!(project, job, step, Improvement, lines["skillopt"], %{
       "changed" => true,
-      "improver" => %{
-        "model" => model,
-        "settings" => settings(improver, [:temperature, :top_p, :seed, :effort]),
-        "tokens" => %{"calls" => 1, "prompt_tokens" => 100, "completion_tokens" => 200}
-      }
-    })
-
-    job = Factory.finish_rewrite!(job, actor: @actor)
-
-    reported!(project, job, step(job, :improvement), Improvement, lines["skillopt"], %{
-      "changed" => true,
-      "rounds" => %{"budget" => 1, "kept" => 1},
+      "rounds" => %{"budget" => 1, "finished" => 1, "kept" => 1, "turned_down" => 0, "no_edits" => 0},
       "edit_budget" => 4,
       "original" => %{"score" => 0.5},
       "candidate" => %{"score" => 0.75},
       "tokens" => %{"calls" => 20, "prompt_tokens" => 2000, "completion_tokens" => 4000},
-      "improver" => %{
-        "model" => model,
-        "settings" => settings(improver, [:temperature]),
-        "tokens" => %{"calls" => 10, "prompt_tokens" => 1000, "completion_tokens" => 2000}
-      }
+      "improver" => improver(step, job, [:temperature, :effort], 10)
     })
 
     Factory.finish_improvement!(job, actor: @actor)
   end
 
-  # The improver's `names` settings that are set, as its revision's tool sends
-  # them, and a reply limit.
-  defp settings(improver, names) do
-    for {name, value} <- Map.take(improver, names), value != nil, into: %{"max_tokens" => 8192} do
-      {Atom.to_string(name), if(is_atom(value), do: Atom.to_string(value), else: value)}
-    end
+  # The improver's part of a revision's report: its model, its `names`
+  # settings that are set, as its revision's tool sends them, and a reply
+  # limit, and `calls` requests of 100 prompt and 200 completion tokens, none
+  # refused, within the step's allowance.
+  defp improver(step, job, names, calls) do
+    improver = job.skill_terms.improver
+    request = %{"prompt_tokens" => 100, "completion_tokens" => 200}
+    tokens = %{"calls" => calls, "prompt_tokens" => calls * 100, "completion_tokens" => calls * 200}
+    spent = Improver.cost(step.inputs, %{"improver" => %{"tokens" => tokens}})
+
+    %{
+      "model" => improver.model,
+      "settings" =>
+        for {name, value} <- Map.take(improver, names), value != nil, into: %{"max_tokens" => 8192} do
+          {Atom.to_string(name), if(is_atom(value), do: Atom.to_string(value), else: value)}
+        end,
+      "tokens" => tokens,
+      "allowance" => %{
+        "cents" => cents(step.allowance_cents),
+        "spent_cents" => cents(spent),
+        "sent" => calls,
+        "refused" => 0
+      },
+      "requests" => List.duplicate(%{"max_tokens" => 8192, "tokens" => request, "worst_case" => []}, calls)
+    }
   end
+
+  # Cents as the revision's tool writes them.
+  defp cents(cents), do: cents |> Decimal.normalize() |> Decimal.to_string(:normal)
 
   # The revision step `step` of `kind` run: its Skill written with `line`, its
   # tool's `report`, read as the step's run reads it.
