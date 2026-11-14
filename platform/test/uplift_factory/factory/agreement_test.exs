@@ -33,6 +33,18 @@ defmodule UpliftFactory.Factory.AgreementTest do
   @cases PlannedBaseline.cases()
   @actor %System{}
 
+  # The improver a job agrees unless it names another: the model Ollama serves here.
+  @improver %{
+    "name" => "local",
+    "address" => "http://127.0.0.1:11434/v1",
+    "model" => "nemotron-3-nano:4b",
+    "key_env" => nil,
+    "temperature" => 1.0,
+    "top_p" => 0.95,
+    "seed" => 42,
+    "price" => %{"prompt" => "0", "completion" => "0"}
+  }
+
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
@@ -68,6 +80,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
     assert %{working: working, selection: selection, final: final} == SkillTerms.split(seed, ids(@cases), 0.2, 0.2)
     assert terms.split_sha256 == digest(seed, working, selection, final)
     assert {terms.measure, terms.candidates, terms.level} == {:solved_attempts, ~w(original rewrite skillopt), 0.05}
+    assert {terms.improver.name, terms.improver.model, terms.improver.key_env} == {"local", "nemotron-3-nano:4b", nil}
 
     for {set, ids} <- [working: working, selection: selection, final: final] do
       assert copied(project, SkillTerms.folder(job.id, set)) == Map.take(contents(@cases), Enum.map(ids, &"#{&1}.json"))
@@ -156,7 +169,8 @@ defmodule UpliftFactory.Factory.AgreementTest do
           %{terms() | pass_bar: 1.5},
           %{terms() | repeats: 0},
           %{terms() | statement: nil},
-          %{terms() | agreed_by: nil}
+          %{terms() | agreed_by: nil},
+          Map.put(terms(), :improver, "nowhere")
         ] do
       assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(job, refused, actor: @actor)
     end
@@ -202,12 +216,18 @@ defmodule UpliftFactory.Factory.AgreementTest do
     rewrite = PlannedBaseline.step(job, :rewrite)
     assert {rewrite.tool, rewrite.tool_version} == {"uplift-factory-skill-improvement", "0.1.0"}
 
+    skill_bytes = byte_size(File.read!(Path.join([project.workspace, "jobs", job.id, "intake/skill/SKILL.md"])))
+
     assert rewrite.inputs == %{
              "skill" => "jobs/#{job.id}/intake/skill",
              "cases" => working,
              "failures" => [],
-             "model" => "nemotron-3-nano:4b",
-             "ollama" => "http://127.0.0.1:11434"
+             "improver" => @improver,
+             "limit" => %{
+               "calls" => 1,
+               "prompt_tokens" => skill_bytes + 4096,
+               "completion_tokens" => 6144 + 2 * skill_bytes
+             }
            }
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => rewrite.id}})
@@ -217,14 +237,27 @@ defmodule UpliftFactory.Factory.AgreementTest do
     improvement = PlannedBaseline.step(job, :improvement)
     assert {improvement.tool, improvement.tool_version} == {"skillopt", "0.2.0+45f65ca"}
 
+    # Twelve working cases make two groups of up to eight: six requests a round,
+    # each with the Skill and eight cases, each case its Skill, file and reply twice.
+    largest = working_cases(project, working) |> Enum.map(&byte_size/1) |> Enum.max()
+    each = 2 * (skill_bytes + largest) + 2 * 4096
+
     assert improvement.inputs == %{
              "skill" => "jobs/#{job.id}/intake/skill",
              "tasks" => working,
              "model" => "nemotron-3-nano:4b",
              "ollama" => "http://127.0.0.1:11434",
              "rounds" => 1,
-             "edit_budget" => 4
+             "edit_budget" => 4,
+             "improver" => @improver,
+             "limit" => %{
+               "calls" => 6,
+               "prompt_tokens" => skill_bytes + 8 * max(each, 6144 + 2 * skill_bytes) + 4096,
+               "completion_tokens" => 6144 + 2 * skill_bytes
+             }
            }
+
+    refute rewrite.costs_money or improvement.costs_money
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => improvement.id}})
 
@@ -322,6 +355,11 @@ defmodule UpliftFactory.Factory.AgreementTest do
     File.mkdir_p!(folder)
     for {id, json} <- files, do: File.write!(Path.join(folder, "#{id}.json"), json)
     folder
+  end
+
+  defp working_cases(project, folder) do
+    folder = Path.join(project.workspace, folder)
+    folder |> File.ls!() |> Enum.map(&File.read!(Path.join(folder, &1)))
   end
 
   defp ids(folder), do: folder |> File.ls!() |> Enum.map(&Path.rootname/1) |> Enum.sort()

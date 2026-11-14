@@ -15,7 +15,7 @@ defmodule UpliftFactory.Runner do
     @moduledoc """
     One pinned tool: its name and version, the command it runs, the folder under
     `runners/` that pins its environment, the runner that starts it, the longest
-    a run may take, the network it may reach, and whether a run costs money.
+    a run may take, and the network it may reach.
 
     `network` is `:none`, nothing at all; `:loopback`, this machine's own
     addresses and nothing else (a model Ollama serves here, say); or
@@ -30,8 +30,7 @@ defmodule UpliftFactory.Runner do
       :environment,
       :runner,
       :time_limit,
-      :network,
-      costs_money: false
+      :network
     ]
 
     @type t :: %__MODULE__{
@@ -41,8 +40,7 @@ defmodule UpliftFactory.Runner do
             environment: String.t(),
             runner: module(),
             time_limit: pos_integer(),
-            network: :none | :loopback | :containers,
-            costs_money: boolean()
+            network: :none | :loopback | :containers
           }
   end
 
@@ -61,10 +59,11 @@ defmodule UpliftFactory.Runner do
   What a run may use besides its tool and its working folder: `reads`, the
   folders and files inside the workspaces it may read, as full paths with every
   link followed, as a workspace's own are (`UpliftFactory.Factory.Workspace`);
-  `env`, the names of the server's settings passed on to it. Either left out is
-  none.
+  `env`, the names of the server's settings passed on to it; `ports`, remote
+  TCP ports it may reach besides its tool's network, on any address, with
+  names resolved. Any left out is none.
   """
-  @type options :: [reads: [Path.t()], env: [String.t()]]
+  @type options :: [reads: [Path.t()], env: [String.t()], ports: [pos_integer()]]
 
   @callback run(Tool.t(), args :: [String.t()], dir :: Path.t(), options()) :: result()
 end

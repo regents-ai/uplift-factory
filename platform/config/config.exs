@@ -51,10 +51,29 @@ config :uplift_factory, :factory_ollama,
   address: "http://127.0.0.1:11434",
   model: "nemotron-3-nano:4b"
 
-# What each model the factory measures with costs, in cents per million prompt and
-# completion tokens, as decimal strings (UpliftFactory.Factory.Measurement). An
-# attempt's cost is its recorded tokens at this price, and a measurement asks only
-# models priced here. A model served by Ollama on this machine costs nothing.
+# The models a Skill job may agree to have its Skill revised by, by name
+# (UpliftFactory.Factory.Improver): an OpenAI-compatible address, the model, the
+# name of the server's environment variable holding its key (nil: no key; never
+# the key itself) and the sampling it is asked with (nil: not sent). `local` is the
+# model Ollama serves on this machine, through Ollama's OpenAI-compatible address,
+# sampled as nemotron-3-nano publishes it. Another needs its own price below.
+config :uplift_factory, :factory_improvers, %{
+  "local" => %{
+    address: "http://127.0.0.1:11434/v1",
+    model: "nemotron-3-nano:4b",
+    key_env: nil,
+    temperature: 1.0,
+    top_p: 0.95,
+    seed: 42
+  }
+}
+
+# What each model the factory measures or revises with costs, in cents per million
+# prompt and completion tokens, as decimal strings (UpliftFactory.Factory.Measurement,
+# UpliftFactory.Factory.Improver). An attempt's or an improving step's cost is its
+# recorded tokens at this price; a measurement asks only models priced here, and an
+# improver without a price is refused. A model served by Ollama on this machine
+# costs nothing.
 config :uplift_factory, :factory_prices, %{
   "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"}
 }

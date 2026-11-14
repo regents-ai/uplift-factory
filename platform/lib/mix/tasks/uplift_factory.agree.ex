@@ -4,15 +4,21 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   @moduledoc """
   Records what success means for the job `<job>`, which waits for it once its
   intake check has run. A Skill job then runs to its report through the
-  factory's job queue on this machine, on the small open model Ollama serves
-  here. Every agreement has a short statement, the pass bar (a share from 0 to
+  factory's job queue on this machine, measured on the small open model Ollama
+  serves here. Every agreement has a short statement, the pass bar (a share from 0 to
   1), how many times each task or case is asked in every measurement
   (`--repeats`, 3 when not given) and who agreed.
 
   For a Skill job, it also names the folder of cases (`--cases`) and the
   shares of them held back for the selection (`--selection`) and for the final
   test (`--final`); the pass bar is the share of the attempts at the final
-  cases the selected Skill must solve. The cases are split once, seeded by the
+  cases the selected Skill must solve. `--improver` names the model that
+  revises the Skill, the plain rewrite's and SkillOpt's optimiser, among those
+  the factory knows (`:factory_improvers`, `UpliftFactory.Factory.Improver`):
+  `local`, the model Ollama serves here, when not given. The agreement is
+  refused when the factory has no price for its model or its key's variable is
+  not set in this command's environment; a priced improver's revisions are
+  queued only within the project's spend cap. The cases are split once, seeded by the
   job's id, into working, selection and final cases, the split and its sha256
   recorded with the rule the selection follows, and each set copied into the
   project's workspace. With the split it prints the sizing
@@ -28,10 +34,10 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
      (`mix uplift_factory.revise_cases`);
   2. the baseline: each working case, asked `repeats` times without the Skill
      and as many with it;
-  3. the plain rewrite: the model asked once to rewrite the Skill, with the
-     working cases it failed in view;
+  3. the plain rewrite: the improver asked once to rewrite the Skill, with the
+     working cases the model failed in view;
   4. the improvement: one round of Microsoft's SkillOpt on the working cases
-     alone;
+     alone, the improver proposing its edits;
   5. the selection: the original, the rewrite and SkillOpt's revision on the
      selection cases, and the one the agreed rule selects: the most solved
      attempts, a tie going to the original, then the rewrite; a revision that
@@ -78,9 +84,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   The job then waits for a person to approve training. Nothing trains.
 
-  Nothing leaves the machine and nothing costs money.
+  Only a Skill job's requests to its improver may leave the machine, when the
+  improver is elsewhere, and only they and the attempts at a priced model cost
+  money.
 
-      mix uplift_factory.agree <job> --cases <folder> --selection 0.25 --final 0.25 --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
+      mix uplift_factory.agree <job> --cases <folder> --selection 0.25 --final 0.25 --statement "<what success means>" --pass-bar 0.75 [--repeats 3] [--improver <name>] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what a pass is>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what it must cover>" --task-count 3 --sound-bar 1.0 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what the model must do>" --candidate-model <ollama name> --candidate-weights <org/name> --reference-model <ollama name> --training-bar 0.1 --replacement-bar 0.9 --held-out 0.3 [--repeats 3] --agreed-by "<who agreed>"
@@ -101,11 +109,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, Sizing, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
+  @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1> [--improver <name>]] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
   @switches [
     cases: :string,
     selection: :float,
     final: :float,
+    improver: :string,
     statement: :string,
     pass_bar: :float,
     task_count: :integer,
@@ -214,7 +223,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         "#{percent(success.pass_bar)} of the attempts at the final cases solved by the selected Skill"
       ),
       line("Repeats", "each case asked #{success.repeats} times in every measurement"),
-      line("Sizing", Sizing.words(terms, length(terms.final), success.repeats))
+      line("Sizing", Sizing.words(terms, length(terms.final), success.repeats)),
+      line("Improver", improver(terms.improver))
     ] ++ small(terms, success.repeats)
   end
 
@@ -259,6 +269,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("Repeats", "each case asked #{success.repeats} times in every measurement")
     ]
   end
+
+  defp improver(%{key_env: nil} = improver),
+    do: "#{improver.name}: #{improver.model} at #{improver.address}, no key"
+
+  defp improver(improver),
+    do: "#{improver.name}: #{improver.model} at #{improver.address}, key from #{improver.key_env}"
 
   # A final test too small to tell a modest improvement from chance runs all
   # the same, with a warning.

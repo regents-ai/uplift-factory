@@ -63,6 +63,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     EvalRerun,
     FinalTest,
     Improvement,
+    Improver,
     Job,
     ModelBaseline,
     ModelIntake,
@@ -180,10 +181,15 @@ defmodule UpliftFactory.Factory.Step.Kind do
     |> List.last("#{tool.name} wrote no report and printed nothing")
   end
 
-  @doc "Queues a step of `kind` with `inputs` for the job `job_id`, as the machine."
+  @doc """
+  Queues a step of `kind` with `inputs` for the job `job_id`, as the machine:
+  one with an estimate above nothing costs money
+  (`UpliftFactory.Factory.Improver.estimate/1`).
+  """
   @spec queue!(atom(), String.t(), map()) :: UpliftFactory.Factory.Step.t()
   def queue!(kind, job_id, inputs) do
     tool = module(kind).tool()
+    estimate = Improver.estimate(inputs)
 
     Factory.queue_step!(
       %{
@@ -191,7 +197,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
         kind: kind,
         tool: tool.name,
         tool_version: tool.version,
-        costs_money: tool.costs_money,
+        costs_money: Decimal.gt?(estimate, 0),
+        estimate_cents: estimate,
         inputs: inputs
       },
       actor: %System{}

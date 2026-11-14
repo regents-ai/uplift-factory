@@ -32,6 +32,9 @@ defmodule UpliftFactory.Factory.SkillTerms do
   can tell from chance, from the number of final cases and the agreed repeats
   (`smallest_difference` and `sure_difference`, `UpliftFactory.Factory.Sizing`):
   a small final test is warned of, not refused.
+
+  It also records the improver that revises the Skill, the plain rewrite's
+  model and SkillOpt's optimiser (`improver`, `UpliftFactory.Factory.Improver`).
   """
 
   use Ash.Resource, data_layer: :embedded
@@ -56,15 +59,17 @@ defmodule UpliftFactory.Factory.SkillTerms do
     attribute :level, :float, allow_nil?: false, public?: true
     attribute :smallest_difference, :integer, public?: true
     attribute :sure_difference, :integer, public?: true
+    attribute :improver, UpliftFactory.Factory.Improver, allow_nil?: false, public?: true
   end
 
   @doc """
   The terms agreed for the job `job_id` on the cases `ids`: their split by the
-  `selection` and `final` shares, its digest, the rules, and the sizing of a
-  final test whose cases are each asked `repeats` times.
+  `selection` and `final` shares, its digest, the rules, the sizing of a
+  final test whose cases are each asked `repeats` times, and the `improver`
+  that revises the Skill (`UpliftFactory.Factory.Improver.agreed/1`).
   """
-  @spec agreed(String.t(), [String.t()], float(), float(), pos_integer()) :: map()
-  def agreed(job_id, ids, selection, final, repeats) do
+  @spec agreed(String.t(), [String.t()], float(), float(), pos_integer(), map()) :: map()
+  def agreed(job_id, ids, selection, final, repeats, improver) do
     split = split(job_id, ids, selection, final)
 
     split
@@ -73,7 +78,8 @@ defmodule UpliftFactory.Factory.SkillTerms do
       split_sha256: digest(job_id, split),
       measure: :solved_attempts,
       candidates: @candidates,
-      level: Measurement.level()
+      level: Measurement.level(),
+      improver: improver
     })
     |> Map.merge(Sizing.sizing(length(split.final), repeats, Measurement.level()))
   end

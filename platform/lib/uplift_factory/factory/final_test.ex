@@ -28,8 +28,8 @@ defmodule UpliftFactory.Factory.FinalTest do
   scoring check through the baseline, the two revisions and the selection to
   the final test; each final case, solved by each Skill, with its regressions;
   how sure the difference is, by the chance test; the verdict by the agreed
-  rule and the pass bar; what the job asked of the model and cost
-  (`spent/1`); its limits, among them the smallest difference these final
+  rule and the pass bar; what the job asked of the tested model and of the
+  improver that made the revisions, and what it cost (`spent/1`); its limits, among them the smallest difference these final
   cases can show (`UpliftFactory.Factory.Sizing`); and what a clearer answer
   needs. Once it has run, the job is `reported`; its package for the customer
   (`UpliftFactory.Factory.Package`) carries the same report.
@@ -267,7 +267,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     ## Cost
 
-    #{cost(spent)}
+    #{cost(spent, final["model"], job)}
 
     ## Limits
 
@@ -305,19 +305,19 @@ defmodule UpliftFactory.Factory.FinalTest do
         "and #{Measurement.solved(summary, "with_skill", "working")} with it."
 
   defp rewritten(summary) do
-    "A plain rewrite: the same model, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} it got wrong in view. " <>
+    "A plain rewrite: #{summary["improver"]["model"]}, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} the tested model got wrong in view. " <>
       if(summary["changed"], do: "It changed the Skill.", else: "It left the Skill as it was.") <>
       refusal(summary)
   end
 
   defp improved(%{summary: %{"changed" => false} = summary} = step),
     do:
-      "Microsoft's SkillOpt #{step.tool_version}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{summary["improver"]["model"]}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
         refusal(summary)
 
   defp improved(%{summary: summary} = step),
     do:
-      "Microsoft's SkillOpt #{step.tool_version}: it tried changes on the working cases and kept those that scored better; " <>
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{summary["improver"]["model"]}: it tried changes on the working cases and kept those that scored better; " <>
         "in its own check its version solved #{percent(summary["candidate"]["score"])} of the working cases, against #{percent(summary["original"]["score"])} for the original." <>
         refusal(summary)
 
@@ -497,15 +497,18 @@ defmodule UpliftFactory.Factory.FinalTest do
       "it solved #{solved(final, selected)} at the final cases."
   end
 
-  defp cost(%{attempts: attempts, retries: retries, cents: cents}) do
+  defp cost(%{attempts: attempts, retries: retries, cents: cents}, model, job) do
     asked_again =
       if retries == 0,
         do: "",
         else: ", #{retries} of them asked again after an attempt ended in an error"
 
-    "The job asked the model #{count(attempts, "time", "times")} in all#{asked_again}, for " <>
-      "#{cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents. " <>
-      "Every request went to the model on our own machine."
+    revisions = Enum.map([:rewrite, :improvement], &step(job, &1).summary["improver"])
+    calls = revisions |> Enum.map(& &1["tokens"]["calls"]) |> Enum.sum()
+
+    "The tests asked #{model}, on our own machine, #{count(attempts, "time", "times")} in all#{asked_again}. " <>
+      "The two revisions asked #{job.skill_terms.improver.model} #{count(calls, "time", "times")}. " <>
+      "Together they cost #{cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents."
   end
 
   defp next_steps("improved", _sizing, _cases, _job),

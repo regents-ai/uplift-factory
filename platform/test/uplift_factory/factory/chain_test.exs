@@ -17,8 +17,9 @@ defmodule UpliftFactory.Factory.ChainTest do
   # - Every measurement samples with the model's own defaults and records them,
   #   with the repeats; each is one attempt for each case, arm and repeat, each
   #   its own background job, and its step's numbers are its attempts'.
-  # - Each attempt costs its recorded tokens at its model's price, and the job's
-  #   cost is its attempts' together.
+  # - Each attempt costs its recorded tokens at its model's price; each revision
+  #   its improver's tokens, the same model's, within its estimate; and the
+  #   job's cost is theirs together.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's and the selected Skill's full paths.
@@ -38,7 +39,7 @@ defmodule UpliftFactory.Factory.ChainTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, CopiedCases, FinalTest, Measurement, Selection, Step}
+  alias UpliftFactory.Factory.{Attempt, CopiedCases, FinalTest, Improver, Measurement, Selection, Step}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Step.Workers.Run
   alias UpliftFactory.Owner
@@ -60,8 +61,9 @@ defmodule UpliftFactory.Factory.ChainTest do
     "thinking" => true,
     "repeats" => @repeats
   }
-  # Nothing is paid: a price for the local model, so each attempt holds and costs
-  # something within the project's spend cap.
+  # Nothing is paid: a price for the local model, so each attempt and each
+  # revision by the local improver holds and costs something within the
+  # project's spend cap.
   @price %{prompt: "100", completion: "200"}
   @actor %System{}
 
@@ -142,6 +144,18 @@ defmodule UpliftFactory.Factory.ChainTest do
     for {step, folder, summary} <- [{rewrite, "rewrite", rewrite.summary}, {improvement, "candidate", improvement.summary}] do
       revision = Path.join([project.workspace, Step.Run.folder(step), folder, "SKILL.md"])
       assert (File.read!(revision) != File.read!(original)) == summary["changed"]
+
+      # Each asked the job's improver, within its limits, and cost its tokens at the price.
+      assert %{"model" => model, "tokens" => %{"calls" => calls, "prompt_tokens" => prompt, "completion_tokens" => completion}} =
+               summary["improver"]
+
+      assert model == terms.improver.model
+      assert calls in 1..step.inputs["limit"]["calls"]
+      assert prompt in 1..(calls * step.inputs["limit"]["prompt_tokens"])
+      assert completion in 1..(calls * step.inputs["limit"]["completion_tokens"])
+      assert step.costs_money
+      assert Decimal.equal?(step.cost_cents, Improver.cost(step.inputs, summary))
+      assert Decimal.compare(step.cost_cents, step.estimate_cents) != :gt
     end
 
     # The selection: the candidates not refused for copying the working cases, on
@@ -185,7 +199,8 @@ defmodule UpliftFactory.Factory.ChainTest do
       assert Decimal.compare(attempt.cost_cents, Measurement.reservation(attempt.inputs, attempt.config)) != :gt
     end
 
-    cost = attempts |> Enum.map(& &1.cost_cents) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+    # The job's cost is its attempts' and its revisions' together.
+    cost = (attempts ++ [rewrite, improvement]) |> Enum.map(& &1.cost_cents) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
     assert Decimal.equal?(Factory.get_job!(job.id, load: :cost_cents, actor: @actor).cost_cents, cost)
 
     report = Enum.find(final.artifacts, &(&1.kind == :report))

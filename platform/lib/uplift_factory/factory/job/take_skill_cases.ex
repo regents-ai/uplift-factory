@@ -1,7 +1,8 @@
 defmodule UpliftFactory.Factory.Job.TakeSkillCases do
   @moduledoc """
   Splits a Skill job's agreed cases and takes them in: records the split, the
-  rules and the final test's sizing on the job (`skill_terms`,
+  rules, the final test's sizing and the improver the job agreed
+  (`UpliftFactory.Factory.Improver.agreed/1`, which may refuse it) on the job (`skill_terms`,
   `UpliftFactory.Factory.SkillTerms`), and copies each set's case files into
   its own folder of the project's workspace, `jobs/<job>/intake/working-cases`,
   `selection-cases` and `final-cases`, before the transaction opens. An
@@ -15,13 +16,20 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
   use Ash.Resource.Change
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Job, Project, SkillTerms}
+  alias UpliftFactory.Factory.{Improver, Job, Project, SkillTerms}
   alias UpliftFactory.Factory.Job.CaseFiles
 
   @sets [:working, :selection, :final]
 
   @impl true
-  def change(%{data: job} = changeset, _opts, _context) do
+  def change(changeset, _opts, _context) do
+    case changeset |> Ash.Changeset.get_argument(:improver) |> Improver.agreed() do
+      {:ok, improver} -> take(changeset, improver)
+      {:error, message} -> Ash.Changeset.add_error(changeset, field: :improver, message: message)
+    end
+  end
+
+  defp take(%{data: job} = changeset, improver) do
     files = changeset |> Ash.Changeset.get_argument(:cases) |> CaseFiles.files()
 
     terms =
@@ -30,7 +38,8 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
         Enum.map(files, &CaseFiles.id/1),
         Ash.Changeset.get_argument(changeset, :selection),
         Ash.Changeset.get_argument(changeset, :final),
-        Ash.Changeset.get_argument(changeset, :repeats)
+        Ash.Changeset.get_argument(changeset, :repeats),
+        improver
       )
 
     changeset

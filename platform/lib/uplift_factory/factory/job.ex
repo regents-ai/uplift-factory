@@ -47,8 +47,9 @@ defmodule UpliftFactory.Factory.Job do
   Agreeing records the agreement on the job (`success`,
   `UpliftFactory.Factory.Success`) and queues the line's next step in the same
   transaction. A Skill's agreement (`:agree_skill`) also splits its cases once
-  into working, selection and final cases, records the split and the rules
-  its selection and final test follow (`skill_terms`,
+  into working, selection and final cases, records the split, the rules
+  its selection and final test follow and the improver that revises the Skill
+  (`skill_terms`,
   `UpliftFactory.Factory.SkillTerms`), takes each set into the workspace, and
   queues the check of its cases' scoring (`UpliftFactory.Factory.ScoringCheck`).
   A case the check fails holds the job in `awaiting_cases` until an operator
@@ -83,8 +84,10 @@ defmodule UpliftFactory.Factory.Job do
   environment (`UpliftFactory.Factory.TrainingPackage`), then its training
   plan and report (`UpliftFactory.Factory.TrainingPlan`). The last step's
   report leaves the job `reported`, or a model job
-  `awaiting_training_approval`. Every step so far is free; a step that costs
-  money is queued only within its project's spend cap.
+  `awaiting_training_approval`. A step costs money when its model is priced:
+  an attempt at its model's price, a Skill's rewrite and improvement at their
+  improver's (`UpliftFactory.Factory.Improver`). A step that costs money is
+  queued only within its project's spend cap.
 
   Each job that finishes a step, fails, is cancelled or is paused, and each of
   its attempts that finishes, is told to every machine listening
@@ -321,11 +324,13 @@ defmodule UpliftFactory.Factory.Job do
     # shares of them held back for the selection and the final test; `pass_bar`
     # the share of the final test's attempts the selected Skill must solve;
     # `repeats` how many times each case is asked in every measurement;
-    # `agreed_by` who agreed.
+    # `improver` the name of the model that revises the Skill
+    # (`UpliftFactory.Factory.Improver`); `agreed_by` who agreed.
     update :agree_skill do
       require_atomic? false
       argument :statement, :string, allow_nil?: false
       argument :cases, :string, allow_nil?: false
+      argument :improver, :string, allow_nil?: false, default: "local"
 
       argument :selection, :float,
         allow_nil?: false,

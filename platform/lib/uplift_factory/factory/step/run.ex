@@ -8,12 +8,14 @@ defmodule UpliftFactory.Factory.Step.Run do
   The tool runs before the step's transaction opens, so no database connection
   is held while it works, in a fresh folder for the step inside the project's
   workspace, `jobs/<job>/steps/<step>/`, reading nothing else in the
-  workspaces but what its kind names (`reads/1`). What it printed is kept there, with
+  workspaces but what its kind names (`reads/1`), and given what its improver
+  needs, if it has one (`UpliftFactory.Factory.Improver.runs_with/1`). What it printed is kept there, with
   every path inside the workspace made relative to it, in `output.log`; the
   report is the file meant to be read, written by the tool or, from what the
   tool wrote, by the step's kind.
 
-  Then, in one transaction, the step keeps its result, each file in its folder
+  Then, in one transaction, the step keeps its result and what it cost (its
+  improver's tokens at its price, `UpliftFactory.Factory.Improver.cost/2`), each file in its folder
   gets an `UpliftFactory.Factory.Artifact` record with its sha256 and size, and
   the job moves on.
 
@@ -25,7 +27,7 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.Artifact
+  alias UpliftFactory.Factory.{Artifact, Improver}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Workspace
 
@@ -57,7 +59,8 @@ defmodule UpliftFactory.Factory.Step.Run do
 
     started_at = DateTime.utc_now()
     reads = step.inputs |> kind.reads() |> Enum.map(&Path.join(workspace, &1))
-    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, reads: reads)
+    options = [reads: reads] ++ Improver.runs_with(step.inputs)
+    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, options)
     result = %{result | output: Workspace.relative(result.output, workspace)}
     File.write!(Path.join(dir, @output), result.output)
 
@@ -70,7 +73,8 @@ defmodule UpliftFactory.Factory.Step.Run do
         started_at: started_at,
         finished_at: DateTime.utc_now(),
         exit_status: result.exit_status,
-        summary: summary
+        summary: summary,
+        cost_cents: Improver.cost(step.inputs, summary)
       })
       |> Ash.Changeset.put_context(:run, %{job: job, kind: kind, artifacts: artifacts})
     else

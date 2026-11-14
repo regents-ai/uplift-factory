@@ -4,7 +4,8 @@ defmodule Mix.UpliftFactory.SkillChain do
   (`mix uplift_factory.agree`) or its cases revised
   (`mix uplift_factory.revise_cases`), printing each step's results as the job
   moves on: the scoring check, the baseline, the plain rewrite, SkillOpt's
-  improvement, the selection and the final test. It stops once the job is
+  improvement, each with its improver's requests, tokens and cost, the
+  selection and the final test. It stops once the job is
   reported, waits for its cases to be revised, or stops.
   """
 
@@ -98,6 +99,7 @@ defmodule Mix.UpliftFactory.SkillChain do
         "#{length(summary["failures"])} working cases failed with the Skill, in view"
       ),
       line("Changed", if(summary["changed"], do: "yes", else: "no: the rewrite is the original")),
+      line("Improver", improver(summary, step)),
       line("Rewritten", Path.join([Run.folder(step), Rewrite.folder(), "SKILL.md"]))
     ] ++ refusal(summary)
   end
@@ -112,6 +114,7 @@ defmodule Mix.UpliftFactory.SkillChain do
         "Working",
         "original #{percent(summary["original"]["score"])}, revision #{percent(summary["candidate"]["score"])}"
       ),
+      line("Improver", improver(summary, step)),
       line("Revision", Path.join([Run.folder(step), Improvement.candidate(), "SKILL.md"]))
     ] ++ refusal(summary)
   end
@@ -196,6 +199,12 @@ defmodule Mix.UpliftFactory.SkillChain do
       do: "#{kept} of #{budget} kept its edits",
       else: "#{budget} run, no edit kept: the revision is the original"
   end
+
+  # The improver's model, its requests and tokens, and what the step cost.
+  defp improver(%{"improver" => %{"model" => model, "tokens" => tokens}}, step),
+    do:
+      "#{model}, #{tokens["calls"]} requests, #{tokens["prompt_tokens"]} prompt and #{tokens["completion_tokens"]} completion tokens, " <>
+        "#{step.cost_cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents"
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
 

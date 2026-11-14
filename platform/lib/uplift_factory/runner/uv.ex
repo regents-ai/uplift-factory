@@ -22,7 +22,9 @@ defmodule UpliftFactory.Runner.Uv do
   no other socket. A `:containers` tool reaches that Docker Engine alone
   (`DOCKER_HOST`), with Docker's command first on its `PATH`. A refused
   connection never leaves the machine, and an outside name does not even
-  resolve.
+  resolve. A run given `:ports` may also reach those remote TCP ports, on any
+  address (the sandbox cannot name a remote host), and resolve names, as an
+  improving step reaches its improver (`UpliftFactory.Factory.Improver`).
 
   The same sandbox keeps the tool to its own files inside the workspaces
   (`UpliftFactory.Factory.Workspace.root/0`): it reads and writes its working
@@ -46,6 +48,9 @@ defmodule UpliftFactory.Runner.Uv do
   (allow network-outbound (remote ip "localhost:*"))\
   """
 
+  # The system's name resolver, which a tool that reaches a remote port asks.
+  @resolver "/private/var/run/mDNSResponder"
+
   @stop_within 30_000
 
   @impl true
@@ -55,7 +60,9 @@ defmodule UpliftFactory.Runner.Uv do
         executable("sandbox-exec"),
         [
           "-p",
-          sandbox(tool.network) <> files(dir, Keyword.get(options, :reads, [])),
+          sandbox(tool.network) <>
+            ports(Keyword.get(options, :ports, [])) <>
+            files(dir, Keyword.get(options, :reads, [])),
           executable("uv"),
           "run",
           "--frozen",
@@ -96,6 +103,15 @@ defmodule UpliftFactory.Runner.Uv do
 
   defp socket,
     do: :uplift_factory |> Application.fetch_env!(:factory_docker) |> Keyword.fetch!(:socket)
+
+  # A remote port on any address, with names resolved: the sandbox names a
+  # remote host only as `*` or `localhost`.
+  defp ports([]), do: ""
+
+  defp ports(ports),
+    do:
+      Enum.map_join(ports, &~s|(allow network-outbound (remote tcp "*:#{&1}"))|) <>
+        ~s|(allow network-outbound (remote unix-socket (path-literal "#{@resolver}")))|
 
   # The later rule wins: nothing in the workspaces; then each folder above the
   # working folder, itself alone, as a tool that opens each folder of its path in

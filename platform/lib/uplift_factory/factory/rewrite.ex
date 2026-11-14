@@ -1,18 +1,17 @@
 defmodule UpliftFactory.Factory.Rewrite do
   @moduledoc """
-  A Skill's plain rewrite (`runners/skill_improvement/rewrite.py`): the model
-  Ollama serves on this machine, the one SkillOpt also uses, asked once, with
-  one fixed instruction, to rewrite the Skill's SKILL.md, with the working
-  cases the Skill failed in the baseline in view: each one's prompt, its
-  answer and the reply given with the Skill, the first failed repeat of each.
-  Nothing is tried again, scored or chosen: it is the single plain revision
-  SkillOpt's is measured against in the selection
-  (`UpliftFactory.Factory.Selection`). It asks with the model's thinking on
-  and its own sampling, as the measurements do, with a fixed seed (at
-  temperature 0 the thinking repeats itself until no tokens are left); the
-  instruction keeps the new SKILL.md to twice the original's length, and the
-  reply has room for the thinking and that much Skill. It needs no key and
-  costs nothing.
+  A Skill's plain rewrite (`runners/skill_improvement/rewrite.py`): the job's
+  improver (`UpliftFactory.Factory.Improver`), the model that also proposes
+  SkillOpt's edits, asked once, with one fixed instruction, to rewrite the
+  Skill's SKILL.md, with the working cases the Skill failed in the baseline in
+  view: each one's prompt, its answer and the reply given with the Skill, the
+  first failed repeat of each. Nothing is tried again, scored or chosen: it is
+  the single plain revision SkillOpt's is measured against in the selection
+  (`UpliftFactory.Factory.Selection`). It asks with the improver's sampling;
+  the instruction keeps the new SKILL.md to twice the original's length, and
+  the reply has room for the thinking and that much Skill. It costs the
+  improver's tokens at its price; its estimate is one request of the prompt's
+  bytes, with room for the instruction, and the whole reply.
 
   The step is given the Skill, the working cases and the baseline's failed
   attempts at them, and reads nothing else: no selection or final case is in
@@ -22,12 +21,13 @@ defmodule UpliftFactory.Factory.Rewrite do
   (`UpliftFactory.Factory.CopiedCases`), its summary naming what it copied
   (`copied`). The rewrite is written into the step's own folder, `rewrite/`,
   a copy of the Skill with SKILL.md replaced; the Skill the job took in is
-  never changed. The report (`rewrite.json`) keeps the model and its weights,
-  the settings, the instruction's sha256, the failures' case ids, both
-  SKILL.md files' sha256, whether it changed and the tokens used; `prompt.md`
-  and `reply.json` keep the message sent and the reply. The tool reaches only
-  this machine's own addresses; without Ollama or its model the step fails
-  saying which. Once it has run, the job moves on to SkillOpt's improvement
+  never changed. The report (`rewrite.json`) keeps the improver's model, the
+  settings sent, its request and the tokens used, the instruction's sha256,
+  the failures' case ids, both SKILL.md files' sha256 and whether it changed;
+  `prompt.md` and `reply.json` keep the message sent and the reply. The tool
+  reaches this machine's own addresses and the improver's port; without its
+  key, the improver or its model the step fails saying which. Once it has
+  run, the job moves on to SkillOpt's improvement
   (`UpliftFactory.Factory.Improvement`).
   """
 
@@ -37,7 +37,7 @@ defmodule UpliftFactory.Factory.Rewrite do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, CopiedCases, Measurement, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{Attempt, CopiedCases, Improver, Measurement, SkillTerms, Workspace}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Runner.{Tool, Uv}
 
@@ -62,19 +62,34 @@ defmodule UpliftFactory.Factory.Rewrite do
   def tool, do: @tool
 
   # The Skill the job took in, its working cases and the baseline's failed
-  # attempts with the Skill at them, relative to the workspace, the model and
-  # the address it is served at.
+  # attempts with the Skill at them, relative to the workspace, and the
+  # improver, its price and its one request's limit: a prompt of the Skill and,
+  # for each failure, its case file and the reply given.
+  # sobelow_skip ["Traversal.FileModule"]
   @impl true
   def inputs(job) do
-    ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+    %{project: %{workspace: workspace}, skill_terms: terms} =
+      Ash.load!(job, :project, actor: %System{})
 
-    %{
-      "skill" => Workspace.intake(job.id, "skill"),
-      "cases" => SkillTerms.folder(job.id, :working),
-      "failures" => failures(job),
-      "model" => ollama[:model],
-      "ollama" => ollama[:address]
-    }
+    skill = Workspace.intake(job.id, "skill")
+    cases = SkillTerms.folder(job.id, :working)
+    failed = failed(job)
+    skill_bytes = File.stat!(Path.join([workspace, skill, "SKILL.md"])).size
+
+    failed_bytes =
+      Enum.map(failed, fn attempt ->
+        File.stat!(Path.join([workspace, cases, attempt.case_id <> ".json"])).size +
+          byte_size(attempt.reply || "")
+      end)
+
+    terms.improver
+    |> Improver.inputs(1, skill_bytes + Enum.sum(failed_bytes), skill_bytes)
+    |> Map.merge(%{
+      "skill" => skill,
+      "cases" => cases,
+      "failures" =>
+        Enum.map(failed, &Path.join(Attempt.Run.folder(&1), Measurement.attempt_report()))
+    })
   end
 
   @impl true
@@ -87,14 +102,8 @@ defmodule UpliftFactory.Factory.Rewrite do
       Path.join(workspace, inputs["cases"])
     ] ++
       Enum.flat_map(inputs["failures"], &["--failure", Path.join(workspace, &1)]) ++
-      [
-        "--model",
-        inputs["model"],
-        "--ollama",
-        inputs["ollama"],
-        "--report",
-        @report
-      ]
+      Improver.args(inputs, [:temperature, :top_p, :seed]) ++
+      ["--report", @report]
   end
 
   @impl true
@@ -117,9 +126,9 @@ defmodule UpliftFactory.Factory.Rewrite do
   @impl true
   def finish(job), do: Factory.finish_rewrite!(job, actor: %System{})
 
-  # The report of the first failed latest attempt at each working case, with the
-  # Skill, in the baseline.
-  defp failures(job) do
+  # The first failed latest attempt at each working case, with the Skill, in
+  # the baseline.
+  defp failed(job) do
     job_id = job.id
 
     Attempt
@@ -130,6 +139,5 @@ defmodule UpliftFactory.Factory.Rewrite do
     |> Ash.Query.sort([:case_id, :repeat])
     |> Ash.read!(actor: %System{})
     |> Enum.uniq_by(& &1.case_id)
-    |> Enum.map(&Path.join(Attempt.Run.folder(&1), Measurement.attempt_report()))
   end
 end

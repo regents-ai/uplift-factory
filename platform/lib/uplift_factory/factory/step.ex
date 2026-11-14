@@ -25,7 +25,10 @@ defmodule UpliftFactory.Factory.Step do
 
   A step that costs money starts only within its project's spend cap
   (`UpliftFactory.Factory.Step.WithinSpendCap`) and must say what it expects to
-  cost. No step costs money yet.
+  cost (`estimate_cents`). A Skill's rewrite and improvement cost their
+  improver's tokens at its price (`UpliftFactory.Factory.Improver`), nothing
+  when it is priced at nothing; no other step costs money. Both are in cents,
+  to the fraction.
   """
 
   use Ash.Resource,
@@ -82,7 +85,7 @@ defmodule UpliftFactory.Factory.Step do
     attribute :inputs, :map, allow_nil?: false, public?: true
     attribute :costs_money, :boolean, allow_nil?: false, default: false, public?: true
 
-    attribute :estimate_cents, :integer,
+    attribute :estimate_cents, :decimal,
       allow_nil?: false,
       default: 0,
       public?: true,
@@ -96,7 +99,7 @@ defmodule UpliftFactory.Factory.Step do
     # repeats and the settings (`UpliftFactory.Factory.Measurement.plan/3`).
     attribute :plan, :map, public?: true
 
-    attribute :cost_cents, :integer,
+    attribute :cost_cents, :decimal,
       allow_nil?: false,
       default: 0,
       public?: true,

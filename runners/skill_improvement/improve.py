@@ -1,39 +1,42 @@
 """Improves a Skill with Microsoft's SkillOpt, for a bounded number of rounds.
 
     python improve.py --tasks DIR --skill DIR --model NAME --ollama ADDRESS \
-        --rounds N --edit-budget N
+        --improver-address URL --improver-model NAME [--improver-key-env NAME] \
+        --max-tokens N [--temperature T] --rounds N --edit-budget N
 
 SkillOpt's trainer runs on the job's working cases in DIR, the only cases this step is
-given (`skill_env.SkillTasks`): each round it runs the Skill on them, has the model
+given (`skill_env.SkillTasks`): each round it runs the Skill on them, has its optimiser
 reflect on the failures and successes, merges what it proposes into at most
 `--edit-budget` edits, and keeps the edited Skill only when it solves more of them than
-the Skill it started the round with. The model Ollama serves at ADDRESS plays both of SkillOpt's
-parts, with its thinking on. The target, which answers the tasks, runs at temperature 0,
+the Skill it started the round with. SkillOpt keeps its two parts apart, each with its
+own address, model and key. The target, which answers the tasks, is the model Ollama
+serves at ADDRESS, the one the factory measures, at temperature 0 with its thinking on,
 so SkillOpt's check compares the Skills and not the model's sampling. The optimiser,
-which reflects and proposes the edits, samples as the plain rewrite does (`sampling`):
-at temperature 0 its thinking repeats one sentence until the token limit runs out, and
-the round then ends with no edit. SkillOpt sends the optimiser's temperature and token
-limit and nothing else, so Ollama applies the model's own top p (0.95) and no seed is
-fixed: its proposals differ from run to run. SkillOpt's
-epoch-end slow update and meta-Skill, which change the Skill outside that check, are
-off; so is its own test split.
+which reflects and proposes the edits, is the improver (`improver`), at most N tokens a
+reply: SkillOpt sends it the temperature given and nothing else of the sampling, so no
+top p or seed is fixed and its proposals differ from run to run. The key is handed to
+SkillOpt's optimiser alone, never written into its configuration, and the target is
+never sent it. SkillOpt's epoch-end slow update and meta-Skill, which change the Skill
+outside that check, are off; so is its own test split.
 
 Writes, into the working folder:
 
 - `candidate/`: the Skill folder as it came, with SKILL.md replaced by SkillOpt's best
   Skill. The original is never changed. When no edit was kept, it is the original.
-- `improvement.json`: SkillOpt's version and source, the model and its weights'
-  digest, the target's and the optimiser's settings, the edit budget, the round
-  budget and how many rounds kept their edits, had them turned down or proposed none,
-  the share of the tasks the original and the candidate solved, and the tokens used.
-
-DIRs are best given relative to the working folder, as the factory gives them:
-SkillOpt records them in its own files.
+- `improvement.json`: SkillOpt's version and source, the target model and its weights'
+  digest, the target's settings and its tokens, the improver's model, the settings sent
+  to it, its requests and their tokens, the edit budget, the round budget and how many
+  rounds kept their edits, had them turned down or proposed none, and the share of the
+  tasks the original and the candidate solved.
 - `skillopt/`: everything SkillOpt wrote: its config, each round's attempts and
   conversations, the proposed edits, every Skill version and its summary.
 
-When Ollama is not running or does not have the model, it says which on its last line
-and exits with status 2, writing nothing.
+DIRs are best given relative to the working folder, as the factory gives them:
+SkillOpt records them in its own files.
+
+When Ollama is not running or does not have the model, or the improver's key is not set,
+or the improver is not reachable, refuses or does not have its model, it says which on
+its last line and exits with status 2, writing nothing.
 """
 
 from __future__ import annotations
@@ -51,8 +54,9 @@ from typing import Any
 
 from skillopt.config import flatten_config
 from skillopt.engine.trainer import ReflACTTrainer
+from skillopt.model.openai_compatible_backend import configure_openai_compatible
 
-import sampling
+import improver
 from skill_env import SkillTasks
 
 TEMPERATURE = 0.0
@@ -60,14 +64,12 @@ MAX_TOKENS = 4096
 TIMEOUT_SECONDS = 600
 MINIBATCH_SIZE = 8
 SEED = 42
+# SkillOpt counts the target's tokens under this stage, and the optimiser's under the others.
+TARGET_STAGE = "target"
 
 REPORT = "improvement.json"
 CANDIDATE = "candidate"
 SKILLOPT = "skillopt"
-
-
-class Missing(Exception):
-    """Something the improvement needs is not on this machine."""
 
 
 def weights(ollama: str, model: str) -> str:
@@ -76,10 +78,10 @@ def weights(ollama: str, model: str) -> str:
         with urllib.request.urlopen(f"{ollama}/api/tags", timeout=10) as response:
             models = json.load(response)["models"]
     except (urllib.error.URLError, OSError) as error:
-        raise Missing(f"Ollama is not running at {ollama}") from error
+        raise improver.Unavailable(f"Ollama is not running at {ollama}") from error
     digests = [entry["digest"] for entry in models if entry["name"] == model]
     if not digests:
-        raise Missing(f"Ollama at {ollama} has no model {model}; pull it with: ollama pull {model}")
+        raise improver.Unavailable(f"Ollama at {ollama} has no model {model}; pull it with: ollama pull {model}")
     return "sha256:" + digests[0]
 
 
@@ -90,25 +92,34 @@ def skillopt_source() -> dict[str, str]:
 
 
 def config(
-    *, tasks: int, skill: Path, model: str, ollama: str, rounds: int, edit_budget: int, optimizer_max_tokens: int
+    *,
+    tasks: int,
+    skill: Path,
+    model: str,
+    ollama: str,
+    optimizer: improver.Improver,
+    temperature: float | None,
+    rounds: int,
+    edit_budget: int,
 ) -> dict[str, Any]:
-    """SkillOpt's configuration for the run, in its own structured form."""
+    """SkillOpt's configuration for the run, in its own structured form. It holds no key."""
     return flatten_config(
         {
             "model": {
                 "backend": "openai_compatible",
                 "optimizer_backend": "openai_compatible",
                 "target_backend": "openai_compatible",
-                "optimizer": model,
+                "optimizer": optimizer.model,
                 "target": model,
                 "reasoning_effort": "",
                 "rewrite_reasoning_effort": "",
-                "openai_compatible_base_url": f"{ollama}/v1",
                 "openai_compatible_timeout_seconds": TIMEOUT_SECONDS,
+                "target_openai_compatible_base_url": f"{ollama}/v1",
                 "target_openai_compatible_temperature": TEMPERATURE,
                 "target_openai_compatible_max_tokens": MAX_TOKENS,
-                "optimizer_openai_compatible_temperature": sampling.TEMPERATURE,
-                "optimizer_openai_compatible_max_tokens": optimizer_max_tokens,
+                "optimizer_openai_compatible_base_url": optimizer.address,
+                "optimizer_openai_compatible_temperature": temperature,
+                "optimizer_openai_compatible_max_tokens": optimizer.max_tokens,
             },
             # One step per round: a round's batch is every task.
             "train": {"num_epochs": rounds, "batch_size": tasks, "accumulation": 1, "seed": SEED},
@@ -144,6 +155,14 @@ def config(
     )
 
 
+def tokens(stages: dict[str, dict[str, int]]) -> dict[str, int]:
+    """The calls and tokens of `stages`, SkillOpt's token summary by stage, together."""
+    return {
+        field: sum(stage[field] for stage in stages.values())
+        for field in ("calls", "prompt_tokens", "completion_tokens")
+    }
+
+
 def sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -154,27 +173,32 @@ def main() -> int:
     parser.add_argument("--skill", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--ollama", required=True)
+    improver.add_arguments(parser)
     parser.add_argument("--rounds", type=int, required=True)
     parser.add_argument("--edit-budget", type=int, required=True)
     args = parser.parse_args()
 
     try:
         digest = weights(args.ollama, args.model)
-    except Missing as missing:
-        print(missing, file=sys.stderr)
+        optimizer = improver.from_args(args)
+    except improver.Unavailable as unavailable:
+        print(unavailable, file=sys.stderr)
         return 2
+
+    # The optimiser's key, for its own client alone: the target's stays empty.
+    configure_openai_compatible(optimizer_api_key=optimizer.key or "")
 
     tasks = len(list(args.tasks.glob("*.json")))
     original = (args.skill / "SKILL.md").read_text()
-    optimizer_max_tokens = sampling.max_tokens(original)
     cfg = config(
         tasks=tasks,
         skill=args.skill,
         model=args.model,
         ollama=args.ollama,
+        optimizer=optimizer,
+        temperature=args.temperature,
         rounds=args.rounds,
         edit_budget=args.edit_budget,
-        optimizer_max_tokens=optimizer_max_tokens,
     )
     adapter = SkillTasks(
         tasks=args.tasks,
@@ -189,19 +213,19 @@ def main() -> int:
     shutil.copytree(args.skill, CANDIDATE)
     Path(CANDIDATE, "SKILL.md").write_text(best)
 
+    stages = {stage: used for stage, used in summary["token_summary"].items() if stage != "_total"}
+    target = {stage: used for stage, used in stages.items() if stage == TARGET_STAGE}
+
     report = {
         "skillopt": skillopt_source(),
         "model": args.model,
         "weights": digest,
-        "settings": {
-            "target": {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "thinking": True},
-            "optimizer": {
-                "temperature": sampling.TEMPERATURE,
-                "top_p": sampling.TOP_P,
-                "max_tokens": optimizer_max_tokens,
-                "thinking": True,
-                "seed": None,
-            },
+        "settings": {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "thinking": True},
+        "tokens": tokens(target),
+        "improver": {
+            "model": optimizer.model,
+            "settings": {"temperature": args.temperature, "max_tokens": optimizer.max_tokens},
+            "tokens": tokens({stage: used for stage, used in stages.items() if stage != TARGET_STAGE}),
         },
         "edit_budget": args.edit_budget,
         "rounds": {
@@ -214,7 +238,6 @@ def main() -> int:
         "original": {"score": summary["baseline_selection_hard"], "sha256": sha256(original)},
         "candidate": {"score": summary["best_selection_hard"], "sha256": sha256(best)},
         "changed": best != original,
-        "tokens": summary["token_summary"]["_total"],
     }
     Path(REPORT).write_text(json.dumps(report, indent=2) + "\n")
     return 0

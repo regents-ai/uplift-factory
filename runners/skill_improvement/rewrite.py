@@ -1,31 +1,33 @@
 """Rewrites a Skill once, plainly: one fixed instruction, the failures in view, no loop.
 
-    python rewrite.py --skill DIR --cases DIR [--failure FILE ...] --model NAME \
-        --ollama ADDRESS --report FILE
+    python rewrite.py --skill DIR --cases DIR [--failure FILE ...] \
+        --improver-address URL --improver-model NAME [--improver-key-env NAME] \
+        --max-tokens N [--temperature T] [--top-p P] [--seed N] --report FILE
 
-The model Ollama serves at ADDRESS is asked once, with the fixed instruction below, to
-rewrite the Skill's SKILL.md so that an agent following it answers like the failures
-right, in rules and guidance only, never the tasks, their wording or their answers (the
-factory refuses a rewrite that holds one). Each FILE is one failed attempt at a working
-case, as the factory's measurement wrote it (its case, the answer and the reply); the
-case's prompt is read from its file in the cases DIR, the only cases this step is given.
-The model answers with its thinking on and its own sampling, with a fixed seed, and
-the reply may use as many tokens as the thinking's allowance and a SKILL.md twice the
-original's length (`sampling`); the instruction keeps the new SKILL.md to that length.
-Nothing is tried again, scored or chosen here.
+The improver (`improver`), the model at the OpenAI-compatible URL, is asked once, with
+the fixed instruction below, to rewrite the Skill's SKILL.md so that an agent following
+it answers like the failures right, in rules and guidance only, never the tasks, their
+wording or their answers (the factory refuses a rewrite that holds one). Each FILE is
+one failed attempt at a working case, as the factory's measurement wrote it (its case,
+the answer and the reply); the case's prompt is read from its file in the cases DIR, the
+only cases this step is given. It asks with the sampling given, at most N tokens for the
+reply; the instruction keeps the new SKILL.md to twice the original's length. Nothing is
+tried again, scored or chosen here.
 
 Writes, into the working folder:
 
 - `rewrite/`: the Skill folder as it came, with SKILL.md replaced by the model's rewrite.
   The original is never changed.
-- `prompt.md`, the message sent, and `reply.json`, the model's reply with its thinking.
-- FILE: the model and its weights' digest, the settings, the instruction's sha256, the
-  failures' case ids, the sha256 of the original and the rewrite, whether it changed,
-  and the tokens the model reported.
+- `prompt.md`, the message sent, and `reply.json`, the model's reply, with its
+  reasoning when the improver returns it.
+- FILE: the improver's model, the settings sent, the requests made and the tokens they
+  used, the instruction's sha256, the failures' case ids, the sha256 of the original and
+  the rewrite, and whether it changed.
 
-When Ollama is not running or does not have the model, it says which on its last line
-and exits with status 2, writing nothing. When the reply is cut off by the token limit
-or holds no Skill, it says so and exits with status 1.
+When the improver's key is not set, or the improver is not reachable, refuses or does
+not have the model, it says which on its last line and exits with status 2, writing no
+report. When the reply is cut off by the token limit or holds no Skill, it says so and
+exits with status 1.
 """
 
 from __future__ import annotations
@@ -36,13 +38,9 @@ import json
 import re
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 
-from improve import Missing, weights
-from sampling import SEED, TEMPERATURE, TOP_P, max_tokens
-
-TIMEOUT_SECONDS = 1200
+import improver
 
 REWRITE = "rewrite"
 PROMPT = "prompt.md"
@@ -86,21 +84,6 @@ def message(skill: str, failures: list[dict]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def ask(ollama: str, model: str, content: str, limit: int) -> dict:
-    body = {
-        "model": model,
-        "messages": [{"role": "user", "content": content}],
-        "stream": False,
-        "think": True,
-        "options": {"temperature": TEMPERATURE, "top_p": TOP_P, "num_predict": limit, "seed": SEED},
-    }
-    request = urllib.request.Request(
-        f"{ollama}/api/chat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        return json.load(response)
-
-
 def skill_text(reply: str) -> str:
     """The Skill in the model's reply: the reply, trimmed, out of a single code block
     when the whole reply is one."""
@@ -114,30 +97,31 @@ def main() -> int:
     parser.add_argument("--skill", type=Path, required=True)
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--failure", type=Path, action="append", default=[])
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--ollama", required=True)
+    improver.add_arguments(parser)
+    parser.add_argument("--top-p", type=float)
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
+    sampling = {"temperature": args.temperature, "top_p": args.top_p, "seed": args.seed}
 
     try:
-        digest = weights(args.ollama, args.model)
-    except Missing as missing:
-        print(missing, file=sys.stderr)
+        chosen = improver.from_args(args)
+        original = (args.skill / "SKILL.md").read_text()
+        failures = [failure(path, args.cases) for path in args.failure]
+        content = message(original, failures)
+        Path(PROMPT).write_text(content)
+        reply = improver.ask(chosen, content, sampling)
+    except improver.Unavailable as unavailable:
+        print(unavailable, file=sys.stderr)
         return 2
 
-    original = (args.skill / "SKILL.md").read_text()
-    failures = [failure(path, args.cases) for path in args.failure]
-    content = message(original, failures)
-    Path(PROMPT).write_text(content)
+    choice = reply["choices"][0]
+    Path(REPLY).write_text(json.dumps(choice["message"], indent=2) + "\n")
 
-    limit = max_tokens(original)
-    reply = ask(args.ollama, args.model, content, limit)
-    Path(REPLY).write_text(json.dumps(reply["message"], indent=2) + "\n")
-
-    if reply.get("done_reason") == "length":
-        print(f"the model's rewrite was cut off at {limit} tokens", file=sys.stderr)
+    if choice["finish_reason"] == "length":
+        print(f"the model's rewrite was cut off at {chosen.max_tokens} tokens", file=sys.stderr)
         return 1
-    rewritten = skill_text(reply["message"]["content"])
+    rewritten = skill_text(choice["message"]["content"] or "")
     if rewritten.strip() == "":
         print("the model's reply holds no Skill", file=sys.stderr)
         return 1
@@ -146,21 +130,20 @@ def main() -> int:
     Path(REWRITE, "SKILL.md").write_text(rewritten)
 
     report = {
-        "model": args.model,
-        "weights": digest,
-        "settings": {
-            "temperature": TEMPERATURE,
-            "top_p": TOP_P,
-            "max_tokens": limit,
-            "thinking": True,
-            "seed": SEED,
+        "improver": {
+            "model": chosen.model,
+            "settings": {**sampling, "max_tokens": chosen.max_tokens},
+            "tokens": {
+                "calls": 1,
+                "prompt_tokens": reply["usage"]["prompt_tokens"],
+                "completion_tokens": reply["usage"]["completion_tokens"],
+            },
         },
         "instruction_sha256": sha256(INSTRUCTION),
         "failures": [failed["case"] for failed in failures],
         "original": {"sha256": sha256(original)},
         "rewrite": {"sha256": sha256(rewritten)},
         "changed": rewritten != original,
-        "tokens": {"prompt_tokens": reply["prompt_eval_count"], "completion_tokens": reply["eval_count"]},
     }
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0

@@ -14,7 +14,7 @@ defmodule UpliftFactory.PlannedBaseline do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, Improvement, Measurement, Rewrite, Step}
+  alias UpliftFactory.Factory.{Attempt, Improvement, Improver, Measurement, Rewrite, Step}
   alias UpliftFactory.Factory.Step.{Kind, Run}
 
   @skill Path.expand("../../../samples/skills/release-slug", __DIR__)
@@ -130,16 +130,23 @@ defmodule UpliftFactory.PlannedBaseline do
   @doc """
   The job's plain rewrite and SkillOpt's revision recorded as their runs record
   them, each with its own copy of the sample Skill, `lines` (`"rewrite"`,
-  `"skillopt"`) added to its SKILL.md, and its report read by its step's kind:
-  the job at its selection.
+  `"skillopt"`) added to its SKILL.md, its report read by its step's kind, its
+  improver the job's, and its cost the improver's tokens at its price: the job
+  at its selection.
   """
   @spec revised!(UpliftFactory.Factory.Project.t(), struct(), %{String.t() => String.t()}) ::
           struct()
   def revised!(project, job, lines \\ %{"rewrite" => "Rewritten.", "skillopt" => "Improved."}) do
+    model = job.skill_terms.improver.model
+
     reported!(project, job, step(job, :rewrite), Rewrite, lines["rewrite"], %{
       "failures" => [],
       "changed" => true,
-      "tokens" => %{"prompt_tokens" => 100, "completion_tokens" => 200}
+      "improver" => %{
+        "model" => model,
+        "settings" => %{"temperature" => 1.0, "top_p" => 0.95, "seed" => 42, "max_tokens" => 8192},
+        "tokens" => %{"calls" => 1, "prompt_tokens" => 100, "completion_tokens" => 200}
+      }
     })
 
     job = Factory.finish_rewrite!(job, actor: @actor)
@@ -150,7 +157,12 @@ defmodule UpliftFactory.PlannedBaseline do
       "edit_budget" => 4,
       "original" => %{"score" => 0.5},
       "candidate" => %{"score" => 0.75},
-      "tokens" => %{"calls" => 30, "prompt_tokens" => 3000, "completion_tokens" => 6000}
+      "tokens" => %{"calls" => 20, "prompt_tokens" => 2000, "completion_tokens" => 4000},
+      "improver" => %{
+        "model" => model,
+        "settings" => %{"temperature" => 1.0, "max_tokens" => 8192},
+        "tokens" => %{"calls" => 10, "prompt_tokens" => 1000, "completion_tokens" => 2000}
+      }
     })
 
     Factory.finish_improvement!(job, actor: @actor)
@@ -163,7 +175,7 @@ defmodule UpliftFactory.PlannedBaseline do
     skill!(project, Path.join(Run.folder(step), revision(kind)), line)
     File.write!(Path.join(dir, @reports[kind]), Jason.encode!(report))
     {:ok, summary, _report} = kind.report(dir, Ash.load!(job, :project, actor: @actor), "")
-    ran!(step, summary)
+    step |> ran!(summary) |> Ash.Seed.update!(%{cost_cents: Improver.cost(step.inputs, summary)})
   end
 
   defp revision(Rewrite), do: Rewrite.folder()
