@@ -3,7 +3,8 @@
     python rewrite.py --skill DIR --cases DIR [--failure FILE ...] \
         --improver-protocol PROTOCOL --improver-address URL --improver-model NAME \
         [--improver-key-env NAME] --max-tokens N \
-        [--temperature T] [--top-p P] [--seed N] [--effort LEVEL] --report FILE
+        [--temperature T] [--top-p P] [--seed N] [--effort LEVEL] \
+        --allowance-cents C --price-prompt P --price-completion P --report FILE
 
 The improver (`improver`), the model at URL, asked in its PROTOCOL, is asked once, with
 the fixed instruction below, to rewrite the Skill's SKILL.md so that an agent following
@@ -16,22 +17,28 @@ OpenAI-compatible improver or the effort of an Anthropic one, at most N tokens f
 reply, thinking included; the instruction keeps the new SKILL.md to twice the original's
 length. Nothing is tried again, scored or chosen here.
 
+The request is counted against the step's allowance, C cents at the improver's price of
+P cents a million prompt and completion tokens (`allowance`): one the allowance cannot
+cover at its most is not sent.
+
 Writes, into the working folder:
 
 - `rewrite/`: the Skill folder as it came, with SKILL.md replaced by the model's rewrite.
   The original is never changed.
 - `prompt.md`, the message sent, and `reply.json`, the model's reply, with its
   reasoning when the improver returns it.
-- FILE: the improver's model, the settings sent, the requests made and the tokens they
-  used as the improver reported them, the instruction's sha256, the failures' case ids,
-  the sha256 of the original and the rewrite, and whether it changed.
+- FILE: the improver's model, the settings sent, the tokens the request used as the
+  improver reported them, its allowance, what it spent and whether the request was sent
+  or refused, the instruction's sha256, the failures' case ids, the sha256 of the
+  original and the rewrite, and whether it changed.
 
 When the improver's key is not set, or the improver is not reachable, refuses the request
 or does not have the model, it says which on its last line and exits with status 2,
-writing no report: nothing was answered. When the improver declines to answer, its reply
-is cut off by the token limit or holds no Skill, the reply was still paid for: FILE says
-why (`error`) beside the improver's model, settings and tokens, with no rewrite, and it
-exits with status 1.
+writing no report: nothing was answered. When the allowance is too small for the
+request, nothing is sent; when the improver's reply breaks off, declines to answer, is
+cut off by the token limit or holds no Skill, the reply was still paid for. Either way
+FILE says why (`error`) beside the improver's model, settings, tokens and allowance,
+with no rewrite, and it exits with status 1.
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import allowance
 import improver
 
 REWRITE = "rewrite"
@@ -104,11 +112,12 @@ def main() -> int:
     improver.add_arguments(parser)
     parser.add_argument("--top-p", type=float)
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"))
+    allowance.add_arguments(parser)
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
     given = {"temperature": args.temperature, "top_p": args.top_p, "seed": args.seed, "effort": args.effort}
     settings = {name: value for name, value in given.items() if value is not None}
+    spend = allowance.from_args(args)
 
     try:
         chosen = improver.from_args(args)
@@ -116,20 +125,21 @@ def main() -> int:
         failures = [failure(path, args.cases) for path in args.failure]
         content = message(original, failures)
         Path(PROMPT).write_text(content)
-        reply = improver.ask(chosen, content, settings)
+        reply = spend.send(content, chosen.max_tokens, lambda: improver.ask(chosen, content, settings))
+        Path(REPLY).write_text(json.dumps(reply.message, indent=2) + "\n")
+        rewritten = skill_text(reply.text)
+        stopped = reply.stopped or ("the improver's reply holds no Skill" if rewritten.strip() == "" else None)
     except improver.Unavailable as unavailable:
         print(unavailable, file=sys.stderr)
         return 2
-
-    Path(REPLY).write_text(json.dumps(reply.message, indent=2) + "\n")
-    rewritten = skill_text(reply.text)
-    stopped = reply.stopped or ("the improver's reply holds no Skill" if rewritten.strip() == "" else None)
+    except (allowance.Refused, improver.Broken) as ended:
+        stopped = str(ended)
 
     report = {
         "improver": {
             "model": chosen.model,
             "settings": {**settings, "max_tokens": chosen.max_tokens},
-            "tokens": {"calls": 1, **reply.tokens},
+            **spend.report(),
         },
         "instruction_sha256": sha256(INSTRUCTION),
         "failures": [failed["case"] for failed in failures],

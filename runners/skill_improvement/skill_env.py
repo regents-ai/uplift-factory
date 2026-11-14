@@ -19,6 +19,7 @@ when it scores better on the working cases.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,9 @@ class SkillTasks(EnvAdapter):
         # One model on this machine answers every call, so the analysts take turns.
         self.analyst_workers = 1
         self.failure_only = False
+        # The share of the tasks each Skill solved the first time it was run on them,
+        # by its SKILL.md's sha256: SkillOpt's own check of it.
+        self.solved: dict[str, float] = {}
 
     def setup(self, cfg: dict) -> None:
         super().setup(cfg)
@@ -82,6 +86,8 @@ class SkillTasks(EnvAdapter):
         predictions = Path(out_dir, "predictions")
         results = [self.attempt(item, skill_content, predictions) for item in env_manager]
         Path(out_dir, "rollouts.json").write_text(json.dumps(results, indent=2) + "\n")
+        share = sum(result["hard"] for result in results) / len(results)
+        self.solved.setdefault(hashlib.sha256(skill_content.encode()).hexdigest(), share)
         return results
 
     # One task at a time, so each reply is the model's alone.
