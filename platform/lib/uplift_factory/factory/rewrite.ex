@@ -7,8 +7,12 @@ defmodule UpliftFactory.Factory.Rewrite do
   answer and the reply given with the Skill, the first failed repeat of each.
   Nothing is tried again, scored or chosen: it is the single plain revision
   SkillOpt's is measured against in the selection
-  (`UpliftFactory.Factory.Selection`). It asks at temperature 0, with the
-  model's thinking on, and needs no key and costs nothing.
+  (`UpliftFactory.Factory.Selection`). It asks with the model's thinking on
+  and its own sampling, as the measurements do, with a fixed seed (at
+  temperature 0 the thinking repeats itself until no tokens are left); the
+  instruction keeps the new SKILL.md to twice the original's length, and the
+  reply has room for the thinking and that much Skill. It needs no key and
+  costs nothing.
 
   The step is given the Skill, the working cases and the baseline's failed
   attempts at them, and reads nothing else: no selection or final case is in

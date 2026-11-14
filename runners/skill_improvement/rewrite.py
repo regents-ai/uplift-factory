@@ -9,8 +9,12 @@ right, in rules and guidance only, never the tasks, their wording or their answe
 factory refuses a rewrite that holds one). Each FILE is one failed attempt at a working
 case, as the factory's measurement wrote it (its case, the answer and the reply); the
 case's prompt is read from its file in the cases DIR, the only cases this step is given.
-The model answers at temperature 0 with its thinking on; nothing is tried again, scored
-or chosen here.
+The model answers with its thinking on and its own sampling (temperature 1, top p 0.95,
+as nemotron-3-nano publishes them, the measurements' own), with a fixed seed: at
+temperature 0 its thinking repeats itself word for word until it runs out of tokens.
+The instruction keeps the new SKILL.md to twice the original's length, and the reply
+may use as many tokens as the thinking's allowance and that much SKILL.md (a token is at
+least a byte). Nothing is tried again, scored or chosen here.
 
 Writes, into the working folder:
 
@@ -39,8 +43,9 @@ from pathlib import Path
 
 from improve import Missing, weights
 
-TEMPERATURE = 0.0
-MAX_TOKENS = 16384
+TEMPERATURE = 1.0
+TOP_P = 0.95
+THINKING_TOKENS = 6144
 TIMEOUT_SECONDS = 1200
 SEED = 42
 
@@ -55,8 +60,9 @@ the answer it should have given and the reply it gave. Rewrite the SKILL.md so t
 agent following it gives the right answer to tasks like these. Write rules and guidance \
 that hold for every such task. Never put these tasks, their wording or their answers in \
 the SKILL.md, not even as examples: a SKILL.md that holds one is refused. Keep its \
-front matter and everything in it that already works. Reply with the complete new \
-SKILL.md and nothing else."""
+front matter and everything in it that already works. Keep it short: the new SKILL.md \
+is at most twice as long as the one below. Reply with the complete new SKILL.md and \
+nothing else."""
 
 FENCED = re.compile(r"\A```[\w-]*\n(.*)\n```\Z", re.DOTALL)
 
@@ -85,13 +91,18 @@ def message(skill: str, failures: list[dict]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def ask(ollama: str, model: str, content: str) -> dict:
+def max_tokens(skill: str) -> int:
+    """The thinking's allowance and a SKILL.md twice as long as `skill`."""
+    return THINKING_TOKENS + 2 * len(skill.encode())
+
+
+def ask(ollama: str, model: str, content: str, limit: int) -> dict:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
         "stream": False,
         "think": True,
-        "options": {"temperature": TEMPERATURE, "num_predict": MAX_TOKENS, "seed": SEED},
+        "options": {"temperature": TEMPERATURE, "top_p": TOP_P, "num_predict": limit, "seed": SEED},
     }
     request = urllib.request.Request(
         f"{ollama}/api/chat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
@@ -129,11 +140,12 @@ def main() -> int:
     content = message(original, failures)
     Path(PROMPT).write_text(content)
 
-    reply = ask(args.ollama, args.model, content)
+    limit = max_tokens(original)
+    reply = ask(args.ollama, args.model, content, limit)
     Path(REPLY).write_text(json.dumps(reply["message"], indent=2) + "\n")
 
     if reply.get("done_reason") == "length":
-        print(f"the model's rewrite was cut off at {MAX_TOKENS} tokens", file=sys.stderr)
+        print(f"the model's rewrite was cut off at {limit} tokens", file=sys.stderr)
         return 1
     rewritten = skill_text(reply["message"]["content"])
     if rewritten.strip() == "":
@@ -146,7 +158,13 @@ def main() -> int:
     report = {
         "model": args.model,
         "weights": digest,
-        "settings": {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "thinking": True, "seed": SEED},
+        "settings": {
+            "temperature": TEMPERATURE,
+            "top_p": TOP_P,
+            "max_tokens": limit,
+            "thinking": True,
+            "seed": SEED,
+        },
         "instruction_sha256": sha256(INSTRUCTION),
         "failures": [failed["case"] for failed in failures],
         "original": {"sha256": sha256(original)},
