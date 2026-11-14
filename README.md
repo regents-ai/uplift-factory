@@ -272,39 +272,88 @@ The improver is the model that revises the Skill: the plain rewrite asks it,
 and it is SkillOpt's optimiser. The model the job measures, SkillOpt's target
 among them, is always the one Ollama serves here; only the improver may be
 hosted elsewhere. The factory knows each improver by name, in
-`:factory_improvers` (`platform/config/config.exs`): an OpenAI-compatible
-address, its model, the name of the environment variable that holds its key
-(`key_env`, none for a server that needs no key), and its sampling
-(`temperature`, `top_p`, `seed`; one left out is not sent, and the improver's
-own default applies). `local` is the model Ollama serves here, at Ollama's own
-OpenAI-compatible address, with no key. The key itself is never in the
-configuration, the database, a command line, a log, a report or the package:
-the job keeps only the variable's name, and only the two revision steps' tools
-are given that variable.
+`:factory_improvers` (`platform/config/config.exs`): the protocol it is asked
+in, its address, its model, the name of the environment variable that holds
+its key (`key_env`, none for a server that needs no key), its reply's room for
+thinking (`thinking_tokens`), and its protocol's settings:
+
+- `openai_compatible`, an OpenAI-compatible chat completions address, with its
+  sampling (`temperature`, `top_p`, `seed`; one left out is not sent, and the
+  improver's own default applies). `local` is the model Ollama serves here, at
+  Ollama's own OpenAI-compatible address, with no key and 6,144 tokens of room
+  for thinking.
+- `anthropic`, Anthropic's Messages API, asked through Anthropic's own Python
+  SDK, streamed, with its `effort` and no sampling, which the API refuses.
+  `opus-5-5-xhigh` is Claude Opus 5.5 (`claude-opus-5-5`) at extra-high
+  effort, its key read from `ANTHROPIC_API_KEY`, with 64,000 tokens of room for
+  thinking, Anthropic's starting point at that effort: its thinking cannot be
+  turned off and counts against the reply's limit. Only the plain rewrite can
+  ask it today: SkillOpt has no backend that asks Anthropic's Messages API
+  with an effort, so its step refuses an Anthropic improver before asking
+  anything, and the job fails there.
+
+The key itself is never in the configuration, the database, a command line, a
+log, a report or the package: the job keeps only the variable's name, and only
+the two revision steps' tools are given that variable.
 
 The agreement is refused, and nothing runs, when the improver is not one the
 factory knows, when its address is not an http or https address or carries a
-user name or password, when `:factory_prices` has no price for its model, or
-when its key's variable is not set where the agreement runs. A revision step
-also fails, saying which, when its key's variable is not set where the step
-runs, or when the improver is unreachable, refuses the key or does not serve
-the model; it never falls back to another model.
+user name or password, when it sets a setting its protocol does not have (an
+Anthropic improver with a temperature, top p or seed, an OpenAI-compatible one
+with an effort) or an Anthropic one lacks its effort, when `:factory_prices`
+has no price for its model, or when its key's variable is not set where the
+agreement runs. A revision step also fails, saying which, when its key's
+variable is not set where the step runs, or when the improver is unreachable,
+refuses the key or does not serve the model; it never falls back to another
+model. When the improver declines to answer (a refusal), its reply is cut off
+at its limit or holds no Skill, the reply was paid for: the step keeps what it
+cost, says why, and fails its job at once, without asking again.
 
 The improver's tokens cost its model's price (cents per million prompt and
-completion tokens; the local model's is nothing). Each revision step is queued
+completion tokens; the local model's is nothing; Claude Opus 5.5's is 4
+dollars a million input tokens and 20 a million output tokens, its thinking
+among them). The factory asks for no prompt caching, so no cache price applies;
+the rewrite's report keeps the cache counts Anthropic reports, and its thinking
+tokens, beside the input and output it is charged for. Each revision step is queued
 with an estimate, the most its requests can cost at their limits: the
 rewrite's one request, of the Skill's and the failures' bytes (a token is at
 least a byte) with room for the instruction, and its whole reply; SkillOpt's
 round, at most twice the groups of up to 8 working cases and two more
-requests, each with the Skill and 8 cases twice over (read from SkillOpt's
-code, not promised by it). It is queued only within the project's spend cap,
+requests, each with the Skill and 8 cases twice over, and replies of at most
+16,384 tokens, SkillOpt's own limit (read from SkillOpt's code, not promised
+by it). It is queued only within the project's spend cap,
 holding its estimate until it has run, and then costs the tokens the improver
-reported. Its summary and the command name the improver's model, its requests
+reported. Its summary and the command name the improver's model and effort, its requests
 and their tokens, and its cost; the report's **What ran** and **Cost** name the
-improver's model and how many times it was asked, and the cost counts its
+improver's model, with its effort, and how many times it was asked, and the cost counts its
 tokens.
 
-To revise with a hosted improver, an operator:
+With `opus-5-5-xhigh`, the plain rewrite of a Skill the size of the sample
+one (524 bytes) is estimated at $1.36 with 24 working cases, $1.39 with 48 and
+$1.44 with 80, every case failed: the reply's 65,048-token limit at 20
+dollars a million is most of it. What it really costs is the tokens it uses.
+
+To revise with Claude Opus 5.5 at extra-high effort, an operator, from
+`platform/`:
+
+1. Sets the key in the shell that runs the commands, and in that of any server
+   that runs the job's steps, typed at the prompt and never in a file of this
+   repository: `export ANTHROPIC_API_KEY=...`. The agreement checks it is set,
+   and the revision steps read it from there.
+2. Sets the project's spend cap to cover the revisions' estimates:
+   `mix uplift_factory.spend_cap <project> <cents>` (see
+   [Spend cap](#spend-cap)). The cap starts at nothing, so until it is raised
+   the improver's revisions are refused by it.
+3. Agrees the job with it: `mix uplift_factory.agree <job> --cases <folder>
+   --selection 0.25 --final 0.25 --statement "<what success means>"
+   --pass-bar 0.75 --improver opus-5-5-xhigh --agreed-by "<who agreed>"`. The
+   command prints the improver it agreed, its model, effort and address, and
+   the variable its key is read from.
+
+Until SkillOpt can ask it, such a job runs its plain rewrite and then fails at
+SkillOpt's step, having spent the rewrite's cost.
+
+To revise with another hosted improver, an operator:
 
 1. Adds it to `:factory_improvers` and its model's price to `:factory_prices`
    in `platform/config/config.exs`, for example:
@@ -313,9 +362,11 @@ To revise with a hosted improver, an operator:
    config :uplift_factory, :factory_improvers, %{
      "local" => %{...},
      "hosted-example" => %{
+       protocol: :openai_compatible,
        address: "https://api.example.com/v1",
        model: "example-model",
        key_env: "EXAMPLE_IMPROVER_KEY",
+       thinking_tokens: 6144,
        temperature: 1.0
      }
    }
@@ -600,17 +651,21 @@ optimiser reads (fixed on main in July 2026), and its backend for a local,
 OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
 outside the gate. The plain rewrite is the factory's own small runner in the
-same environment (`rewrite.py`): one chat completion from the improver
-(`improver.py`, its key read from the variable it names), with the
+same environment (`rewrite.py`): one request to the improver (`improver.py`,
+its key read from the variable it names), a chat completion with the
 improver's sampling (the local one's: temperature 1, top p 0.95 and a fixed
-seed), its instruction's sha256 recorded. The reply may use 6,144 tokens
-for the thinking and two tokens for each byte of the original `SKILL.md` (a
+seed) or, for an Anthropic improver, one streamed message through Anthropic's
+own SDK (`anthropic` 2.8.0, pinned in `uv.lock`) with its effort, its
+instruction's sha256 recorded. The reply may use the improver's room for
+thinking (6,144 tokens for the local one, 64,000 for Claude Opus 5.5 at
+extra-high effort) and two tokens for each byte of the original `SKILL.md` (a
 token is at least a byte), room for a Skill twice the original's length.
 
 SkillOpt's optimiser, the part that reflects on the attempts and proposes the
 edits, is the improver too, through SkillOpt's own optimiser settings (its
 address, model and key, apart from its target's), with the improver's
-temperature and the same limit sized to the Skill (`Improver.reply_tokens/1`).
+temperature and the same limit sized to the Skill
+(`Improver.reply_tokens/2`), never above SkillOpt's own 16,384.
 With the local improver: temperature 1. At temperature 0,
 on the sample, its thinking repeated one sentence until all 16,384 tokens ran
 out on 4 of 39 requests, and the round then ended with no edit. SkillOpt's

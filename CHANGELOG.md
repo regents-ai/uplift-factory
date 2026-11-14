@@ -11279,3 +11279,54 @@ needs his own named go.
   The command was also run by hand on a development database of its own: raised from
   0 to 2,500 cents and back to 0; `-5` refused (must be 0 or more); `2.5` and an
   unknown project refused.
+
+## 2026-11-14 — Factory phase thirteen: an Anthropic improver, Claude Opus 5.5 at extra-high effort
+
+- **Two protocols.** Each `:factory_improvers` entry names its `protocol`:
+  `openai_compatible` (the local model, and any OpenAI-compatible host) or `anthropic`.
+  Each has its own settings and only those: sampling (`temperature`, `top_p`, `seed`) for
+  the first, `effort` for the second, which needs its effort and a key. The agreement
+  refuses an entry with the other protocol's settings. Each entry also has its own room
+  for thinking (`thinking_tokens`): the reply's limit is that and two tokens for each
+  byte of the Skill (`Improver.reply_tokens/2`). The local one keeps 6,144.
+- **`opus-5-5-xhigh`.** Claude Opus 5.5 (`claude-opus-5-5`) at `xhigh` effort, its key
+  from `ANTHROPIC_API_KEY`, 64,000 tokens of room for thinking (Anthropic's starting
+  point at that effort; its thinking counts against the limit and cannot be turned off),
+  priced at 400 and 2,000 cents per million input and output tokens. The factory asks
+  for no prompt caching, so no cache price applies.
+- **The plain rewrite** asks an Anthropic improver through Anthropic's own Python SDK
+  (`anthropic` 2.8.0, pinned and locked in the runner's environment): one streamed
+  message with `output_config.effort`, no sampling and no `thinking` setting, the SDK
+  set to try nothing again. It checks `stop_reason` before reading the reply. Its
+  report keeps the input and output tokens as reported, thinking included, and the
+  thinking and cache counts beside them.
+- **A paid reply that fails is kept, not asked again.** When the improver declines
+  (`refusal`), its reply is cut off at the limit or holds no Skill, `rewrite.py` writes
+  its report with the reason (`error`) and the tokens; the step keeps what the reply
+  cost and fails its job at once (`Step.Run`). Before, a cut-off wrote no report, so the
+  step's background job asked twice more, and nothing recorded what those replies cost.
+  A refusal is never handed to another model.
+- **SkillOpt cannot ask it.** At the pinned commit, SkillOpt's optimiser backends have no
+  Anthropic Messages API: `claude_chat` drives the Claude Code CLI with no reply limit,
+  and `openai_compatible` drops the effort. So `improve.py` takes only an
+  OpenAI-compatible improver, and SkillOpt's step refuses an Anthropic one before it asks
+  anything. A job agreed with `opus-5-5-xhigh` runs its rewrite, then fails there. The
+  step's estimate now caps each reply at SkillOpt's own 16,384 tokens, the most it
+  lets its optimiser use.
+- **Reports** name the improver with its effort ("claude-opus-5-5 at extra-high
+  effort"), in the package's report, the chain's printout and the agreement's.
+- **The sandbox.** One keyless request from inside the revision step's sandbox (port 443
+  and the name resolver allowed, no variables) to `https://api.anthropic.com/v1/models`,
+  through the SDK's own HTTP client and certificate checks: 401
+  `authentication_error`. Without the port, the name does not resolve.
+- **Tests.** `anthropic_improver_test.exs`, against `AnthropicStub`, a local Messages API
+  that streams as the real one does. It covers refusals for a missing key, a missing
+  price and wrong settings. It checks the rewrite's one request: the key, effort and
+  reply limit, and no sampling. It checks a cost of 6.48 cents from the reported 1,200
+  input and 3,000 output tokens. A refusal and a cut-off each fail the job at once and
+  keep their cost. The spend cap refuses the rewrite. SkillOpt's step refuses before it
+  asks. The package holds no key, variable name or address. Nothing paid was called.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`
+  (no migration: the improver is embedded in the job's terms). The default suite passed
+  370; `--only docker` passed 2. The Skills chain (`--only ollama`) passed 3 with the
+  local improver, and its package checks valid.
