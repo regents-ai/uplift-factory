@@ -3,6 +3,8 @@ defmodule UpliftFactory.Application do
 
   use Application
 
+  alias UpliftFactory.Factory.Step.Kind
+
   @impl true
   def start(_type, _args) do
     # Every outbound TLS connection trusts castore's list, not the operating
@@ -75,8 +77,16 @@ defmodule UpliftFactory.Application do
   Oban's settings with AshOban's sweep for every trigger in the site's domains. A
   machine that runs no queue (`queues: false`, config/runtime.exs) runs none of the
   triggers' jobs, so their queues need not be there.
+
+  Lifeline takes a job still running after the longest a factory background job
+  runs (`UpliftFactory.Factory.Step.Kind.longest_run/0`) for one whose machine
+  stopped, and runs it again. It goes by time alone and over every queue, so
+  any job it takes back has outlived every factory tool: one still running is
+  never taken while its tool may still be at work.
   """
   def oban(settings) do
+    settings = Keyword.put(settings, :lifeline, rescue_after: Kind.longest_run())
+
     AshOban.config(Application.fetch_env!(:uplift_factory, :ash_domains), settings,
       require?: settings[:queues] != false
     )

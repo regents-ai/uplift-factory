@@ -89,9 +89,13 @@ follows, what runs and what is planned. Read it first.
   held back by its `where` while the job is paused); pausing and cancelling
   Oban's own cancelling of a job's waiting or all background jobs; news for a
   following command Oban's notifier (`Job.Notices`); a tool's time limit and
-  its stopping MuonTrap; the spend cap a check under a lock on the project's
-  row; a job's totals Ash aggregates. Never hand-build a queue, retry timer,
-  polling loop or process killer.
+  its stopping MuonTrap; a job left running by a stopped machine Oban's
+  Lifeline, which goes by time alone over every queue and so waits out the
+  longest a factory job runs (`Step.Kind.longest_run/0`, set in
+  `UpliftFactory.Application.oban/1`; a longer tool raises it by itself); the
+  spend cap a check under a lock on the project's row; a job's totals Ash
+  aggregates. Never hand-build a queue, retry timer, polling loop, lease,
+  heartbeat or process killer.
 - A step or attempt that fails keeps why in one plain line (`Step.Fail`,
   `Attempt.Fail`): the tool's last line (`Step.Kind.last_line/2`, given when the
   tool wrote no report or result) or the error's own message, never the whole

@@ -16,12 +16,10 @@ defmodule Mix.UpliftFactory.Command do
   Starts the site with only its warnings and errors shown, so the command's lines
   stay readable. Its job queue runs the job the command follows. When the job
   pauses, the queue stops only once the tool it is running has finished, however
-  long a factory tool may run (`wait!/2`).
+  long a factory background job may run (`wait!/2`).
   """
   @spec start!() :: :ok
-  def start! do
-    start!(shutdown_grace_period: Kind.longest_time_limit() + :timer.minutes(1))
-  end
+  def start!, do: start!(shutdown_grace_period: Kind.longest_run())
 
   @doc """
   Starts the site without its job queue or Oban's plugins, for a command that

@@ -67,6 +67,10 @@ defmodule UpliftFactory.Runner.Uv do
     %{exit_status: exit_status, output: output, files: Workspace.files(dir)}
   end
 
+  @doc "How long a tool asked to stop has before it is killed, in milliseconds."
+  @spec stop_within() :: pos_integer()
+  def stop_within, do: @stop_within
+
   @doc "The folder that pins `tool`'s environment."
   @spec environment(UpliftFactory.Runner.Tool.t()) :: Path.t()
   def environment(tool),

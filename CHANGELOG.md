@@ -10896,7 +10896,7 @@ needs his own named go.
   account), the browser walk's `public_name.spec.ts`, and the Points page test after
   the last season. The Points tests start Points yesterday, inside the first season.
 
-## 2026-11-14 — Factory phase nine: what a failed try spent
+## 2026-11-14 — Factory phase nine: what a failed try spent, long steps under Lifeline
 
 - **Spend of a failed try.** A try that ends in an error after the model has answered
   spent its tokens all the same. `runners/measure/measure.py` (and `rerun.py`) now
@@ -10912,3 +10912,17 @@ needs his own named go.
 - Tests: `attempt_spend_test.exs` (a failed try's tokens and cost kept and added to
   the next try's; a try the cap no longer covers does not run), with a stand-in
   measuring tool in the probe's environment.
+- **Long steps and Lifeline.** Oban's Lifeline took a job still running after ten
+  minutes for one whose machine stopped and ran it again, while the improvement (45
+  minutes), soundness check (30) and environment baseline (120) run longer, so a live
+  step could run twice at once. Oban's Lifeline goes by time alone and over every
+  queue; it has no setting for one queue or worker, and AshOban's triggers insert into
+  the one Oban instance, so a separate queue or instance would not change what it
+  takes. Its `rescue_after` is now the longest a factory job runs
+  (`Step.Kind.longest_run/0`: the longest tool time limit, the 30 seconds a stopped
+  tool has before it is killed, `Runner.Uv.stop_within/0`, and a minute for the job's
+  own work), set in `UpliftFactory.Application.oban/1`, so a longer tool raises it by
+  itself; the `lifeline:` line leaves `config/config.exs`. A job whose machine stopped
+  is still taken back, after about two hours rather than ten minutes, on every queue.
+  The command's shutdown grace is the same `longest_run/0`.
+- Tests: `lifeline_test.exs` (Oban starts Lifeline waiting out every kind's tool).

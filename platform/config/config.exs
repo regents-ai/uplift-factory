@@ -95,9 +95,11 @@ config :uplift_factory, UpliftFactory.Agents.HostedAddress,
 # the Points chain reads. `factory` runs the factory's tools on this machine, one
 # at a time, so each attempt at a case has the local model to itself, and holds no
 # connection while a tool runs (UpliftFactory.Factory.Step,
-# UpliftFactory.Factory.Attempt). Lifeline takes a job still running after ten
-# minutes for one whose machine stopped; an attempt's tool stops before then.
-# AshOban adds each trigger's sweep to `cron`.
+# UpliftFactory.Factory.Attempt). Oban's Lifeline goes by time alone, over every
+# queue, so it takes a job still running for one whose machine stopped only once
+# no factory tool could still be running: UpliftFactory.Application.oban/1 sets it
+# from the longest a factory job runs, and AshOban adds each trigger's sweep to
+# `cron`.
 config :uplift_factory, Oban,
   repo: UpliftFactory.Repo,
   prefix: "uplift_factory_app",
@@ -133,8 +135,7 @@ config :uplift_factory, Oban,
       {"* * * * *", UpliftFactory.SharedReading.Heal, args: %{kind: "points_board"}}
     ]
   ],
-  pruner: [max_age: {7, :days}],
-  lifeline: [rescue_after: {10, :minutes}]
+  pruner: [max_age: {7, :days}]
 
 config :uplift_factory, :session_bootstrap_rate_limit, limit: 30, window_seconds: 300
 

@@ -47,8 +47,6 @@ defmodule UpliftFactory.Factory.Measurement do
     command: "python",
     environment: "measure",
     runner: Uv,
-    # Below Oban's Lifeline, which takes a job still running after ten minutes
-    # for one whose machine stopped (config/config.exs).
     time_limit: :timer.minutes(8),
     network: :loopback
   }

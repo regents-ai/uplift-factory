@@ -67,7 +67,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     TrainingPlan
   }
 
-  alias UpliftFactory.Runner.Tool
+  alias UpliftFactory.Runner.{Tool, Uv}
 
   # The kinds whose step runs its tool once, and the kinds that measure a model.
   @runs %{
@@ -132,10 +132,17 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @spec measuring() :: [atom()]
   def measuring, do: Map.keys(@measures)
 
-  @doc "The longest any kind's tool may run, in milliseconds."
-  @spec longest_time_limit() :: pos_integer()
-  def longest_time_limit,
-    do: kinds() |> Map.values() |> Enum.map(& &1.tool().time_limit) |> Enum.max()
+  @doc """
+  The longest a factory background job runs, in milliseconds: the longest any
+  kind's tool may run, the time a tool stopped at its limit has before it is
+  killed (`UpliftFactory.Runner.Uv.stop_within/0`), and a minute for the job's
+  own work around its tool.
+  """
+  @spec longest_run() :: pos_integer()
+  def longest_run do
+    longest = kinds() |> Map.values() |> Enum.map(& &1.tool().time_limit) |> Enum.max()
+    longest + Uv.stop_within() + :timer.minutes(1)
+  end
 
   @doc "Why a run of `tool` stopped: it ran past its time limit."
   @spec timed_out(Tool.t()) :: String.t()

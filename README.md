@@ -938,6 +938,14 @@ after a cancel, the running tool is stopped at once and the command says so.
 `resume` follows the job again, as `agree` does, until it is paused, fails, is
 cancelled or reaches its report.
 
+A command killed while its tool runs, or a machine that shuts down then, leaves
+that background job marked as running. Oban's Lifeline takes it
+back and runs it again, but it can only go by time, across every queue: it
+waits out the longest any factory job may run (the environment baseline's 120
+minutes, the 30 seconds a stopped tool has to stop, and a minute more), so it
+never runs a step twice at once. Until then `resume` keeps the job waiting
+rather than starting a second copy of it.
+
 An attempt whose tool fails three times (Oban's tries, with its backoff)
 finishes with an `error` outcome, and its job pauses. The command following
 it prints the attempt, why, and the two ways on:
