@@ -137,14 +137,14 @@ defmodule UpliftFactory.PlannedBaseline do
   @spec revised!(UpliftFactory.Factory.Project.t(), struct(), %{String.t() => String.t()}) ::
           struct()
   def revised!(project, job, lines \\ %{"rewrite" => "Rewritten.", "skillopt" => "Improved."}) do
-    model = job.skill_terms.improver.model
+    %{model: model} = improver = job.skill_terms.improver
 
     reported!(project, job, step(job, :rewrite), Rewrite, lines["rewrite"], %{
       "failures" => [],
       "changed" => true,
       "improver" => %{
         "model" => model,
-        "settings" => %{"temperature" => 1.0, "top_p" => 0.95, "seed" => 42, "max_tokens" => 8192},
+        "settings" => settings(improver, [:temperature, :top_p, :seed, :effort]),
         "tokens" => %{"calls" => 1, "prompt_tokens" => 100, "completion_tokens" => 200}
       }
     })
@@ -160,12 +160,20 @@ defmodule UpliftFactory.PlannedBaseline do
       "tokens" => %{"calls" => 20, "prompt_tokens" => 2000, "completion_tokens" => 4000},
       "improver" => %{
         "model" => model,
-        "settings" => %{"temperature" => 1.0, "max_tokens" => 8192},
+        "settings" => settings(improver, [:temperature]),
         "tokens" => %{"calls" => 10, "prompt_tokens" => 1000, "completion_tokens" => 2000}
       }
     })
 
     Factory.finish_improvement!(job, actor: @actor)
+  end
+
+  # The improver's `names` settings that are set, as its revision's tool sends
+  # them, and a reply limit.
+  defp settings(improver, names) do
+    for {name, value} <- Map.take(improver, names), value != nil, into: %{"max_tokens" => 8192} do
+      {Atom.to_string(name), if(is_atom(value), do: Atom.to_string(value), else: value)}
+    end
   end
 
   # The revision step `step` of `kind` run: its Skill written with `line`, its

@@ -36,12 +36,14 @@ defmodule UpliftFactory.Factory.AgreementTest do
   # The improver a job agrees unless it names another: the model Ollama serves here.
   @improver %{
     "name" => "local",
+    "protocol" => "openai_compatible",
     "address" => "http://127.0.0.1:11434/v1",
     "model" => "nemotron-3-nano:4b",
     "key_env" => nil,
     "temperature" => 1.0,
     "top_p" => 0.95,
     "seed" => 42,
+    "effort" => nil,
     "price" => %{"prompt" => "0", "completion" => "0"}
   }
 

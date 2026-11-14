@@ -11,8 +11,12 @@ defmodule UpliftFactory.Factory.Improvement do
   temperature 0, so SkillOpt's check compares the Skills and not the model's
   sampling. The optimiser, which proposes the edits, is the job's improver
   (`UpliftFactory.Factory.Improver`), the plain rewrite's model, with a reply
-  limit sized to the Skill; SkillOpt sends it the improver's temperature and
-  nothing else of its sampling, so its proposals differ from run to run.
+  limit sized to the Skill, and never above the 16,384 tokens SkillOpt itself
+  allows; SkillOpt sends it the improver's temperature and nothing else of its
+  sampling, so its proposals differ from run to run. SkillOpt asks only an
+  OpenAI-compatible improver: it has no backend for Anthropic's Messages API
+  that sends an effort, so the tool refuses an Anthropic improver before it
+  asks anything, and the step fails saying so.
 
   It costs the optimiser's tokens at the improver's price. Its estimate is
   the most requests a round can make (an analysis of each group of up to 8
@@ -70,6 +74,10 @@ defmodule UpliftFactory.Factory.Improvement do
   # groups, and the most tokens of each reply that answers one.
   @minibatch 8
   @answer_tokens 4096
+  # The most tokens SkillOpt lets its optimiser's reply use when it edits a
+  # Skill in patches (`max_completion_tokens` in its gradient/reflect.py and
+  # gradient/aggregate.py), whatever reply limit it is given.
+  @optimiser_tokens 16_384
   @report "improvement.json"
 
   @doc "The folder, inside the step's own, that holds the candidate Skill."
@@ -97,13 +105,14 @@ defmodule UpliftFactory.Factory.Improvement do
     case_bytes = folder |> File.ls!() |> Enum.map(&File.stat!(Path.join(folder, &1)).size)
     groups = div(length(case_bytes) + @minibatch - 1, @minibatch)
     answered = 2 * (skill_bytes + Enum.max(case_bytes)) + 2 * @answer_tokens
-    each = max(answered, Improver.reply_tokens(skill_bytes))
+    reply = min(@optimiser_tokens, Improver.reply_tokens(terms.improver, skill_bytes))
+    each = max(answered, reply)
 
     terms.improver
     |> Improver.inputs(
       @rounds * 2 * (groups + 1),
       skill_bytes + min(@minibatch, length(case_bytes)) * each,
-      skill_bytes
+      reply
     )
     |> Map.merge(%{
       "skill" => skill,

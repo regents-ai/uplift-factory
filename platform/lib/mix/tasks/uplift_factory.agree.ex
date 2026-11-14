@@ -15,9 +15,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   cases the selected Skill must solve. `--improver` names the model that
   revises the Skill, the plain rewrite's and SkillOpt's optimiser, among those
   the factory knows (`:factory_improvers`, `UpliftFactory.Factory.Improver`):
-  `local`, the model Ollama serves here, when not given. The agreement is
-  refused when the factory has no price for its model or its key's variable is
-  not set in this command's environment; a priced improver's revisions are
+  `local`, the model Ollama serves here, when not given; `opus-5-5-xhigh` is
+  Claude Opus 5.5 at extra-high effort, whose key is read from
+  `ANTHROPIC_API_KEY`. The agreement is refused when the factory has no price
+  for its model, when it sets a setting its protocol does not have, or when
+  its key's variable is not set in this command's environment; a priced improver's revisions are
   queued only within the project's spend cap. The cases are split once, seeded by the
   job's id, into working, selection and final cases, the split and its sha256
   recorded with the rule the selection follows, and each set copied into the
@@ -270,11 +272,15 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     ]
   end
 
-  defp improver(%{key_env: nil} = improver),
-    do: "#{improver.name}: #{improver.model} at #{improver.address}, no key"
-
   defp improver(improver),
-    do: "#{improver.name}: #{improver.model} at #{improver.address}, key from #{improver.key_env}"
+    do:
+      "#{improver.name}: #{improver.model}#{effort(improver.effort)} at #{improver.address}, #{key(improver.key_env)}"
+
+  defp effort(nil), do: ""
+  defp effort(effort), do: " at #{effort} effort"
+
+  defp key(nil), do: "no key"
+  defp key(key_env), do: "key from #{key_env}"
 
   # A final test too small to tell a modest improvement from chance runs all
   # the same, with a warning.

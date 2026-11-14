@@ -7,11 +7,12 @@ defmodule UpliftFactory.Factory.Rewrite do
   view: each one's prompt, its answer and the reply given with the Skill, the
   first failed repeat of each. Nothing is tried again, scored or chosen: it is
   the single plain revision SkillOpt's is measured against in the selection
-  (`UpliftFactory.Factory.Selection`). It asks with the improver's sampling;
-  the instruction keeps the new SKILL.md to twice the original's length, and
-  the reply has room for the thinking and that much Skill. It costs the
-  improver's tokens at its price; its estimate is one request of the prompt's
-  bytes, with room for the instruction, and the whole reply.
+  (`UpliftFactory.Factory.Selection`). It asks with the improver's settings,
+  its sampling or its effort; the instruction keeps the new SKILL.md to twice
+  the original's length, and the reply has room for the improver's thinking
+  and that much Skill. It costs the improver's tokens at its price; its
+  estimate is one request of the prompt's bytes, with room for the
+  instruction, and the whole reply.
 
   The step is given the Skill, the working cases and the baseline's failed
   attempts at them, and reads nothing else: no selection or final case is in
@@ -26,9 +27,12 @@ defmodule UpliftFactory.Factory.Rewrite do
   the failures' case ids, both SKILL.md files' sha256 and whether it changed;
   `prompt.md` and `reply.json` keep the message sent and the reply. The tool
   reaches this machine's own addresses and the improver's port; without its
-  key, the improver or its model the step fails saying which. Once it has
-  run, the job moves on to SkillOpt's improvement
-  (`UpliftFactory.Factory.Improvement`).
+  key, the improver or its model the step fails saying which. When the
+  improver refuses to answer, its reply is cut off at its limit or holds no
+  Skill, the report says why (`error`) beside the tokens used: the step keeps
+  what the reply cost and fails its job, and the request is not made again
+  (`UpliftFactory.Factory.Step.Run`). Once it has run, the job moves on to
+  SkillOpt's improvement (`UpliftFactory.Factory.Improvement`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
@@ -83,7 +87,11 @@ defmodule UpliftFactory.Factory.Rewrite do
       end)
 
     terms.improver
-    |> Improver.inputs(1, skill_bytes + Enum.sum(failed_bytes), skill_bytes)
+    |> Improver.inputs(
+      1,
+      skill_bytes + Enum.sum(failed_bytes),
+      Improver.reply_tokens(terms.improver, skill_bytes)
+    )
     |> Map.merge(%{
       "skill" => skill,
       "cases" => cases,
@@ -102,7 +110,7 @@ defmodule UpliftFactory.Factory.Rewrite do
       Path.join(workspace, inputs["cases"])
     ] ++
       Enum.flat_map(inputs["failures"], &["--failure", Path.join(workspace, &1)]) ++
-      Improver.args(inputs, [:temperature, :top_p, :seed]) ++
+      Improver.args(inputs, [:temperature, :top_p, :seed, :effort]) ++
       ["--report", @report]
   end
 
@@ -115,13 +123,18 @@ defmodule UpliftFactory.Factory.Rewrite do
   def report(dir, job, output) do
     case File.read(Path.join(dir, @report)) do
       {:ok, json} ->
-        copied = CopiedCases.copied(job, Path.join(dir, folder()))
-        {:ok, json |> Jason.decode!() |> Map.put("copied", copied), @report}
+        {:ok, json |> Jason.decode!() |> copied(job, dir), @report}
 
       {:error, :enoent} ->
         {:error, Kind.last_line(output, @tool)}
     end
   end
+
+  # A reply that was refused or cut off left no rewrite to look into.
+  defp copied(%{"error" => _reason} = summary, _job, _dir), do: summary
+
+  defp copied(summary, job, dir),
+    do: Map.put(summary, "copied", CopiedCases.copied(job, Path.join(dir, folder())))
 
   @impl true
   def finish(job), do: Factory.finish_rewrite!(job, actor: %System{})

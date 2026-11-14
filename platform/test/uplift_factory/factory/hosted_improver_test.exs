@@ -39,9 +39,11 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
 
     put_env(:factory_improvers, fn improvers ->
       Map.put(improvers, "hosted", %{
+        protocol: :openai_compatible,
         address: address,
         model: @model,
         key_env: @key_env,
+        thinking_tokens: 6144,
         temperature: 0.7,
         top_p: nil,
         seed: nil
@@ -141,7 +143,7 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
 
     assert step.summary["improver"] == %{
              "model" => @model,
-             "settings" => %{"temperature" => 0.7, "top_p" => nil, "seed" => nil, "max_tokens" => step.inputs["limit"]["completion_tokens"]},
+             "settings" => %{"temperature" => 0.7, "max_tokens" => step.inputs["limit"]["completion_tokens"]},
              "tokens" => %{"calls" => 1, "prompt_tokens" => prompt, "completion_tokens" => completion}
            }
 

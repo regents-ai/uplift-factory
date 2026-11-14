@@ -6,28 +6,38 @@ defmodule UpliftFactory.Factory.Improver do
   target among them, is not it: that stays the one Ollama serves on this
   machine (`:factory_ollama`).
 
-  The factory knows each improver by name (`:factory_improvers`): an
-  OpenAI-compatible address, its model, and, when it needs a key, the name of
+  The factory knows each improver by name (`:factory_improvers`): the protocol
+  it is asked in, its address, its model, the room its reply has for the
+  model's thinking (`thinking_tokens`), and, when it needs a key, the name of
   the server's environment variable that holds the key (`key_env`), never the
-  key itself. The model Ollama serves here is one like any other, `local`, at
-  Ollama's own OpenAI-compatible address, with no key. Its sampling belongs to
-  it too: `temperature`, `top_p` and `seed`, each sent when set and otherwise
-  left to the improver's own default. The plain rewrite sends all three;
-  SkillOpt sends the temperature alone.
+  key itself. Each protocol has its own settings, and only those:
+
+  - `:openai_compatible`, an OpenAI-compatible chat completions address:
+    `temperature`, `top_p` and `seed`, each sent when set and otherwise left
+    to the improver's own default. The plain rewrite sends all three;
+    SkillOpt sends the temperature alone. The model Ollama serves here is one
+    like any other, `local`, at Ollama's own OpenAI-compatible address, with
+    no key.
+  - `:anthropic`, Anthropic's Messages API, asked through Anthropic's own
+    Python SDK: `effort`, always sent, and no sampling at all; it always has a
+    key. SkillOpt has no backend that asks it (`runners/skill_improvement`),
+    so only the plain rewrite can.
 
   A Skill job agrees its improver with its success (`agreed/1`), and keeps it
   in its terms (`UpliftFactory.Factory.SkillTerms`). The agreement is refused
   when the improver is not one the factory knows, when its address is not an
-  http or https address or carries a user name or password, when the factory
+  http or https address or carries a user name or password, when it sets a
+  setting its protocol does not have or lacks one it needs, when the factory
   has no price for its model (`:factory_prices`), or when its key's variable is
   not set: nothing runs.
 
   Its tokens cost its model's price, in cents per million prompt and completion
-  tokens. Each improving step's inputs keep the improver, its price and the
-  most each of its requests may use (`inputs/4`): its prompt's bytes (a token
-  is at least a byte) and room for the framing, and its reply's token limit.
-  The step's estimate is that many requests at that price (`estimate/1`), and
-  a step that costs money is queued only within its project's spend cap
+  tokens; a model's thinking is completion. Each improving step's inputs keep
+  the improver, its price and the most each of its requests may use
+  (`inputs/4`): its prompt's bytes (a token is at least a byte) and room for
+  the framing, and its reply's token limit, which counts the thinking. The
+  step's estimate is that many requests at that price (`estimate/1`), and a
+  step that costs money is queued only within its project's spend cap
   (`UpliftFactory.Factory.Step.WithinSpendCap`). Once it has run, it costs the
   tokens its improver reported (`cost/2`).
 
@@ -41,20 +51,38 @@ defmodule UpliftFactory.Factory.Improver do
 
   alias UpliftFactory.Factory.Measurement
 
-  # The reply's room for the model's thinking, besides two tokens for each byte
-  # of the Skill (a Skill twice the original's length).
-  @thinking_tokens 6144
   # Room in each request for its instruction and framing, beyond the bytes it is given.
   @framing_tokens 4096
+  # The settings each protocol has; any other is refused at agreement.
+  @settings %{openai_compatible: [:temperature, :top_p, :seed], anthropic: [:effort]}
+  # Each effort an Anthropic improver may be asked at, as a report says it.
+  @efforts %{
+    "low" => "low",
+    "medium" => "medium",
+    "high" => "high",
+    "xhigh" => "extra-high",
+    "max" => "maximum"
+  }
 
   attributes do
     attribute :name, :string, allow_nil?: false, public?: true
+
+    attribute :protocol, :atom,
+      allow_nil?: false,
+      public?: true,
+      constraints: [one_of: Map.keys(@settings)]
+
     attribute :address, :string, allow_nil?: false, public?: true
     attribute :model, :string, allow_nil?: false, public?: true
     attribute :key_env, :string, public?: true
+    attribute :thinking_tokens, :integer, allow_nil?: false, public?: true, constraints: [min: 0]
     attribute :temperature, :float, public?: true
     attribute :top_p, :float, public?: true
     attribute :seed, :integer, public?: true
+
+    attribute :effort, :atom,
+      public?: true,
+      constraints: [one_of: @efforts |> Map.keys() |> Enum.map(&String.to_atom/1)]
   end
 
   @doc """
@@ -65,6 +93,7 @@ defmodule UpliftFactory.Factory.Improver do
   def agreed(name) do
     with {:ok, improver} <- known(name),
          :ok <- address(improver.address),
+         :ok <- settings(improver),
          {:ok, _price} <- price(improver.model),
          :ok <- key(improver.key_env) do
       {:ok, Map.put(improver, :name, name)}
@@ -74,46 +103,51 @@ defmodule UpliftFactory.Factory.Improver do
   @doc """
   An improving step's inputs for `improver`, the job's: the improver with its
   price, and the most each of its `calls` requests may use: a prompt of at
-  most `prompt_tokens` tokens and the framing, and a reply sized to a Skill of
-  `skill_bytes` (`reply_tokens/1`).
+  most `prompt_tokens` tokens and the framing, and a reply of at most
+  `reply_tokens`, thinking included.
   """
-  @spec inputs(struct(), pos_integer(), non_neg_integer(), non_neg_integer()) :: map()
-  def inputs(improver, calls, prompt_tokens, skill_bytes) do
+  @spec inputs(struct(), pos_integer(), non_neg_integer(), pos_integer()) :: map()
+  def inputs(improver, calls, prompt_tokens, reply_tokens) do
     {:ok, price} = price(improver.model)
 
     %{
       "improver" => %{
         "name" => improver.name,
+        "protocol" => Atom.to_string(improver.protocol),
         "address" => improver.address,
         "model" => improver.model,
         "key_env" => improver.key_env,
         "temperature" => improver.temperature,
         "top_p" => improver.top_p,
         "seed" => improver.seed,
+        "effort" => improver.effort && Atom.to_string(improver.effort),
         "price" => price
       },
       "limit" => %{
         "calls" => calls,
         "prompt_tokens" => prompt_tokens + @framing_tokens,
-        "completion_tokens" => reply_tokens(skill_bytes)
+        "completion_tokens" => reply_tokens
       }
     }
   end
 
   @doc """
-  The most tokens an improver's reply may use for a Skill of `skill_bytes`:
-  room for its thinking and a Skill twice as long.
+  The most tokens `improver`'s reply may use for a Skill of `skill_bytes`:
+  its room for thinking and a Skill twice as long.
   """
-  @spec reply_tokens(non_neg_integer()) :: pos_integer()
-  def reply_tokens(skill_bytes), do: @thinking_tokens + 2 * skill_bytes
+  @spec reply_tokens(struct(), non_neg_integer()) :: pos_integer()
+  def reply_tokens(improver, skill_bytes), do: improver.thinking_tokens + 2 * skill_bytes
 
   @doc """
-  The tool's arguments naming the improver of the step's `inputs`, its reply's
-  token limit and its `settings` that are set (`:temperature`, `:top_p`, `:seed`).
+  The tool's arguments naming the improver of the step's `inputs`, its
+  protocol, its reply's token limit and its `settings` that are set
+  (`:temperature`, `:top_p`, `:seed`, `:effort`).
   """
   @spec args(map(), [atom()]) :: [String.t()]
   def args(%{"improver" => improver, "limit" => limit}, settings) do
     [
+      "--improver-protocol",
+      improver["protocol"],
       "--improver-address",
       improver["address"],
       "--improver-model",
@@ -148,6 +182,16 @@ defmodule UpliftFactory.Factory.Improver do
   def cost(_inputs, _summary), do: Decimal.new(0)
 
   @doc """
+  The improver's model as a revision's report names it (`"improver"` in its
+  summary): with the effort it was asked at, in words, when it has one.
+  """
+  @spec named(map()) :: String.t()
+  def named(%{"model" => model, "settings" => %{"effort" => effort}}),
+    do: "#{model} at #{Map.fetch!(@efforts, effort)} effort"
+
+  def named(%{"model" => model}), do: model
+
+  @doc """
   What an improving step's tool is given besides its folders
   (`UpliftFactory.Runner`): its key's variable, and the improver's port. Any
   other step's, nothing.
@@ -174,6 +218,22 @@ defmodule UpliftFactory.Factory.Improver do
       _otherwise ->
         {:error,
          "The improver's address must be an http or https address with no user name or password"}
+    end
+  end
+
+  defp settings(%{protocol: protocol} = improver) do
+    others = @settings |> Map.values() |> List.flatten() |> Enum.uniq()
+    wrong = Enum.filter(others -- @settings[protocol], &Map.get(improver, &1))
+
+    cond do
+      wrong != [] ->
+        {:error, "An #{protocol} improver has no #{Enum.join(wrong, ", ")}"}
+
+      protocol == :anthropic and (Map.get(improver, :effort) == nil or improver.key_env == nil) ->
+        {:error, "An anthropic improver needs its effort and its key's variable"}
+
+      true ->
+        :ok
     end
   end
 
@@ -205,4 +265,5 @@ defmodule UpliftFactory.Factory.Improver do
   defp setting(:temperature), do: "--temperature"
   defp setting(:top_p), do: "--top-p"
   defp setting(:seed), do: "--seed"
+  defp setting(:effort), do: "--effort"
 end

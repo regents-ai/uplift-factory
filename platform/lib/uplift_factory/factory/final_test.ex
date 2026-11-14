@@ -44,6 +44,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   alias UpliftFactory.Factory.{
     Attempt,
+    Improver,
     Measurement,
     Selection,
     Sizing,
@@ -305,19 +306,19 @@ defmodule UpliftFactory.Factory.FinalTest do
         "and #{Measurement.solved(summary, "with_skill", "working")} with it."
 
   defp rewritten(summary) do
-    "A plain rewrite: #{summary["improver"]["model"]}, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} the tested model got wrong in view. " <>
+    "A plain rewrite: #{Improver.named(summary["improver"])}, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} the tested model got wrong in view. " <>
       if(summary["changed"], do: "It changed the Skill.", else: "It left the Skill as it was.") <>
       refusal(summary)
   end
 
   defp improved(%{summary: %{"changed" => false} = summary} = step),
     do:
-      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{summary["improver"]["model"]}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
         refusal(summary)
 
   defp improved(%{summary: summary} = step),
     do:
-      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{summary["improver"]["model"]}: it tried changes on the working cases and kept those that scored better; " <>
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it tried changes on the working cases and kept those that scored better; " <>
         "in its own check its version solved #{percent(summary["candidate"]["score"])} of the working cases, against #{percent(summary["original"]["score"])} for the original." <>
         refusal(summary)
 

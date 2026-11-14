@@ -52,19 +52,34 @@ config :uplift_factory, :factory_ollama,
   model: "nemotron-3-nano:4b"
 
 # The models a Skill job may agree to have its Skill revised by, by name
-# (UpliftFactory.Factory.Improver): an OpenAI-compatible address, the model, the
-# name of the server's environment variable holding its key (nil: no key; never
-# the key itself) and the sampling it is asked with (nil: not sent). `local` is the
-# model Ollama serves on this machine, through Ollama's OpenAI-compatible address,
-# sampled as nemotron-3-nano publishes it. Another needs its own price below.
+# (UpliftFactory.Factory.Improver): the protocol it is asked in, its address, the
+# model, the name of the server's environment variable holding its key (nil: no
+# key; never the key itself), its reply's room for thinking, besides two tokens for
+# each byte of the Skill, and its protocol's settings. An OpenAI-compatible one has
+# the sampling it is asked with (nil: not sent); an Anthropic one has its effort
+# and no sampling. `local` is the model Ollama serves on this machine, through
+# Ollama's OpenAI-compatible address, sampled as nemotron-3-nano publishes it.
+# `opus-5-5-xhigh` is Claude Opus 5.5 at extra-high effort, whose thinking counts
+# against its reply's limit: 64,000 tokens of room, Anthropic's starting point at
+# that effort. Each needs its model's price below.
 config :uplift_factory, :factory_improvers, %{
   "local" => %{
+    protocol: :openai_compatible,
     address: "http://127.0.0.1:11434/v1",
     model: "nemotron-3-nano:4b",
     key_env: nil,
+    thinking_tokens: 6144,
     temperature: 1.0,
     top_p: 0.95,
     seed: 42
+  },
+  "opus-5-5-xhigh" => %{
+    protocol: :anthropic,
+    address: "https://api.anthropic.com",
+    model: "claude-opus-5-5",
+    key_env: "ANTHROPIC_API_KEY",
+    thinking_tokens: 64_000,
+    effort: :xhigh
   }
 }
 
@@ -73,9 +88,12 @@ config :uplift_factory, :factory_improvers, %{
 # UpliftFactory.Factory.Improver). An attempt's or an improving step's cost is its
 # recorded tokens at this price; a measurement asks only models priced here, and an
 # improver without a price is refused. A model served by Ollama on this machine
-# costs nothing.
+# costs nothing. Claude Opus 5.5 costs 4 dollars per million input tokens and 20
+# per million output tokens, its thinking among them; the factory never asks it to
+# cache a prompt, so no cache price applies.
 config :uplift_factory, :factory_prices, %{
-  "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"}
+  "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"},
+  "claude-opus-5-5" => %{prompt: "400", completion: "2000"}
 }
 
 # The Docker Engine an environment's soundness check and baseline start their task

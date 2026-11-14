@@ -1,7 +1,8 @@
 """Improves a Skill with Microsoft's SkillOpt, for a bounded number of rounds.
 
     python improve.py --tasks DIR --skill DIR --model NAME --ollama ADDRESS \
-        --improver-address URL --improver-model NAME [--improver-key-env NAME] \
+        --improver-protocol openai_compatible --improver-address URL \
+        --improver-model NAME [--improver-key-env NAME] \
         --max-tokens N [--temperature T] --rounds N --edit-budget N
 
 SkillOpt's trainer runs on the job's working cases in DIR, the only cases this step is
@@ -12,9 +13,12 @@ the Skill it started the round with. SkillOpt keeps its two parts apart, each wi
 own address, model and key. The target, which answers the tasks, is the model Ollama
 serves at ADDRESS, the one the factory measures, at temperature 0 with its thinking on,
 so SkillOpt's check compares the Skills and not the model's sampling. The optimiser,
-which reflects and proposes the edits, is the improver (`improver`), at most N tokens a
-reply: SkillOpt sends it the temperature given and nothing else of the sampling, so no
-top p or seed is fixed and its proposals differ from run to run. The key is handed to
+which reflects and proposes the edits, is the improver (`improver`), an OpenAI-compatible
+one only, at most N tokens a reply (SkillOpt itself allows no more than 16,384): SkillOpt
+has no backend that asks Anthropic's Messages API with an effort, so an Anthropic
+improver is refused before anything is asked. SkillOpt sends the optimiser the
+temperature given and nothing else of the sampling, so no top p or seed is fixed and
+its proposals differ from run to run. The key is handed to
 SkillOpt's optimiser alone, never written into its configuration, and the target is
 never sent it. SkillOpt's epoch-end slow update and meta-Skill, which change the Skill
 outside that check, are off; so is its own test split.
@@ -173,7 +177,8 @@ def main() -> int:
     parser.add_argument("--skill", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--ollama", required=True)
-    improver.add_arguments(parser)
+    # SkillOpt's optimiser backends cannot ask Anthropic's Messages API with an effort.
+    improver.add_arguments(parser, protocols=("openai_compatible",))
     parser.add_argument("--rounds", type=int, required=True)
     parser.add_argument("--edit-budget", type=int, required=True)
     args = parser.parse_args()

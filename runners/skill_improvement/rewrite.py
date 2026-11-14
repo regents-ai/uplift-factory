@@ -1,18 +1,20 @@
 """Rewrites a Skill once, plainly: one fixed instruction, the failures in view, no loop.
 
     python rewrite.py --skill DIR --cases DIR [--failure FILE ...] \
-        --improver-address URL --improver-model NAME [--improver-key-env NAME] \
-        --max-tokens N [--temperature T] [--top-p P] [--seed N] --report FILE
+        --improver-protocol PROTOCOL --improver-address URL --improver-model NAME \
+        [--improver-key-env NAME] --max-tokens N \
+        [--temperature T] [--top-p P] [--seed N] [--effort LEVEL] --report FILE
 
-The improver (`improver`), the model at the OpenAI-compatible URL, is asked once, with
+The improver (`improver`), the model at URL, asked in its PROTOCOL, is asked once, with
 the fixed instruction below, to rewrite the Skill's SKILL.md so that an agent following
 it answers like the failures right, in rules and guidance only, never the tasks, their
 wording or their answers (the factory refuses a rewrite that holds one). Each FILE is
 one failed attempt at a working case, as the factory's measurement wrote it (its case,
 the answer and the reply); the case's prompt is read from its file in the cases DIR, the
-only cases this step is given. It asks with the sampling given, at most N tokens for the
-reply; the instruction keeps the new SKILL.md to twice the original's length. Nothing is
-tried again, scored or chosen here.
+only cases this step is given. It asks with the settings given, the sampling of an
+OpenAI-compatible improver or the effort of an Anthropic one, at most N tokens for the
+reply, thinking included; the instruction keeps the new SKILL.md to twice the original's
+length. Nothing is tried again, scored or chosen here.
 
 Writes, into the working folder:
 
@@ -21,12 +23,14 @@ Writes, into the working folder:
 - `prompt.md`, the message sent, and `reply.json`, the model's reply, with its
   reasoning when the improver returns it.
 - FILE: the improver's model, the settings sent, the requests made and the tokens they
-  used, the instruction's sha256, the failures' case ids, the sha256 of the original and
-  the rewrite, and whether it changed.
+  used as the improver reported them, the instruction's sha256, the failures' case ids,
+  the sha256 of the original and the rewrite, and whether it changed.
 
-When the improver's key is not set, or the improver is not reachable, refuses or does
-not have the model, it says which on its last line and exits with status 2, writing no
-report. When the reply is cut off by the token limit or holds no Skill, it says so and
+When the improver's key is not set, or the improver is not reachable, refuses the request
+or does not have the model, it says which on its last line and exits with status 2,
+writing no report: nothing was answered. When the improver declines to answer, its reply
+is cut off by the token limit or holds no Skill, the reply was still paid for: FILE says
+why (`error`) beside the improver's model, settings and tokens, with no rewrite, and it
 exits with status 1.
 """
 
@@ -100,9 +104,11 @@ def main() -> int:
     improver.add_arguments(parser)
     parser.add_argument("--top-p", type=float)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--effort", choices=("low", "medium", "high", "xhigh", "max"))
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
-    sampling = {"temperature": args.temperature, "top_p": args.top_p, "seed": args.seed}
+    given = {"temperature": args.temperature, "top_p": args.top_p, "seed": args.seed, "effort": args.effort}
+    settings = {name: value for name, value in given.items() if value is not None}
 
     try:
         chosen = improver.from_args(args)
@@ -110,41 +116,33 @@ def main() -> int:
         failures = [failure(path, args.cases) for path in args.failure]
         content = message(original, failures)
         Path(PROMPT).write_text(content)
-        reply = improver.ask(chosen, content, sampling)
+        reply = improver.ask(chosen, content, settings)
     except improver.Unavailable as unavailable:
         print(unavailable, file=sys.stderr)
         return 2
 
-    choice = reply["choices"][0]
-    Path(REPLY).write_text(json.dumps(choice["message"], indent=2) + "\n")
-
-    if choice["finish_reason"] == "length":
-        print(f"the model's rewrite was cut off at {chosen.max_tokens} tokens", file=sys.stderr)
-        return 1
-    rewritten = skill_text(choice["message"]["content"] or "")
-    if rewritten.strip() == "":
-        print("the model's reply holds no Skill", file=sys.stderr)
-        return 1
-
-    shutil.copytree(args.skill, REWRITE)
-    Path(REWRITE, "SKILL.md").write_text(rewritten)
+    Path(REPLY).write_text(json.dumps(reply.message, indent=2) + "\n")
+    rewritten = skill_text(reply.text)
+    stopped = reply.stopped or ("the improver's reply holds no Skill" if rewritten.strip() == "" else None)
 
     report = {
         "improver": {
             "model": chosen.model,
-            "settings": {**sampling, "max_tokens": chosen.max_tokens},
-            "tokens": {
-                "calls": 1,
-                "prompt_tokens": reply["usage"]["prompt_tokens"],
-                "completion_tokens": reply["usage"]["completion_tokens"],
-            },
+            "settings": {**settings, "max_tokens": chosen.max_tokens},
+            "tokens": {"calls": 1, **reply.tokens},
         },
         "instruction_sha256": sha256(INSTRUCTION),
         "failures": [failed["case"] for failed in failures],
         "original": {"sha256": sha256(original)},
-        "rewrite": {"sha256": sha256(rewritten)},
-        "changed": rewritten != original,
     }
+    if stopped:
+        Path(args.report).write_text(json.dumps({**report, "error": stopped}, indent=2) + "\n")
+        print(stopped, file=sys.stderr)
+        return 1
+
+    shutil.copytree(args.skill, REWRITE)
+    Path(REWRITE, "SKILL.md").write_text(rewritten)
+    report |= {"rewrite": {"sha256": sha256(rewritten)}, "changed": rewritten != original}
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0
 

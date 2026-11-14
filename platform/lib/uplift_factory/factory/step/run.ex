@@ -17,7 +17,10 @@ defmodule UpliftFactory.Factory.Step.Run do
   Then, in one transaction, the step keeps its result and what it cost (its
   improver's tokens at its price, `UpliftFactory.Factory.Improver.cost/2`), each file in its folder
   gets an `UpliftFactory.Factory.Artifact` record with its sha256 and size, and
-  the job moves on.
+  the job moves on. A report that says why the step failed (`error`), which an
+  improving step writes when its improver's reply was refused or cut off, is
+  kept the same way, with what that reply cost, and fails the job instead: a
+  paid reply is never asked for again.
 
   A run that is stopped at its time limit or writes no report fails the attempt,
   and the step's background job tries again.
@@ -28,7 +31,7 @@ defmodule UpliftFactory.Factory.Step.Run do
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory.{Artifact, Improver}
-  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.Step.{Fail, Kind}
   alias UpliftFactory.Factory.Workspace
 
   @output "output.log"
@@ -85,9 +88,12 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   defp record(%{context: %{run: %{job: job, kind: kind, artifacts: artifacts}}}, step) do
     record!(artifacts)
-    kind.finish(job)
+    move_on(step.summary, kind, job)
     {:ok, step}
   end
+
+  defp move_on(%{"error" => _reason}, _kind, job), do: Fail.fail_job(job)
+  defp move_on(_summary, kind, job), do: kind.finish(job)
 
   @doc """
   An `UpliftFactory.Factory.Artifact`'s attributes for each of `files`, paths
