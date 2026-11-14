@@ -329,9 +329,10 @@ To revise with a hosted improver, an operator:
 2. Sets the key's variable in the environment of the commands and of any
    server that runs the job's steps (`export EXAMPLE_IMPROVER_KEY=...` in the
    shell that runs them), never in a file of this repository.
-3. Makes sure the project's spend cap covers the revisions' estimates. The cap
-   starts at nothing and no command raises it yet: until one does, a hosted
-   improver's revisions are refused by the cap.
+3. Sets the project's spend cap to cover the revisions' estimates, from
+   `platform/`: `mix uplift_factory.spend_cap <project> <cents>` (see
+   [Spend cap](#spend-cap)). The cap starts at nothing, so until it is raised
+   a hosted improver's revisions are refused by it.
 4. Agrees the job with it: `mix uplift_factory.agree <job> ... --improver
    hosted-example`. The command prints the improver it agreed, its model and
    address, and the variable its key is read from.
@@ -1514,6 +1515,37 @@ yet: each runs Harbor's trials for all its tasks in one tool, with every
 container read back from Docker over the whole run, so they stay one step each
 and are stopped, paused and cancelled as a step is.
 
+### Spend cap
+
+A project's spend cap is the most its steps and attempts may cost together, in
+cents. It starts at nothing. An operator sets it, from `platform/`:
+
+```sh
+mix uplift_factory.spend_cap <project> <cents>
+```
+
+`<cents>` is a whole number of cents, zero or more. Setting the cap spends
+nothing; it is only a limit. It is refused, and stays as it was, when it would
+be below what the project has already committed: what its steps and attempts
+have cost and what its unfinished steps and running attempts hold, read under
+the lock on the project's row that a costly step or attempt takes as it
+starts. The command prints the project, the cap
+before and after, and what is committed:
+
+```text
+Project       cap-check (skill)
+Cap before    0 cents
+Cap now       2500 cents
+Committed     0 cents
+```
+
+Set the cap before agreeing a job whose revisions cost money. A revision the
+cap refuses when the baseline finishes holds the job at its baseline: the
+baseline's completion is tried again, three times in all, and the revision
+goes ahead at the first try the cap covers. Still refused at the last try, the
+job fails, its baseline saying the spend cap does not cover the step, and the
+work needs a new job.
+
 ## Layout
 
 ```text
@@ -1524,6 +1556,7 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.eval_check.ex
   lib/mix/tasks/uplift_factory.environment_check.ex
   lib/mix/tasks/uplift_factory.model_check.ex
+  lib/mix/tasks/uplift_factory.spend_cap.ex
   lib/mix/tasks/uplift_factory.agree.ex
   lib/mix/tasks/uplift_factory.revise_cases.ex
   lib/mix/tasks/uplift_factory.review.ex
@@ -1626,10 +1659,11 @@ process supervisor.
   while its project's spend cap covers what the project has spent, what its
   unfinished steps and running attempts may still spend, and this estimate; an
   attempt starts only while the cap covers the most it could cost, at its
-  model's price. The cap starts at nothing. Only a Skill job's revisions by a
-  hosted improver cost money (the local model is priced at nothing), and no
-  command raises a cap yet: such a revision is refused by the cap, a model job
-  stops before training, and a costly step queued for it is refused.
+  model's price. The cap starts at nothing, and an operator sets it
+  (`mix uplift_factory.spend_cap`), never below what the project has
+  committed. Only a Skill job's revisions by a hosted improver cost money (the
+  local model is priced at nothing); a model job stops before training, and a
+  costly step queued for it is refused.
 
 ## Rules
 

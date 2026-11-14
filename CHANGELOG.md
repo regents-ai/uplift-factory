@@ -11247,3 +11247,35 @@ needs his own named go.
   hosted improver's revisions are refused by the cap until one does. A failed try's
   improver tokens are not recorded. SkillOpt's estimate is a bound read from its code,
   and the OpenAI client's own retries could be billed beyond what it reports.
+
+## 2026-11-14 — Factory phase twelve, follow-up: an operator sets a project's spend cap
+
+- **The command.** `mix uplift_factory.spend_cap <project> <cents>` sets a project's
+  spend cap to a whole number of cents, zero or more, and prints the project, the cap
+  before and after, and what the project has committed. It is the project's
+  `:set_spend_cap` action (`Factory.set_spend_cap/3`). Setting a cap spends nothing; it
+  is only a limit. It is refused, and the cap stays as it was, when it would be below
+  what the project has committed (what its steps and attempts have cost and what its
+  unfinished steps and running attempts hold), read under a lock on the project's row,
+  as a costly step's queueing reads it (`Project.CoversCommitted`). The intake commands
+  still open a project with no cap option: adding one is more than a one-line change.
+  This answers phase twelve's first "not done".
+- **What a refusal does.** A revision the cap refuses when the baseline finishes holds
+  the job at its baseline; the baseline's completion is tried again, three times in
+  all, and the revision goes ahead at the first try the cap covers. Still refused at the
+  last try, the job fails, its baseline saying the spend cap does not cover the step. So
+  the cap is set before a job with a hosted improver is agreed; README's operator steps
+  now name the command, and its **Spend cap** section says how it works.
+- **Tests.** `spend_cap_test.exs`: the cap is set to cover what is committed, refused
+  below it (with the amount in the message) or below nothing, and comes down once a
+  step's cost replaces its hold. `hosted_improver_test.exs`, against the local stand-in
+  improver: a rewrite refused by the cap at the baseline's first completion goes ahead
+  at the second once the cap is raised, is asked with its key and costs 1.56 cents; a
+  rewrite still refused at the last try fails its job, and the stand-in is never asked.
+  Nothing paid or hosted was called.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`
+  (the action needs no migration); the default suite, 363 passed; `--only docker`, 2
+  passed. The Skills chain (`ollama`) was not run again: nothing on its path changed.
+  The command was also run by hand on a development database of its own: raised from
+  0 to 2,500 cents and back to 0; `-5` refused (must be 0 or more); `2.5` and an
+  unknown project refused.

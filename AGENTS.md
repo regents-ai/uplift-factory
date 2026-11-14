@@ -165,7 +165,9 @@ follows, what runs and what is planned. Read it first.
   missing, the step fails saying so, with no other model. The one exception is
   a Skill job's improver (`UpliftFactory.Factory.Improver`), which may be a
   hosted, OpenAI-compatible model named in `:factory_improvers`: priced in
-  `:factory_prices`, its key read from the environment variable it names. Never
+  `:factory_prices`, its key read from the environment variable it names, its
+  revisions within the project's spend cap, which only an operator sets
+  (`mix uplift_factory.spend_cap`, never below what is committed). Never
   put a key in config, the database, arguments, logs, reports or the package;
   only the two revision steps' tools are given its variable and its port
   (`Improver.runs_with/1`). Tests never call a hosted service: a hosted
