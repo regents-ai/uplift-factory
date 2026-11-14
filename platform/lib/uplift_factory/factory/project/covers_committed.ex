@@ -4,7 +4,7 @@ defmodule UpliftFactory.Factory.Project.CoversCommitted do
   (`committed_cents`: what its steps and attempts have cost and what its
   unfinished steps and running attempts hold). It is read after locking the
   project's row, as a costly step's queueing does
-  (`UpliftFactory.Factory.Step.WithinSpendCap`), so a cap lowered while a step
+  (`UpliftFactory.Factory.Step.Reserve`), so a cap lowered while a step
   or attempt starts cannot fall below what it takes.
   """
 

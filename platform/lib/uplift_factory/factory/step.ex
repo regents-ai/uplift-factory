@@ -23,12 +23,14 @@ defmodule UpliftFactory.Factory.Step do
   step's report (`UpliftFactory.Factory.Step.Complete`). Its exit status stays
   unset: each attempt's tool has its own.
 
-  A step that costs money starts only within its project's spend cap
-  (`UpliftFactory.Factory.Step.WithinSpendCap`) and must say what it expects to
-  cost (`estimate_cents`). A Skill's rewrite and improvement cost their
-  improver's tokens at its price (`UpliftFactory.Factory.Improver`), nothing
-  when it is priced at nothing; no other step costs money. Both are in cents,
-  to the fraction.
+  A step that costs money must say what it expects to cost
+  (`estimate_cents`), and is queued with an allowance (`allowance_cents`):
+  what its project's spend cap still has free, never more than its estimate
+  (`UpliftFactory.Factory.Step.Reserve`). Its tool spends within it, and the
+  step holds it until it finishes, when its cost takes its place. A Skill's
+  rewrite and improvement cost their improver's tokens at its price
+  (`UpliftFactory.Factory.Improver`), nothing when it is priced at nothing; no
+  other step costs money. All three are in cents, to the fraction.
   """
 
   use Ash.Resource,
@@ -37,7 +39,7 @@ defmodule UpliftFactory.Factory.Step do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban]
 
-  alias UpliftFactory.Factory.Step.{Complete, Fail, Start, WithinSpendCap}
+  alias UpliftFactory.Factory.Step.{Complete, Fail, Reserve, Start}
 
   postgres do
     table "factory_steps"
@@ -91,6 +93,12 @@ defmodule UpliftFactory.Factory.Step do
       public?: true,
       constraints: [min: 0]
 
+    attribute :allowance_cents, :decimal,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      constraints: [min: 0]
+
     attribute :started_at, :utc_datetime_usec, public?: true
     attribute :finished_at, :utc_datetime_usec, public?: true
     attribute :exit_status, :integer, public?: true
@@ -124,7 +132,7 @@ defmodule UpliftFactory.Factory.Step do
         where: [attribute_equals(:costs_money, true)],
         message: "A step that costs money needs an estimate"
 
-      validate WithinSpendCap, where: [attribute_equals(:costs_money, true)], before_action?: true
+      change Reserve, where: [attribute_equals(:costs_money, true)]
       change run_oban_trigger(:run)
     end
 

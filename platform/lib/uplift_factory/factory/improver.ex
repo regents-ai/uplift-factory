@@ -19,9 +19,9 @@ defmodule UpliftFactory.Factory.Improver do
     like any other, `local`, at Ollama's own OpenAI-compatible address, with
     no key.
   - `:anthropic`, Anthropic's Messages API, asked through Anthropic's own
-    Python SDK: `effort`, always sent, and no sampling at all; it always has a
-    key. SkillOpt has no backend that asks it (`runners/skill_improvement`),
-    so only the plain rewrite can.
+    Python SDK, by the plain rewrite and as SkillOpt's optimiser alike
+    (`runners/skill_improvement/improver.py`): `effort`, always sent, and no
+    sampling at all; it always has a key.
 
   A Skill job agrees its improver with its success (`agreed/1`), and keeps it
   in its terms (`UpliftFactory.Factory.SkillTerms`). The agreement is refused
@@ -35,11 +35,16 @@ defmodule UpliftFactory.Factory.Improver do
   tokens; a model's thinking is completion. Each improving step's inputs keep
   the improver, its price and the most each of its requests may use
   (`inputs/4`): its prompt's bytes (a token is at least a byte) and room for
-  the framing, and its reply's token limit, which counts the thinking. The
-  step's estimate is that many requests at that price (`estimate/1`), and a
-  step that costs money is queued only within its project's spend cap
-  (`UpliftFactory.Factory.Step.WithinSpendCap`). Once it has run, it costs the
-  tokens its improver reported (`cost/2`).
+  the framing, and its reply's token limit, which counts the thinking. One
+  request at those limits (`request/1`) times the most requests the step
+  makes is its estimate (`estimate/1`). A step that costs money is queued
+  with an allowance within its project's spend cap, never more than its
+  estimate, and only when that covers one request
+  (`UpliftFactory.Factory.Step.Reserve`). Its tool is given the allowance and
+  the price (`args/2`, `allowance/1`) and refuses any request that could take
+  it past the allowance, counted at its prompt's real bytes and its reply's
+  limit. Once it has run, it costs the tokens its improver reported
+  (`cost/2`).
 
   The step's tool is given the key's variable, and nothing else of the
   server's environment, and may reach the improver's port on any address,
@@ -140,7 +145,7 @@ defmodule UpliftFactory.Factory.Improver do
 
   @doc """
   The tool's arguments naming the improver of the step's `inputs`, its
-  protocol, its reply's token limit and its `settings` that are set
+  protocol, its reply's token limit, its price and its `settings` that are set
   (`:temperature`, `:top_p`, `:seed`, `:effort`).
   """
   @spec args(map(), [atom()]) :: [String.t()]
@@ -153,21 +158,41 @@ defmodule UpliftFactory.Factory.Improver do
       "--improver-model",
       improver["model"],
       "--max-tokens",
-      Integer.to_string(limit["completion_tokens"])
+      Integer.to_string(limit["completion_tokens"]),
+      "--price-prompt",
+      improver["price"]["prompt"],
+      "--price-completion",
+      improver["price"]["completion"]
     ] ++
       flag("--improver-key-env", improver["key_env"]) ++
       Enum.flat_map(settings, &flag(setting(&1), improver[Atom.to_string(&1)]))
   end
 
   @doc """
+  The tool's arguments giving an improving `step` its allowance
+  (`allowance_cents`, in cents). Any other step's, none.
+  """
+  @spec allowance(UpliftFactory.Factory.Step.t()) :: [String.t()]
+  def allowance(%{inputs: %{"improver" => _improver}, allowance_cents: cents}),
+    do: ["--allowance-cents", Decimal.to_string(cents, :normal)]
+
+  def allowance(_step), do: []
+
+  @doc """
+  The most one request of an improving step with `inputs` can cost, in cents:
+  its prompt and its reply at their limits.
+  """
+  @spec request(map()) :: Decimal.t()
+  def request(%{"improver" => %{"price" => price}, "limit" => limit}),
+    do: cents(price, limit["prompt_tokens"], limit["completion_tokens"])
+
+  @doc """
   The most an improving step with `inputs` can cost, in cents: its requests at
   their limits. Any other step costs nothing.
   """
   @spec estimate(map()) :: Decimal.t()
-  def estimate(%{"improver" => %{"price" => price}, "limit" => limit}) do
-    limit["calls"]
-    |> Decimal.mult(cents(price, limit["prompt_tokens"], limit["completion_tokens"]))
-  end
+  def estimate(%{"improver" => _improver, "limit" => limit} = inputs),
+    do: Decimal.mult(limit["calls"], request(inputs))
 
   def estimate(_inputs), do: Decimal.new(0)
 

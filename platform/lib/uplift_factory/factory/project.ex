@@ -9,11 +9,11 @@ defmodule UpliftFactory.Factory.Project do
 
   `spend_cap_cents` is the most the project's steps and attempts may cost
   together; it starts at nothing, so a step or attempt that costs money cannot
-  start until someone raises it (`UpliftFactory.Factory.Step.WithinSpendCap`,
+  start until someone raises it (`UpliftFactory.Factory.Step.Reserve`,
   `UpliftFactory.Factory.Attempt.Reserve`). An operator sets it (`:set_spend_cap`,
   `mix uplift_factory.spend_cap`), never below what the project has committed
   (`UpliftFactory.Factory.Project.CoversCommitted`). `spent_cents` is what its steps
-  have cost and `held_cents` the estimates of its steps that are still to
+  have cost and `held_cents` the allowances of its steps that are still to
   finish; `attempts_spent_cents` is what its attempts have cost and
   `attempts_held_cents` the most its running attempts can cost.
   `committed_cents` is all four together, which the cap must cover.
@@ -68,7 +68,7 @@ defmodule UpliftFactory.Factory.Project do
     end
 
     # A step of a cancelled or failed job will not finish, so it holds nothing.
-    sum :held_cents, [:jobs, :steps], :estimate_cents do
+    sum :held_cents, [:jobs, :steps], :allowance_cents do
       public? true
       default 0
       filter expr(is_nil(finished_at) and job.state not in [:cancelled, :failed])

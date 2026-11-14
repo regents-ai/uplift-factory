@@ -9,7 +9,9 @@ defmodule UpliftFactory.Factory.Step.Run do
   is held while it works, in a fresh folder for the step inside the project's
   workspace, `jobs/<job>/steps/<step>/`, reading nothing else in the
   workspaces but what its kind names (`reads/1`), and given what its improver
-  needs, if it has one (`UpliftFactory.Factory.Improver.runs_with/1`). What it printed is kept there, with
+  needs, if it has one: its key's variable and its port
+  (`UpliftFactory.Factory.Improver.runs_with/1`), and the step's allowance
+  (`UpliftFactory.Factory.Improver.allowance/1`). What it printed is kept there, with
   every path inside the workspace made relative to it, in `output.log`; the
   report is the file meant to be read, written by the tool or, from what the
   tool wrote, by the step's kind.
@@ -18,9 +20,10 @@ defmodule UpliftFactory.Factory.Step.Run do
   improver's tokens at its price, `UpliftFactory.Factory.Improver.cost/2`), each file in its folder
   gets an `UpliftFactory.Factory.Artifact` record with its sha256 and size, and
   the job moves on. A report that says why the step failed (`error`), which an
-  improving step writes when its improver's reply was refused or cut off, is
-  kept the same way, with what that reply cost, and fails the job instead: a
-  paid reply is never asked for again.
+  improving step writes when its improver's reply was declined, cut off or
+  broken off, or the plain rewrite's allowance is too small for its request,
+  is kept the same way, with what the replies cost, and fails the job
+  instead: a paid reply is never asked for again.
 
   A run that is stopped at its time limit or writes no report fails the attempt,
   and the step's background job tries again.
@@ -63,7 +66,8 @@ defmodule UpliftFactory.Factory.Step.Run do
     started_at = DateTime.utc_now()
     reads = step.inputs |> kind.reads() |> Enum.map(&Path.join(workspace, &1))
     options = [reads: reads] ++ Improver.runs_with(step.inputs)
-    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, options)
+    args = kind.args(step.inputs, workspace, dir) ++ Improver.allowance(step)
+    result = tool.runner.run(tool, args, dir, options)
     result = %{result | output: Workspace.relative(result.output, workspace)}
     File.write!(Path.join(dir, @output), result.output)
 
