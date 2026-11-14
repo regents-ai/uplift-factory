@@ -282,7 +282,17 @@ follows, what runs and what is planned. Read it first.
   most could take the step past its allowance and records what each used,
   even when SkillOpt swallows the error; a refusal or a reply that is not whole
   ends SkillOpt's run with a BaseException, as SkillOpt catches every
-  Exception its optimiser raises. Never ask the local improver at
+  Exception its optimiser raises. It keeps them in the step's record
+  (`spend.json`, `Improver.record/0`) too, written whole before each request
+  is sent, counted at its most, and again once it is answered. A paid step
+  spends its allowance once (`Step.Run`): a run that ends without its report
+  (time limit, killed, failing) fails the job at once keeping the record's
+  cost, a try that finds a record sends nothing and fails the same way, and
+  `Step.Fail` keeps it on a last failed try; never let Oban retry a paid
+  step's tool. Each improver has a time limit for each revision step
+  (`time_limits`), kept in the step's inputs; a kind's tool has the longest
+  any improver has (`Improver.longest/1`), from which Lifeline's wait follows.
+  Never ask the local improver at
   temperature 0: nemotron-3-nano's thinking then repeats one sentence until
   the limit runs out. SkillOpt's target, which answers the cases for its
   check, is always the model Ollama serves, at temperature 0, with no key. Keep the optimiser's key in SkillOpt's

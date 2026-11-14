@@ -11396,3 +11396,51 @@ needs his own named go.
   Skills chain (`--only ollama`) passed 3 with the local improver, its SkillOpt
   requests going through the new optimiser and allowance, and its package checks
   valid.
+
+## 2026-11-14 — Factory phase thirteen, second follow-up: a paid step spends its allowance once
+
+- **The record.** The revision tools keep their improver's requests in the step's
+  folder (`spend.json`, `--spend-record`), written whole (a file beside it, flushed and
+  fsynced, then renamed into place) as each request is sent, counted at its most and
+  marked as waiting, and again once it is answered or has failed. A tool stopped at its
+  time limit or killed leaves what it spent, a request it was waiting on at its most.
+- **Read however the tool ended.** A paid step whose tool ends without its report
+  (time limit, killed, failing) no longer fails its try for Oban to retry: it finishes
+  failed at once, keeping the record's tokens and cost, and fails its job
+  (`Step.Run`). A try of a paid step that finds a record in its folder, left by a run
+  whose end was never kept, does not run its tool and fails the same way. `Step.Fail`
+  keeps the record's cost on a last failed try. A step that costs nothing is retried as
+  before.
+- **Every rerun path.** Oban's retries: a paid step's failed run returns success, so
+  there is none; a try that raises after its tool ran finds the record. Lifeline's
+  rescue and a machine that stopped: the rescued try finds the record, and one with no
+  record had sent nothing. `resume`: an executing step's job is unique, and a
+  re-queued one finds the record. There is no operator retry of a step. A cancelled
+  job's unfinished step now keeps holding its whole allowance against the cap
+  (`held_cents`), as what its stopped tool spent is not known.
+- **Time limits per improver.** Each improver has `time_limits` for the rewrite and
+  SkillOpt's improvement, agreed with it, kept in each revision step's inputs
+  (`time_limit`) and applied to its tool (`Improver.limited/2`); each kind's tool has the
+  longest any improver has (`Improver.longest/1`), from which Lifeline's wait follows.
+  `local` keeps 25 and 45 minutes. `opus-5-5-xhigh` has 45 minutes and 12 hours: at an
+  assumed 45 output tokens a second, not measured, an 80,384-token reply takes 30
+  minutes, 22 of them 11 hours, and SkillOpt's own work an hour more. Lifeline's wait is
+  so about 12 hours for every queue. Following a Skill job (`agree`, `revise_cases`) and
+  `resume` wait three times the longest run for news (`Command.longest_wait/0`), up
+  from 4 and 7 hours.
+- **SkillOpt stopped in its first round.** When the allowance stops SkillOpt before its
+  first round finishes, the job's report says so and that it could make no revision,
+  instead of saying it tried changes and kept none; the command's SkillOpt line says
+  the same.
+- **Tests.** A rewrite against a stand-in that never ends its reply, with a 10-second
+  limit: the step fails at once, its job failed, keeping the waiting request at its
+  most, and another try sends nothing. A rewrite whose folder holds a record sends
+  nothing and fails, keeping the record's cost. A paid step's last failed try keeps it.
+  The rewrite whose key is gone fails at its first try. The allowance-stop test goes on
+  to the package and its report. Lifeline's wait covers every improver's limits; a
+  cancelled job's step keeps its allowance held. Nothing paid or hosted was called.
+- Checks: compile with warnings as errors, format, credo strict and
+  `ash.codegen --check` (no migration: the improver is embedded in the job's terms)
+  clean. The default suite passed 379; `--only docker` passed 2. The Skills chain
+  (`--only ollama`, its runner's arguments having changed) passed 3 with the local
+  improver, and its fresh package checks valid.

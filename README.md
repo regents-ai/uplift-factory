@@ -275,13 +275,15 @@ hosted elsewhere. The factory knows each improver by name, in
 `:factory_improvers` (`platform/config/config.exs`): the protocol it is asked
 in, its address, its model, the name of the environment variable that holds
 its key (`key_env`, none for a server that needs no key), its reply's room for
-thinking (`thinking_tokens`), and its protocol's settings:
+thinking (`thinking_tokens`), how long each revision step may run with it
+(`time_limits`, for the rewrite and SkillOpt's improvement, in milliseconds;
+see [Time limits](#time-limits)), and its protocol's settings:
 
 - `openai_compatible`, an OpenAI-compatible chat completions address, with its
   sampling (`temperature`, `top_p`, `seed`; one left out is not sent, and the
   improver's own default applies). `local` is the model Ollama serves here, at
-  Ollama's own OpenAI-compatible address, with no key and 6,144 tokens of room
-  for thinking.
+  Ollama's own OpenAI-compatible address, with no key, 6,144 tokens of room
+  for thinking, and 25 minutes for the rewrite and 45 for SkillOpt.
 - `anthropic`, Anthropic's Messages API, asked through Anthropic's own Python
   SDK, streamed, with its `effort` and no sampling, which the API refuses.
   `opus-5-5-xhigh` is Claude Opus 5.5 (`claude-opus-5-5`) at extra-high
@@ -290,6 +292,7 @@ thinking (`thinking_tokens`), and its protocol's settings:
   turned off and counts against the reply's limit. The plain rewrite and
   SkillOpt's optimiser ask it the same way, through one request in the
   factory's own runner (`runners/skill_improvement/improver.py`), tried once.
+  It has 45 minutes for the rewrite and 12 hours for SkillOpt.
 
 The key itself is never in the configuration, the database, a command line, a
 log, a report or the package: the job keeps only the variable's name, and only
@@ -344,12 +347,33 @@ whose reply broke off counts the tokens the improver had reported by then and
 its whole reply limit for the rest, and says which. An improver priced at
 nothing is never refused.
 
+The tool keeps a record of its improver's requests in the step's folder,
+`spend.json`, written whole as each request is sent, counted at its most, and
+again once it is answered. A revision step that costs money spends its
+allowance once:
+
+- When its tool stops without its report (at its time limit, killed or
+  failing), the step keeps what the record says it spent, a request it was
+  still waiting on at its most, and fails its job at once. It is not tried
+  again.
+- A try that finds a record in the step's folder, left by a run whose end was
+  never kept (its machine stopped, say, and Oban's Lifeline took the job
+  back), sends nothing: the step fails its job, keeping what the record says.
+  So does a last try that fails on its own.
+- A cancelled job's unfinished revision step keeps holding its whole allowance
+  against the cap, since its tool may have spent some of it before it was
+  stopped.
+
+A revision step that costs nothing is tried again, as any other step is.
+
 Its summary and the command name the improver's model and effort, its
 requests sent and refused, their tokens, its allowance and its cost;
 `rewrite.json` and `improvement.json` keep each request sent, with its tokens.
 The report's **What ran** and **Cost** name the improver's model, with its
 effort, and how many times it was asked, and the cost counts its tokens; a
-SkillOpt run the allowance stopped says it stopped early.
+SkillOpt run the allowance stopped says it stopped early, and one it stopped
+before its first round finished says so, and that it could make no revision:
+its version is the original Skill. The command's SkillOpt line says the same.
 
 With `opus-5-5-xhigh`, a Skill the size of the sample one (524 bytes), cases
 of 185 bytes and every case failed with a 200-byte reply, the estimates are:
@@ -407,6 +431,7 @@ To revise with another hosted improver, an operator:
        model: "example-model",
        key_env: "EXAMPLE_IMPROVER_KEY",
        thinking_tokens: 6144,
+       time_limits: %{rewrite: :timer.minutes(25), improvement: :timer.minutes(45)},
        temperature: 1.0
      }
    }
@@ -431,6 +456,22 @@ To revise with another hosted improver, an operator:
 A revision step's tool may reach the improver's port on any address, besides
 this machine's own, with names resolved: macOS's sandbox allows a remote port,
 not a remote host.
+
+### Time limits
+
+Each improver has its own time limit for each revision step (`time_limits`),
+which a job keeps with its improver when it is agreed; each revision step runs
+within it. `local` keeps 25 minutes for the rewrite and 45 for SkillOpt. For
+`opus-5-5-xhigh`, at an assumed 45 output tokens a second (not yet measured),
+a whole 80,384-token reply takes about 30 minutes, so 22 of SkillOpt's
+requests, one after another, take about 11 hours, and SkillOpt's own work with
+the model it measures an hour more: 12 hours. The rewrite's 65,048-token reply
+takes about 25 minutes: 45 minutes.
+
+Oban's Lifeline waits out the longest step of any improver before it takes a
+job back (see [Attempts and controls](#attempts-and-controls)), now about 12
+hours, for every queue; a command following a Skill job, or resuming one,
+gives up only after three times that without news.
 
 ### Sizing
 
@@ -1572,10 +1613,12 @@ cancelled or reaches its report.
 A command killed while its tool runs, or a machine that shuts down then, leaves
 that background job marked as running. Oban's Lifeline takes it
 back and runs it again, but it can only go by time, across every queue: it
-waits out the longest any factory job may run (the environment baseline's 120
-minutes, the 30 seconds a stopped tool has to stop, and a minute more), so it
-never runs a step twice at once. Until then `resume` keeps the job waiting
-rather than starting a second copy of it.
+waits out the longest any factory job may run (SkillOpt's 12 hours with
+`opus-5-5-xhigh`, the 30 seconds a stopped tool has to stop, and a minute
+more), so it never runs a step twice at once. Until then `resume` keeps the
+job waiting rather than starting a second copy of it. A revision step that
+costs money and had begun asking its improver is not run again: it fails its
+job, keeping what its record says it spent (see [Improver](#improver)).
 
 An attempt whose tool fails three times (Oban's tries, with its backoff)
 finishes with an `error` outcome, and its job pauses. The command following
@@ -1633,8 +1676,9 @@ mix uplift_factory.spend_cap <project> <cents>
 `<cents>` is a whole number of cents, zero or more. Setting the cap spends
 nothing; it is only a limit. It is refused, and stays as it was, when it would
 be below what the project has already committed: what its steps and attempts
-have cost and what its unfinished steps (their allowances) and running
-attempts hold, read under the lock on the project's row that a costly step or
+have cost and what its unfinished steps (their allowances, a cancelled job's
+among them) and running attempts hold, read under the lock on the project's
+row that a costly step or
 attempt takes as it starts. The command prints the project, the cap
 before and after, and what is committed:
 
