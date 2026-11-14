@@ -11,17 +11,18 @@ defmodule UpliftFactory.Factory.Attempt do
   attempt went is apart from it, in `outcome`: `passed` or `failed` with its
   `score` (the case's reward), or `error`, with where it stopped
   (`error_kind`: `start`, before the tool ran, or `run`) and why. It keeps the
-  reply and the answer, the model's weights, the tokens the model reported, what
-  it cost and what it held while it ran, and when it started and finished. A
-  finished or cancelled attempt never changes again: no action leaves either
-  state.
+  reply and the answer, the model's weights, the tokens the model reported and
+  what they cost over every try that reached the model, a try that then failed
+  among them (`UpliftFactory.Factory.Attempt.Spend`), what it held while it ran,
+  and when it started and finished. A finished or cancelled attempt never
+  changes again: no action leaves either state, and only a running one spends.
 
   Each attempt is two background jobs in the `factory` queue, both unique to the
   attempt. `:start` holds the most the attempt can cost within its project's
   spend cap (`UpliftFactory.Factory.Attempt.Reserve`), marks it `running` and
   queues `:run` in the same transaction; `:run` runs the tool on the one case
-  (`UpliftFactory.Factory.Attempt.Run`), records the result and its cost, and
-  asks the step to complete. Each job runs only while the attempt is still in
+  while the cap covers another try (`UpliftFactory.Factory.Attempt.Run`),
+  records the result and its cost, and asks the step to complete. Each job runs only while the attempt is still in
   the state it starts from, its step is unfinished and its job is neither
   paused, cancelled nor failed, so a resumed or rescued job never runs or pays
   for a finished attempt again. Oban retries a job that raises; after its last
@@ -41,7 +42,7 @@ defmodule UpliftFactory.Factory.Attempt do
     extensions: [AshStateMachine, AshOban],
     notifiers: [UpliftFactory.Factory.Job.Notices]
 
-  alias UpliftFactory.Factory.Attempt.{Fail, Reserve, Retry, Run}
+  alias UpliftFactory.Factory.Attempt.{Fail, Reserve, Retry, Run, Spend}
 
   postgres do
     table "factory_attempts"
@@ -168,6 +169,15 @@ defmodule UpliftFactory.Factory.Attempt do
       change Run
     end
 
+    # What a try that failed after the model answered spent.
+    update :spend do
+      require_atomic? false
+      argument :prompt_tokens, :integer, allow_nil?: false, constraints: [min: 0]
+      argument :completion_tokens, :integer, allow_nil?: false, constraints: [min: 0]
+      validate attribute_equals(:state, :running)
+      change Spend
+    end
+
     # The last try's error, which AshOban gives as `error`.
     update :fail do
       require_atomic? false
@@ -239,7 +249,7 @@ defmodule UpliftFactory.Factory.Attempt do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:plan, :start, :run, :fail, :cancel]) do
+    policy action([:plan, :start, :run, :spend, :fail, :cancel]) do
       authorize_if actor_attribute_equals(:role, :system)
     end
   end

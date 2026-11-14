@@ -10895,3 +10895,20 @@ needs his own named go.
   with nobody), `public_name.test.ts` (the form's save path, including a switch of
   account), the browser walk's `public_name.spec.ts`, and the Points page test after
   the last season. The Points tests start Points yesterday, inside the first season.
+
+## 2026-11-14 — Factory phase nine: what a failed try spent
+
+- **Spend of a failed try.** A try that ends in an error after the model has answered
+  spent its tokens all the same. `runners/measure/measure.py` (and `rerun.py`) now
+  write the result whenever the model reported tokens, with the error it ended in
+  (`error`, `null` when none), and exit with status 1 when there is one. The attempt
+  keeps that try's tokens and their cost (`Attempt` `:spend`, `Attempt.Spend`) before
+  Oban tries again, and the try that finishes it adds its own, so an attempt's tokens
+  and cost are every try's together, an attempt that ends in an `error` included.
+- Each try of a running attempt runs only while the project's spend cap covers what
+  the project has committed, this attempt's earlier tries among it
+  (`Attempt.Reserve.covers_try?/1`); otherwise it fails without asking the model.
+- A try stopped at its time limit has no token counts to keep.
+- Tests: `attempt_spend_test.exs` (a failed try's tokens and cost kept and added to
+  the next try's; a try the cap no longer covers does not run), with a stand-in
+  measuring tool in the probe's environment.

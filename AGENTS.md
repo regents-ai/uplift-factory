@@ -151,8 +151,10 @@ follows, what runs and what is planned. Read it first.
   step's numbers from a tool's own sums. A finished attempt never changes; only
   the latest attempt, ended in an error, is retried, as a new attempt naming it
   (`retry_of`). An attempt's cost is its recorded tokens at its model's price
-  (`:factory_prices`); it starts only while the spend cap covers the most it
-  can cost.
+  (`:factory_prices`), every try's that reached the model, a failed try's
+  included; it starts only while the spend cap covers the most it can cost,
+  and each try runs only while the cap still covers its earlier tries' spend
+  and its hold.
 - The Environments line takes tasks in Harbor's format (Harbor 0.24.0), checks
   them with Harbor's own loader, offline, and runs them with Harbor's own trial
   runner, oracle and no-op agents and each task's own check, in

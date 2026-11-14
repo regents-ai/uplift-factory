@@ -71,6 +71,7 @@ defmodule UpliftFactory.Factory do
     resource UpliftFactory.Factory.Attempt do
       define :get_attempt, action: :read, get_by: [:id]
       define :start_attempt, action: :start
+      define :spend_attempt, action: :spend, args: [:prompt_tokens, :completion_tokens]
       define :retry_attempt, action: :retry, args: [:attempt_id]
     end
 

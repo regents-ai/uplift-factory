@@ -15,13 +15,16 @@ ADDRESS. The run command writes its own results into `runs/rerun/` (`traces.json
 the attempt and its reward, and the run's settings), which this reads back with
 Verifiers' own reader. The attempt passes when its reward is 1.
 
-Writes, into the working folder, FILE, in `measure.py`'s shape: Verifiers' version, the
-model and its weights' digest, the case, its answer, the reply, its reward, whether it
-passed, and the prompt and completion tokens the model reported.
+Writes, into the working folder, once the model has reported its tokens, FILE, in
+`measure.py`'s shape: Verifiers' version, the model and its weights' digest, the case,
+its answer, the reply, its reward, whether it passed, the prompt and completion tokens
+the model reported, and the error the attempt ended in (`null` when none).
 
 When Ollama is not running or does not have the model, it says which on its last line
 and exits with status 2, writing nothing. When the attempt ends in an error, or the
-model reports no token counts, it says which and exits with status 1.
+model reports no token counts, it says which on its last line and exits with status 1:
+FILE is written all the same when the model had reported tokens, since they were
+spent, and its error says why the attempt has no result.
 """
 
 from __future__ import annotations
@@ -77,7 +80,7 @@ def run(package: str, *, case: str, model: str, ollama: str, args: argparse.Name
     if not traces:
         raise measure.Missing(f"the environment has no case {case}")
     [trace] = traces
-    return measure.ok(trace)
+    return trace
 
 
 def main() -> int:
@@ -99,12 +102,8 @@ def main() -> int:
     except measure.Missing as missing:
         print(missing, file=sys.stderr)
         return 2
-    except measure.RunFailed as failed:
-        print(failed, file=sys.stderr)
-        return 1
 
-    measure.report(args.report, model=args.model, digest=digest, trace=trace)
-    return 0
+    return measure.report(args.report, model=args.model, digest=digest, trace=trace)
 
 
 if __name__ == "__main__":

@@ -18,17 +18,19 @@ thinking is left on, as it comes. The attempt solves its case when the case's re
 1 (the reply, trimmed, is exactly the answer); a reply cut off by the token limit
 before it answers solves nothing.
 
-Writes, into the working folder:
+Writes, into the working folder, once the model has reported its tokens:
 
 - FILE: Verifiers' version, the model and its weights' digest, the case, its answer,
-  the reply, its reward, whether it solved the case, and the prompt and completion
-  tokens the model reported;
+  the reply, its reward, whether it solved the case, the prompt and completion tokens
+  the model reported, and the error the attempt ended in (`null` when none);
 - `traces.jsonl`: every message sent to the model and its reply.
 
 When Ollama is not running or does not have the model, or the set has no case ID, it
-says which on its last line and exits with status 2, writing nothing. When the attempt
-ends in an error, or the model reports no token counts, it says which on its last line
-and exits with status 1.
+says which on its last line and exits with status 2, writing nothing. When the
+attempt ends in an error, or the model reports no token counts, it says which on its
+last line and exits with status 1: FILE is written all the same when the model had
+reported tokens, since they were spent, and its error says why the attempt has no
+result.
 """
 
 from __future__ import annotations
@@ -61,10 +63,6 @@ class NoModel(Missing):
     """Ollama answers but does not have the model."""
 
 
-class RunFailed(Exception):
-    """The attempt's rollout ended in an error, so it has no honest result."""
-
-
 def weights(ollama: str, model: str) -> str:
     """The `sha256:` digest Ollama reports for `model`'s weights."""
     try:
@@ -90,34 +88,43 @@ def task_set(path: Path, kind: str) -> dict[str, Any]:
     return {"id": project["name"]}
 
 
-def ok(trace: vf.Trace) -> vf.Trace:
-    """The trace of an attempt that ended without an error and with its token counts."""
+def error(trace: vf.Trace) -> str | None:
+    """Why an attempt has no honest result: the error its rollout ended in, or that the
+    model reported no token counts; None when it has one."""
     if not trace.ok:
-        raise RunFailed(f"{trace.task.key}: {trace.last_error.message if trace.last_error else 'not ok'}")
+        return trace.last_error.message if trace.last_error else "the rollout did not finish"
     if trace.usage is None:
-        raise RunFailed(f"{trace.task.key}: the model reported no token counts")
-    return trace
+        return "the model reported no token counts"
+    return None
 
 
 def sampling(args: argparse.Namespace) -> vf.SamplingConfig:
     return vf.SamplingConfig(temperature=args.temperature, top_p=args.top_p, max_tokens=args.max_tokens)
 
 
-def report(file: str, *, model: str, digest: str, trace: vf.Trace) -> None:
-    """FILE for one attempt's trace."""
-    record = {
-        "verifiers": version("verifiers"),
-        "model": model,
-        "weights": digest,
-        "case": trace.task.key,
-        "answer": trace.task.data.answer,
-        "reply": trace.last_reply,
-        "reward": trace.reward,
-        "solved": trace.reward == 1.0,
-        "prompt_tokens": trace.usage.prompt_tokens,
-        "completion_tokens": trace.usage.completion_tokens,
-    }
-    Path(file).write_text(json.dumps(record, indent=2) + "\n")
+def report(file: str, *, model: str, digest: str, trace: vf.Trace) -> int:
+    """FILE for one attempt's trace, written once the model has reported its tokens, and
+    the exit status: 0 for an honest result, 1 for none, saying why on the last line."""
+    why = error(trace)
+    if trace.usage is not None:
+        record = {
+            "verifiers": version("verifiers"),
+            "model": model,
+            "weights": digest,
+            "case": trace.task.key,
+            "answer": trace.task.data.answer,
+            "reply": trace.last_reply,
+            "reward": trace.reward,
+            "solved": why is None and trace.reward == 1.0,
+            "prompt_tokens": trace.usage.prompt_tokens,
+            "completion_tokens": trace.usage.completion_tokens,
+            "error": why,
+        }
+        Path(file).write_text(json.dumps(record, indent=2) + "\n")
+    if why is None:
+        return 0
+    print(f"{trace.task.key}: {why}", file=sys.stderr)
+    return 1
 
 
 def traces(trace: vf.Trace) -> None:
@@ -157,7 +164,7 @@ async def ask(
         [slot] = env.slots(tasks[0], 1)
         episode = await env.run_slot(slot, ctx)
     [trace] = episode.traces
-    return ok(trace)
+    return trace
 
 
 def main() -> int:
@@ -191,13 +198,10 @@ def main() -> int:
     except Missing as missing:
         print(missing, file=sys.stderr)
         return 2
-    except RunFailed as failed:
-        print(failed, file=sys.stderr)
-        return 1
 
-    report(args.report, model=args.model, digest=digest, trace=trace)
-    traces(trace)
-    return 0
+    if trace.usage is not None:
+        traces(trace)
+    return report(args.report, model=args.model, digest=digest, trace=trace)
 
 
 if __name__ == "__main__":

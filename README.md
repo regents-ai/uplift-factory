@@ -968,6 +968,15 @@ project's spend cap, under a lock on the project's row, so attempts starting at
 once, retries among them, never take more than the cap; when it finishes, its
 cost takes the place of what it held.
 
+A try that ends in an error after the model has answered spent its tokens all
+the same: the tool writes its result with the tokens and the error, and the
+attempt keeps them and their cost before Oban tries again. An attempt's tokens
+and cost are so every try's together, an attempt that ends in an `error`
+included, and its project's spend is what was spent. Each try runs only while
+the cap still covers what the project has committed, this attempt's earlier
+tries among it; otherwise the try fails without asking the model. A try stopped
+at its time limit has no token counts to keep; the local model costs nothing.
+
 The environment baseline and the soundness check are not made of attempts
 yet: each runs Harbor's trials for all its tasks in one tool, with every
 container read back from Docker over the whole run, so they stay one step each

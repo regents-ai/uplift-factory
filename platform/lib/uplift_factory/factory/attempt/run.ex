@@ -11,17 +11,23 @@ defmodule UpliftFactory.Factory.Attempt.Run do
   with every path inside the workspace made relative to it, in `output.log`,
   beside its result (`attempt.json`) and every message (`traces.jsonl`).
 
-  Then, in one transaction, the attempt is finished with its outcome, reply,
-  weights, tokens and cost (its tokens at its model's price), and its step's
-  completion is queued (`UpliftFactory.Factory.Step`, `:complete`). A run that
-  is stopped at its time limit or writes no result fails the try, and the
-  attempt's background job tries again.
+  Each try runs only while the project's spend cap covers it
+  (`UpliftFactory.Factory.Attempt.Reserve.covers_try?/1`). Then, in one
+  transaction, the attempt is finished with its outcome, reply and weights, the
+  try's tokens and cost (its tokens at its model's price) added to its earlier
+  tries' (`UpliftFactory.Factory.Attempt.Spend`), and its step's completion is
+  queued (`UpliftFactory.Factory.Step`, `:complete`). A run that is stopped at
+  its time limit or ends with no result fails the try, and the attempt's
+  background job tries again; when the model had answered by then, the tokens
+  it reported are kept first (`:spend`), since they were spent.
   """
 
   use Ash.Resource.Change
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.Attempt.{Reserve, Spend}
   alias UpliftFactory.Factory.{Measurement, Workspace}
   alias UpliftFactory.Factory.Step.Kind
 
@@ -39,9 +45,20 @@ defmodule UpliftFactory.Factory.Attempt.Run do
   def folder(attempt),
     do: Path.join(["jobs", attempt.job_id, "steps", attempt.step_id, "attempts", attempt.id])
 
+  defp run(%{data: attempt} = changeset) do
+    if Reserve.covers_try?(attempt) do
+      ask(changeset)
+    else
+      Ash.Changeset.add_error(changeset,
+        field: :reserved_cents,
+        message: "The project's spend cap does not cover another try of this attempt"
+      )
+    end
+  end
+
   # The attempt's folder is built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
-  defp run(%{data: attempt} = changeset) do
+  defp ask(%{data: attempt} = changeset) do
     %{job: %{project: %{workspace: workspace}}} =
       Ash.load!(attempt, [job: :project], actor: %System{})
 
@@ -57,7 +74,7 @@ defmodule UpliftFactory.Factory.Attempt.Run do
 
     case {result.exit_status, File.read(Path.join(dir, Measurement.attempt_report()))} do
       {0, {:ok, json}} ->
-        attributes = json |> Jason.decode!() |> attributes(attempt.config)
+        attributes = json |> Jason.decode!() |> attributes(attempt)
 
         Ash.Changeset.force_change_attributes(
           changeset,
@@ -67,25 +84,33 @@ defmodule UpliftFactory.Factory.Attempt.Run do
       {:timeout, _result} ->
         Ash.Changeset.add_error(changeset, UnknownError.exception(error: Kind.timed_out(tool)))
 
+      {_status, {:ok, json}} ->
+        %{"prompt_tokens" => prompt, "completion_tokens" => completion} = Jason.decode!(json)
+        Factory.spend_attempt!(attempt, prompt, completion, actor: %System{})
+        failed(changeset, output, tool)
+
       {_status, _result} ->
-        Ash.Changeset.add_error(
-          changeset,
-          UnknownError.exception(error: Kind.last_line(output, tool))
-        )
+        failed(changeset, output, tool)
     end
   end
 
-  defp attributes(result, config) do
-    %{
+  defp failed(changeset, output, tool),
+    do:
+      Ash.Changeset.add_error(
+        changeset,
+        UnknownError.exception(error: Kind.last_line(output, tool))
+      )
+
+  defp attributes(result, attempt) do
+    attempt
+    |> Spend.spent(result["prompt_tokens"], result["completion_tokens"])
+    |> Map.merge(%{
       outcome: if(result["solved"], do: :passed, else: :failed),
       score: result["reward"],
       answer: result["answer"],
       reply: result["reply"],
-      weights: result["weights"],
-      prompt_tokens: result["prompt_tokens"],
-      completion_tokens: result["completion_tokens"],
-      cost_cents: Measurement.cost(config, result["prompt_tokens"], result["completion_tokens"])
-    }
+      weights: result["weights"]
+    })
   end
 
   defp complete(_changeset, attempt) do
