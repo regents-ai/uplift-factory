@@ -10,7 +10,9 @@ defmodule UpliftFactory.Factory.Project do
   `spend_cap_cents` is the most the project's steps and attempts may cost
   together; it starts at nothing, so a step or attempt that costs money cannot
   start until someone raises it (`UpliftFactory.Factory.Step.WithinSpendCap`,
-  `UpliftFactory.Factory.Attempt.Reserve`). `spent_cents` is what its steps
+  `UpliftFactory.Factory.Attempt.Reserve`). An operator sets it (`:set_spend_cap`,
+  `mix uplift_factory.spend_cap`), never below what the project has committed
+  (`UpliftFactory.Factory.Project.CoversCommitted`). `spent_cents` is what its steps
   have cost and `held_cents` the estimates of its steps that are still to
   finish; `attempts_spent_cents` is what its attempts have cost and
   `attempts_held_cents` the most its running attempts can cost.
@@ -115,6 +117,13 @@ defmodule UpliftFactory.Factory.Project do
                  Workspace.for_project(name)
                )
              end)
+    end
+
+    # A limit, not a payment: setting it spends nothing.
+    update :set_spend_cap do
+      accept [:spend_cap_cents]
+      require_atomic? false
+      validate UpliftFactory.Factory.Project.CoversCommitted, before_action?: true
     end
   end
 

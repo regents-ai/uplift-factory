@@ -8,7 +8,8 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
   #   carries a user name or password. The key itself is kept nowhere: the job
   #   keeps the name of the variable that holds it.
   # - A revision step that costs money is queued only within its project's
-  #   spend cap, holding its estimate.
+  #   spend cap, holding its estimate; refused by the cap, it goes ahead once an
+  #   operator raises the cap.
   # - The plain rewrite asks the improver with its key, and costs its tokens at
   #   its price; the key is in nothing it wrote. Without the key when it runs,
   #   it fails saying so.
@@ -80,23 +81,49 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
     refute inspect(job) =~ @key
   end
 
-  test "a revision step that costs money is queued only within the spend cap", %{project: project} do
-    job = project |> PlannedBaseline.agreed!(hosted()) |> PlannedBaseline.checked!()
+  # The baseline's completion is tried again after the refusal; the log is kept out of the test output.
+  @tag capture_log: true
+  test "a revision refused by the spend cap goes ahead once the cap is raised", %{project: project} do
+    {job, baseline} = measured_baseline(project)
     rewrite = Factory.get_job!(job.id, actor: @actor) |> rewrite_estimate()
 
-    # A cent short of the rewrite's estimate: the baseline cannot finish into it.
-    short = Ash.Seed.update!(project, %{spend_cap_cents: rewrite |> Decimal.round(0, :floor) |> Decimal.to_integer()})
-    assert {:error, %Ash.Error.Invalid{} = error} = Factory.finish_baseline(job, actor: @actor)
+    # Less than a cent short of the rewrite's estimate: the baseline's completion
+    # cannot move the job on to it, and is to be tried again.
+    short = rewrite |> Decimal.round(0, :floor) |> Decimal.to_integer()
+    assert {:ok, project} = Factory.set_spend_cap(project, short, actor: @actor)
+    error = assert_raise Ash.Error.Invalid, fn -> complete(baseline, 1) end
     assert Exception.message(error) =~ "spend cap does not cover this step"
     assert %Job{state: :baseline} = Factory.get_job!(job.id, actor: @actor)
+    refute_received {:improver_stub, _method, _path, _authorization}
 
-    Ash.Seed.update!(short, %{spend_cap_cents: 10_000})
-    job = Factory.finish_baseline!(job, actor: @actor)
+    # Raised by the operator before the next try, the cap covers it: the rewrite
+    # is queued, holding its estimate, and runs; the cap then covers SkillOpt's
+    # revision too.
+    assert {:ok, project} = Factory.set_spend_cap(project, 10_000, actor: @actor)
+    assert {:ok, _baseline} = complete(baseline, 2)
+    job = Factory.get_job!(job.id, actor: @actor)
     step = PlannedBaseline.step(job, :rewrite)
 
     assert %Step{costs_money: true} = step
     assert Decimal.equal?(step.estimate_cents, rewrite)
     assert Decimal.equal?(held(project), rewrite)
+
+    :ok = StepJobs.run!(step)
+    assert_received {:improver_stub, "POST", "/v1/chat/completions", ["Bearer " <> @key]}
+    assert %Job{state: :improvement} = Factory.get_job!(job.id, actor: @actor)
+    assert Decimal.equal?(PlannedBaseline.step(job, :rewrite).cost_cents, Decimal.new("1.56"))
+    assert Decimal.equal?(held(project), PlannedBaseline.step(job, :improvement).estimate_cents)
+  end
+
+  @tag capture_log: true
+  test "a revision the spend cap still refuses at the baseline's last try fails its job", %{project: project} do
+    {job, baseline} = measured_baseline(project)
+    assert {:ok, _project} = Factory.set_spend_cap(project, 1, actor: @actor)
+
+    assert_raise Ash.Error.Invalid, fn -> complete(baseline, 3) end
+    assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
+    assert PlannedBaseline.step(job, :baseline).summary["error"] =~ "spend cap does not cover this step"
+    refute_received {:improver_stub, _method, _path, _authorization}
   end
 
   test "the plain rewrite asks the hosted improver with its key and costs its tokens at its price",
@@ -184,6 +211,18 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
     tar = :zlib.gunzip(archive)
     for secret <- [@key, @key_env, address], do: refute(tar =~ secret)
   end
+
+  # A hosted job's baseline planned, each attempt finished, waiting for its
+  # completion: the job and the step.
+  defp measured_baseline(project) do
+    job = project |> PlannedBaseline.agreed!(hosted()) |> PlannedBaseline.checked!()
+    {baseline, attempts} = PlannedBaseline.plan_step!(project, PlannedBaseline.step(job, :baseline))
+    for attempt <- attempts, do: PlannedBaseline.finish!(attempt, attempt.arm == "with_skill")
+    {job, baseline}
+  end
+
+  # The baseline's completion, as its background job's `try` of three runs it.
+  defp complete(step, try), do: perform_job(Step.Workers.Complete, args(step), attempt: try, max_attempts: 3)
 
   # The rewrite's estimate, were it queued now: one request at its limits, at the improver's price.
   defp rewrite_estimate(job), do: job |> Factory.Rewrite.inputs() |> Improver.estimate()
