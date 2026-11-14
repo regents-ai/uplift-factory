@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this server module (each page calls resolveTenant() first, and components read tenantName() later in the same render) break?\n\n```tsx\nlet currentTenant: Tenant | null = null\n\nexport async function resolveTenant(host: string) {\n  currentTenant = await db.tenant.findUnique({ where: { host } })\n  return currentTenant\n}\n\nexport function tenantName() {\n  return currentTenant?.name ?? 'Unknown'\n}\n```\n\nIt is one of these:\n- server-cache-react\n- server-no-shared-module-state\n- client-passive-event-listeners\n- rerender-derived-state-no-effect\n- bundle-barrel-imports\n\nReply with the rule's id only, nothing else.",
+  "answer": "server-no-shared-module-state",
+  "wrong": "server-cache-react"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this helper against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport async function compareTripCost(trip: Trip) {\n  const flight = await flights.quote(trip.origin, trip.destination, trip.dates)\n  const hotel = await hotels.quote(trip.destination, trip.dates)\n  return { flight, hotel, total: flight.price + hotel.price }\n}\n```\n\nThe rule it breaks is one of:\n- async-parallel\n- async-defer-await\n- bundle-preload\n- js-early-exit\n- bundle-defer-third-party\n\nReply with that rule's id and nothing else.",
+  "answer": "async-parallel",
+  "wrong": "async-defer-await"
+}

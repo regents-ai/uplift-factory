@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component and its CSS (the feed usually holds over 2,000 entries) against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction ActivityFeed({ events }: { events: FeedEvent[] }) {\n  return (\n    <div className=\"feed\">\n      {events.map((e) => (\n        <article key={e.id} className=\"feed-item\">\n          <Avatar user={e.actor} />\n          <p>{e.summary}</p>\n        </article>\n      ))}\n    </div>\n  )\n}\n\n/* styles.css */\n/* .feed-item { padding: 12px; border-bottom: 1px solid #eee; } */\n```\n\nThe rule it breaks is one of:\n- async-parallel\n- rerender-derived-state-no-effect\n- rendering-content-visibility\n- rerender-memo\n- server-after-nonblocking\n\nReply with that rule's id and nothing else.",
+  "answer": "rendering-content-visibility",
+  "wrong": "rerender-memo"
+}

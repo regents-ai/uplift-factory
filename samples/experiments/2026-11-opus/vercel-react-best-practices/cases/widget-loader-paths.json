@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this server utility:\n\n```tsx\nconst WIDGETS = {\n  weather: './widgets/weather',\n  stocks: './widgets/stocks',\n  news: './widgets/news',\n} as const\n\nexport async function loadWidget(name: keyof typeof WIDGETS) {\n  const mod = await import(WIDGETS[name])\n  return mod.default\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- bundle-dynamic-imports\n- rendering-hydration-no-flicker\n- js-index-maps\n- bundle-analyzable-paths\n- js-set-map-lookups\n\nAnswer with the rule id only.",
+  "answer": "bundle-analyzable-paths",
+  "wrong": "bundle-dynamic-imports"
+}

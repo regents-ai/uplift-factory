@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this browser module:\n\n```tsx\nexport function rememberSearch(user: CurrentUser, filters: SearchFilters) {\n  localStorage.setItem('search', JSON.stringify({ user, filters }))\n}\n\nexport function recallSearch() {\n  return JSON.parse(localStorage.getItem('search') ?? 'null')\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-combine-iterations\n- client-localstorage-schema\n- bundle-conditional\n- js-cache-storage\n- rerender-split-combined-hooks\n\nAnswer with the rule id only.",
+  "answer": "client-localstorage-schema",
+  "wrong": "js-cache-storage"
+}

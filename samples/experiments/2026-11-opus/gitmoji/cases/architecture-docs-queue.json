@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nUpdates the architecture overview in the docs to describe the new queue service and how jobs move through it.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":memo:",
+  "wrong": ":recycle:"
+}

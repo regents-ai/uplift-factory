@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this component in a Vite + React app against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nimport { IconHome, IconInbox, IconSettings, IconLogout } from '@tabler/icons-react'\n\nexport function Sidebar({ active }: { active: string }) {\n  return (\n    <nav>\n      <a href=\"/\" aria-current={active === 'home' ? 'page' : undefined}><IconHome /> Home</a>\n      <a href=\"/inbox\" aria-current={active === 'inbox' ? 'page' : undefined}><IconInbox /> Inbox</a>\n      <a href=\"/settings\" aria-current={active === 'settings' ? 'page' : undefined}><IconSettings /> Settings</a>\n      <a href=\"/logout\"><IconLogout /> Sign out</a>\n    </nav>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- server-serialization\n- bundle-dynamic-imports\n- rendering-usetransition-loading\n- bundle-barrel-imports\n- server-cache-react\n\nReply with that rule's id and nothing else.",
+  "answer": "bundle-barrel-imports",
+  "wrong": "bundle-dynamic-imports"
+}

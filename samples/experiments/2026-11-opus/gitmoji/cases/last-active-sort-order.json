@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nSorting the team table by 'Last active' put people who have never signed in at the top instead of the bottom.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":bug:",
+  "wrong": ":art:"
+}

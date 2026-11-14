@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Server Component and the client component it renders against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n// app/settings/page.tsx (Server Component)\nexport default async function SettingsPage() {\n  const account = await getAccount() // about 60 fields, including billing history\n  return <AvatarMenu account={account} />\n}\n\n// components/avatar-menu.tsx\n'use client'\nexport function AvatarMenu({ account }: { account: Account }) {\n  return <button className=\"avatar\">{account.initials}</button>\n}\n```\n\nThe rule it breaks is one of:\n- rerender-memo\n- js-batch-dom-css\n- server-serialization\n- server-no-shared-module-state\n- server-dedup-props\n\nReply with that rule's id and nothing else.",
+  "answer": "server-serialization",
+  "wrong": "server-dedup-props"
+}

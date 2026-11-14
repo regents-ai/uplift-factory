@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nFetches the prices of all items on a page in one request instead of one request per item; the page now loads three times faster.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":zap:",
+  "wrong": ":recycle:"
+}

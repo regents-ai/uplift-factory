@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js route handler against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport async function POST(request: Request) {\n  const { orderId } = await request.json()\n  const paid = await orders.markPaid(orderId)\n  await mailer.sendReceipt(paid.receipt)\n  return new Response(null, { status: 204 })\n}\n```\n\nThe rule it breaks is one of:\n- rerender-defer-reads\n- async-parallel\n- js-early-exit\n- server-after-nonblocking\n- async-defer-await\n\nReply with that rule's id and nothing else.",
+  "answer": "server-after-nonblocking",
+  "wrong": "async-parallel"
+}

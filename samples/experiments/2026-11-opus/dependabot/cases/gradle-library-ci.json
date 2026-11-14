@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/workflows/ci.yml\nMakefile\nREADME.md\nTaskfile.yml\nbuild.gradle\ndocs/index.md\ngradle.properties\ngradle/wrapper/gradle-wrapper.properties\ngradlew\nsettings.gradle\nsrc/main/kotlin/Main.kt\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "github-actions,gradle",
+  "wrong": "github-actions"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.editorconfig\n.github/workflows/publish.yml\nCHANGELOG.md\nLICENSE\nREADME.md\nlib/main.dart\nlib/src/client.dart\npubspec.lock\npubspec.yaml\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "github-actions,pub",
+  "wrong": "dart,github-actions"
+}

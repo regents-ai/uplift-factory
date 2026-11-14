@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nPaging through search results skipped one result between pages because the offset was computed as page times size plus one. Pages now follow on from each other.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":bug:",
+  "wrong": ":zap:"
+}

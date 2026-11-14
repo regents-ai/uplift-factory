@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nUpdates the end-to-end checkout tests to follow the new two-step payment page.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":white_check_mark:",
+  "wrong": ":recycle:"
+}

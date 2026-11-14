@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nAdds a CONTRIBUTING.md that explains how to run the test suite locally and how pull requests get reviewed.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":memo:",
+  "wrong": ":white_check_mark:"
+}

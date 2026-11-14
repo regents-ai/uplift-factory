@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js server actions file against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n'use server'\nimport { db } from '@/lib/db'\nimport { revalidatePath } from 'next/cache'\n\nexport async function archiveProject(projectId: string) {\n  await db.project.update({ where: { id: projectId }, data: { archived: true } })\n  revalidatePath('/projects')\n}\n```\n\nThe rule it breaks is one of:\n- js-flatmap-filter\n- server-serialization\n- js-combine-iterations\n- rerender-defer-reads\n- server-auth-actions\n\nReply with that rule's id and nothing else.",
+  "answer": "server-auth-actions",
+  "wrong": "server-serialization"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this request handler break?\n\n```tsx\nexport async function exportReport(reportId: string, format: string) {\n  const report = await reports.load(reportId)\n  if (format !== 'csv' && format !== 'pdf') {\n    return { error: 'Unsupported format' }\n  }\n  return render(report, format)\n}\n```\n\nIt is one of these:\n- js-batch-dom-css\n- js-length-check-first\n- rendering-animate-svg-wrapper\n- async-defer-await\n- async-parallel\n\nReply with the rule's id only, nothing else.",
+  "answer": "async-defer-await",
+  "wrong": "async-parallel"
+}

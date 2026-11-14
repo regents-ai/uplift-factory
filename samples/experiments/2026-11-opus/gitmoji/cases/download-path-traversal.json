@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nThe file download endpoint accepted paths such as ../../etc/passwd. Requested paths are now resolved and refused when they point outside the uploads folder.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":lock:",
+  "wrong": ":bug:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React component:\n\n```tsx\nfunction SubmitButton({ form }: { form: FormState }) {\n  const disabled = useMemo(() => form.submitting || !form.valid, [form.submitting, form.valid])\n  return <button disabled={disabled}>Save</button>\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-tosorted-immutable\n- rerender-memo\n- rendering-hydration-suppress-warning\n- rerender-simple-expression-in-memo\n- advanced-effect-event-deps\n\nAnswer with the rule id only.",
+  "answer": "rerender-simple-expression-in-memo",
+  "wrong": "rerender-memo"
+}

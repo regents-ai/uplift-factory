@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nEditing a draft and pressing Cancel still kept the edited text in the draft list. Cancel now brings back the saved version.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":bug:",
+  "wrong": ":recycle:"
+}

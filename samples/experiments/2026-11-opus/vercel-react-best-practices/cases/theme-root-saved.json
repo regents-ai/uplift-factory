@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js client component (it is rendered on the server first):\n\n```tsx\n'use client'\nimport { useEffect, useState } from 'react'\n\nexport function ThemeRoot({ children }: { children: React.ReactNode }) {\n  const [theme, setTheme] = useState<'light' | 'dark'>('light')\n  useEffect(() => {\n    try {\n      const saved = localStorage.getItem('ui:v1:theme')\n      if (saved === 'dark' || saved === 'light') setTheme(saved)\n    } catch {}\n  }, [])\n  return <div data-theme={theme}>{children}</div>\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-hoist-regexp\n- rerender-functional-setstate\n- rendering-hydration-no-flicker\n- client-localstorage-schema\n- js-early-exit\n\nAnswer with the rule id only.",
+  "answer": "rendering-hydration-no-flicker",
+  "wrong": "client-localstorage-schema"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this client component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n'use client'\nimport { useEffect, useRef, useState } from 'react'\n\nexport function MapCanvas() {\n  const canvasRef = useRef<HTMLCanvasElement>(null)\n  const [showHint, setShowHint] = useState(false)\n  useEffect(() => {\n    const canvas = canvasRef.current\n    if (!canvas) return\n    const onWheel = (e: WheelEvent) => {\n      if (!e.ctrlKey) setShowHint(true)\n    }\n    canvas.addEventListener('wheel', onWheel)\n    return () => canvas.removeEventListener('wheel', onWheel)\n  }, [])\n  return (\n    <div className=\"map\">\n      <canvas ref={canvasRef} />\n      {showHint ? <p className=\"hint\">Hold Ctrl to zoom</p> : null}\n    </div>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- client-passive-event-listeners\n- rerender-functional-setstate\n- rendering-conditional-render\n- rerender-use-ref-transient-values\n- rerender-derived-state\n\nReply with that rule's id and nothing else.",
+  "answer": "client-passive-event-listeners",
+  "wrong": "rerender-use-ref-transient-values"
+}

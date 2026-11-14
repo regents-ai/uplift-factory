@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.gitignore\n.pre-commit-config.yaml\nCHANGELOG.md\nMakefile\nREADME.md\nmkdocs.yml\npoetry.lock\npyproject.toml\nsrc/core/__init__.py\ntests/test_core.py\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "pip,pre-commit",
+  "wrong": "pip,precommit"
+}

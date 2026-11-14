@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React component and its CSS:\n\n```tsx\nexport function SyncIcon({ syncing }: { syncing: boolean }) {\n  return (\n    <svg className={syncing ? 'spin' : undefined} width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden>\n      <path d=\"M8 1a7 7 0 1 0 7 7\" stroke=\"currentColor\" fill=\"none\" />\n    </svg>\n  )\n}\n\n/* styles.css */\n/* .spin { animation: rotate 1s linear infinite; } */\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-batch-dom-css\n- rendering-animate-svg-wrapper\n- advanced-init-once\n- rendering-hydration-suppress-warning\n- rendering-svg-precision\n\nAnswer with the rule id only.",
+  "answer": "rendering-animate-svg-wrapper",
+  "wrong": "rendering-svg-precision"
+}

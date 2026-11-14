@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Server Component and the client component it renders against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n// app/invoices/[id]/page.tsx (Server Component)\nexport default async function InvoicePage({ params }: { params: { id: string } }) {\n  const invoice = await getInvoice(params.id) // line items, payment history, customer record\n  return <PayButton invoice={invoice} />\n}\n\n// components/pay-button.tsx\n'use client'\nexport function PayButton({ invoice }: { invoice: Invoice }) {\n  return <button onClick={() => pay(invoice.id)}>Pay {invoice.totalLabel}</button>\n}\n```\n\nThe rule it breaks is one of:\n- server-serialization\n- rerender-defer-reads\n- server-dedup-props\n- rerender-split-combined-hooks\n- rerender-derived-state\n\nReply with that rule's id and nothing else.",
+  "answer": "server-serialization",
+  "wrong": "server-dedup-props"
+}

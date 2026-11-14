@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nProduction is down for every EU customer: since last night's deploy, requests time out because the region was read from the wrong variable. Patching production now.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":ambulance:",
+  "wrong": ":bug:"
+}

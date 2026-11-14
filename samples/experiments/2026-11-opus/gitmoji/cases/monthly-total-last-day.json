@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nThe dashboard's monthly totals left out the last day of every 31-day month because the date range stopped one day early. The range now includes the final day.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":bug:",
+  "wrong": ":ambulance:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nSince this morning, invoices emailed from production show every amount multiplied by 100. This fix goes out to production immediately.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":ambulance:",
+  "wrong": ":bug:"
+}

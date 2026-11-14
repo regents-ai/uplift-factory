@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.editorconfig\nDockerfile\nREADME.md\nTaskfile.yml\ndocker-compose.yml\ngo.mod\ngo.sum\nmain.go\nmigrations/001_init.sql\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "docker,docker-compose,gomod",
+  "wrong": "docker,docker-compose,go"
+}

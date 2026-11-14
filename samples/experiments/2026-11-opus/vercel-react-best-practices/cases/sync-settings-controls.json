@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this component in a Vite + React app:\n\n```tsx\nimport { Switch, FormControlLabel, Slider } from '@mui/material'\nimport { CloudUpload } from '@mui/icons-material'\n\nexport function SyncSettings({ settings, onChange }: SyncSettingsProps) {\n  return (\n    <form>\n      <CloudUpload />\n      <FormControlLabel\n        label=\"Sync automatically\"\n        control={<Switch checked={settings.auto} onChange={(e) => onChange({ auto: e.target.checked })} />}\n      />\n      <Slider value={settings.minutes} min={5} max={60} onChange={(_, v) => onChange({ minutes: v as number })} />\n    </form>\n  )\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- bundle-conditional\n- rendering-hydration-suppress-warning\n- rerender-use-ref-transient-values\n- bundle-barrel-imports\n- async-suspense-boundaries\n\nAnswer with the rule id only.",
+  "answer": "bundle-barrel-imports",
+  "wrong": "bundle-conditional"
+}

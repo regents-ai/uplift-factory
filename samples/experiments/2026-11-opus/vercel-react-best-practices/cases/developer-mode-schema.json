@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js client component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n'use client'\nimport { useState } from 'react'\nimport { FULL_API_SCHEMA } from './api-schema' // 900 KB of JSON, only shown in developer mode\n\nexport function AdvancedSettings() {\n  const [developerMode, setDeveloperMode] = useState(false)\n  return (\n    <section>\n      <label>\n        <input type=\"checkbox\" checked={developerMode} onChange={(e) => setDeveloperMode(e.target.checked)} />\n        Developer mode\n      </label>\n      {developerMode ? <SchemaExplorer schema={FULL_API_SCHEMA} /> : null}\n    </section>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- rendering-conditional-render\n- rerender-derived-state\n- rerender-move-effect-to-event\n- bundle-dynamic-imports\n- bundle-conditional\n\nReply with that rule's id and nothing else.",
+  "answer": "bundle-conditional",
+  "wrong": "bundle-dynamic-imports"
+}

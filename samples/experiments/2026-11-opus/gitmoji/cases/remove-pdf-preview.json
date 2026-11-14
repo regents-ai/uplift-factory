@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nRemoves the built-in PDF preview from the file browser and its code; files now open in the browser's own viewer.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":fire:",
+  "wrong": ":lipstick:"
+}

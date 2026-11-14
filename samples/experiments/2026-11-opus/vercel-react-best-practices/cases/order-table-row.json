@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction OrderTable({ orders, currency }: { orders: Order[]; currency: string }) {\n  const Row = ({ order }: { order: Order }) => (\n    <tr>\n      <td>{order.number}</td>\n      <td>{formatMoney(order.total, currency)}</td>\n    </tr>\n  )\n  return (\n    <table>\n      <tbody>{orders.map((o) => <Row key={o.id} order={o} />)}</tbody>\n    </table>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- rerender-use-deferred-value\n- rerender-memo-with-default-value\n- rerender-no-inline-components\n- async-defer-await\n- rendering-hoist-jsx\n\nReply with that rule's id and nothing else.",
+  "answer": "rerender-no-inline-components",
+  "wrong": "rendering-hoist-jsx"
+}

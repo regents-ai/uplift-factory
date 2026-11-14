@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js pages/_app.tsx break?\n\n```tsx\nimport type { AppProps } from 'next/app'\nimport { SessionRecorder } from '@acme/session-recorder/react'\nimport '../styles/globals.css'\n\nexport default function App({ Component, pageProps }: AppProps) {\n  return (\n    <>\n      <Component {...pageProps} />\n      <SessionRecorder project=\"shop-web\" />\n    </>\n  )\n}\n```\n\nIt is one of these:\n- bundle-dynamic-imports\n- js-early-exit\n- bundle-defer-third-party\n- client-swr-dedup\n- rerender-derived-state\n\nReply with the rule's id only, nothing else.",
+  "answer": "bundle-defer-third-party",
+  "wrong": "bundle-dynamic-imports"
+}

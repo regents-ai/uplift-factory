@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Server Component and the client component it renders:\n\n```tsx\n// app/catalog/page.tsx (Server Component)\nexport default async function CatalogPage() {\n  const products = await getProducts() // each has a long description, specs, stock history and supplier notes\n  return <ProductGrid products={products} />\n}\n\n// components/product-grid.tsx\n'use client'\nexport function ProductGrid({ products }: { products: Product[] }) {\n  return (\n    <ul>\n      {products.map((p) => (\n        <li key={p.id}>{p.name} · {p.price}</li>\n      ))}\n    </ul>\n  )\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-hoist-regexp\n- server-serialization\n- server-dedup-props\n- async-suspense-boundaries\n- rerender-lazy-state-init\n\nAnswer with the rule id only.",
+  "answer": "server-serialization",
+  "wrong": "server-dedup-props"
+}

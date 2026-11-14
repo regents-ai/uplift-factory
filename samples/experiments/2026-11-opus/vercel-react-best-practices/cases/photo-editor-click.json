@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js client component (people notice a pause of about a second after pressing Edit photo, while the editor downloads) against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n'use client'\nimport dynamic from 'next/dynamic'\nimport { useState } from 'react'\n\nconst ImageEditor = dynamic(() => import('./image-editor'), { ssr: false })\n\nexport function PhotoCard({ photo }: { photo: Photo }) {\n  const [editing, setEditing] = useState(false)\n  return (\n    <figure>\n      <img src={photo.url} alt={photo.alt} />\n      <button onClick={() => setEditing(true)}>Edit photo</button>\n      {editing ? <ImageEditor photo={photo} onClose={() => setEditing(false)} /> : null}\n    </figure>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- bundle-preload\n- js-cache-property-access\n- bundle-dynamic-imports\n- js-cache-function-results\n- server-serialization\n\nReply with that rule's id and nothing else.",
+  "answer": "bundle-preload",
+  "wrong": "bundle-dynamic-imports"
+}

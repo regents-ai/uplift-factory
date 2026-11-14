@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this React component break?\n\n```tsx\nfunction Stepper() {\n  const [count, setCount] = useState(0)\n  const increment = useCallback(() => setCount(count + 1), [count])\n  const decrement = useCallback(() => setCount(count - 1), [count])\n  return <Controls value={count} onIncrement={increment} onDecrement={decrement} />\n}\n```\n\nIt is one of these:\n- rerender-functional-setstate\n- rerender-dependencies\n- server-cache-react\n- server-serialization\n- client-localstorage-schema\n\nReply with the rule's id only, nothing else.",
+  "answer": "rerender-functional-setstate",
+  "wrong": "rerender-dependencies"
+}

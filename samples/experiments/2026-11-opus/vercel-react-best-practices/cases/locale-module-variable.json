@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this set of Server Components:\n\n```tsx\nlet requestLocale = 'en'\n\nexport default async function LocaleLayout({ children, params }: { children: React.ReactNode; params: { locale: string } }) {\n  requestLocale = params.locale\n  return <div lang={params.locale}>{children}</div>\n}\n\nexport function PriceTag({ cents }: { cents: number }) {\n  return <span>{formatPrice(cents, requestLocale)}</span>\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- server-hoist-static-io\n- server-no-shared-module-state\n- rendering-animate-svg-wrapper\n- rendering-content-visibility\n- server-dedup-props\n\nAnswer with the rule id only.",
+  "answer": "server-no-shared-module-state",
+  "wrong": "server-hoist-static-io"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Server Component break?\n\n```tsx\n// app/team/page.tsx (Server Component); MemberPicker is a client component\nexport default async function TeamPage() {\n  const members = await getMemberNames() // string[]\n  return <MemberPicker members={members} recent={members.slice(0, 5)} />\n}\n```\n\nIt is one of these:\n- js-cache-storage\n- server-serialization\n- server-dedup-props\n- js-combine-iterations\n- async-suspense-boundaries\n\nReply with the rule's id only, nothing else.",
+  "answer": "server-dedup-props",
+  "wrong": "server-serialization"
+}

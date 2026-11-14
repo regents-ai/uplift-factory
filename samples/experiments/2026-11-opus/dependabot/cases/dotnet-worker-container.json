@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/ISSUE_TEMPLATE/bug_report.yml\nLICENSE\nMakefile\nREADME.md\nWorker.sln\nsrc/Worker/Dockerfile\nsrc/Worker/Program.cs\nsrc/Worker/Worker.csproj\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "docker,nuget",
+  "wrong": "docker,dotnet"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nOrders the imports of every Python module into standard library, third-party and local groups. No code changes.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":art:",
+  "wrong": ":recycle:"
+}

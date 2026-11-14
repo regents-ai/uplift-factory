@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this deploy script:\n\n```tsx\nexport async function purgeEverywhere(regions: string[], path: string) {\n  for (const region of regions) {\n    await cdn.purge(region, path)\n  }\n  return regions.length\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- async-dependencies\n- rendering-hoist-jsx\n- js-cache-storage\n- async-parallel\n- bundle-conditional\n\nAnswer with the rule id only.",
+  "answer": "async-parallel",
+  "wrong": "async-dependencies"
+}

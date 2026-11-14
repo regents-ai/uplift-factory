@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nMoves the hard-coded English text of the settings page into the locale files so it can be translated.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":globe_with_meridians:",
+  "wrong": ":recycle:"
+}

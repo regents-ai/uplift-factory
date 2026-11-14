@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this data loader break?\n\n```tsx\nexport async function loadAccountOverview(accountId: string) {\n  const invoices = await billing.listInvoices(accountId)\n  const seats = await directory.countSeats(accountId)\n  const usage = await metrics.monthlyUsage(accountId)\n  return { invoices, seats, usage }\n}\n```\n\nIt is one of these:\n- async-parallel\n- async-dependencies\n- rerender-split-combined-hooks\n- js-cache-storage\n- js-cache-function-results\n\nReply with the rule's id only, nothing else.",
+  "answer": "async-parallel",
+  "wrong": "async-dependencies"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this server module (the root layout, the header and the page all call getViewer() while rendering the same request) against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nimport { auth } from '@/lib/auth'\nimport { db } from '@/lib/db'\n\nexport async function getViewer() {\n  const session = await auth()\n  if (!session) return null\n  return db.user.findUnique({ where: { id: session.userId } })\n}\n```\n\nThe rule it breaks is one of:\n- js-length-check-first\n- rerender-move-effect-to-event\n- server-auth-actions\n- server-hoist-static-io\n- server-cache-react\n\nReply with that rule's id and nothing else.",
+  "answer": "server-cache-react",
+  "wrong": "server-hoist-static-io"
+}

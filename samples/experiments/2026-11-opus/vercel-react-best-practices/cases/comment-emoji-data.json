@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js client component break?\n\n```tsx\n'use client'\nimport { useState } from 'react'\nimport { EMOJI_INDEX } from './emoji-index' // 1.2 MB of emoji names and keywords\n\nexport function CommentBox() {\n  const [pickerOpen, setPickerOpen] = useState(false)\n  const [text, setText] = useState('')\n  return (\n    <div>\n      <textarea value={text} onChange={(e) => setText(e.target.value)} />\n      <button onClick={() => setPickerOpen((open) => !open)}>Emoji</button>\n      {pickerOpen ? <EmojiGrid index={EMOJI_INDEX} onPick={(emoji) => setText((t) => t + emoji)} /> : null}\n    </div>\n  )\n}\n```\n\nIt is one of these:\n- bundle-preload\n- bundle-conditional\n- rerender-use-deferred-value\n- client-swr-dedup\n- js-cache-storage\n\nReply with the rule's id only, nothing else.",
+  "answer": "bundle-conditional",
+  "wrong": "bundle-preload"
+}

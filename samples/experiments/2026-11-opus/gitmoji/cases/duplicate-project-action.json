@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nNew 'Duplicate project' action that copies a project, with all of its tasks and settings, into a new project.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":sparkles:",
+  "wrong": ":recycle:"
+}

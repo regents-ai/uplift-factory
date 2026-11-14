@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nSince the 2.3 release, the production export job deletes each store's daily order file before uploading it, so no store has received its orders. Shipping this fix now, outside the normal release schedule.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":ambulance:",
+  "wrong": ":bug:"
+}

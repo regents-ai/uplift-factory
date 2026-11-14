@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this utility (it runs on every keystroke in the tag picker):\n\n```tsx\nexport function selectionChanged(next: string[], previous: string[]) {\n  return JSON.stringify(next.toSorted()) !== JSON.stringify(previous.toSorted())\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-early-exit\n- js-length-check-first\n- server-dedup-props\n- rerender-simple-expression-in-memo\n- rendering-hydration-suppress-warning\n\nAnswer with the rule id only.",
+  "answer": "js-length-check-first",
+  "wrong": "js-early-exit"
+}

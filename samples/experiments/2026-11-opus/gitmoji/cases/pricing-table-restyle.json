@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nRestyles the pricing table: striped rows, bolder plan names and a softer border colour.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":lipstick:",
+  "wrong": ":sparkles:"
+}

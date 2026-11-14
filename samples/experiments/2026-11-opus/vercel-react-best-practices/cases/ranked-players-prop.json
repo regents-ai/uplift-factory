@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this React component break?\n\n```tsx\nfunction RankedPlayers({ players }: { players: Player[] }) {\n  const ranked = useMemo(() => players.sort((a, b) => b.score - a.score), [players])\n  return <ol>{ranked.map((p) => <li key={p.id}>{p.name}</li>)}</ol>\n}\n```\n\nIt is one of these:\n- server-serialization\n- js-tosorted-immutable\n- js-min-max-loop\n- server-parallel-fetching\n- server-cache-react\n\nReply with the rule's id only, nothing else.",
+  "answer": "js-tosorted-immutable",
+  "wrong": "js-min-max-loop"
+}

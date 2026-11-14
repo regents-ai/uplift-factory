@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nThe library's `parse()` function now returns a Promise instead of a value, so every caller has to await it. Existing callers break.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":boom:",
+  "wrong": ":recycle:"
+}

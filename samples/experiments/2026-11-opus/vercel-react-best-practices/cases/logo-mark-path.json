@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport function LogoMark() {\n  return (\n    <svg viewBox=\"0 0 32 32\" width=\"32\" height=\"32\" aria-hidden>\n      <path\n        d=\"M3.218734 16.004812 C3.218734 8.937215 8.931842 3.224107 15.999439 3.224107 C23.067036 3.224107 28.780144 8.937215 28.780144 16.004812\"\n        fill=\"none\"\n        stroke=\"currentColor\"\n      />\n    </svg>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- client-swr-dedup\n- server-after-nonblocking\n- rendering-animate-svg-wrapper\n- js-min-max-loop\n- rendering-svg-precision\n\nReply with that rule's id and nothing else.",
+  "answer": "rendering-svg-precision",
+  "wrong": "rendering-animate-svg-wrapper"
+}

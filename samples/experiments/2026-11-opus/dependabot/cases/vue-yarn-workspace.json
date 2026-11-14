@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/ISSUE_TEMPLATE/bug_report.yml\n.gitignore\nREADME.md\ndocs/index.md\npackage.json\npackages/ui/package.json\npackages/ui/src/Button.vue\npackages/ui/src/index.ts\npackages/utils/package.json\npackages/utils/src/index.ts\nsrc/app.tsx\nyarn.lock\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "npm",
+  "wrong": "yarn"
+}

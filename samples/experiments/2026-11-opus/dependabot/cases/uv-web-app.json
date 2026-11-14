@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.github/CODEOWNERS\nREADME.md\npyproject.toml\nscripts/release.sh\nsrc/service/__init__.py\nsrc/service/routes.py\ntests/test_routes.py\nuv.lock\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "uv",
+  "wrong": "pip"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nThe log parser now reads the file line by line instead of loading all of it into memory, so 2 GB logs parse quickly and with little memory.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":zap:",
+  "wrong": ":recycle:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nReplaces the long if/else chain that chooses a shipping carrier with a lookup table. Every order still gets the same carrier as before.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":recycle:",
+  "wrong": ":zap:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nThe live homepage has crashed on load for all visitors since yesterday's release. This emergency patch stops rendering the broken banner and is being shipped to production immediately.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":ambulance:",
+  "wrong": ":fire:"
+}

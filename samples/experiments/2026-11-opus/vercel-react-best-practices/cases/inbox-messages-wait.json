@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js App Router page against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport default async function InboxPage() {\n  const folders = await getFolders()\n  return (\n    <div className=\"inbox\">\n      <FolderList folders={folders} />\n      <MessageList />\n    </div>\n  )\n}\n\nasync function MessageList() {\n  const messages = await getMessages()\n  return <ul>{messages.map((m) => <li key={m.id}>{m.subject}</li>)}</ul>\n}\n```\n\nThe rule it breaks is one of:\n- rerender-memo\n- async-suspense-boundaries\n- bundle-dynamic-imports\n- server-parallel-fetching\n- rendering-content-visibility\n\nReply with that rule's id and nothing else.",
+  "answer": "server-parallel-fetching",
+  "wrong": "async-suspense-boundaries"
+}

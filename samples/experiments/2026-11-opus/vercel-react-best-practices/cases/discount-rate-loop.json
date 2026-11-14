@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this utility:\n\n```tsx\nexport function applyDiscount(lines: CartLine[], store: Store) {\n  for (let i = 0; i < lines.length; i++) {\n    lines[i].total = lines[i].price * lines[i].quantity * (1 - store.settings.pricing.discountRate)\n  }\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-cache-property-access\n- js-flatmap-filter\n- server-serialization\n- js-batch-dom-css\n- js-combine-iterations\n\nAnswer with the rule id only.",
+  "answer": "js-cache-property-access",
+  "wrong": "js-combine-iterations"
+}

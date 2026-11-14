@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nWraps lines longer than 100 characters across the Go services and evens out the blank lines between functions; no logic changes.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":art:",
+  "wrong": ":rotating_light:"
+}

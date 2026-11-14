@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nThe production API answers every request with a 500 error because a newly required setting is missing. The code now uses the previous value when the setting is absent so the service comes back up; deploying straight away.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":ambulance:",
+  "wrong": ":wrench:"
+}

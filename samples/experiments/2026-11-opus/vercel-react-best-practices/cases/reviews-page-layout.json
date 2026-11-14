@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js App Router page break?\n\n```tsx\nexport default async function ReviewsPage({ params }: { params: { id: string } }) {\n  const reviews = await getReviews(params.id)\n  return (\n    <div className=\"layout\">\n      <nav className=\"breadcrumbs\">Shop / Reviews</nav>\n      <h1>Customer reviews</h1>\n      <p className=\"note\">Reviews are checked before they appear.</p>\n      <ReviewList reviews={reviews} />\n      <aside>Bought this item? Share what you think.</aside>\n    </div>\n  )\n}\n```\n\nIt is one of these:\n- rendering-hoist-jsx\n- rerender-move-effect-to-event\n- async-suspense-boundaries\n- async-defer-await\n- server-after-nonblocking\n\nReply with the rule's id only, nothing else.",
+  "answer": "async-suspense-boundaries",
+  "wrong": "async-defer-await"
+}

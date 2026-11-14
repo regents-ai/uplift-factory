@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js App Router page:\n\n```tsx\nexport default async function OrdersPage() {\n  const orders = await getRecentOrders()\n  return (\n    <main>\n      <header className=\"site-header\">Acme Store</header>\n      <nav className=\"account-nav\">Profile · Orders · Addresses</nav>\n      <section>\n        <OrdersTable orders={orders} />\n      </section>\n      <footer>Need help? Contact support.</footer>\n    </main>\n  )\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-tosorted-immutable\n- async-parallel\n- server-parallel-fetching\n- async-suspense-boundaries\n- bundle-conditional\n\nAnswer with the rule id only.",
+  "answer": "async-suspense-boundaries",
+  "wrong": "server-parallel-fetching"
+}

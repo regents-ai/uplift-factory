@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nRuns Prettier over the whole frontend. Only indentation, quotes and line breaks change.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":art:",
+  "wrong": ":lipstick:"
+}

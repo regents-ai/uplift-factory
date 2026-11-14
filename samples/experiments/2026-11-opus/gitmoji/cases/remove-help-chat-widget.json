@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nTakes the in-app chat widget off the help pages and deletes its code, because support now happens by email only.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":fire:",
+  "wrong": ":boom:"
+}

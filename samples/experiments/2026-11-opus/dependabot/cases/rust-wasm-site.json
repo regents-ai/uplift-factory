@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.github/workflows/ci.yml\nCONTRIBUTING.md\nCargo.lock\nCargo.toml\nREADME.md\ndocs/index.md\nsrc/lib.rs\nwww/index.html\nwww/package.json\nwww/pnpm-lock.yaml\nwww/src/main.ts\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "cargo,github-actions,npm",
+  "wrong": "cargo,github-actions,yarn"
+}

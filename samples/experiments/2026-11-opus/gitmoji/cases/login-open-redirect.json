@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nAfter signing in, the app followed any `next` address, including other websites, which made phishing links possible. Only paths on our own site are followed now.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":lock:",
+  "wrong": ":bug:"
+}

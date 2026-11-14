@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nCovers the retry and unsubscribe paths of the notifications module with new tests.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":white_check_mark:",
+  "wrong": ":memo:"
+}

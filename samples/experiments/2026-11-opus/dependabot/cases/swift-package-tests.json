@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/CODEOWNERS\n.github/workflows/tests.yml\n.tool-versions\nMakefile\nPackage.resolved\nPackage.swift\nREADME.md\nSources/App/main.swift\nTests/AppTests/AppTests.swift\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "github-actions,swift",
+  "wrong": "github-actions"
+}

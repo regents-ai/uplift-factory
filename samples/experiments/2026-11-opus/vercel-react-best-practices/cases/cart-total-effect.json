@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React component:\n\n```tsx\nfunction CartSummary({ items }: { items: CartItem[] }) {\n  const [total, setTotal] = useState(0)\n  useEffect(() => {\n    setTotal(items.reduce((sum, item) => sum + item.price * item.quantity, 0))\n  }, [items])\n  return <p>Total: {formatMoney(total)}</p>\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- rerender-dependencies\n- js-cache-function-results\n- js-batch-dom-css\n- bundle-barrel-imports\n- rerender-derived-state-no-effect\n\nAnswer with the rule id only.",
+  "answer": "rerender-derived-state-no-effect",
+  "wrong": "rerender-dependencies"
+}

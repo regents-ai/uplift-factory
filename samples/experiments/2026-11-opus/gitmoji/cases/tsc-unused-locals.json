@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nFixes everything the TypeScript compiler flags under its noUnusedLocals check.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":rotating_light:",
+  "wrong": ":fire:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nRewrites the installation section of the README for the new installer and adds a troubleshooting part for the most common setup errors.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":memo:",
+  "wrong": ":wrench:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React component:\n\n```tsx\nfunction RenameForm({ fileId, name }: { fileId: string; name: string }) {\n  const [value, setValue] = useState(name)\n  const [saving, setSaving] = useState(false)\n  const save = async () => {\n    setSaving(true)\n    await renameFile(fileId, value)\n    setSaving(false)\n  }\n  return (\n    <>\n      <input value={value} onChange={(e) => setValue(e.target.value)} />\n      <button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>\n    </>\n  )\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- rerender-lazy-state-init\n- async-parallel\n- advanced-init-once\n- rerender-use-deferred-value\n- rendering-usetransition-loading\n\nAnswer with the rule id only.",
+  "answer": "rendering-usetransition-loading",
+  "wrong": "rerender-use-deferred-value"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this component in a Vite + React app against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nimport { Bold, Italic, Underline, Link } from 'lucide-react'\n\nexport function Toolbar({ onFormat }: { onFormat: (kind: string) => void }) {\n  return (\n    <div role=\"toolbar\">\n      <button onClick={() => onFormat('bold')}><Bold /></button>\n      <button onClick={() => onFormat('italic')}><Italic /></button>\n      <button onClick={() => onFormat('underline')}><Underline /></button>\n      <button onClick={() => onFormat('link')}><Link /></button>\n    </div>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- bundle-barrel-imports\n- client-swr-dedup\n- rerender-dependencies\n- bundle-dynamic-imports\n- rendering-usetransition-loading\n\nReply with that rule's id and nothing else.",
+  "answer": "bundle-barrel-imports",
+  "wrong": "bundle-dynamic-imports"
+}

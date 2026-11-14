@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js App Router page:\n\n```tsx\nasync function getPost(slug: string) {\n  return db.post.findUnique({ where: { slug } })\n}\n\nexport async function generateMetadata({ params }: { params: { slug: string } }) {\n  const post = await getPost(params.slug)\n  return { title: post?.title }\n}\n\nexport default async function PostPage({ params }: { params: { slug: string } }) {\n  const post = await getPost(params.slug)\n  return <PostBody post={post} />\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- client-localstorage-schema\n- rerender-derived-state-no-effect\n- server-cache-react\n- server-cache-lru\n- advanced-init-once\n\nAnswer with the rule id only.",
+  "answer": "server-cache-react",
+  "wrong": "server-cache-lru"
+}

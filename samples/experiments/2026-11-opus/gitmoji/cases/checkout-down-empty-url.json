@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nCheckout on the live site has failed for every customer since this morning's release, because the payment client was given an empty address. This patch restores the address and goes to production right away.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":ambulance:",
+  "wrong": ":bug:"
+}

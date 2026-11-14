@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js route handler break?\n\n```tsx\nimport { ImageResponse } from 'next/og'\nimport { readFile } from 'node:fs/promises'\nimport path from 'node:path'\n\nexport async function GET(request: Request) {\n  const title = new URL(request.url).searchParams.get('title') ?? 'Untitled'\n  const font = await readFile(path.join(process.cwd(), 'assets/Geist-Bold.ttf'))\n  return new ImageResponse(<div style={{ fontSize: 64 }}>{title}</div>, {\n    width: 1200,\n    height: 630,\n    fonts: [{ name: 'Geist', data: font }],\n  })\n}\n```\n\nIt is one of these:\n- server-hoist-static-io\n- server-cache-react\n- rendering-svg-precision\n- rendering-hydration-suppress-warning\n- server-dedup-props\n\nReply with the rule's id only, nothing else.",
+  "answer": "server-hoist-static-io",
+  "wrong": "server-cache-react"
+}

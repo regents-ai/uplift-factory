@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nTakes the price-formatting code that was copied into three components and puts it in one shared helper they all call; the output is the same.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":recycle:",
+  "wrong": ":art:"
+}

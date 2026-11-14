@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nBumps kotlinx-coroutines from 1.7.3 to 1.8.1.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":arrow_up:",
+  "wrong": ":zap:"
+}

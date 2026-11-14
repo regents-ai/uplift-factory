@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/ISSUE_TEMPLATE/bug_report.yml\n.github/workflows/tests.yml\nCONTRIBUTING.md\nPipfile\nPipfile.lock\nREADME.md\napp.py\ndocs/index.md\nmanage.py\nshop/settings.py\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "github-actions,pip",
+  "wrong": "github-actions,poetry"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nPeople can now attach images to comments; the images are stored with the other uploads and appear as thumbnails under the comment.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":sparkles:",
+  "wrong": ":lipstick:"
+}

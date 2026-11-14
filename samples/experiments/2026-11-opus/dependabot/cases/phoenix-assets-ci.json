@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.editorconfig\n.github/workflows/ci.yml\nCHANGELOG.md\nREADME.md\nassets/js/app.js\nassets/package-lock.json\nassets/package.json\nassets/src/index.js\nconfig/config.exs\nlib/app.ex\nmix.exs\nmix.lock\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "github-actions,mix,npm",
+  "wrong": "github-actions,hex,npm"
+}

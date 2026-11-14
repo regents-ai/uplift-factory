@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nThe `sync` command gets a new `--dry-run` option that prints what it would copy without copying anything.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":sparkles:",
+  "wrong": ":wrench:"
+}

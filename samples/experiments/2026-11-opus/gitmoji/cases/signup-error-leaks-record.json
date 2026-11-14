@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nWhen signup failed, the error response included the whole user record, password hash included. It now returns only an error code.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":lock:",
+  "wrong": ":bug:"
+}

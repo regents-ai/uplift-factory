@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React hook (PriceTag, CartTotal and CurrencySwitcher all call it on the same page):\n\n```tsx\nimport { useEffect, useState } from 'react'\n\nexport function useExchangeRates() {\n  const [rates, setRates] = useState<Record<string, number> | null>(null)\n  useEffect(() => {\n    let cancelled = false\n    fetch('/api/rates')\n      .then((res) => res.json())\n      .then((data) => {\n        if (!cancelled) setRates(data)\n      })\n    return () => {\n      cancelled = true\n    }\n  }, [])\n  return rates\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- rendering-animate-svg-wrapper\n- client-swr-dedup\n- js-early-exit\n- rerender-use-ref-transient-values\n- advanced-init-once\n\nAnswer with the rule id only.",
+  "answer": "client-swr-dedup",
+  "wrong": "advanced-init-once"
+}

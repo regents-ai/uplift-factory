@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.editorconfig\n.github/pull_request_template.md\n.gitignore\nDockerfile\nREADME.md\nnginx.conf\npackage-lock.json\npackage.json\nsrc/App.tsx\nsrc/index.js\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "docker,npm",
+  "wrong": "docker,yarn"
+}

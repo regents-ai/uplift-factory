@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\nCHANGELOG.md\nDockerfile\nLICENSE\nREADME.md\nartisan\ncomposer.json\ncomposer.lock\npackage-lock.json\npackage.json\nroutes/web.php\nscripts/release.sh\nsrc/Kernel.php\nsrc/index.js\nvite.config.js\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "composer,docker,npm",
+  "wrong": "composer,docker,yarn"
+}

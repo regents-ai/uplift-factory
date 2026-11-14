@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this utility break?\n\n```tsx\nexport function firstInvalidRow(rows: ImportRow[]) {\n  let invalid: number | null = null\n  rows.forEach((row, i) => {\n    if (invalid === null && (!row.sku || row.quantity < 0)) {\n      invalid = i\n    }\n  })\n  return invalid\n}\n```\n\nIt is one of these:\n- js-length-check-first\n- js-early-exit\n- rerender-split-combined-hooks\n- server-no-shared-module-state\n- js-batch-dom-css\n\nReply with the rule's id only, nothing else.",
+  "answer": "js-early-exit",
+  "wrong": "js-length-check-first"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction BackToTop() {\n  const scrollY = useScrollY() // updates on every scroll event\n  const visible = scrollY > 600\n  return visible ? <button onClick={() => window.scrollTo({ top: 0 })}>Back to top</button> : null\n}\n```\n\nThe rule it breaks is one of:\n- rerender-use-ref-transient-values\n- rerender-derived-state\n- rerender-split-combined-hooks\n- bundle-preload\n- advanced-init-once\n\nReply with that rule's id and nothing else.",
+  "answer": "rerender-derived-state",
+  "wrong": "rerender-use-ref-transient-values"
+}

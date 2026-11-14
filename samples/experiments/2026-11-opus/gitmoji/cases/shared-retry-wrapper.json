@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nThe retry logic was copied into four API clients; it now lives in one wrapper that all four use, and requests behave exactly as before.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":recycle:",
+  "wrong": ":bug:"
+}

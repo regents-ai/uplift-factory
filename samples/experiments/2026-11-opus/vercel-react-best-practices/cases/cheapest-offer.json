@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this utility:\n\n```tsx\nexport function cheapestOffer(offers: Offer[]) {\n  return offers.toSorted((a, b) => a.price - b.price)[0]\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-min-max-loop\n- js-tosorted-immutable\n- js-early-exit\n- rerender-lazy-state-init\n- rendering-script-defer-async\n\nAnswer with the rule id only.",
+  "answer": "js-min-max-loop",
+  "wrong": "js-tosorted-immutable"
+}

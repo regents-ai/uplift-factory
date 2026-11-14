@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js route handler break?\n\n```tsx\nexport async function POST(request: Request) {\n  const { email, name } = await request.json()\n  const user = await users.create({ email, name })\n  await analytics.track('signed_up', { userId: user.id, plan: user.plan })\n  return Response.json({ id: user.id }, { status: 201 })\n}\n```\n\nIt is one of these:\n- rerender-split-combined-hooks\n- async-defer-await\n- server-after-nonblocking\n- bundle-defer-third-party\n- js-request-idle-callback\n\nReply with the rule's id only, nothing else.",
+  "answer": "server-after-nonblocking",
+  "wrong": "async-defer-await"
+}

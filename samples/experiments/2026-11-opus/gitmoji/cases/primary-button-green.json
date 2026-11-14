@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nChanges the primary button colour in the stylesheet from blue to the new brand green.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":lipstick:",
+  "wrong": ":art:"
+}

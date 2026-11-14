@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this browser module break?\n\n```tsx\n// Cart holds full product records: descriptions, image sets, stock levels, supplier ids\nexport function persistCart(cart: Cart) {\n  localStorage.setItem('cart', JSON.stringify(cart))\n}\n\nexport function restoreCart(): Cart | null {\n  const raw = localStorage.getItem('cart')\n  return raw ? JSON.parse(raw) : null\n}\n```\n\nIt is one of these:\n- server-serialization\n- js-combine-iterations\n- rerender-derived-state-no-effect\n- client-localstorage-schema\n- js-cache-storage\n\nReply with the rule's id only, nothing else.",
+  "answer": "client-localstorage-schema",
+  "wrong": "js-cache-storage"
+}

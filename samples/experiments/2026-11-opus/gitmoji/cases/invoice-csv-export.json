@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nAdds an export button to the invoices page that downloads every invoice of a chosen month as a CSV file.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":sparkles:",
+  "wrong": ":memo:"
+}

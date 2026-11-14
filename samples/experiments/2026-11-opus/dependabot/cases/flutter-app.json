@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.editorconfig\n.tool-versions\nREADME.md\nanalysis_options.yaml\ndocs/index.md\nlib/main.dart\npubspec.lock\npubspec.yaml\ntest/widget_test.dart\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "pub",
+  "wrong": "dart"
+}

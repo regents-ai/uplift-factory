@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nUpdates webpack from 5.88.2 to 5.94.0.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":arrow_up:",
+  "wrong": ":wrench:"
+}

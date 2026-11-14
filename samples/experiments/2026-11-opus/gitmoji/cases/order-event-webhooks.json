@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nMerchants can register a URL and receive a POST request whenever one of their orders is paid or refunded.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":sparkles:",
+  "wrong": ":wrench:"
+}

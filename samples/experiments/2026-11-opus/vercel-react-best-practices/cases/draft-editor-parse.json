@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction DraftEditor({ initialMarkdown }: { initialMarkdown: string }) {\n  const [doc, setDoc] = useState(parseMarkdownToTree(initialMarkdown)) // parses the whole draft\n  return <Editor doc={doc} onChange={setDoc} />\n}\n```\n\nThe rule it breaks is one of:\n- advanced-effect-event-deps\n- server-parallel-fetching\n- js-request-idle-callback\n- rerender-lazy-state-init\n- rerender-memo\n\nReply with that rule's id and nothing else.",
+  "answer": "rerender-lazy-state-init",
+  "wrong": "rerender-memo"
+}

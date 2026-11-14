@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nUpdates the dark theme's colour tokens for backgrounds and borders.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":lipstick:",
+  "wrong": ":wrench:"
+}

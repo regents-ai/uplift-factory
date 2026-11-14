@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js server actions file:\n\n```tsx\n'use server'\nimport { z } from 'zod'\nimport { db } from '@/lib/db'\n\nconst input = z.object({ teamId: z.string().uuid(), email: z.string().email() })\n\nexport async function setBillingEmail(values: unknown) {\n  const { teamId, email } = input.parse(values)\n  await db.team.update({ where: { id: teamId }, data: { billingEmail: email } })\n  return { ok: true }\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-length-check-first\n- rerender-functional-setstate\n- server-cache-react\n- server-auth-actions\n- async-defer-await\n\nAnswer with the rule id only.",
+  "answer": "server-auth-actions",
+  "wrong": "server-cache-react"
+}

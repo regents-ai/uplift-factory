@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nDeletes the nightly report job and its email templates: finance no longer wants the nightly email.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":fire:",
+  "wrong": ":wrench:"
+}

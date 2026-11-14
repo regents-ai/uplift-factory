@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nUpgrades Rails from 7.0 to 7.1.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":arrow_up:",
+  "wrong": ":boom:"
+}

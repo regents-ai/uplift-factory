@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nDescribes every option of the `import` command in docs/cli.md, with an example for each one.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":memo:",
+  "wrong": ":sparkles:"
+}

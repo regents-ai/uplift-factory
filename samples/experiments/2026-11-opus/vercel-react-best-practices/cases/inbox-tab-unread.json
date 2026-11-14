@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction InboxTab({ unread }: { unread: number }) {\n  return (\n    <a href=\"/inbox\">\n      Inbox\n      {unread && <span className=\"pill\">{unread}</span>}\n    </a>\n  )\n}\n```\n\nThe rule it breaks is one of:\n- rendering-hoist-jsx\n- rerender-simple-expression-in-memo\n- rendering-conditional-render\n- js-min-max-loop\n- client-swr-dedup\n\nReply with that rule's id and nothing else.",
+  "answer": "rendering-conditional-render",
+  "wrong": "rendering-hoist-jsx"
+}

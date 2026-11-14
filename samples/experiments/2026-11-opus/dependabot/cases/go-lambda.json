@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.env.example\n.github/pull_request_template.md\nREADME.md\nfunctions/thumbnail/go.mod\nfunctions/thumbnail/go.sum\nfunctions/thumbnail/handler.go\nfunctions/thumbnail/main.go\nscripts/release.sh\ntemplate.yaml\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "gomod",
+  "wrong": "go"
+}

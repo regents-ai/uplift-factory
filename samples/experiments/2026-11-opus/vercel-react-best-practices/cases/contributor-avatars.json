@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this React component (gravatarUrl hashes the email with MD5 every time it is called, and most commits come from a handful of authors) break?\n\n```tsx\nfunction CommitList({ commits }: { commits: Commit[] }) {\n  return (\n    <ul>\n      {commits.map((c) => (\n        <li key={c.sha}>\n          <img src={gravatarUrl(c.authorEmail)} alt=\"\" /> {c.message}\n        </li>\n      ))}\n    </ul>\n  )\n}\n```\n\nIt is one of these:\n- async-suspense-boundaries\n- rerender-memo\n- js-cache-function-results\n- server-no-shared-module-state\n- async-defer-await\n\nReply with the rule's id only, nothing else.",
+  "answer": "js-cache-function-results",
+  "wrong": "rerender-memo"
+}

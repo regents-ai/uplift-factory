@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.editorconfig\n.github/workflows/tests.yml\n.pre-commit-config.yaml\nCHANGELOG.md\nMakefile\nREADME.md\nlib/__init__.py\nsetup.cfg\nsetup.py\ntests/test_parse.py\ntox.ini\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "github-actions,pip,pre-commit",
+  "wrong": "github-actions,pip,precommit"
+}

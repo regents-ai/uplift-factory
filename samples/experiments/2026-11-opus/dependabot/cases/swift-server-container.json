@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/dependabot.yml\n.github/pull_request_template.md\nDockerfile\nPackage.resolved\nPackage.swift\nPublic/robots.txt\nREADME.md\nSources/App/main.swift\nSources/App/routes.swift\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "docker,swift",
+  "wrong": "docker"
+}

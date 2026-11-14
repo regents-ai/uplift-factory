@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js server actions file break?\n\n```tsx\n'use server'\nimport { payments } from '@/lib/payments'\n\nexport async function refundOrder(orderId: string, amountCents: number) {\n  const refund = await payments.refund({ orderId, amountCents })\n  return { refundId: refund.id }\n}\n```\n\nIt is one of these:\n- server-after-nonblocking\n- server-auth-actions\n- js-tosorted-immutable\n- bundle-preload\n- async-parallel\n\nReply with the rule's id only, nothing else.",
+  "answer": "server-auth-actions",
+  "wrong": "server-after-nonblocking"
+}

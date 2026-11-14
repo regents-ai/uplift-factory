@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nApplies the team's style guide to the backend code: trailing commas, consistent spaces around operators and one statement per line. Formatting only.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":art:",
+  "wrong": ":wrench:"
+}

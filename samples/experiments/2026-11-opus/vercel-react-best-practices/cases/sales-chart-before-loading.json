@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction SalesWidget({ sales, loading }: { sales: Sale[]; loading: boolean }) {\n  const chart = useMemo(() => {\n    const series = buildSeries(sales) // walks every sale\n    return <LineChart series={series} />\n  }, [sales])\n\n  if (loading) return <Spinner />\n  return <Card title=\"Sales\">{chart}</Card>\n}\n```\n\nThe rule it breaks is one of:\n- rerender-simple-expression-in-memo\n- rendering-content-visibility\n- rerender-memo\n- rerender-derived-state-no-effect\n- rerender-split-combined-hooks\n\nReply with that rule's id and nothing else.",
+  "answer": "rerender-memo",
+  "wrong": "rerender-simple-expression-in-memo"
+}

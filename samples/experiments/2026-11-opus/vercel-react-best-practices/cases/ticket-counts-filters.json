@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this utility against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport function ticketCounts(tickets: Ticket[]) {\n  const open = tickets.filter((t) => t.status === 'open')\n  const urgent = tickets.filter((t) => t.priority === 'urgent')\n  const unassigned = tickets.filter((t) => !t.assignee)\n  return { open: open.length, urgent: urgent.length, unassigned: unassigned.length }\n}\n```\n\nThe rule it breaks is one of:\n- rendering-conditional-render\n- js-combine-iterations\n- client-swr-dedup\n- js-flatmap-filter\n- rerender-move-effect-to-event\n\nReply with that rule's id and nothing else.",
+  "answer": "js-combine-iterations",
+  "wrong": "js-flatmap-filter"
+}

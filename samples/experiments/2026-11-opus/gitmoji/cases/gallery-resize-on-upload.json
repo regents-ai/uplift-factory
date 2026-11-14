@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nGallery images are now resized once when they are uploaded instead of on every view, so the gallery opens much faster.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":zap:",
+  "wrong": ":lipstick:"
+}

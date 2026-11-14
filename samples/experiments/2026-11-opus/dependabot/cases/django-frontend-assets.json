@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/CODEOWNERS\nCONTRIBUTING.md\nREADME.md\nTaskfile.yml\nfrontend/package-lock.json\nfrontend/package.json\nfrontend/src/index.js\nmain.py\nmanage.py\nrequirements.txt\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "npm,pip",
+  "wrong": "npm,poetry"
+}

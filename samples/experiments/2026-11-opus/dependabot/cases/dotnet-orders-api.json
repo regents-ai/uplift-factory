@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.github/ISSUE_TEMPLATE/bug_report.yml\n.gitignore\nCONTRIBUTING.md\nOrders.sln\nREADME.md\nglobal.json\nsrc/Orders.Api/Orders.Api.csproj\nsrc/Orders.Api/Program.cs\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "dotnet-sdk,nuget",
+  "wrong": "dotnet,nuget"
+}

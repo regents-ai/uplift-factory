@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate asked you to set up Dependabot for this repository. These are all of its files:\n\n```\n.github/dependabot.yml\n.github/workflows/deploy.yml\nLICENSE\nREADME.md\nartisan\ncomposer.json\ncomposer.lock\ndeploy/helm/Chart.yaml\ndeploy/helm/templates/deployment.yaml\ndeploy/helm/values.yaml\npackage-lock.json\npackage.json\nscripts/release.sh\nsrc/Kernel.php\nsrc/index.js\n```\n\nList the `package-ecosystem` values that the `updates` section of `.github/dependabot.yml` must include to cover all of its dependency manifests. Reply with just the values, in alphabetical order, comma-separated with no spaces.",
+  "answer": "composer,github-actions,helm,npm",
+  "wrong": "composer,github-actions,helm,yarn"
+}

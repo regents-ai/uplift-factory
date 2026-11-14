@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nAdds explicit casts where the C compiler warned about implicit conversions under -Wall.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":rotating_light:",
+  "wrong": ":bug:"
+}

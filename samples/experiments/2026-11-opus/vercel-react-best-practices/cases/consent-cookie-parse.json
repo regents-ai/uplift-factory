@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this browser utility (every tracking and embed helper on the page calls it) break?\n\n```tsx\nexport function hasConsent(category: string): boolean {\n  const cookies = Object.fromEntries(document.cookie.split('; ').map((c) => c.split('=')))\n  return cookies[`consent_${category}`] === 'yes'\n}\n```\n\nIt is one of these:\n- js-set-map-lookups\n- js-cache-storage\n- rerender-derived-state-no-effect\n- rendering-usetransition-loading\n- client-localstorage-schema\n\nReply with the rule's id only, nothing else.",
+  "answer": "js-cache-storage",
+  "wrong": "client-localstorage-schema"
+}

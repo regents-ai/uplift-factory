@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nDisplay names were put into the page without escaping, so a name containing a script tag ran in other people's browsers. Names are now escaped.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":lock:",
+  "wrong": ":bug:"
+}

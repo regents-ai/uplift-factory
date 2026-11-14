@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nAfter removing an item, the cart icon kept showing the old number of items until the page was reloaded.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":bug:",
+  "wrong": ":lipstick:"
+}

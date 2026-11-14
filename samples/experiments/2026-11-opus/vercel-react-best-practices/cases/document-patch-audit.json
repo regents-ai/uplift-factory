@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js route handler:\n\n```tsx\nexport async function PATCH(request: Request, { params }: { params: { id: string } }) {\n  const changes = await request.json()\n  const doc = await documents.update(params.id, changes)\n  await auditLog.write({ documentId: doc.id, version: doc.version, actor: doc.updatedBy })\n  return Response.json(doc)\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- js-tosorted-immutable\n- server-after-nonblocking\n- js-min-max-loop\n- js-request-idle-callback\n- rendering-svg-precision\n\nAnswer with the rule id only.",
+  "answer": "server-after-nonblocking",
+  "wrong": "js-request-idle-callback"
+}

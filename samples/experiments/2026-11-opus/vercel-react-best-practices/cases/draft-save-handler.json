@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this click handler in the browser:\n\n```tsx\nfunction handleSave(draft: Draft) {\n  saveDraftLocally(draft)\n  setStatus('saved')\n  telemetry.record('draft_saved', { words: countWords(draft.body) })\n  refreshRecentDocuments(draft.id)\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- server-after-nonblocking\n- advanced-effect-event-deps\n- rerender-simple-expression-in-memo\n- server-hoist-static-io\n- js-request-idle-callback\n\nAnswer with the rule id only.",
+  "answer": "js-request-idle-callback",
+  "wrong": "server-after-nonblocking"
+}

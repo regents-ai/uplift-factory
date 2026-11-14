@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this React component:\n\n```tsx\nconst DataTable = memo(function DataTable({\n  rows,\n  hiddenColumns = [],\n}: {\n  rows: Row[]\n  hiddenColumns?: string[]\n}) {\n  const columns = useMemo(() => columnsWithout(hiddenColumns), [hiddenColumns])\n  return <Table columns={columns} rows={rows} />\n})\n\n// used as <DataTable rows={rows} />\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- rendering-hoist-jsx\n- rerender-defer-reads\n- rerender-memo-with-default-value\n- rerender-simple-expression-in-memo\n- rerender-memo\n\nAnswer with the rule id only.",
+  "answer": "rerender-memo-with-default-value",
+  "wrong": "rendering-hoist-jsx"
+}

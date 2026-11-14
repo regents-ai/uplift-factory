@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this client component (it appears in the header, the sidebar and the settings panel at once) against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\n'use client'\nimport { useEffect, useState } from 'react'\n\nexport function MemberCount({ teamId }: { teamId: string }) {\n  const [members, setMembers] = useState<Member[]>([])\n  useEffect(() => {\n    fetch(`/api/teams/${teamId}/members`)\n      .then((res) => res.json())\n      .then(setMembers)\n  }, [teamId])\n  return <span>{members.length} members</span>\n}\n```\n\nThe rule it breaks is one of:\n- js-min-max-loop\n- server-hoist-static-io\n- client-swr-dedup\n- js-hoist-regexp\n- rerender-derived-state-no-effect\n\nReply with that rule's id and nothing else.",
+  "answer": "client-swr-dedup",
+  "wrong": "rerender-derived-state-no-effect"
+}

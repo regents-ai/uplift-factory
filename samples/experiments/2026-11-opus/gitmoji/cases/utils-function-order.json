@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nReorders the functions in utils.js so related helpers sit together and the exported ones come first. No function body changes.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":art:",
+  "wrong": ":recycle:"
+}

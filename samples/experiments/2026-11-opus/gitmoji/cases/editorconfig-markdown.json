@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nChanges .editorconfig so Markdown files keep their trailing whitespace.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":wrench:",
+  "wrong": ":art:"
+}

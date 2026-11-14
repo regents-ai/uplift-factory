@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nChanges the default page size from 20 to 50 in the application's settings file.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":wrench:",
+  "wrong": ":sparkles:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nSession cookies were sent without the Secure and HttpOnly flags; both flags are now set.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":lock:",
+  "wrong": ":wrench:"
+}

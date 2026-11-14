@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js client component break?\n\n```tsx\n'use client'\nimport { MarkdownEditor } from './markdown-editor' // wraps a full code editor, about 300 KB\n\nexport function PostComposer({ draft, onSave }: PostComposerProps) {\n  return (\n    <section>\n      <h2>New post</h2>\n      <MarkdownEditor value={draft} onSave={onSave} />\n    </section>\n  )\n}\n```\n\nIt is one of these:\n- server-serialization\n- js-flatmap-filter\n- bundle-barrel-imports\n- bundle-defer-third-party\n- bundle-dynamic-imports\n\nReply with the rule's id only, nothing else.",
+  "answer": "bundle-dynamic-imports",
+  "wrong": "bundle-barrel-imports"
+}

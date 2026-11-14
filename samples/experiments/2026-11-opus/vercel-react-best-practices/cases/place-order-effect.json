@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nfunction PlaceOrderButton({ cartId }: { cartId: string }) {\n  const [placed, setPlaced] = useState(false)\n  useEffect(() => {\n    if (placed) {\n      placeOrder(cartId)\n      track('order_placed')\n    }\n  }, [placed, cartId])\n  return <button onClick={() => setPlaced(true)}>Place order</button>\n}\n```\n\nThe rule it breaks is one of:\n- js-length-check-first\n- client-localstorage-schema\n- rerender-derived-state-no-effect\n- js-min-max-loop\n- rerender-move-effect-to-event\n\nReply with that rule's id and nothing else.",
+  "answer": "rerender-move-effect-to-event",
+  "wrong": "rerender-derived-state-no-effect"
+}

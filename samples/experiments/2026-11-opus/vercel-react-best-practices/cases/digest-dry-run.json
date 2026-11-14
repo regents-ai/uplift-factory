@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this background job against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nexport async function sendDigest(userId: string, dryRun: boolean) {\n  const digest = await buildDigest(userId)\n  if (dryRun) {\n    logger.info('dry run, nothing sent')\n    return { sent: false }\n  }\n  await mailer.send(userId, digest)\n  return { sent: true }\n}\n```\n\nThe rule it breaks is one of:\n- rerender-derived-state-no-effect\n- async-parallel\n- rendering-svg-precision\n- client-passive-event-listeners\n- async-defer-await\n\nReply with that rule's id and nothing else.",
+  "answer": "async-defer-await",
+  "wrong": "async-parallel"
+}

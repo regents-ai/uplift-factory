@@ -1,0 +1,5 @@
+{
+  "prompt": "Which gitmoji should this commit use?\n\nSplits the 900-line ReportService class into three smaller classes that keep the same public methods. Behaviour is unchanged.\n\nReply with the gitmoji's shortcode only, in its :name: form, and nothing else.",
+  "answer": ":recycle:",
+  "wrong": ":fire:"
+}

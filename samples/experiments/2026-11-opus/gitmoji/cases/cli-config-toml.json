@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nThe CLI now reads its configuration from TOML instead of INI, and existing INI configuration files are no longer read.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":boom:",
+  "wrong": ":wrench:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Here is every file in a repository, one path per line:\n\n```\n.env.example\n.gitmodules\nREADME.md\ndocs/index.md\ninstall.sh\nvim/vimrc\nzsh/zshrc\n```\n\nWhich `package-ecosystem` values does its `.github/dependabot.yml` need so that Dependabot covers every dependency manifest listed? Reply with the values only, in alphabetical order, separated by commas without spaces.",
+  "answer": "gitsubmodule",
+  "wrong": "git-submodules"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nNotification messages now use the correct plural forms for Polish and Russian.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":globe_with_meridians:",
+  "wrong": ":bug:"
+}

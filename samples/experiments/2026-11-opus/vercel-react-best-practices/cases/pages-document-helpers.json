@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js pages/_document.tsx break?\n\n```tsx\nimport { Html, Head, Main, NextScript } from 'next/document'\n\nexport default function Document() {\n  return (\n    <Html lang=\"en\">\n      <Head>\n        <script src=\"/scripts/date-helpers.js\" />\n      </Head>\n      <body>\n        <Main />\n        <NextScript />\n      </body>\n    </Html>\n  )\n}\n```\n\nIt is one of these:\n- async-defer-await\n- js-index-maps\n- rendering-script-defer-async\n- bundle-defer-third-party\n- js-flatmap-filter\n\nReply with the rule's id only, nothing else.",
+  "answer": "rendering-script-defer-async",
+  "wrong": "bundle-defer-third-party"
+}

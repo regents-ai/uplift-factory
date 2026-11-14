@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nDeletes the deprecated v1 endpoints from the public API; integrations that still call them will stop working.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":boom:",
+  "wrong": ":fire:"
+}

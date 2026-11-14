@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js client component break?\n\n```tsx\n'use client'\nimport { useSearchParams } from 'next/navigation'\n\nexport function CopyLinkButton({ docId }: { docId: string }) {\n  const searchParams = useSearchParams()\n  const copy = () => {\n    const view = searchParams.get('view') ?? 'default'\n    navigator.clipboard.writeText(`${location.origin}/docs/${docId}?view=${view}`)\n  }\n  return <button onClick={copy}>Copy link</button>\n}\n```\n\nIt is one of these:\n- rerender-derived-state\n- rendering-content-visibility\n- rerender-move-effect-to-event\n- rerender-defer-reads\n- server-after-nonblocking\n\nReply with the rule's id only, nothing else.",
+  "answer": "rerender-defer-reads",
+  "wrong": "rerender-derived-state"
+}

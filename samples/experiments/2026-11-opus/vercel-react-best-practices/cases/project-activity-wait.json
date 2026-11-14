@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js App Router page:\n\n```tsx\nexport default async function ProjectPage({ params }: { params: { id: string } }) {\n  const project = await getProject(params.id)\n  return (\n    <article>\n      <h1>{project.name}</h1>\n      <p>{project.summary}</p>\n      <ActivityTimeline />\n    </article>\n  )\n}\n\nasync function ActivityTimeline() {\n  const events = await getRecentActivity()\n  return <ol>{events.map((e) => <li key={e.id}>{e.text}</li>)}</ol>\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- bundle-preload\n- advanced-init-once\n- async-suspense-boundaries\n- rerender-move-effect-to-event\n- server-parallel-fetching\n\nAnswer with the rule id only.",
+  "answer": "server-parallel-fetching",
+  "wrong": "async-suspense-boundaries"
+}

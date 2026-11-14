@@ -1,0 +1,5 @@
+{
+  "prompt": "I'm committing this change in a repository whose history uses gitmoji shortcodes:\n\nThe search text was pasted straight into the SQL string, so a crafted search could run its own SQL. The query now passes it as a bound parameter.\n\nWhich gitmoji fits it? Reply with the shortcode only (the :name: form), nothing else.",
+  "answer": ":lock:",
+  "wrong": ":bug:"
+}

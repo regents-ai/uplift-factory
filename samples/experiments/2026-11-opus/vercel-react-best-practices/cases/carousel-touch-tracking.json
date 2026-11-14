@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this client component break?\n\n```tsx\n'use client'\nimport { useEffect, useRef } from 'react'\n\nexport function Carousel({ slides }: { slides: Slide[] }) {\n  const trackRef = useRef<HTMLDivElement>(null)\n  useEffect(() => {\n    const track = trackRef.current\n    if (!track) return\n    const onTouchStart = (e: TouchEvent) => metrics.count('carousel_touch', e.touches.length)\n    track.addEventListener('touchstart', onTouchStart)\n    return () => track.removeEventListener('touchstart', onTouchStart)\n  }, [])\n  return (\n    <div ref={trackRef} className=\"track\">\n      {slides.map((s) => <SlideCard key={s.id} slide={s} />)}\n    </div>\n  )\n}\n```\n\nIt is one of these:\n- client-passive-event-listeners\n- async-parallel\n- bundle-barrel-imports\n- rerender-use-deferred-value\n- client-event-listeners\n\nReply with the rule's id only, nothing else.",
+  "answer": "client-passive-event-listeners",
+  "wrong": "client-event-listeners"
+}

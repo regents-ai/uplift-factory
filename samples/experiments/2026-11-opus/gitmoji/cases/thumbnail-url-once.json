@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nThe product list now works out each product's thumbnail address once and reuses it, which halves the render time of large catalogues.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":zap:",
+  "wrong": ":recycle:"
+}

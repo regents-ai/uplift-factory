@@ -1,0 +1,5 @@
+{
+  "prompt": "Which rule from the Vercel React best practices does this Next.js server utility break?\n\n```tsx\nimport path from 'node:path'\nimport { readFile } from 'node:fs/promises'\n\nexport async function readArticle(section: 'guides' | 'reference', slug: string) {\n  const folder = path.join(process.cwd(), 'content', section)\n  return readFile(path.join(folder, `${slug}.mdx`), 'utf8')\n}\n```\n\nIt is one of these:\n- js-combine-iterations\n- js-tosorted-immutable\n- bundle-analyzable-paths\n- server-cache-react\n- server-hoist-static-io\n\nReply with the rule's id only, nothing else.",
+  "answer": "bundle-analyzable-paths",
+  "wrong": "server-hoist-static-io"
+}

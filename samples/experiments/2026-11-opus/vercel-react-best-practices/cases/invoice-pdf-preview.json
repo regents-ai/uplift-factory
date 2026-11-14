@@ -1,0 +1,5 @@
+{
+  "prompt": "A teammate wrote this Next.js client component:\n\n```tsx\n'use client'\nimport { PdfViewer } from './pdf-viewer' // bundles a PDF rendering engine, about 400 KB\n\nexport function InvoicePreview({ url }: { url: string }) {\n  return (\n    <div className=\"preview\">\n      <PdfViewer url={url} />\n    </div>\n  )\n}\n```\n\nWhich one of these Vercel React best-practices rules does it break?\n- client-passive-event-listeners\n- bundle-dynamic-imports\n- bundle-analyzable-paths\n- async-parallel\n- bundle-conditional\n\nAnswer with the rule id only.",
+  "answer": "bundle-dynamic-imports",
+  "wrong": "bundle-conditional"
+}

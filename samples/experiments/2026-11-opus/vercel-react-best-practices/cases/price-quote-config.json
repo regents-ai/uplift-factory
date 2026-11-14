@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this Next.js route handler against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nimport { readFile } from 'node:fs/promises'\nimport path from 'node:path'\n\nexport async function GET(request: Request) {\n  const { searchParams } = new URL(request.url)\n  const plan = searchParams.get('plan') ?? 'basic'\n  const seats = Number(searchParams.get('seats') ?? 1)\n  const pricing = JSON.parse(await readFile(path.join(process.cwd(), 'config/pricing.json'), 'utf8'))\n  return Response.json({ total: pricing[plan].perSeat * seats })\n}\n```\n\nThe rule it breaks is one of:\n- rerender-use-deferred-value\n- server-no-shared-module-state\n- server-hoist-static-io\n- bundle-conditional\n- js-request-idle-callback\n\nReply with that rule's id and nothing else.",
+  "answer": "server-hoist-static-io",
+  "wrong": "server-no-shared-module-state"
+}

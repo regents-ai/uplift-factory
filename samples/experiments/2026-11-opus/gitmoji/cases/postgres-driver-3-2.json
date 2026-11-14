@@ -1,0 +1,5 @@
+{
+  "prompt": "Pick the gitmoji for this commit. What changed:\n\nUpgrades the backend's PostgreSQL driver from 3.1 to 3.2.\n\nAnswer with just the gitmoji shortcode, colons included.",
+  "answer": ":arrow_up:",
+  "wrong": ":wrench:"
+}

@@ -1,0 +1,5 @@
+{
+  "prompt": "Review this React component against Vercel's React and Next.js performance rules. It breaks exactly one of them.\n\n```tsx\nimport { useEffect, useEffectEvent } from 'react'\n\nfunction PresenceIndicator({ docId, onJoin }: { docId: string; onJoin: (count: number) => void }) {\n  const handleJoin = useEffectEvent(onJoin)\n  useEffect(() => {\n    const channel = presence.join(docId)\n    channel.on('count', handleJoin)\n    return () => channel.leave()\n  }, [docId, handleJoin])\n  return null\n}\n```\n\nThe rule it breaks is one of:\n- client-localstorage-schema\n- advanced-effect-event-deps\n- server-serialization\n- rerender-dependencies\n- rendering-usetransition-loading\n\nReply with that rule's id and nothing else.",
+  "answer": "advanced-effect-event-deps",
+  "wrong": "rerender-dependencies"
+}
