@@ -12,7 +12,8 @@ defmodule UpliftFactory.Factory.Rewrite do
   the original's length, and the reply has room for the improver's thinking
   and that much Skill. It costs the improver's tokens at its price; its
   estimate is one request of the prompt's bytes, with room for the
-  instruction, and the whole reply.
+  instruction, and the whole reply, and it is sent only when the step's
+  allowance covers it (`UpliftFactory.Factory.Step.Reserve`).
 
   The step is given the Skill, the working cases and the baseline's failed
   attempts at them, and reads nothing else: no selection or final case is in
@@ -23,16 +24,18 @@ defmodule UpliftFactory.Factory.Rewrite do
   (`copied`). The rewrite is written into the step's own folder, `rewrite/`,
   a copy of the Skill with SKILL.md replaced; the Skill the job took in is
   never changed. The report (`rewrite.json`) keeps the improver's model, the
-  settings sent, its request and the tokens used, the instruction's sha256,
-  the failures' case ids, both SKILL.md files' sha256 and whether it changed;
-  `prompt.md` and `reply.json` keep the message sent and the reply. The tool
-  reaches this machine's own addresses and the improver's port; without its
-  key, the improver or its model the step fails saying which. When the
-  improver refuses to answer, its reply is cut off at its limit or holds no
-  Skill, the report says why (`error`) beside the tokens used: the step keeps
-  what the reply cost and fails its job, and the request is not made again
-  (`UpliftFactory.Factory.Step.Run`). Once it has run, the job moves on to
-  SkillOpt's improvement (`UpliftFactory.Factory.Improvement`).
+  settings sent, its request and the tokens used, its allowance and what it
+  spent, the instruction's sha256, the failures' case ids, both SKILL.md
+  files' sha256 and whether it changed; `prompt.md` and `reply.json` keep the
+  message sent and the reply. The tool reaches this machine's own addresses
+  and the improver's port; without its key, the improver or its model the
+  step fails saying which. When the allowance is too small for the request,
+  nothing is sent; when the improver declines to answer, or its reply breaks
+  off, is cut off at its limit or holds no Skill, the reply was paid for.
+  Either way the report says why (`error`) beside the tokens used: the step
+  keeps what the reply cost and fails its job, and the request is not made
+  again (`UpliftFactory.Factory.Step.Run`). Once it has run, the job moves on
+  to SkillOpt's improvement (`UpliftFactory.Factory.Improvement`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
@@ -130,7 +133,7 @@ defmodule UpliftFactory.Factory.Rewrite do
     end
   end
 
-  # A reply that was refused or cut off left no rewrite to look into.
+  # A request that was not sent, or a reply that was not whole, left no rewrite to look into.
   defp copied(%{"error" => _reason} = summary, _job, _dir), do: summary
 
   defp copied(summary, job, dir),

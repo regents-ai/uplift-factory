@@ -314,13 +314,17 @@ defmodule UpliftFactory.Factory.FinalTest do
   defp improved(%{summary: %{"changed" => false} = summary} = step),
     do:
       "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
-        refusal(summary)
+        stopped(summary) <> refusal(summary)
 
   defp improved(%{summary: summary} = step),
     do:
       "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it tried changes on the working cases and kept those that scored better; " <>
         "in its own check its version solved #{percent(summary["candidate"]["score"])} of the working cases, against #{percent(summary["original"]["score"])} for the original." <>
-        refusal(summary)
+        stopped(summary) <> refusal(summary)
+
+  # SkillOpt ends at the step's allowance, with its best version so far.
+  defp stopped(%{"improver" => %{"allowance" => %{"refused" => 0}}}), do: ""
+  defp stopped(_summary), do: " It stopped early: the spending limit for this work ran out."
 
   # A revision refused for copying the working cases says so.
   defp refusal(%{"copied" => []}), do: ""

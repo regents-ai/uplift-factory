@@ -10,13 +10,15 @@ defmodule UpliftFactory.Factory.Improvement do
   model the job measures, the one Ollama serves on this machine, at
   temperature 0, so SkillOpt's check compares the Skills and not the model's
   sampling. The optimiser, which proposes the edits, is the job's improver
-  (`UpliftFactory.Factory.Improver`), the plain rewrite's model, with a reply
-  limit sized to the Skill, and never above the 16,384 tokens SkillOpt itself
-  allows; SkillOpt sends it the improver's temperature and nothing else of its
-  sampling, so its proposals differ from run to run. SkillOpt asks only an
-  OpenAI-compatible improver: it has no backend for Anthropic's Messages API
-  that sends an effort, so the tool refuses an Anthropic improver before it
-  asks anything, and the step fails saying so.
+  (`UpliftFactory.Factory.Improver`), the plain rewrite's model, asked in its
+  protocol through the factory's own code
+  (`runners/skill_improvement/optimiser.py`). An OpenAI-compatible one is
+  asked by SkillOpt itself, with the improver's temperature and nothing else
+  of its sampling, so its proposals differ from run to run, and a reply limit
+  sized to the Skill, never above the 16,384 tokens SkillOpt asks for. An
+  Anthropic one is asked as the plain rewrite asks it, at its effort and with
+  no sampling, and its reply limit is its room for thinking and those 16,384
+  tokens, as its thinking counts against the limit.
 
   It costs the optimiser's tokens at the improver's price. Its estimate is
   the most requests a round can make (an analysis of each group of up to 8
@@ -25,7 +27,10 @@ defmodule UpliftFactory.Factory.Improvement do
   groups the working cases make, and two more), each with a prompt of the
   Skill and up to 8 cases, each case's Skill, file and 4,096-token reply
   twice, or as many merged proposals, and the whole reply. That bound is read
-  from SkillOpt's code, not promised by it.
+  from SkillOpt's code, not promised by it. It spends within the step's
+  allowance (`UpliftFactory.Factory.Step.Reserve`): a request the allowance
+  cannot cover is not sent, and the improving ends there with the best Skill
+  SkillOpt had kept, the original when no round had finished.
 
   The step is given the working cases and nothing else: its inputs, the
   tool's arguments and the folders it may read name no other cases, so the
@@ -39,13 +44,18 @@ defmodule UpliftFactory.Factory.Improvement do
   (`UpliftFactory.Factory.CopiedCases`), the step's summary naming what it
   copied (`copied`). The report (`improvement.json`) keeps SkillOpt's version
   and source, the model that answered and its tokens, the improver's model,
-  the settings sent to it, its requests and their tokens, the share of the
-  working cases the original and the revision solved, and how many rounds kept
-  their edits; `skillopt/` keeps every round's attempts, proposed edits and
-  Skill versions. The tool reaches this machine's own addresses and the
-  improver's port; without Ollama or its model, or the improver's key, the
-  improver or its model, the step fails saying which. Once it has run, the
-  job moves on to the selection (`UpliftFactory.Factory.Selection`).
+  the settings sent to it, its tokens, its allowance, what it spent, how many
+  requests were sent and refused and each one sent, the share of the working
+  cases the original and the revision solved, and how many rounds finished
+  and kept their edits; `skillopt/` keeps every round's attempts, proposed
+  edits and Skill versions. The tool reaches this machine's own addresses and
+  the improver's port; without Ollama or its model, or the improver's key, the
+  improver or its model, the step fails saying which. When an Anthropic
+  improver declines to answer or its reply is cut off at its limit, the run
+  ends there and the report says why (`error`) beside the tokens used: the
+  step keeps what the replies cost and fails its job, and nothing is asked
+  again (`UpliftFactory.Factory.Step.Run`). Once it has run, the job moves on
+  to the selection (`UpliftFactory.Factory.Selection`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
@@ -74,9 +84,9 @@ defmodule UpliftFactory.Factory.Improvement do
   # groups, and the most tokens of each reply that answers one.
   @minibatch 8
   @answer_tokens 4096
-  # The most tokens SkillOpt lets its optimiser's reply use when it edits a
-  # Skill in patches (`max_completion_tokens` in its gradient/reflect.py and
-  # gradient/aggregate.py), whatever reply limit it is given.
+  # The most tokens SkillOpt asks its optimiser's reply to use when it edits a
+  # Skill in patches (`max_completion_tokens` in its gradient/reflect.py,
+  # gradient/aggregate.py and optimizer/clip.py).
   @optimiser_tokens 16_384
   @report "improvement.json"
 
@@ -105,7 +115,7 @@ defmodule UpliftFactory.Factory.Improvement do
     case_bytes = folder |> File.ls!() |> Enum.map(&File.stat!(Path.join(folder, &1)).size)
     groups = div(length(case_bytes) + @minibatch - 1, @minibatch)
     answered = 2 * (skill_bytes + Enum.max(case_bytes)) + 2 * @answer_tokens
-    reply = min(@optimiser_tokens, Improver.reply_tokens(terms.improver, skill_bytes))
+    reply = reply(terms.improver, skill_bytes)
     each = max(answered, reply)
 
     terms.improver
@@ -139,7 +149,7 @@ defmodule UpliftFactory.Factory.Improvement do
       "--ollama",
       inputs["ollama"]
     ] ++
-      Improver.args(inputs, [:temperature]) ++
+      Improver.args(inputs, [:temperature, :effort]) ++
       [
         "--rounds",
         Integer.to_string(inputs["rounds"]),
@@ -161,9 +171,9 @@ defmodule UpliftFactory.Factory.Improvement do
           json
           |> Jason.decode!()
           |> Map.take(
-            ~w(skillopt model weights tokens improver edit_budget rounds tasks original candidate changed)
+            ~w(skillopt model weights tokens improver edit_budget rounds tasks original candidate changed error)
           )
-          |> Map.put("copied", CopiedCases.copied(job, Path.join(dir, candidate())))
+          |> copied(job, dir)
 
         {:ok, summary, @report}
 
@@ -172,8 +182,23 @@ defmodule UpliftFactory.Factory.Improvement do
     end
   end
 
+  # A run that ended on a reply that was not whole left no candidate to look into.
+  defp copied(%{"error" => _reason} = summary, _job, _dir), do: summary
+
+  defp copied(summary, job, dir),
+    do: Map.put(summary, "copied", CopiedCases.copied(job, Path.join(dir, candidate())))
+
   @impl true
   def finish(job), do: Factory.finish_improvement!(job, actor: %System{})
+
+  # An Anthropic improver's thinking counts against its reply's limit, so its
+  # reply has its room for thinking and all SkillOpt asks for. Any other's is
+  # sized to the Skill, never above what SkillOpt asks for.
+  defp reply(%{protocol: :anthropic} = improver, _skill_bytes),
+    do: improver.thinking_tokens + @optimiser_tokens
+
+  defp reply(improver, skill_bytes),
+    do: min(@optimiser_tokens, Improver.reply_tokens(improver, skill_bytes))
 
   defp from(dir, path), do: Path.relative_to(path, dir, force: true)
 end

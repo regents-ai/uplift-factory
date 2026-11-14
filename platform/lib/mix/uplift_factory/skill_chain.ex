@@ -195,17 +195,25 @@ defmodule Mix.UpliftFactory.SkillChain do
   defp ran(label, %Step{} = step),
     do: line(label, "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
 
-  defp rounds(%{"rounds" => %{"budget" => budget, "kept" => kept}, "changed" => changed}) do
+  defp rounds(%{
+         "rounds" => %{"budget" => budget, "finished" => finished, "kept" => kept},
+         "changed" => changed
+       }) do
     if changed,
-      do: "#{kept} of #{budget} kept its edits",
-      else: "#{budget} run, no edit kept: the revision is the original"
+      do: "#{finished} of #{budget} run, #{kept} kept its edits",
+      else: "#{finished} of #{budget} run, no edit kept: the revision is the original"
   end
 
-  # The improver's model, its requests and tokens, and what the step cost.
-  defp improver(%{"improver" => %{"tokens" => tokens} = improver}, step),
-    do:
-      "#{Improver.named(improver)}, #{tokens["calls"]} #{if tokens["calls"] == 1, do: "request", else: "requests"}, #{tokens["prompt_tokens"]} prompt and #{tokens["completion_tokens"]} completion tokens, " <>
-        "#{step.cost_cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents"
+  # The improver's model, its requests sent and refused at its allowance, its
+  # tokens, and what the step cost.
+  defp improver(
+         %{"improver" => %{"tokens" => tokens, "allowance" => allowance} = improver},
+         step
+       ),
+       do:
+         "#{Improver.named(improver)}, #{tokens["calls"]} #{if tokens["calls"] == 1, do: "request", else: "requests"} sent and #{allowance["refused"]} refused within its allowance of #{allowance["cents"]} cents, " <>
+           "#{tokens["prompt_tokens"]} prompt and #{tokens["completion_tokens"]} completion tokens, " <>
+           "#{step.cost_cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents"
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
 
