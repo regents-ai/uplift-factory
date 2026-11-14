@@ -4,7 +4,7 @@
         --model NAME --ollama ADDRESS --temperature T --top-p P --max-tokens N
         --report FILE
 
-The case set is either a folder of task files (`--tasks`, the Skill line's
+The case set is either a folder of a Skill's case files (`--tasks`,
 `skill_tasks.SkillTasks`) or a Verifiers environment package (`--environment`, the
 folder holding its `pyproject.toml`, whose taskset is loaded by the package's name, as
 an installed environment would be). Only the case whose key is ID is asked, chosen with
@@ -12,11 +12,10 @@ Verifiers' own task selection. With `--skill`, SKILL_DIR's SKILL.md is sent as t
 system message first; without it, the case's prompt goes alone.
 
 The case is asked once, with the one-reply harness (`one_reply.OneReply`), against a
-model Ollama serves at ADDRESS, with the sampling given (the factory passes the
-settings every measurement shares, `UpliftFactory.Factory.Measurement`); the model's
-thinking is left on, as it comes. The attempt solves its case when the case's reward is
-1 (the reply, trimmed, is exactly the answer); a reply cut off by the token limit
-before it answers solves nothing.
+model Ollama serves at ADDRESS, with the sampling given (every measurement of a job
+passes the same settings); the model's thinking is left on, as it comes. The attempt
+solves its case when the case's reward is 1 (the reply, trimmed, is exactly the
+answer); a reply cut off by the token limit before it answers solves nothing.
 
 Writes, into the working folder, once the model has reported its tokens:
 

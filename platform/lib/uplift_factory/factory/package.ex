@@ -5,8 +5,9 @@ defmodule UpliftFactory.Factory.Package do
   One folder and one `.tar.gz` of it, written under the job's own folder of
   the workspace, `jobs/<job>/package/<name>/` and
   `jobs/<job>/package/<name>.tar.gz`, named by the project and the start of the
-  job's id (`name/1`). The layout, at the archive's root, is fixed by the
-  manifest's schema:
+  job's id (`name/1`). Every entry of the archive is under one folder of that
+  name, so it unpacks into that folder alone. The layout inside it is fixed by
+  the manifest's schema:
 
       manifest.json      what the package holds and the result (`uplift-package/1`)
       report.md          the customer's before-and-after report (`UpliftFactory.Factory.FinalTest`)
@@ -26,12 +27,14 @@ defmodule UpliftFactory.Factory.Package do
   file with its sha256 and size, by path.
 
   It holds only the customer's own material and public tools: no working or
-  selection case, nothing of another customer, and no path, host or secret of
-  this machine. A package whose files name the workspaces, the runners or this
-  user's home folder is refused, and so is one whose files come to more than 5
-  MB. The archive is the same, byte for byte, each time it is built from the
-  same job: its entries in order, each dated at the final test's finish, owned
-  by no one, with the same permissions.
+  selection case, nothing of another customer, no path, host or secret of this
+  machine, and nothing of this service's own name or code. A package whose
+  files name the workspaces, the runners or this user's home folder is
+  refused, as is one whose files name this service (`uplift-factory`,
+  `uplift_factory`, `UpliftFactory` or `Uplift Factory`, in any case), and one
+  whose files come to more than 5 MB. The archive is the same, byte for byte,
+  each time it is built from the same job: its entries in order, each dated at
+  the final test's finish, owned by no one, with the same permissions.
   """
 
   require Ash.Query
@@ -77,6 +80,9 @@ defmodule UpliftFactory.Factory.Package do
       named = Enum.find(files, &names_this_machine?/1) ->
         {:error, "#{elem(named, 0)} in the package names a folder of this machine"}
 
+      named = Enum.find(files, &names_this_service?/1) ->
+        {:error, "#{elem(named, 0)} in the package names this service"}
+
       size > @most_bytes ->
         {:error,
          "The package's files come to #{megabytes(size)} MB, over the 5 MB a package may hold"}
@@ -90,8 +96,9 @@ defmodule UpliftFactory.Factory.Package do
     do: {:error, "Job #{id} is #{state}: only a reported Skills job has a package"}
 
   @doc """
-  Writes `files` as the folder `dir` and as the archive `archive`, each entry
-  dated `mtime`, in seconds since 1970.
+  Writes `files` as the folder `dir` and as the archive `archive`, whose
+  entries all sit under one folder with `dir`'s own name, each dated `mtime`,
+  in seconds since 1970.
   """
   # Both paths are the job's own, in its workspace.
   # sobelow_skip ["Traversal.FileModule"]
@@ -103,7 +110,11 @@ defmodule UpliftFactory.Factory.Package do
       File.write!(file, data)
     end
 
-    entries = Enum.map(files, fn {path, data} -> {String.to_charlist(path), data} end)
+    top = Path.basename(dir)
+
+    entries =
+      Enum.map(files, fn {path, data} -> {String.to_charlist(Path.join(top, path)), data} end)
+
     :ok = :erl_tar.create(String.to_charlist(archive), entries, [:compressed, mtime: mtime])
   end
 
@@ -132,6 +143,9 @@ defmodule UpliftFactory.Factory.Package do
     runners = :uplift_factory |> Application.fetch_env!(:factory_runners) |> Path.expand()
     String.contains?(data, [Workspace.root(), runners, Elixir.System.user_home!()])
   end
+
+  # Byte by byte, so a file that is not text is read as it is.
+  defp names_this_service?({_path, data}), do: Regex.match?(~r/uplift[-_ ]?factory/i, data)
 
   defp manifest(%Job{success: success, skill_terms: terms} = job, contents) do
     final_step = step(job, :final_test)
@@ -265,8 +279,9 @@ defmodule UpliftFactory.Factory.Package do
   end
 
   # `rerun/README.md`: how to repeat the final test, in plain words.
-  defp readme(%Job{success: success}, final) do
+  defp readme(%Job{success: success} = job, final) do
     cases = length(final["results"])
+    name = name(job)
     model = final["model"]
 
     versions =
@@ -290,9 +305,9 @@ defmodule UpliftFactory.Factory.Package do
 
     ## Command
 
-    From the folder you unpacked the package into:
+    The package unpacks into one folder, `#{name}`, which holds all of it. From the folder you unpacked it in:
 
-        cd rerun
+        cd #{name}/rerun
         uv run --frozen python final_test.py
 
     If Ollama is not at http://127.0.0.1:11434, add `--ollama <its address>`.

@@ -205,26 +205,30 @@ defmodule UpliftFactory.Factory.ChainTest do
            }
 
     # The handover, as the customer has it: the package unpacked into an empty
-    # folder outside the repository and the workspace, and its final test
-    # repeated as rerun/README.md says, with uv and Ollama alone.
+    # folder outside the repository and the workspace, where it makes one folder
+    # named as the archive, and its final test repeated as rerun/README.md says,
+    # with uv and Ollama alone.
     {:ok, package} = Factory.build_package(job.id, actor: @actor)
-    customer = Path.join(Elixir.System.tmp_dir!(), "uplift-package-#{Ecto.UUID.generate()}")
+    customer = Path.join(Elixir.System.tmp_dir!(), "customer-#{Ecto.UUID.generate()}")
     File.mkdir_p!(customer)
     on_exit(fn -> File.rm_rf!(customer) end)
 
     archive = String.to_charlist(Path.join(project.workspace, package.path))
     :ok = :erl_tar.extract(archive, [:compressed, cwd: String.to_charlist(customer)])
-    assert File.read!(Path.join([customer, "rerun", "README.md"])) =~ "uv run --frozen python final_test.py"
+    name = Path.basename(package.path, ".tar.gz")
+    assert File.ls!(customer) == [name]
+    unpacked = Path.join(customer, name)
+    assert File.read!(Path.join([unpacked, "rerun", "README.md"])) =~ "uv run --frozen python final_test.py"
 
     assert {_output, 0} =
              Elixir.System.cmd("uv", ~w(run --frozen python final_test.py),
-               cd: Path.join(customer, "rerun"),
+               cd: Path.join(unpacked, "rerun"),
                env: [{"VIRTUAL_ENV", nil}],
                stderr_to_stdout: true
              )
 
-    manifest = customer |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
-    rerun = customer |> Path.join("rerun/result.json") |> File.read!() |> Jason.decode!()
+    manifest = unpacked |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    rerun = unpacked |> Path.join("rerun/result.json") |> File.read!() |> Jason.decode!()
     assert {rerun["model"], rerun["repeats"]} == {manifest["setup"]["model"], @repeats}
     assert Enum.map(rerun["cases"], & &1["id"]) == terms.final
     assert rerun["original"]["attempts"] == length(terms.final) * @repeats
