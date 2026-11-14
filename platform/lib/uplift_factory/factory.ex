@@ -4,7 +4,10 @@ defmodule UpliftFactory.Factory do
   Skill, an eval, an environment or a model) with its own workspace on this
   machine and its own spend cap. A job takes the project's material through the
   chain one step at a time; each step runs one pinned tool as a background job
-  and keeps what the tool wrote as artifacts in the workspace.
+  and keeps what the tool wrote as artifacts in the workspace. A step that
+  measures a model runs one attempt for each case, arm and repeat instead, each
+  its own background job, and sums them into its report. A job can be paused,
+  resumed and cancelled, and an attempt that ended in an error retried.
 
   Only the site's operators (`RegentAgents.Checks.Admin`) and the machine itself
   (`UpliftFactory.Actors.System`, which the command line and the step jobs act
@@ -57,14 +60,20 @@ defmodule UpliftFactory.Factory do
       define :finish_training_plan, action: :finish_training_plan
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
+      define :pause_job, action: :pause
+      define :resume_job, action: :resume
     end
 
     resource UpliftFactory.Factory.Step do
       define :queue_step, action: :queue
     end
 
-    resource UpliftFactory.Factory.Artifact do
-      define :record_artifact, action: :record
+    resource UpliftFactory.Factory.Attempt do
+      define :get_attempt, action: :read, get_by: [:id]
+      define :start_attempt, action: :start
+      define :retry_attempt, action: :retry, args: [:attempt_id]
     end
+
+    resource UpliftFactory.Factory.Artifact
   end
 end

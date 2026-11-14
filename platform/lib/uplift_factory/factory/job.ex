@@ -18,6 +18,17 @@ defmodule UpliftFactory.Factory.Job do
   nothing after it is built. A job still under way can end as `failed` or
   `cancelled`.
 
+  A job under way, or rerunning, can be paused (`:pause`, `paused_at`): its
+  queued steps and attempts wait, and the one running finishes
+  (`UpliftFactory.Factory.Job.Pause`). Resuming (`:resume`) queues them again
+  (`UpliftFactory.Factory.Job.Resume`). An attempt that ends in an error pauses
+  its job, so the operator can retry it (`UpliftFactory.Factory.Attempt`).
+  Cancelling stops the job's work for good: its queued and running attempts
+  are cancelled, and every background job of it, a running tool and its
+  processes with it (`UpliftFactory.Factory.Job.Cancel`). Its `cost_cents` is
+  what its steps and attempts have cost, and `retries` how many of its attempts
+  are retries.
+
   Opening a job (`:open_skill`, `:open_eval`) copies the material into the
   project's workspace and queues its intake step in the same transaction: for a
   Skill, the quality check (`UpliftFactory.Factory.SkillCheck`); for an eval,
@@ -66,8 +77,9 @@ defmodule UpliftFactory.Factory.Job do
   `awaiting_training_approval`. Every step so far is free; a step that costs
   money is queued only within its project's spend cap.
 
-  Each job that finishes a step, fails or is cancelled is published on its
-  project's topic (`topic/1`), so the command that started the step can wait
+  Each job that finishes a step, fails, is cancelled or is paused, and each of
+  its attempts that finishes, is told to every machine listening
+  (`UpliftFactory.Factory.Job.Notices`), so the command following it can wait
   for it.
   """
 
@@ -75,21 +87,23 @@ defmodule UpliftFactory.Factory.Job do
     domain: UpliftFactory.Factory,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [UpliftFactory.Factory.Job.Notices],
     extensions: [AshStateMachine]
 
   alias UpliftFactory.Factory.Job.{
     AgreeCoverage,
     AgreeModel,
     AgreeSuccess,
-    CancelSteps,
+    Cancel,
     EvalSource,
     Line,
     Material,
     ModelTerms,
     OpenIntake,
+    Pause,
     QueueStep,
     RecordReview,
+    Resume,
     ReviewedCases,
     TakeEvalCases,
     TakeSkillTasks,
@@ -119,6 +133,9 @@ defmodule UpliftFactory.Factory.Job do
     :training_plan,
     :awaiting_training_approval
   ]
+
+  # A rerun is not under way, since it leaves its job reported, but can be paused.
+  @pausable [:rerun | @under_way]
 
   postgres do
     table "factory_jobs"
@@ -182,6 +199,8 @@ defmodule UpliftFactory.Factory.Job do
     attribute :tasks, :string, public?: true
     # What a model job must show and the split of its cases, agreed after its qualification.
     attribute :model_success, UpliftFactory.Factory.ModelSuccess, public?: true
+    # Set while the job is paused.
+    attribute :paused_at, :utc_datetime_usec, public?: true
     timestamps(public?: true)
   end
 
@@ -190,6 +209,30 @@ defmodule UpliftFactory.Factory.Job do
     # The reported eval job a model job took its cases from, if it took them from one.
     belongs_to :eval_job, __MODULE__, public?: true
     has_many :steps, UpliftFactory.Factory.Step, public?: true
+    has_many :attempts, UpliftFactory.Factory.Attempt, public?: true
+  end
+
+  aggregates do
+    count :attempts_count, :attempts, public?: true
+
+    count :retries, :attempts do
+      public? true
+      filter expr(not is_nil(retry_of_id))
+    end
+
+    sum :attempts_cost_cents, :attempts, :cost_cents do
+      public? true
+      default 0
+    end
+
+    sum :steps_cost_cents, :steps, :cost_cents do
+      public? true
+      default 0
+    end
+  end
+
+  calculations do
+    calculate :cost_cents, :decimal, expr(steps_cost_cents + attempts_cost_cents), public?: true
   end
 
   actions do
@@ -481,8 +524,26 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     update :cancel do
-      change transition_state(:cancelled)
-      change CancelSteps
+      require_atomic? false
+      validate attribute_in(:state, @under_way), message: "This job is not under way"
+      change transition_state(:cancelled), only_when_valid?: true
+      change Cancel
+    end
+
+    update :pause do
+      require_atomic? false
+      validate attribute_in(:state, @pausable), message: "This job is not under way"
+      validate absent(:paused_at), message: "This job is paused already"
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change Pause
+    end
+
+    update :resume do
+      require_atomic? false
+      validate attribute_in(:state, @pausable), message: "This job is not under way"
+      validate present(:paused_at), message: "This job is not paused"
+      change set_attribute(:paused_at, nil)
+      change Resume
     end
   end
 
@@ -505,7 +566,9 @@ defmodule UpliftFactory.Factory.Job do
              :supply_tasks,
              :agree_model,
              :rerun,
-             :cancel
+             :cancel,
+             :pause,
+             :resume
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
       authorize_if RegentAgents.Checks.Admin
@@ -536,44 +599,4 @@ defmodule UpliftFactory.Factory.Job do
       authorize_if actor_attribute_equals(:role, :system)
     end
   end
-
-  # Delivered after the transaction commits, as %{topic: topic, event:
-  # "finish_intake" | "finish_baseline" | "finish_improvement" |
-  # "finish_final_test" | "finish_build" | "finish_eval_baseline" |
-  # "finish_rerun" | "fail_rerun" | "accept_tasks" | "refuse_tasks" |
-  # "finish_soundness" | "stop_soundness" | "finish_environment_baseline" |
-  # "finish_model_intake" | "finish_qualify" | "finish_model_baseline" |
-  # "finish_training_package" | "finish_training_plan" | "fail" | "cancel",
-  # payload: job}, to `topic/1` of the job's project.
-  pub_sub do
-    module Phoenix.PubSub
-    name UpliftFactory.PubSub
-    prefix "factory_jobs"
-    broadcast_type :broadcast
-    transform & &1.data
-
-    publish :finish_intake, [:project_id]
-    publish :finish_baseline, [:project_id]
-    publish :finish_improvement, [:project_id]
-    publish :finish_final_test, [:project_id]
-    publish :finish_build, [:project_id]
-    publish :finish_eval_baseline, [:project_id]
-    publish :finish_rerun, [:project_id]
-    publish :fail_rerun, [:project_id]
-    publish :accept_tasks, [:project_id]
-    publish :refuse_tasks, [:project_id]
-    publish :finish_soundness, [:project_id]
-    publish :stop_soundness, [:project_id]
-    publish :finish_environment_baseline, [:project_id]
-    publish :finish_model_intake, [:project_id]
-    publish :finish_qualify, [:project_id]
-    publish :finish_model_baseline, [:project_id]
-    publish :finish_training_package, [:project_id]
-    publish :finish_training_plan, [:project_id]
-    publish :fail, [:project_id]
-    publish :cancel, [:project_id]
-  end
-
-  @doc "The topic each of `project_id`'s jobs is published on as it moves on or stops."
-  def topic(project_id), do: "factory_jobs:#{project_id}"
 end

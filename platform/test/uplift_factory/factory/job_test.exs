@@ -5,7 +5,11 @@ defmodule UpliftFactory.Factory.JobTest do
   #   no job, no copy and no background job.
   # - Its intake moves it to awaiting_success once; a job under way can fail or be
   #   cancelled; a stopped job stays as it stopped.
-  # - Cancelling a job cancels its steps' background jobs, so none of them runs.
+  # - Cancelling a job cancels its steps' background jobs, so none of them runs,
+  #   and its attempts still queued or running.
+  # - Pausing a job cancels its background jobs still waiting, and one that
+  #   reaches it anyway does nothing; resuming queues what is still to run, never
+  #   a finished attempt.
   # - A step whose tool writes no report is tried again; after its last attempt it
   #   records why, as the tool's last line, and fails its job.
   use ExUnit.Case, async: false
@@ -15,9 +19,10 @@ defmodule UpliftFactory.Factory.JobTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Job, Step}
+  alias UpliftFactory.Factory.{Attempt, Job, Step}
   alias UpliftFactory.Factory.Step.Run, as: StepRun
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.PlannedBaseline
 
   @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @actor %System{}
@@ -102,6 +107,50 @@ defmodule UpliftFactory.Factory.JobTest do
     assert id == step.id
   end
 
+  test "cancelling a measuring job cancels its attempts and every background job of it",
+       %{project: project} do
+    {job, _step, [first | _rest] = attempts} = PlannedBaseline.plan!(project)
+    assert {:ok, %Attempt{}} = perform_job(Attempt.Workers.Start, attempt_args(first))
+    assert %Attempt{state: :running} = get_attempt(first)
+
+    assert {:ok, %Job{state: :cancelled}} =
+             Factory.cancel_job(Factory.get_job!(job.id, actor: @actor), actor: @actor)
+
+    for attempt <- attempts do
+      assert %Attempt{state: :cancelled, finished_at: %DateTime{}} = get_attempt(attempt)
+    end
+
+    assert job.id |> background_states() |> Enum.uniq() == ["cancelled"]
+    assert %{success: 0, failure: 0} = Oban.drain_queue(queue: :factory)
+  end
+
+  test "a paused job starts and runs nothing new until it is resumed, and never a finished attempt again",
+       %{project: project} do
+    {job, _step, [running, finished, queued | _rest]} = PlannedBaseline.plan!(project)
+    assert {:ok, %Attempt{}} = perform_job(Attempt.Workers.Start, attempt_args(running))
+    Ash.Seed.update!(finished, %{state: :finished, outcome: :passed, finished_at: DateTime.utc_now()})
+
+    assert {:ok, %Job{paused_at: %DateTime{}} = paused} =
+             Factory.pause_job(Factory.get_job!(job.id, actor: @actor), actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} = Factory.pause_job(paused, actor: @actor)
+    refute_enqueued(worker: Attempt.Workers.Start)
+    refute_enqueued(worker: Attempt.Workers.Run)
+
+    # A background job that reaches the paused job anyway does nothing.
+    assert {:cancel, _no_longer_applies} = perform_job(Attempt.Workers.Run, attempt_args(running))
+    assert {:cancel, _no_longer_applies} = perform_job(Attempt.Workers.Start, attempt_args(queued))
+    assert %Attempt{state: :running} = get_attempt(running)
+    assert %Attempt{state: :queued} = get_attempt(queued)
+
+    assert {:ok, %Job{paused_at: nil} = resumed} = Factory.resume_job(paused, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.resume_job(resumed, actor: @actor)
+    assert_enqueued(worker: Attempt.Workers.Run, args: attempt_args(running))
+    assert_enqueued(worker: Attempt.Workers.Start, args: attempt_args(queued))
+    refute_enqueued(worker: Attempt.Workers.Start, args: attempt_args(finished))
+    refute_enqueued(worker: Attempt.Workers.Run, args: attempt_args(finished))
+  end
+
   # Each failed attempt is logged as an error; the log is kept out of the test output.
   @tag capture_log: true
   test "a step whose tool writes no report fails on its last attempt, and its job with it",
@@ -141,4 +190,16 @@ defmodule UpliftFactory.Factory.JobTest do
   end
 
   defp steps(job), do: Factory.get_job!(job.id, load: :steps, actor: @actor).steps
+
+  defp get_attempt(attempt), do: Factory.get_attempt!(attempt.id, actor: @actor)
+
+  defp attempt_args(attempt),
+    do: %{"primary_key" => %{"id" => attempt.id}, "job_id" => attempt.job_id}
+
+  defp background_states(job_id) do
+    UpliftFactory.Repo.all(
+      from(j in Oban.Job, where: fragment("?->>'job_id' = ?", j.args, ^job_id), select: j.state),
+      prefix: "uplift_factory_app"
+    )
+  end
 end

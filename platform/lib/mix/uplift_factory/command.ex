@@ -1,39 +1,84 @@
 defmodule Mix.UpliftFactory.Command do
   @moduledoc """
-  What the factory's operator commands share: starting the site's job queue on
-  this machine, waiting for a job to finish its step, stopping with a refusal's
-  plain reason, and printing a labelled line.
+  What the factory's operator commands share: starting the site with its job
+  queue on this machine, or without it for a command that only records,
+  following a job until it moves on, stopping with a refusal's plain reason,
+  and printing a labelled line.
   """
 
-  alias UpliftFactory.Factory.Job
-  alias UpliftFactory.Factory.Step.Run
+  require Ash.Query
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory.{Attempt, Job}
+  alias UpliftFactory.Factory.Step.{Kind, Run}
 
   @doc """
   Starts the site with only its warnings and errors shown, so the command's lines
-  stay readable. Its job queue runs the step the command waits for.
+  stay readable. Its job queue runs the job the command follows. When the job
+  pauses, the queue stops only once the tool it is running has finished, however
+  long a factory tool may run (`wait!/2`).
   """
   @spec start!() :: :ok
   def start! do
+    start!(shutdown_grace_period: Kind.longest_time_limit() + :timer.minutes(1))
+  end
+
+  @doc """
+  Starts the site without its job queue or Oban's plugins, for a command that
+  only records: one given while another command runs the job.
+  """
+  @spec control!() :: :ok
+  def control!, do: start!(queues: false, plugins: false)
+
+  defp start!(oban) do
     Mix.Task.run("app.config")
     Logger.configure(level: :warning)
+    settings = Application.fetch_env!(:uplift_factory, Oban)
+    Application.put_env(:uplift_factory, Oban, Keyword.merge(settings, oban))
     Mix.Task.run("app.start")
     :ok
   end
 
   @doc """
-  Waits up to `wait` milliseconds for the job `job_id` to finish its step, fail
-  or be cancelled, and gives the job as it was then. The caller subscribes to
-  the job's project topic (`UpliftFactory.Factory.Job.topic/1`) before starting
-  the step.
+  Listens for the factory's job notices (`UpliftFactory.Factory.Job.Notices`),
+  before the command starts the work it waits for.
   """
-  @spec wait!(String.t(), pos_integer()) :: Job.t()
+  @spec listen() :: :ok
+  def listen, do: Oban.Notifier.listen([:factory_jobs])
+
+  @doc """
+  Waits for the job `job_id` to move on from a step, fail, be cancelled or be
+  paused, here or by a command on another machine, and gives its state then, or
+  `:paused`. Once the job is paused, the job queue here stops as soon as the
+  tool it runs has finished, so nothing is left half run. It stops the command
+  when nothing is heard of the job for `wait` milliseconds; each of its
+  attempts that finishes is news.
+  """
+  @spec wait!(String.t(), pos_integer()) :: atom()
   def wait!(job_id, wait) do
     receive do
-      %{payload: %Job{id: ^job_id} = job} -> job
+      {:notification, :factory_jobs, %{"job" => ^job_id, "event" => "pause"}} ->
+        :ok = Supervisor.terminate_child(UpliftFactory.Supervisor, Oban)
+        :paused
+
+      {:notification, :factory_jobs, %{"job" => ^job_id, "state" => state}} ->
+        String.to_existing_atom(state)
+
+      {:notification, :factory_jobs, %{"job" => ^job_id, "attempt" => _attempt}} ->
+        wait!(job_id, wait)
     after
-      wait -> Mix.raise("Job #{job_id} has not finished after #{div(wait, 60_000)} minutes.")
+      wait ->
+        Mix.raise("Nothing has been heard of job #{job_id} for #{div(wait, 60_000)} minutes.")
     end
   end
+
+  @doc ~S|How many attempts a job has made and how many were retries: "61, 1 retry".|
+  @spec attempts(non_neg_integer(), non_neg_integer()) :: String.t()
+  def attempts(count, retries), do: "#{count}, #{retries(retries)}"
+
+  defp retries(0), do: "no retries"
+  defp retries(1), do: "1 retry"
+  defp retries(count), do: "#{count} retries"
 
   @doc "The record, or stop with each refusal's first line, which says what was wrong."
   @spec or_stop({:ok, record} | {:error, Exception.t()}) :: record when record: struct()
@@ -53,8 +98,10 @@ defmodule Mix.UpliftFactory.Command do
   def line(label, value), do: String.pad_trailing(label, 14) <> value
 
   @doc """
-  Why a failed or cancelled job stopped: the step that failed, its error and
-  where its output is, or that someone cancelled it. `job` has its steps.
+  Why a job stopped: the step that failed, its error and where its output is;
+  that someone cancelled it; or that it is paused, with each attempt that ended
+  in an error and how to retry it, and how to resume the job. `job` has its
+  steps.
   """
   @spec stopped(Job.t()) :: [String.t()]
   def stopped(%Job{state: :failed, steps: steps}) do
@@ -67,6 +114,30 @@ defmodule Mix.UpliftFactory.Command do
   end
 
   def stopped(%Job{state: :cancelled}), do: [line("Stopped", "Someone cancelled the job.")]
+
+  def stopped(%Job{id: job_id, paused_at: %DateTime{}}) do
+    errored =
+      Attempt
+      |> Ash.Query.filter(job_id == ^job_id and outcome == :error and latest)
+      |> Ash.Query.sort([:case_set, :case_id, :arm, :repeat])
+      |> Ash.read!(actor: %System{})
+
+    [line("Paused", "Nothing new starts until the job is resumed.")] ++
+      Enum.flat_map(errored, fn attempt ->
+        [
+          line(
+            "Error",
+            "#{attempt.case_set} #{attempt.case_id}, #{attempt.arm}, repeat #{attempt.repeat}: #{attempt.error_message}"
+          ),
+          line("Retry", "mix uplift_factory.retry #{attempt.id}")
+        ]
+      end) ++ [line("Next", "mix uplift_factory.resume #{job_id}")]
+  end
+
+  @doc ~S|A cost in cents, to a hundredth of a cent: "0 cents", "12.35 cents".|
+  @spec cents(Decimal.t()) :: String.t()
+  def cents(cents),
+    do: "#{cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents"
 
   @doc "A step's exit status, as it follows the tool's name."
   @spec exit_status(integer() | nil) :: String.t()

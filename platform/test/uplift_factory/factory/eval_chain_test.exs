@@ -20,13 +20,14 @@ defmodule UpliftFactory.Factory.EvalChainTest do
   # --frozen` in `runners/eval_build` and `runners/measure`), Ollama running and
   # `nemotron-3-nano:4b` pulled, `mix test --include ollama`.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
-  alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Factory.Attempt.Run, as: AttemptRun
+  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.StepJobs
 
   @moduletag :ollama
   @moduletag timeout: :timer.minutes(90)
@@ -114,7 +115,11 @@ defmodule UpliftFactory.Factory.EvalChainTest do
 
     assert again["attempts"] == cases * @repeats
     assert p >= 0.0 and p <= 1.0
-    assert File.regular?(Path.join([project.workspace, Step.Run.folder(rerun), "runs/rerun/traces.jsonl"]))
+
+    # Verifiers' run command kept each attempt's messages in the attempt's own folder.
+    for attempt <- Ash.load!(rerun, :attempts, actor: @actor).attempts do
+      assert File.regular?(Path.join([project.workspace, AttemptRun.folder(attempt), "runs/rerun/traces.jsonl"]))
+    end
 
     for step <- [check, build, baseline, rerun], artifact <- step.artifacts do
       file = File.read!(Path.join(project.workspace, artifact.path))
@@ -130,12 +135,14 @@ defmodule UpliftFactory.Factory.EvalChainTest do
            }
   end
 
-  # Runs the job's step of `kind` as its background job would, and gives it back
-  # with its artifacts.
+  # Runs the job's step of `kind` as its background jobs would, and gives it back
+  # with its artifacts. A measuring step has no exit status of its own: each
+  # attempt's tool has one.
   defp run(job, kind) do
-    perform_job(Run, args(step(job, kind)))
+    job |> step(kind) |> StepJobs.run!()
     finished = step(job, kind)
-    assert %{exit_status: 0, finished_at: %DateTime{}} = finished
+    assert %{finished_at: %DateTime{}} = finished
+    assert finished.exit_status == if(kind in Kind.measuring(), do: nil, else: 0)
     finished
   end
 
@@ -145,6 +152,4 @@ defmodule UpliftFactory.Factory.EvalChainTest do
     |> Map.fetch!(:steps)
     |> Enum.find(&(&1.kind == kind))
   end
-
-  defp args(%Step{} = step), do: %{"primary_key" => %{"id" => step.id}, "job_id" => step.job_id}
 end

@@ -10798,3 +10798,50 @@ needs his own named go.
   tags), `model_chain_test.exs` (`ollama`).
 - Migration `models_line` adds `factory_jobs.model_success` and `eval_job_id`.
 - Not done: training, measuring the trained model and the handover.
+
+## 2026-11-14 — Factory phase eight: attempts, pause, resume, cancel and retry
+
+- Every measuring step (Skills baseline and final test, eval baseline and rerun, model
+  baseline) is made of attempts (`Attempt`): one for each case, arm and repeat, with
+  its state (`queued`, `running`, `finished`, `cancelled`, AshStateMachine), its
+  outcome apart (`passed`, `failed`, `error` with where and why), its inputs and
+  settings each with a sha256, the reply, weights, tokens, cost, what it held, its
+  times and `retry_of`. A finished or cancelled attempt never changes.
+- The step's `:run` (`Step.Start`, which picks by kind when the step starts) plans a
+  measuring step (`Step.Plan`: `runners/measure/served.py` asks Ollama which
+  models it serves, then `Measurement.plan/3`) and makes the attempts; each attempt is
+  two AshOban jobs (`:start`, `:run`) in the `factory` queue, unique to the attempt,
+  running only while its step is unfinished and its job neither paused, cancelled nor
+  failed. `runners/measure/measure.py` and `rerun.py` now ask one case once
+  (`rerun.py` through `vf-run --select.include.keys`); `models.py` is gone. The step's
+  `:complete` sums the latest attempts (`Measurement.measured/1`, the
+  Cochran-Mantel-Haenszel test now in Elixir, `Measurement.p_value/2`, matching the
+  former Python numbers) and writes the same reports as before.
+- An attempt whose last try fails finishes with an `error` and pauses its job. Pause
+  (`Job.Pause`) cancels the job's waiting background jobs; resume (`Job.Resume`)
+  queues what is still to run through the same triggers, never a finished attempt;
+  cancel (`Job.Cancel`) cancels the job's queued and running attempts and every
+  background job of it, which stops a running tool and its processes. Only the latest
+  attempt, ended in an error, can be retried, once, as a new attempt (`:retry`).
+- Spend: an attempt's cost is its recorded tokens at its model's price
+  (`:factory_prices`, cents per million; the local model at nothing). It starts only
+  while the project's spend cap covers what the project has spent and holds and the
+  most it can cost, under a lock on the project's row (`Attempt.Reserve`); the step's
+  check counts attempts too.
+- The following commands hear a job's news over Oban's notifier (`Job.Notices`, on any
+  machine; the local development database uses Oban's Postgres notifier), including
+  each attempt that finishes, and stop a paused job's queue once its running tool has
+  finished. New commands: `attempts`, `pause`, `resume`, `cancel`, `retry`; `report`
+  adds the attempts, retries and cost.
+- Migration `factory_attempts`: the `factory_attempts` table, `factory_jobs.paused_at`,
+  `factory_steps.plan`.
+- `precommit`'s compile-connected limit is 53: the Factory domain reads its new
+  resource at compile time.
+- Tests: `attempt_test.exs` (an attempt in error pauses its job, retry, resume, the
+  step counting the retry alone, a measurement that cannot stand), `job_test.exs`
+  (cancel and pause with attempts), `attempt_spend_test.exs` (attempts starting at
+  once, a retry among them, never over the cap), and the `ollama` chain tests run
+  every attempt as its own job, the Skills chain at a price for the local model.
+- Not converted: the environment baseline and the soundness check, which run Harbor's
+  trials for all their tasks in one tool and read every container back from Docker
+  over the whole run.

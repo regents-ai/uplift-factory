@@ -7,9 +7,21 @@ defmodule UpliftFactory.Factory.Step do
 
   Queuing a step queues its background job in the same transaction (`:run`, in
   the `factory` queue). Oban keeps one job per step while it is unfinished,
-  retries a failed attempt with backoff, and after the last attempt records the
-  failure on the step and fails its job (`:fail`). A step whose job was
-  cancelled or failed meanwhile does not run.
+  retries a failed try with backoff, and after the last try records the
+  failure on the step and fails its job (`:fail`). A step whose job was paused,
+  cancelled or failed meanwhile does not run; a paused job's step runs once the
+  job is resumed.
+
+  `:run` starts a step the way its kind needs
+  (`UpliftFactory.Factory.Step.Start`). A measuring step
+  (`UpliftFactory.Factory.Measuring`) runs no tool once: `:run` plans it
+  (`UpliftFactory.Factory.Step.Plan`), keeping the `plan` and queuing one
+  `UpliftFactory.Factory.Attempt` for each case, arm and repeat.
+  Each attempt that finishes queues the step's completion (`:complete`, ahead
+  of every attempt in the queue), which runs once none of its attempts is
+  queued or running and its job is not paused, and sums the attempts into the
+  step's report (`UpliftFactory.Factory.Step.Complete`). Its exit status stays
+  unset: each attempt's tool has its own.
 
   A step that costs money starts only within its project's spend cap
   (`UpliftFactory.Factory.Step.WithinSpendCap`) and must say what it expects to
@@ -22,7 +34,7 @@ defmodule UpliftFactory.Factory.Step do
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban]
 
-  alias UpliftFactory.Factory.Step.{Fail, Run, WithinSpendCap}
+  alias UpliftFactory.Factory.Step.{Complete, Fail, Start, WithinSpendCap}
 
   postgres do
     table "factory_steps"
@@ -76,6 +88,9 @@ defmodule UpliftFactory.Factory.Step do
     attribute :finished_at, :utc_datetime_usec, public?: true
     attribute :exit_status, :integer, public?: true
     attribute :summary, :map, public?: true
+    # A measuring step's plan: its case sets and their cases, its arms, the
+    # repeats and the settings (`UpliftFactory.Factory.Measurement.plan/3`).
+    attribute :plan, :map, public?: true
 
     attribute :cost_cents, :integer,
       allow_nil?: false,
@@ -89,6 +104,7 @@ defmodule UpliftFactory.Factory.Step do
   relationships do
     belongs_to :job, UpliftFactory.Factory.Job, allow_nil?: false, public?: true
     has_many :artifacts, UpliftFactory.Factory.Artifact, public?: true
+    has_many :attempts, UpliftFactory.Factory.Attempt, public?: true
   end
 
   actions do
@@ -107,7 +123,12 @@ defmodule UpliftFactory.Factory.Step do
 
     update :run do
       require_atomic? false
-      change Run
+      change Start
+    end
+
+    update :complete do
+      require_atomic? false
+      change Complete
     end
 
     # The last attempt's error, which AshOban gives as `error`.
@@ -122,8 +143,13 @@ defmodule UpliftFactory.Factory.Step do
     triggers do
       trigger :run do
         action :run
-        where expr(is_nil(finished_at) and job.state not in [:cancelled, :failed])
-        # Lets a cancelled job find its steps' jobs (`UpliftFactory.Factory.Job.CancelSteps`).
+
+        where expr(
+                is_nil(started_at) and is_nil(finished_at) and is_nil(job.paused_at) and
+                  job.state not in [:cancelled, :failed]
+              )
+
+        # Lets a paused or cancelled job find its steps' jobs (`UpliftFactory.Factory.Job.Pause`).
         extra_args &%{job_id: &1.job_id}
         queue :factory
         max_attempts 3
@@ -134,6 +160,31 @@ defmodule UpliftFactory.Factory.Step do
         default_actor %UpliftFactory.Actors.System{}
         worker_module_name UpliftFactory.Factory.Step.Workers.Run
       end
+
+      trigger :complete do
+        action :complete
+
+        where expr(
+                not is_nil(plan) and is_nil(finished_at) and
+                  not exists(attempts, state in [:queued, :running]) and is_nil(job.paused_at) and
+                  job.state not in [:cancelled, :failed]
+              )
+
+        extra_args &%{job_id: &1.job_id}
+        queue :factory
+        # Ahead of every attempt, so a step completes as soon as it can.
+        worker_priority 0
+        # One waiting completion a step: the attempt that finishes while another
+        # completion runs, and finds it too early, queues the one that applies.
+        worker_opts unique: [period: :infinity, states: [:available, :scheduled, :retryable]]
+        max_attempts 3
+        on_error :fail
+        on_error_fails_job? true
+        lock_for_update? true
+        scheduler_cron false
+        default_actor %UpliftFactory.Actors.System{}
+        worker_module_name UpliftFactory.Factory.Step.Workers.Complete
+      end
     end
   end
 
@@ -143,7 +194,7 @@ defmodule UpliftFactory.Factory.Step do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:queue, :run, :fail]) do
+    policy action([:queue, :run, :complete, :fail]) do
       authorize_if actor_attribute_equals(:role, :system)
     end
   end

@@ -51,6 +51,14 @@ config :uplift_factory, :factory_ollama,
   address: "http://127.0.0.1:11434",
   model: "nemotron-3-nano:4b"
 
+# What each model the factory measures with costs, in cents per million prompt and
+# completion tokens, as decimal strings (UpliftFactory.Factory.Measurement). An
+# attempt's cost is its recorded tokens at this price, and a measurement asks only
+# models priced here. A model served by Ollama on this machine costs nothing.
+config :uplift_factory, :factory_prices, %{
+  "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"}
+}
+
 # The Docker Engine an environment's soundness check and baseline start their task
 # containers on, by its socket, the one socket their tool may reach
 # (UpliftFactory.Runner.Uv, network :containers): Docker Desktop's on this Mac, as
@@ -85,7 +93,10 @@ config :uplift_factory, UpliftFactory.Agents.HostedAddress,
 # to another website (the notes webhook, IndexNow). `ens` keeps a crowd signing in
 # at once (one lookup each, seconds long for a name with a picture) from holding up
 # the Points chain reads. `factory` runs the factory's tools on this machine, one
-# at a time, and holds no connection while a tool runs (UpliftFactory.Factory.Step).
+# at a time, so each attempt at a case has the local model to itself, and holds no
+# connection while a tool runs (UpliftFactory.Factory.Step,
+# UpliftFactory.Factory.Attempt). Lifeline takes a job still running after ten
+# minutes for one whose machine stopped; an attempt's tool stops before then.
 # AshOban adds each trigger's sweep to `cron`.
 config :uplift_factory, Oban,
   repo: UpliftFactory.Repo,

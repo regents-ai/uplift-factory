@@ -287,6 +287,13 @@ if config_env() == :dev and UpliftFactory.DatabaseConfig.remote?() do
   config :uplift_factory, Oban, queues: false, plugins: false
 end
 
+# On this machine's own database each factory command is an engine of its own, so
+# Oban's notices go through the database: a pause or cancel given in one reaches the
+# job another follows and the attempt it runs (Mix.UpliftFactory.Command).
+if config_env() == :dev and not UpliftFactory.DatabaseConfig.remote?() do
+  config :uplift_factory, Oban, notifier: Oban.Notifiers.Postgres
+end
+
 unless migrating? do
   config :uplift_factory,
          UpliftFactory.Notifications,

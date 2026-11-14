@@ -43,7 +43,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{EnvironmentBaseline, Job, Soundness, Step}
+  alias UpliftFactory.Factory.{EnvironmentBaseline, Soundness, Step}
 
   # Each step: three attempts of at most two hours, with Oban's backoff between them.
   @wait :timer.hours(7)
@@ -54,7 +54,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(job.project_id))
+    Command.listen()
 
     job |> Factory.supply_tasks(Path.expand(folder), actor: actor) |> or_stop()
 
@@ -70,7 +70,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
 
   # Prints each step's results as its job moves on, until the job stops.
   defp follow(job_id, actor) do
-    %Job{state: state} = Command.wait!(job_id, @wait)
+    state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
     if state in [:soundness, :environment_baseline], do: follow(job_id, actor)

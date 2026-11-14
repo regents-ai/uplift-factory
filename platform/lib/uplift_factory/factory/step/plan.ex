@@ -1,0 +1,67 @@
+defmodule UpliftFactory.Factory.Step.Plan do
+  @moduledoc """
+  Starts a measuring step (`UpliftFactory.Factory.Measuring`): plans its
+  measurement and queues every attempt.
+
+  The plan is made before the step's transaction opens, in a fresh folder for
+  the step, `jobs/<job>/steps/<step>/`: the measuring tool asks Ollama which of
+  the arms' models it serves (`UpliftFactory.Factory.Measurement.served/3`),
+  what it printed is kept in `output.log`, and each case set's cases are listed
+  (`UpliftFactory.Factory.Measurement.plan/3`).
+  Then, in one transaction, the step keeps its plan and start, and one
+  `UpliftFactory.Factory.Attempt` for each case, measured arm and repeat is
+  made with its background job. A plan that cannot start (Ollama is not
+  running, or does not serve a model the measurement needs) fails the try, and
+  the step's background job tries again.
+  """
+
+  use Ash.Resource.Change
+
+  alias Ash.Error.Unknown.UnknownError
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory.{Attempt, Measurement}
+  alias UpliftFactory.Factory.Step.{Kind, Run}
+
+  @impl true
+  def change(changeset, _opts, _context) do
+    changeset
+    |> Ash.Changeset.before_transaction(&plan/1)
+    |> Ash.Changeset.after_action(&queue/2)
+  end
+
+  # The step's folder is built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp plan(%{data: step} = changeset) do
+    %{job: %{project: %{workspace: workspace}}} =
+      Ash.load!(step, [job: :project], actor: %System{})
+
+    dir = Path.join(workspace, Run.folder(step))
+    File.rm_rf!(dir)
+    File.mkdir_p!(dir)
+
+    started_at = DateTime.utc_now()
+    design = Kind.measurer(step.kind).design(step.inputs)
+
+    with {:ok, served} <- Measurement.served(design, workspace, dir),
+         {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
+      changeset
+      |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
+      |> Ash.Changeset.put_context(:attempts, attempts)
+    else
+      {:error, reason} ->
+        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+    end
+  end
+
+  defp queue(%{context: %{attempts: attempts}}, step) do
+    attempts
+    |> Enum.map(&Map.merge(&1, %{step_id: step.id, job_id: step.job_id}))
+    |> Ash.bulk_create!(Attempt, :plan,
+      actor: %System{},
+      return_errors?: true,
+      stop_on_error?: true
+    )
+
+    {:ok, step}
+  end
+end

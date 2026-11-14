@@ -50,4 +50,15 @@ defmodule UpliftFactory.Factory.Workspace do
       {:error, _not_a_link} -> path
     end
   end
+
+  @doc "Every regular file under `dir`, at any depth, relative to it, in order."
+  @spec files(Path.t()) :: [Path.t()]
+  def files(dir) do
+    dir
+    |> Path.join("**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.map(&Path.relative_to(&1, dir))
+    |> Enum.sort()
+  end
 end

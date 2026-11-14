@@ -20,13 +20,13 @@ defmodule UpliftFactory.Factory.ModelChainTest do
   # `runners/measure` and `runners/training_plan`), Ollama running and
   # `nemotron-3-nano:4b` pulled, `mix test --include ollama`.
   use ExUnit.Case, async: false
-  use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
-  alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.ReportCommand
+  alias UpliftFactory.StepJobs
 
   @moduletag :ollama
   @moduletag timeout: :timer.minutes(90)
@@ -135,12 +135,14 @@ defmodule UpliftFactory.Factory.ModelChainTest do
            }
   end
 
-  # Runs the job's step of `kind` as its background job would, and gives it back
-  # with its artifacts.
+  # Runs the job's step of `kind` as its background jobs would, and gives it back
+  # with its artifacts. A measuring step has no exit status of its own: each
+  # attempt's tool has one.
   defp run(job, kind) do
-    perform_job(Run, args(step(job, kind)))
+    job |> step(kind) |> StepJobs.run!()
     finished = step(job, kind)
-    assert %{exit_status: 0, finished_at: %DateTime{}} = finished
+    assert %{finished_at: %DateTime{}} = finished
+    assert finished.exit_status == if(kind in Kind.measuring(), do: nil, else: 0)
     finished
   end
 
@@ -150,6 +152,4 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     |> Map.fetch!(:steps)
     |> Enum.find(&(&1.kind == kind))
   end
-
-  defp args(%Step{} = step), do: %{"primary_key" => %{"id" => step.id}, "job_id" => step.job_id}
 end

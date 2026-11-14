@@ -161,14 +161,15 @@ defmodule UpliftFactory.Factory.EvalJobTest do
       assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
     end
 
-    # The build's summary names its package's folder, which the baseline is given.
-    summarise(build, %{"environment" => "environment"})
+    # The build's summary names its package's folder and module, which the baseline is given.
+    summarise(build, %{"environment" => "environment", "module" => "eval_module"})
 
     assert {:ok, %Job{state: :eval_baseline} = job} = Factory.finish_build(job, actor: @actor)
     assert [_check, _build, %Step{kind: :eval_baseline} = baseline] = steps(job)
 
     assert baseline.inputs == %{
              "environment" => Path.join(Step.Run.folder(build), "environment"),
+             "cases" => Path.join(Step.Run.folder(build), "environment/src/eval_module/cases"),
              "repeats" => 3,
              "model" => "nemotron-3-nano:4b",
              "ollama" => "http://127.0.0.1:11434"
@@ -182,7 +183,6 @@ defmodule UpliftFactory.Factory.EvalJobTest do
        %{project: project} do
     job = reported(project)
     [build] = Enum.filter(steps(job), &(&1.kind == :eval_build))
-    [baseline] = Enum.filter(steps(job), &(&1.kind == :eval_baseline))
 
     assert {:ok, %Job{state: :rerun} = job} = Factory.rerun_eval(job, "qwen3:0.6b", actor: @actor)
     assert [rerun] = Enum.filter(steps(job), &(&1.kind == :eval_rerun))
@@ -190,7 +190,7 @@ defmodule UpliftFactory.Factory.EvalJobTest do
 
     assert rerun.inputs == %{
              "environment" => Path.join(Step.Run.folder(build), "environment"),
-             "baseline" => Path.join(Step.Run.folder(baseline), "baseline.json"),
+             "cases" => Path.join(Step.Run.folder(build), "environment/src/eval_module/cases"),
              "repeats" => 3,
              "model" => "qwen3:0.6b",
              "ollama" => "http://127.0.0.1:11434"
@@ -276,7 +276,7 @@ defmodule UpliftFactory.Factory.EvalJobTest do
       |> Factory.review_cases!(%{reviewed_by: "Grace"}, actor: @actor)
 
     [build] = Enum.filter(steps(job), &(&1.kind == :eval_build))
-    summarise(build, %{"environment" => "environment"})
+    summarise(build, %{"environment" => "environment", "module" => "eval_module"})
 
     job
     |> Factory.finish_build!(actor: @actor)

@@ -3,8 +3,11 @@ defmodule UpliftFactory.Factory.Step.Kind do
   What a step of each kind does: what it takes from its job, the pinned tool it
   runs and with what arguments, how it reads what the tool wrote, and how its
   job moves on once it has. Each kind the step's `kind` attribute allows is one
-  module (`module/1`); `UpliftFactory.Factory.Step.Run` runs any of them the
-  same way.
+  module (`module/1`); `UpliftFactory.Factory.Step.Run` runs any of them that
+  runs its tool once (`runner/1`) the same way. The kinds that measure a model
+  (`measuring/0`, `measurer/1`) are `UpliftFactory.Factory.Measuring` instead:
+  their steps plan one attempt for each case, arm and repeat, and sum the
+  attempts once they have finished.
 
   - `:skill_check`, `UpliftFactory.Factory.SkillCheck`: a Skill's intake.
   - `:baseline`, `UpliftFactory.Factory.Baseline`: the learning and unseen
@@ -66,24 +69,28 @@ defmodule UpliftFactory.Factory.Step.Kind do
 
   alias UpliftFactory.Runner.Tool
 
-  @kinds %{
+  # The kinds whose step runs its tool once, and the kinds that measure a model.
+  @runs %{
     skill_check: SkillCheck,
-    baseline: Baseline,
     improvement: Improvement,
-    final_test: FinalTest,
     case_check: CaseCheck,
     eval_build: EvalBuild,
-    eval_baseline: EvalBaseline,
-    eval_rerun: EvalRerun,
     source_check: SourceCheck,
     task_check: TaskCheck,
     soundness: Soundness,
     environment_baseline: EnvironmentBaseline,
     model_intake: ModelIntake,
     qualify: Qualify,
-    model_baseline: ModelBaseline,
     training_package: TrainingPackage,
     training_plan: TrainingPlan
+  }
+
+  @measures %{
+    baseline: Baseline,
+    final_test: FinalTest,
+    eval_baseline: EvalBaseline,
+    eval_rerun: EvalRerun,
+    model_baseline: ModelBaseline
   }
 
   @doc "The pinned tool the step runs."
@@ -109,9 +116,31 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @doc "Moves the step's job on, once the step has run."
   @callback finish(Job.t()) :: Job.t()
 
-  @doc "The module of the kind named `kind`."
+  @doc "The module of the kind named `kind`, of either sort."
   @spec module(atom()) :: module()
-  def module(kind), do: Map.fetch!(@kinds, kind)
+  def module(kind), do: Map.fetch!(kinds(), kind)
+
+  @doc "The module of the kind named `kind`, whose step runs its tool once."
+  @spec runner(atom()) :: module()
+  def runner(kind), do: Map.fetch!(@runs, kind)
+
+  @doc "The module of the kind named `kind`, which measures a model (`UpliftFactory.Factory.Measuring`)."
+  @spec measurer(atom()) :: module()
+  def measurer(kind), do: Map.fetch!(@measures, kind)
+
+  @doc "The kinds whose steps measure a model through attempts (`UpliftFactory.Factory.Measuring`)."
+  @spec measuring() :: [atom()]
+  def measuring, do: Map.keys(@measures)
+
+  @doc "The longest any kind's tool may run, in milliseconds."
+  @spec longest_time_limit() :: pos_integer()
+  def longest_time_limit,
+    do: kinds() |> Map.values() |> Enum.map(& &1.tool().time_limit) |> Enum.max()
+
+  @doc "Why a run of `tool` stopped: it ran past its time limit."
+  @spec timed_out(Tool.t()) :: String.t()
+  def timed_out(tool),
+    do: "#{tool.name} ran past its time limit of #{div(tool.time_limit, 1000)} seconds"
 
   @doc "The last line `tool` printed, which says why it wrote no report: what is missing, or the error it raised."
   @spec last_line(String.t(), Tool.t()) :: String.t()
@@ -138,4 +167,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
       actor: %System{}
     )
   end
+
+  # Merged when called: read in the module's body, the two maps would make this
+  # module depend at compile time on every kind's module.
+  defp kinds, do: Map.merge(@runs, @measures)
 end

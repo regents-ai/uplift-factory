@@ -38,7 +38,9 @@ defmodule Mix.Tasks.UpliftFactory.Review do
   @usage ~s(Usage: mix uplift_factory.review <job> --reviewed-by "<who reviewed>" [--notes "<notes>"] [--reject <case id> ...])
   @switches [reviewed_by: :string, notes: :string, reject: :keep]
 
-  # Each step: three attempts of at most an hour, with Oban's backoff between them.
+  # The longest time without news: the build's three tries of at most ten
+  # minutes, with Oban's backoff between them. A measurement is heard from as
+  # each attempt finishes.
   @wait :timer.hours(4)
 
   @impl Mix.Task
@@ -54,7 +56,7 @@ defmodule Mix.Tasks.UpliftFactory.Review do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(job.project_id))
+    Command.listen()
 
     terms = %{
       reviewed_by: options[:reviewed_by],
@@ -81,7 +83,7 @@ defmodule Mix.Tasks.UpliftFactory.Review do
 
   # Prints each step's results as its job moves on, until the job stops.
   defp follow(job_id, actor) do
-    %Job{state: state} = Command.wait!(job_id, @wait)
+    state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
     if state == :eval_baseline, do: follow(job_id, actor)

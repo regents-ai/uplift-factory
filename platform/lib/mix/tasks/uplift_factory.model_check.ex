@@ -54,13 +54,13 @@ defmodule Mix.Tasks.UpliftFactory.ModelCheck do
 
     actor = %System{}
     project = name |> Factory.open_project(:model, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(project.id))
+    Command.listen()
     %Job{id: job_id} = project.id |> open.(actor: actor) |> or_stop()
 
     state =
       case Command.wait!(job_id, @wait) do
-        %Job{state: :qualify} -> Command.wait!(job_id, @wait).state
-        %Job{state: stopped} -> stopped
+        :qualify -> Command.wait!(job_id, @wait)
+        stopped -> stopped
       end
 
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)

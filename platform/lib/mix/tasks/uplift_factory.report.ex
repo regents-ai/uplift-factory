@@ -12,7 +12,9 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   baseline, or that no baseline ran. For a model job, which stops waiting for
   a person to approve training, what was agreed, the split, the baseline on the
   held-out cases, where the training environment and plan are, and whether
-  prime-rl's own loader accepts the plan; nothing has trained. It only reads
+  prime-rl's own loader accepts the plan; nothing has trained. For every job,
+  how many attempts its measurements made, how many of them were retries, and
+  what the job cost, from its attempts' and steps' own records. It only reads
   the job's records; it runs nothing.
 
       mix uplift_factory.report <job>
@@ -22,6 +24,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
 
   import Mix.UpliftFactory.Command, only: [line: 2, or_stop: 1]
 
+  alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
 
@@ -54,7 +57,10 @@ defmodule Mix.Tasks.UpliftFactory.Report do
 
     Ecto.Migrator.with_repo(UpliftFactory.Repo, fn _repo ->
       job_id
-      |> Factory.get_job(load: [:project, steps: :artifacts], actor: %System{})
+      |> Factory.get_job(
+        load: [:project, :attempts_count, :retries, :cost_cents, steps: :artifacts],
+        actor: %System{}
+      )
       |> or_stop()
       |> lines()
       |> Enum.join("\n")
@@ -96,7 +102,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
           "SKILL.md"
         ])
       )
-    ]
+    ] ++ spend(job)
   end
 
   defp lines(%Job{state: :reported, project: %{kind: :eval} = project, success: success} = job) do
@@ -118,7 +124,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       line("Report", Path.join(project.workspace, report_path(baseline))),
       line("Environment", Path.join(folder, build.summary["environment"])),
       line("Wheel", Path.join(folder, build.summary["wheel"]))
-    ]
+    ] ++ spend(job)
   end
 
   defp lines(
@@ -140,7 +146,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       line("Repeats", "each sound task attempted #{coverage.repeats} times in its baseline"),
       line("Baseline", attempted(baseline)),
       line("Report", Path.join(project.workspace, report_path(baseline || soundness)))
-    ]
+    ] ++ spend(job)
   end
 
   defp lines(
@@ -187,7 +193,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
         Path.join([project.workspace, Run.folder(plan), plan.summary["plan"]["settings"]])
       ),
       line("Loader", loader(plan.summary["settings"]))
-    ]
+    ] ++ spend(job)
   end
 
   defp lines(%Job{id: id, state: state}),
@@ -197,6 +203,13 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       )
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  defp spend(job) do
+    [
+      line("Attempts", Command.attempts(job.attempts_count, job.retries)),
+      line("Cost", Command.cents(job.cost_cents))
+    ]
+  end
 
   # An environment job may have checked more than one supply of tasks.
   defp latest(job, kind) do

@@ -3,10 +3,14 @@ defmodule UpliftFactory.Factory.Project do
   One customer's work of one kind: a Skill, an eval, an environment or a model.
   Its name is also the name of its workspace (`UpliftFactory.Factory.Workspace`).
 
-  `spend_cap_cents` is the most the project's steps may cost together; it starts
-  at nothing, so a step that costs money cannot start until someone raises it
-  (`UpliftFactory.Factory.Step.WithinSpendCap`). `spent_cents` is what its steps
-  have cost, and `held_cents` the estimates of its steps that are still to finish.
+  `spend_cap_cents` is the most the project's steps and attempts may cost
+  together; it starts at nothing, so a step or attempt that costs money cannot
+  start until someone raises it (`UpliftFactory.Factory.Step.WithinSpendCap`,
+  `UpliftFactory.Factory.Attempt.Reserve`). `spent_cents` is what its steps
+  have cost and `held_cents` the estimates of its steps that are still to
+  finish; `attempts_spent_cents` is what its attempts have cost and
+  `attempts_held_cents` the most its running attempts can cost.
+  `committed_cents` is all four together, which the cap must cover.
   """
 
   use Ash.Resource,
@@ -61,6 +65,24 @@ defmodule UpliftFactory.Factory.Project do
       default 0
       filter expr(is_nil(finished_at) and job.state not in [:cancelled, :failed])
     end
+
+    sum :attempts_spent_cents, [:jobs, :attempts], :cost_cents do
+      public? true
+      default 0
+    end
+
+    sum :attempts_held_cents, [:jobs, :attempts], :reserved_cents do
+      public? true
+      default 0
+      filter expr(state == :running)
+    end
+  end
+
+  calculations do
+    calculate :committed_cents,
+              :decimal,
+              expr(spent_cents + held_cents + attempts_spent_cents + attempts_held_cents),
+              public?: true
   end
 
   actions do

@@ -2,9 +2,9 @@ defmodule UpliftFactory.Factory.EvalBaseline do
   @moduledoc """
   An eval's baseline step: the environment the build step packaged, run
   against the small open model Ollama serves on this machine, each case asked
-  the agreed number of times (`repeats`), through Prime Intellect's Verifiers
-  with the factory's one-reply harness and the settings every measurement
-  shares (`runners/measure/measure.py`, `UpliftFactory.Factory.Measurement`).
+  the agreed number of times (`repeats`), one attempt at a time, through Prime
+  Intellect's Verifiers with the factory's one-reply harness and the settings
+  every measurement shares (`UpliftFactory.Factory.Measurement`).
   The environment is loaded from the build step's folder by its package name,
   as an installed environment would be. It needs no key and costs nothing; the
   tool reaches only this machine's own addresses.
@@ -12,7 +12,7 @@ defmodule UpliftFactory.Factory.EvalBaseline do
   The pass bar is met when the model passes at least the agreed share of its
   attempts at the cases. The step's summary keeps the score, how many attempts
   at each case passed, the pass bar and whether it was met; `baseline.json`
-  keeps every reply, and `traces.jsonl` every message.
+  keeps every reply, and each attempt's folder every message.
 
   Then it writes the job's report for the customer, `report.md`: the work, what
   a pass was agreed to be, the case review and the cases it rejected, the suite
@@ -22,45 +22,36 @@ defmodule UpliftFactory.Factory.EvalBaseline do
   is `reported`.
   """
 
-  @behaviour UpliftFactory.Factory.Step.Kind
+  @behaviour UpliftFactory.Factory.Measuring
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Measurement, Workspace}
-  alias UpliftFactory.Factory.Step.{Kind, Run}
-  alias UpliftFactory.Runner.{Tool, Uv}
-
-  @tool %Tool{
-    name: "verifiers",
-    version: "0.4.1",
-    command: "python",
-    environment: "measure",
-    runner: Uv,
-    time_limit: :timer.minutes(60),
-    network: :loopback
-  }
+  alias UpliftFactory.Factory.Step.Run
 
   @measured "baseline.json"
   @report "report.md"
-  # The task set and the arm, as the measuring tool names them.
+  # The case set and the arm, as the measurement names them.
   @set "cases"
   @arm "model"
   # How much of one reply the report shows.
   @reply_length 80
 
   @impl true
-  def tool, do: @tool
+  def tool, do: Measurement.tool()
 
-  # The environment the build step packaged, relative to the workspace, the
-  # repeats, and the model and its address.
+  # The environment the build step packaged and its cases, relative to the
+  # workspace, the repeats, and the model and its address.
   @impl true
   def inputs(job) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
     build = Enum.find(steps, &(&1.kind == :eval_build))
+    environment = Path.join(Run.folder(build), build.summary["environment"])
 
     %{
-      "environment" => Path.join(Run.folder(build), build.summary["environment"]),
+      "environment" => environment,
+      "cases" => Path.join([environment, "src", build.summary["module"], "cases"]),
       "repeats" => job.success.repeats,
       "model" => ollama[:model],
       "ollama" => ollama[:address]
@@ -68,37 +59,33 @@ defmodule UpliftFactory.Factory.EvalBaseline do
   end
 
   @impl true
-  def args(inputs, workspace, _dir) do
-    [
-      @tool |> Uv.environment() |> Path.join("measure.py"),
-      "--environment",
-      "#{@set}=" <> Path.join(workspace, inputs["environment"]),
-      "--arm",
-      @arm
-    ] ++ Measurement.args(inputs, @measured)
+  def design(inputs) do
+    %{
+      "runner" => "measure.py",
+      "ollama" => inputs["ollama"],
+      "repeats" => inputs["repeats"],
+      "sets" => [Measurement.environment(@set, inputs["environment"], inputs["cases"])],
+      "arms" => [Measurement.arm(@arm, inputs["model"])]
+    }
   end
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, job, output) do
-    case File.read(Path.join(dir, @measured)) do
-      {:ok, json} ->
-        measured = Jason.decode!(json)
-        pass_bar = job.success.pass_bar
-        score = measured["arms"][@arm][@set]["score"]
+  def report(dir, job, measurement) do
+    measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
+    Measurement.write!(dir, @measured, measured)
 
-        summary =
-          measured
-          |> Measurement.summary()
-          |> Map.merge(%{"pass_bar" => pass_bar, "pass_bar_met" => score >= pass_bar})
+    pass_bar = job.success.pass_bar
+    score = measured["arms"][@arm][@set]["score"]
 
-        File.write!(Path.join(dir, @report), markdown(job, summary, measured["results"]))
-        {:ok, summary, @report}
+    summary =
+      measured
+      |> Measurement.summary()
+      |> Map.merge(%{"pass_bar" => pass_bar, "pass_bar_met" => score >= pass_bar})
 
-      {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
-    end
+    File.write!(Path.join(dir, @report), markdown(job, summary, measured["results"]))
+    {:ok, summary, @report}
   end
 
   @impl true
@@ -170,7 +157,7 @@ defmodule UpliftFactory.Factory.EvalBaseline do
 
     - Model: #{summary["model"]}, weights #{summary["weights"]}, served on this machine by Ollama.
     - Every attempt: the model's own sampling (temperature #{summary["settings"]["temperature"]}, top p #{summary["settings"]["top_p"]}), at most #{summary["settings"]["max_tokens"]} tokens per reply, the model's thinking on, each case asked #{times(success.repeats)}.
-    - Packaged with Verifiers #{package["verifiers"]} and Hatchling #{package["hatchling"]}; run with Verifiers #{@tool.version}.
+    - Packaged with Verifiers #{package["verifiers"]} and Hatchling #{package["hatchling"]}; run with Verifiers #{Measurement.tool().version}.
 
     This is a Techtree-run evaluation, not an independent audit.
     """

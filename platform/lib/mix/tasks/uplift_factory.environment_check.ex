@@ -35,7 +35,7 @@ defmodule Mix.Tasks.UpliftFactory.EnvironmentCheck do
 
     actor = %System{}
     project = name |> Factory.open_project(:environment, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(project.id))
+    Command.listen()
 
     %Job{id: job_id} =
       project.id |> Factory.open_environment(Path.expand(folder), actor: actor) |> or_stop()

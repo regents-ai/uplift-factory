@@ -27,6 +27,8 @@ defmodule UpliftFactory.Runner.Uv do
 
   @behaviour UpliftFactory.Runner
 
+  alias UpliftFactory.Factory.Workspace
+
   @path "/usr/bin:/bin"
 
   @deny_all "(version 1)(allow default)(deny network*)"
@@ -62,7 +64,7 @@ defmodule UpliftFactory.Runner.Uv do
         delay_to_sigkill: @stop_within
       )
 
-    %{exit_status: exit_status, output: output, files: files(dir)}
+    %{exit_status: exit_status, output: output, files: Workspace.files(dir)}
   end
 
   @doc "The folder that pins `tool`'s environment."
@@ -106,13 +108,4 @@ defmodule UpliftFactory.Runner.Uv do
     }
 
   defp docker(_network), do: %{}
-
-  defp files(dir) do
-    dir
-    |> Path.join("**")
-    |> Path.wildcard(match_dot: true)
-    |> Enum.filter(&File.regular?/1)
-    |> Enum.map(&Path.relative_to(&1, dir))
-    |> Enum.sort()
-  end
 end

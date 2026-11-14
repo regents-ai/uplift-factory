@@ -198,7 +198,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
            }
 
     for step <- [package, plan] do
-      args = Kind.module(step.kind).args(step.inputs, project.workspace, project.workspace)
+      args = Kind.runner(step.kind).args(step.inputs, project.workspace, project.workspace)
       given = Map.values(step.inputs) ++ args
 
       refute Enum.any?(given, &(to_string(&1) =~ "held-out"))
@@ -281,7 +281,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   end
 
   defp reported(eval_job) do
-    summarise(step(eval_job, :eval_build), %{"environment" => "environment"})
+    summarise(step(eval_job, :eval_build), %{"environment" => "environment", "module" => "eval_module"})
     eval_job |> Factory.finish_build!(actor: @actor) |> Factory.finish_eval_baseline!(actor: @actor)
   end
 

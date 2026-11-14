@@ -63,9 +63,12 @@ In the code (`platform/lib/uplift_factory/factory/`), a **project** holds its
 kind, its spend cap and its workspace folder. A **job** is one pass of the
 project's material through the chain; its state says which step it is on. A
 **step** is one run of one pinned tool, done as a background job, and an
-**artifact** is a file a step left, with its sha256 and size. Each kind of step
-is one module (`Step.Kind`): the tool it runs, what it is given, how its report
-is read and where its job goes next. Every job goes from `intake` to
+**artifact** is a file a step left, with its sha256 and size. A step that
+measures a model runs no tool once: it is made of **attempts**, one for each
+case, arm and repeat, each asked on its own as its own background job, and the
+step's numbers are its attempts' (see [Attempts and controls](#attempts-and-controls)).
+Each kind of step is one module (`Step.Kind`): the tool it runs, what it is
+given, how its report is read and where its job goes next. Every job goes from `intake` to
 `awaiting_success`; once a person agrees what success means, it goes on by
 itself: each step, once it has run, moves the job on and queues the next. A
 Skill job goes to `baseline`, `improvement`, `final_test` and `reported`; an
@@ -82,9 +85,9 @@ again. A model job is qualified in `qualify` before it waits in
 `awaiting_training_approval`, where training waits for a person's approval.
 Each line has its own open and agree actions on the job, and the
 engine (the state machine, the step queue, the runner) is the same for all of
-them. At any point a job may end as `failed` or `cancelled`. Every step so far
-is free; a step that costs money would start only within its project's spend
-cap.
+them. At any point a job may be paused and resumed, or end as `failed` or
+`cancelled`. Every step and attempt so far is free; one that costs money starts
+only within its project's spend cap.
 
 ## Skill check
 
@@ -137,9 +140,8 @@ line: the tool's last line, or the error's own message; where the error came
 from stays in the server's log.
 
 Stop any local server (`mix phx.server`) on the same database first. Its job
-queue may take the check, and then only the server hears that it finished: the
-check is still recorded on the job, but this command waits its full 30 minutes
-and stops without printing it.
+queue would take the job's work as well as this command's, and two tools would
+then run at once against the one Ollama.
 
 The check runs `skillevaluator quality-check`, which needs no key and no
 network. SkillEvaluator's `validate` is not used: it downloads its scanners on
@@ -178,7 +180,8 @@ records the agreement, copies both folders into the job's workspace, and the
 job runs its three steps one after another, printing each as it finishes:
 
 1. **Baseline**: each learning and unseen task asked `repeats` times without
-   the Skill and as many with its `SKILL.md` as the system message.
+   the Skill and as many with its `SKILL.md` as the system message, each ask
+   one attempt.
 2. **Improvement**: one round of Microsoft's SkillOpt on the learning tasks
    alone. The model tries the tasks, reflects on what failed and what worked,
    proposes at most four edits, and the edited Skill is kept only when it solves
@@ -198,9 +201,11 @@ limit solves nothing.
 
 Each measurement compares its two arms on each task set with the
 Cochran-Mantel-Haenszel test, each task its own stratum (with one repeat it is
-McNemar's test), its p value from the Python standard library's
-`statistics.NormalDist`. A difference with a p value of 0.05 or more is within
-what asking again alone produces, and the command and the report say so.
+McNemar's test), counted from the attempts' own records, the latest at each
+task, arm and repeat, its p value from the normal distribution's tail (Erlang's
+`math:erfc`, in `Measurement.p_value/2`). A difference with a p value of 0.05
+or more is within what asking again alone produces, and the command and the
+report say so.
 
 ```text
 Project       release-slug (skill)
@@ -212,7 +217,7 @@ Pass bar      80.0% of the attempts at the unseen tasks solved
 Repeats       each task asked 3 times in every measurement
 Agreed        Techtree operator (sample), 2026-11-13 19:54 UTC
 
-Baseline      verifiers 0.4.1, exit status 0
+Baseline      verifiers 0.4.1
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
 Without Skill learning 8 of 30 attempts (26.7%), unseen 12 of 30 attempts (40.0%)
 With Skill    learning 8 of 30 attempts (26.7%), unseen 11 of 30 attempts (36.7%)
@@ -223,7 +228,7 @@ Rounds        1 of 1 kept its edits
 Learning      original 30.0%, candidate 50.0%
 Candidate     jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
 
-Final test    verifiers 0.4.1, exit status 0
+Final test    verifiers 0.4.1
 Original      11 of 30 attempts (36.7%) at the unseen tasks
 Candidate     12 of 30 attempts (40.0%) at the unseen tasks
 Difference    unseen +1 attempt, within chance (p = 1.000)
@@ -249,9 +254,11 @@ baseline, the improvement, the final test in solved attempts, whether the pass
 bar was met, whether each difference is more than chance and how that was
 tested, the tools' and the model's versions and settings, and a plain reading
 of the result. The step
-folders keep every reply (`baseline.json`, `final_test.json`), every message
-(`traces.jsonl`), and everything SkillOpt wrote (`skillopt/`: each attempt, the
-proposed edits and every Skill version).
+folders keep every reply (`baseline.json`, `final_test.json`) and everything
+SkillOpt wrote (`skillopt/`: each try, the proposed edits and every Skill
+version); each attempt's own folder, `attempts/<attempt>/` inside its step's,
+keeps its result (`attempt.json`), every message (`traces.jsonl`) and what its
+tool printed (`output.log`).
 
 An agreement is made once: a second one is refused, and a changed agreement is
 a new job. Without Ollama running, or without its model, a step fails naming
@@ -380,7 +387,7 @@ Validation    11 of 11 cases: known-good answer passes, empty attempt fails
 Environment   jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
 Wheel         jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
 
-Baseline      verifiers 0.4.1, exit status 0
+Baseline      verifiers 0.4.1
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
 Passed        31 of 33 attempts (93.9%)
 Pass bar      met
@@ -405,20 +412,21 @@ mix uplift_factory.rerun 27185d20-a550-4472-9880-29f8643b0389 --model <another m
 
 The rerun is a step of its own (`eval_rerun`), with its own files: each case
 asked as many times as in the baseline, with the settings every measurement
-shares, through Verifiers 0.4.1's own run command (`vf-run`, run in the tool's
-process inside the sandbox, which lets it reach only this machine). It was
-checked against Verifiers' installed source before use: it loads the package
-by its name, takes the one-reply harness, the sampling settings and the
-repeats as options, needs no key, and writes every attempt with its reward to
-`runs/rerun/traces.jsonl`, which the step reads back with Verifiers' own
-reader. The rerun is compared with the baseline by the same chance test as
-every other comparison. The job is `rerun` while it runs and `reported` again
+shares, each ask one attempt through Verifiers 0.4.1's own run command
+(`vf-run`, run in the tool's process inside the sandbox, which lets it reach
+only this machine). It was checked against Verifiers' installed source before
+use: it loads the package by its name, picks the one case by its key
+(`--select.include.keys`), takes the one-reply harness and the sampling
+settings as options, needs no key, and writes the attempt with its reward to
+`runs/rerun/traces.jsonl` in the attempt's folder, which the tool reads back
+with Verifiers' own reader. The rerun is compared with the baseline by the
+same chance test as every other comparison. The job is `rerun` while it runs and `reported` again
 once it has run or failed; its report is left as it was.
 
 ```text
 Project       support-triage (eval)
 Job           27185d20-a550-4472-9880-29f8643b0389, reported
-Run with      verifiers 0.4.1, vf-run, exit status 0
+Run with      verifiers 0.4.1, vf-run
 Baseline      nemotron-3-nano:4b: 31 of 33 attempts (93.9%)
 Rerun         nemotron-3-nano:4b: 30 of 33 attempts (90.9%)
 Difference    -1 attempt, within chance (p = 1.000)
@@ -692,10 +700,11 @@ The cases are split once, by the sha256 of the job's and each case's ids, into
 training cases and held-out cases, and the job runs on by itself:
 
 1. **Baseline.** The candidate and the reference, each asked every held-out
-   case the agreed number of times through Verifiers, as every measurement is
-   (`runners/measure/models.py`), and compared with the chance test when both
-   are measured. Only models Ollama already serves here are measured; nothing
-   is pulled. This machine serves only `nemotron-3-nano:4b`, so the reference
+   case the agreed number of times through Verifiers, one attempt each ask, as
+   every measurement is (`runners/measure/measure.py`), and compared with the
+   chance test when both are measured. Only models Ollama already serves here
+   are measured (it is asked first, `runners/measure/served.py`); nothing is
+   pulled. This machine serves only `nemotron-3-nano:4b`, so the reference
    is recorded as "not measured: no reference model on this machine", with no
    number and no comparison.
 2. **Training environment.** The training cases alone, packaged by the Evals
@@ -731,7 +740,7 @@ Held out      expense-02, expense-04, expense-11, expense-14, expense-16, expens
 Repeats       each case asked 3 times in every measurement
 Agreed        Sample finance team (public sample), 2026-11-13 23:19 UTC
 
-Baseline      verifiers 0.4.1, exit status 0
+Baseline      verifiers 0.4.1
 Candidate     29 of 33 attempts (87.9%) at the held-out cases
 Reference     not measured: no reference model on this machine
 
@@ -823,7 +832,9 @@ mix uplift_factory.report 234caad4-fbb1-4b4d-8c54-dd3184043735
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
 Ollama. It prints where the report and the candidate Skill are, as full paths,
-and the headline numbers. For a Skill job:
+the headline numbers, and, for every job, how many attempts its measurements
+made, how many of them were retries, and what it cost, from its attempts' and
+steps' own records. For a Skill job:
 
 ```text
 Project       release-slug (skill)
@@ -836,6 +847,8 @@ Difference    +1 attempt, within chance (p = 1.000)
 Pass bar      80.0%, not met
 Report        /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/3bf250d0-1cd9-41eb-876d-9ce7e748a48f/report.md
 Skill         /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
+Attempts      180, no retries
+Cost          0 cents
 ```
 
 For an eval job, where the report, the package and its wheel are:
@@ -850,6 +863,8 @@ Pass bar      90.0%, met
 Report        /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/1ed2ba59-7baa-4d04-badd-2a89226a2551/report.md
 Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
 Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
+Attempts      33, no retries
+Cost          0 cents
 ```
 
 For an environment job, how many tasks are sound and how the baseline did, or
@@ -864,6 +879,8 @@ Sound         3 of 3 tasks sound, 3 agreed
 Repeats       each sound task attempted 3 times in its baseline
 Baseline      1 of 9 attempts (11.1%) passed, one reply each, not an agent run
 Report        /Users/sean/uplift-factory-workspaces/csv-dedupe/jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
+Attempts      0, no retries
+Cost          0 cents
 ```
 
 For a model job, at its training approval stop:
@@ -883,15 +900,84 @@ Report        /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb4
 Environment   /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/bab55963-ce04-44aa-a24d-45e73e0707e6/environment
 Settings      /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/sft.toml
 Loader        prime-rl's own loader accepts the settings
+Attempts      33, no retries
+Cost          0 cents
 ```
 
 Any other job that is not reported yet is refused, saying which state it is in.
+An environment job's baseline is not yet made of attempts (see [Attempts and
+controls](#attempts-and-controls)), so it counts none.
+
+## Attempts and controls
+
+A measuring step (the Skills line's baseline and final test, an eval's
+baseline and rerun, a model job's baseline) is made of attempts: one for each
+case, arm and repeat, each asked on its own by the pinned tool in its own
+folder, as its own background job. Each attempt keeps its case set, case, arm
+and repeat, what went in and how it was asked (each with its sha256), its
+state (`queued`, `running`, `finished`, `cancelled`) and, once finished, its
+outcome (`passed`, `failed` or `error`, with why), its reply, the model's
+weights, the tokens the model reported, what it cost and when it started and
+finished. A finished attempt never changes. The step's numbers, its chance
+test and its report come from the attempts' records alone.
+
+From `platform/`:
+
+```sh
+mix uplift_factory.attempts <job>   # every attempt, its state, outcome, score and cost, and the job's totals
+mix uplift_factory.pause <job>      # what is running finishes; nothing new starts
+mix uplift_factory.resume <job>     # queues what is still to run, and runs the job on
+mix uplift_factory.cancel <job>     # stops the job for good, its running tool and every process it started with it
+mix uplift_factory.retry <attempt>  # asks an attempt that ended in an error again
+```
+
+`pause`, `cancel` and `retry` only record, and can be given from another
+terminal while a command follows the job. That command hears of it: after a
+pause, it stops once what was running has finished and prints what to do next;
+after a cancel, the running tool is stopped at once and the command says so.
+`resume` follows the job again, as `agree` does, until it is paused, fails, is
+cancelled or reaches its report.
+
+An attempt whose tool fails three times (Oban's tries, with its backoff)
+finishes with an `error` outcome, and its job pauses. The command following
+it prints the attempt, why, and the two ways on:
+
+```text
+Paused        Nothing new starts until the job is resumed.
+Error         learning art-of-debugging, without_skill, repeat 1: verifiers wrote no report and printed nothing
+Retry         mix uplift_factory.retry fe85dab7-8a77-46e4-a7dd-d38dba7ba47d
+Next          mix uplift_factory.resume 9c57e973-6aeb-4450-b3d7-ec35d83b0a06
+```
+
+A retry is a new attempt at the same case, arm and repeat, with the same inputs
+and settings, that names the one it replaces (`retry_of`); the step counts the
+latest attempt there alone. Only the latest attempt, and only one that ended in
+an error, can be retried: an attempt that passed or failed stands, so a retry
+can never pick a measurement's results. Resuming without a retry leaves the
+error in place, and the measurement cannot stand: the step fails, and its job
+with it. Resuming never runs or pays for a finished attempt again.
+
+Each attempt costs its prompt and completion tokens, as the model reported
+them, at its model's price (`:factory_prices` in `platform/config/config.exs`,
+cents per million tokens; the local model is priced at nothing, and a model
+with no price stops the measurement before any attempt is made). Before it
+starts, an attempt
+holds the most it could cost (its prompt's bytes and 1,024 more at the prompt
+price, and its whole token limit at the completion price) against its
+project's spend cap, under a lock on the project's row, so attempts starting at
+once, retries among them, never take more than the cap; when it finishes, its
+cost takes the place of what it held.
+
+The environment baseline and the soundness check are not made of attempts
+yet: each runs Harbor's trials for all its tasks in one tool, with every
+container read back from Docker over the whole run, so they stay one step each
+and are stopped, paused and cancelled as a step is.
 
 ## Layout
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, artifacts, and the Skills, Evals, Environments and Models lines' steps
+  lib/uplift_factory/factory/                   Projects, jobs, steps, attempts, artifacts, and the Skills, Evals, Environments and Models lines' steps
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.eval_check.ex
@@ -902,9 +988,14 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.supply_tasks.ex
   lib/mix/tasks/uplift_factory.rerun.ex
   lib/mix/tasks/uplift_factory.report.ex
+  lib/mix/tasks/uplift_factory.attempts.ex
+  lib/mix/tasks/uplift_factory.pause.ex
+  lib/mix/tasks/uplift_factory.resume.ex
+  lib/mix/tasks/uplift_factory.cancel.ex
+  lib/mix/tasks/uplift_factory.retry.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares, the comparison, an eval's rerun and a model job's baseline of two models
+  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares: which models Ollama serves, one attempt at one case, and one attempt of an eval's rerun through Verifiers' own run command
   skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
   environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
@@ -929,9 +1020,9 @@ process supervisor.
 
 | Library | Maker | Job here | In use |
 | --- | --- | --- | --- |
-| [Ash](https://hexdocs.pm/ash) and [AshPostgres](https://hexdocs.pm/ash_postgres) | Ash Framework | Projects, jobs, steps and artifacts, who may change them, and the spend cap check | Yes |
-| [AshStateMachine](https://hexdocs.pm/ash_state_machine) | Ash Framework | Which step a job may move to next | Yes |
-| [AshOban](https://hexdocs.pm/ash_oban) and [Oban](https://hexdocs.pm/oban) | Ash Framework, Oban | Runs each step as a background job: one at a time, three tries, never queued twice, cancelled with its job | Yes |
+| [Ash](https://hexdocs.pm/ash) and [AshPostgres](https://hexdocs.pm/ash_postgres) | Ash Framework | Projects, jobs, steps, attempts and artifacts, who may change them, a job's totals and the spend cap check under a row lock | Yes |
+| [AshStateMachine](https://hexdocs.pm/ash_state_machine) | Ash Framework | Which step a job may move to next, and an attempt's state | Yes |
+| [AshOban](https://hexdocs.pm/ash_oban) and [Oban](https://hexdocs.pm/oban) | Ash Framework, Oban | Runs each step and each attempt as a background job: one at a time, three tries, never queued twice, held back while its job is paused, cancelled with its job; tells a following command, on any machine, when its job moves on | Yes |
 | [MuonTrap](https://hexdocs.pm/muontrap) | Frank Hunleth | Runs each tool with a time limit and stops it when the job running it stops | Yes |
 | `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only | Yes |
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
@@ -978,9 +1069,11 @@ process supervisor.
   leave the machine without naming its folders.
 - A step that costs money must say what it expects to cost, and starts only
   while its project's spend cap covers what the project has spent, what its
-  unfinished steps may still spend, and this estimate. The cap starts at
-  nothing. No step costs money yet, and no command raises a cap yet: a model
-  job stops before training, and a costly step queued for it is refused.
+  unfinished steps and running attempts may still spend, and this estimate; an
+  attempt starts only while the cap covers the most it could cost, at its
+  model's price. The cap starts at nothing. Nothing costs money yet (the local
+  model is priced at nothing), and no command raises a cap yet: a model job
+  stops before training, and a costly step queued for it is refused.
 
 ## Rules
 

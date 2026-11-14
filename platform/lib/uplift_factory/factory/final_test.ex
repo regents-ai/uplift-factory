@@ -2,16 +2,16 @@ defmodule UpliftFactory.Factory.FinalTest do
   @moduledoc """
   A Skill's final test step: the Skill as it arrived and the improvement's
   candidate, each on the unseen tasks, which no earlier step learnt from.
-  Prime Intellect's Verifiers asks each task the agreed number of times with
-  each Skill, with the baseline's settings, against the same model
-  (`runners/measure/measure.py`), and compares the two
+  Each task is asked the agreed number of times with each Skill, one attempt
+  at a time, through Prime Intellect's Verifiers, with the baseline's settings,
+  against the same model, and the two are compared
   (`UpliftFactory.Factory.Measurement`). It needs no key and costs nothing.
 
   The pass bar is met when the candidate solves at least the agreed share of
   its attempts at the unseen tasks. The step's summary keeps both scores, the
   comparison, how many attempts at each task each solved, the pass bar and
-  whether it was met; `final_test.json` keeps every reply, and `traces.jsonl`
-  every message.
+  whether it was met; `final_test.json` keeps every reply, and each attempt's
+  folder every message.
 
   Then it writes the job's report for the customer, `report.md`: what success
   was agreed to mean, the baseline, the improvement, the final test, whether
@@ -22,29 +22,18 @@ defmodule UpliftFactory.Factory.FinalTest do
   `reported`.
   """
 
-  @behaviour UpliftFactory.Factory.Step.Kind
+  @behaviour UpliftFactory.Factory.Measuring
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Improvement, Measurement, Workspace}
-  alias UpliftFactory.Factory.Step.{Kind, Run}
-  alias UpliftFactory.Runner.{Tool, Uv}
-
-  @tool %Tool{
-    name: "verifiers",
-    version: "0.4.1",
-    command: "python",
-    environment: "measure",
-    runner: Uv,
-    time_limit: :timer.minutes(60),
-    network: :loopback
-  }
+  alias UpliftFactory.Factory.Step.Run
 
   @measured "final_test.json"
   @report "report.md"
 
   @impl true
-  def tool, do: @tool
+  def tool, do: Measurement.tool()
 
   # The Skill the job took in, the candidate in the improvement's folder and the
   # unseen tasks, relative to the workspace, the repeats, and the model and its
@@ -66,37 +55,35 @@ defmodule UpliftFactory.Factory.FinalTest do
   end
 
   @impl true
-  def args(inputs, workspace, _dir) do
-    [
-      @tool |> Uv.environment() |> Path.join("measure.py"),
-      "--tasks",
-      "unseen=" <> Path.join(workspace, inputs["tasks"]),
-      "--arm",
-      "original=" <> Path.join(workspace, inputs["original"]),
-      "--arm",
-      "candidate=" <> Path.join(workspace, inputs["candidate"])
-    ] ++ Measurement.args(inputs, @measured)
+  def design(inputs) do
+    %{
+      "runner" => "measure.py",
+      "ollama" => inputs["ollama"],
+      "repeats" => inputs["repeats"],
+      "sets" => [Measurement.tasks("unseen", inputs["tasks"])],
+      "arms" => [
+        Measurement.arm("original", inputs["model"], skill: inputs["original"]),
+        Measurement.arm("candidate", inputs["model"], skill: inputs["candidate"])
+      ]
+    }
   end
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, job, output) do
-    case File.read(Path.join(dir, @measured)) do
-      {:ok, json} ->
-        pass_bar = job.success.pass_bar
-        summary = json |> Jason.decode!() |> Measurement.summary()
-        candidate = summary["arms"]["candidate"]["unseen"]["score"]
+  def report(dir, job, measurement) do
+    measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
+    Measurement.write!(dir, @measured, measured)
 
-        summary =
-          Map.merge(summary, %{"pass_bar" => pass_bar, "pass_bar_met" => candidate >= pass_bar})
+    pass_bar = job.success.pass_bar
+    summary = Measurement.summary(measured)
+    candidate = summary["arms"]["candidate"]["unseen"]["score"]
 
-        File.write!(Path.join(dir, @report), markdown(job, summary))
-        {:ok, summary, @report}
+    summary =
+      Map.merge(summary, %{"pass_bar" => pass_bar, "pass_bar_met" => candidate >= pass_bar})
 
-      {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
-    end
+    File.write!(Path.join(dir, @report), markdown(job, summary))
+    {:ok, summary, @report}
   end
 
   @impl true
@@ -158,7 +145,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     - Model: #{final["model"]}, weights #{final["weights"]}, served on this machine by Ollama.
     - Every measurement: the model's own sampling (temperature #{final["settings"]["temperature"]}, top p #{final["settings"]["top_p"]}), at most #{final["settings"]["max_tokens"]} tokens per reply, the model's thinking on, each task asked #{times(success.repeats)} in each arm.
-    - Measured with Verifiers #{@tool.version}; improved with SkillOpt #{improvement.tool_version}, at temperature 0.
+    - Measured with Verifiers #{Measurement.tool().version}; improved with SkillOpt #{improvement.tool_version}, at temperature 0.
     - Candidate Skill: `#{candidate_folder}/SKILL.md`, in this project's workspace.
 
     This is a Techtree-run evaluation, not an independent audit.

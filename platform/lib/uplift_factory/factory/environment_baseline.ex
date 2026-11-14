@@ -76,8 +76,18 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
       Path.join(workspace, inputs["tasks"])
     ] ++
       Enum.flat_map(inputs["sound_tasks"], &["--task", &1]) ++
-      ["--pass-bar", to_string(inputs["pass_bar"])] ++
-      Measurement.args(inputs, @measured)
+      [
+        "--pass-bar",
+        to_string(inputs["pass_bar"]),
+        "--repeats",
+        Integer.to_string(inputs["repeats"]),
+        "--model",
+        inputs["model"],
+        "--ollama",
+        inputs["ollama"],
+        "--report",
+        @measured
+      ]
   end
 
   # `dir` is the step's own folder, built from the project's checked name and ids.

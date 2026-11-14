@@ -2,11 +2,11 @@ defmodule UpliftFactory.Factory.ModelBaseline do
   @moduledoc """
   A model job's baseline, before any training: the candidate model and the
   reference model on the held-out cases alone, each case asked the agreed
-  number of times (`repeats`), through Prime Intellect's Verifiers with the
-  factory's one-reply harness and the settings every measurement shares
-  (`runners/measure/models.py`, `UpliftFactory.Factory.Measurement`). Both
-  models must be served by Ollama on this machine; nothing is pulled. It needs
-  no key and costs nothing; the tool reaches only this machine's own addresses.
+  number of times (`repeats`), one attempt at a time, through Prime Intellect's
+  Verifiers with the factory's one-reply harness and the settings every
+  measurement shares (`UpliftFactory.Factory.Measurement`). Both models must be
+  served by Ollama on this machine; nothing is pulled. It needs no key and
+  costs nothing; the tool reaches only this machine's own addresses.
 
   A candidate Ollama does not serve fails the step. A reference it does not
   serve is recorded as not measured, with the reason ("no reference model on
@@ -16,34 +16,23 @@ defmodule UpliftFactory.Factory.ModelBaseline do
   The step's summary keeps each model and its weights, or why it was not
   measured, each measured model's solved attempts, the comparison and how many
   attempts at each case each solved; `baseline.json` keeps every reply, and
-  `traces.jsonl` every message. Once it has run, the job moves on to packaging
-  its training cases (`UpliftFactory.Factory.TrainingPackage`).
+  each attempt's folder every message. Once it has run, the job moves on to
+  packaging its training cases (`UpliftFactory.Factory.TrainingPackage`).
   """
 
-  @behaviour UpliftFactory.Factory.Step.Kind
+  @behaviour UpliftFactory.Factory.Measuring
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Measurement, Workspace}
-  alias UpliftFactory.Factory.Step.Kind
-  alias UpliftFactory.Runner.{Tool, Uv}
-
-  @tool %Tool{
-    name: "verifiers",
-    version: "0.4.1",
-    command: "python",
-    environment: "measure",
-    runner: Uv,
-    time_limit: :timer.minutes(60),
-    network: :loopback
-  }
 
   @measured "baseline.json"
-  # The task set, as the measuring tool names it.
+  # The case set, as the measurement names it.
   @set "held_out"
+  @not_served "no reference model on this machine"
 
   @impl true
-  def tool, do: @tool
+  def tool, do: Measurement.tool()
 
   @doc "The name the held-out cases are measured under."
   @spec set() :: String.t()
@@ -64,39 +53,35 @@ defmodule UpliftFactory.Factory.ModelBaseline do
     }
   end
 
+  # The reference first, so the candidate is compared with it.
   @impl true
-  def args(inputs, workspace, _dir) do
-    [
-      @tool |> Uv.environment() |> Path.join("models.py"),
-      "--tasks",
-      "#{@set}=" <> Path.join(workspace, inputs["held_out"]),
-      "--candidate",
-      inputs["candidate"],
-      "--reference",
-      inputs["reference"],
-      "--repeats",
-      Integer.to_string(inputs["repeats"]),
-      "--ollama",
-      inputs["ollama"],
-      "--report",
-      @measured
-    ]
+  def design(inputs) do
+    %{
+      "runner" => "measure.py",
+      "ollama" => inputs["ollama"],
+      "repeats" => inputs["repeats"],
+      "sets" => [Measurement.tasks(@set, inputs["held_out"])],
+      "arms" => [
+        Measurement.arm("reference", inputs["reference"], unserved: @not_served),
+        Measurement.arm("candidate", inputs["candidate"])
+      ]
+    }
   end
 
-  # `dir` is the step's own folder, built from the project's checked name and ids.
-  # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, _job, output) do
-    case File.read(Path.join(dir, @measured)) do
-      {:ok, json} ->
-        measured = Jason.decode!(json)
+  def report(dir, _job, %Measurement{plan: plan, weights: weights} = measurement) do
+    models =
+      Map.new(plan["arms"], fn
+        %{"name" => name, "model" => model, "not_measured" => nil} ->
+          {name, %{"model" => model, "weights" => weights[model]}}
 
-        {:ok, measured |> Measurement.summary() |> Map.put("models", measured["models"]),
-         @measured}
+        %{"name" => name, "model" => model, "not_measured" => reason} ->
+          {name, %{"model" => model, "weights" => nil, "not_measured" => reason}}
+      end)
 
-      {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
-    end
+    measured = measurement |> Measurement.measured() |> Map.put("models", models)
+    Measurement.write!(dir, @measured, measured)
+    {:ok, measured |> Measurement.summary() |> Map.put("models", models), @measured}
   end
 
   @impl true

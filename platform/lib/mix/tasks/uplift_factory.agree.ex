@@ -99,7 +99,9 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     agreed_by: :string
   ]
 
-  # Each step: three attempts of at most an hour, with Oban's backoff between them.
+  # The longest time without news: the improvement's three tries of at most 45
+  # minutes, with Oban's backoff between them. A measurement is heard from as
+  # each attempt finishes.
   @wait :timer.hours(4)
 
   @impl Mix.Task
@@ -115,7 +117,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(job.project_id))
+    Command.listen()
 
     job
     |> agree(job.project.kind, Map.new(options), actor)
@@ -162,7 +164,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   # Prints each step's results as its job moves on, until the job stops.
   defp follow(job_id, actor) do
-    %Job{state: state} = Command.wait!(job_id, @wait)
+    state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
 

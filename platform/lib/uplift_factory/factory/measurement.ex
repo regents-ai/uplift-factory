@@ -1,30 +1,458 @@
 defmodule UpliftFactory.Factory.Measurement do
   @moduledoc """
-  What every measuring step shares (`runners/measure/measure.py`): the tool's
-  common arguments, how its report is summed up on the step, and how its
-  numbers read.
+  What every measuring step shares (`UpliftFactory.Factory.Measuring`): the
+  pinned tool and the settings every attempt asks with, how a measurement is
+  planned, how its attempts are summed into its report, and how its numbers
+  read.
 
-  Each task is asked `repeats` times in each arm; an arm's score on a set is
-  the share of its attempts that solved their task. Two arms on the same set
-  are compared with the Cochran-Mantel-Haenszel test, each task its own
-  stratum: a difference with a p value of 0.05 or more is within what the
-  repeats alone produce.
+  A measurement asks each case of each case set `repeats` times in each arm.
+  An arm is one way of asking: one model, and for a Skill, the SKILL.md sent as
+  the system message first. Each ask is one `UpliftFactory.Factory.Attempt`,
+  run on its own by the pinned tool (`runners/measure/measure.py`, or an
+  eval's rerun through Verifiers' own `vf-run`, `runners/measure/rerun.py`)
+  inside the same sandbox as every step, reaching only this machine's own
+  addresses. Every attempt asks with the model's own sampling defaults
+  (temperature 1, top p 0.95, as nemotron-3-nano publishes them), at most 4096
+  tokens, the model's thinking left on.
+
+  Planning first asks Ollama which of the arms' models it serves and by which
+  weights (`served/3`, `runners/measure/served.py`); a model it does not serve
+  stops the plan (`plan/3`), unless the arm says it is measured only when
+  served. Each
+  attempt's inputs (the case, its file's sha256, the Skill's) and settings (the
+  tool and its version, the model, the sampling, the limits and the model's
+  price) are kept with their own sha256.
+
+  An arm's score on a set is the share of its attempts that solved their case,
+  counting only the latest attempt at each case and repeat. Two arms on the
+  same set are compared with the Cochran-Mantel-Haenszel test, each case its
+  own stratum, with the continuity correction, two-sided: a difference with a
+  p value of 0.05 or more is within what the repeats alone produce. With one
+  repeat it is McNemar's test.
+
+  An attempt's cost is its prompt and completion tokens, as the model reported
+  them, at its model's price in cents per million tokens (`:factory_prices`).
+  Before it starts, an attempt holds the most it can cost: its prompt's bytes
+  (a token is at least a byte) and 1,024 more for the chat's framing at the
+  prompt price, and its whole token limit at the completion price.
   """
 
-  @doc "The measuring tool's arguments every measurement shares: repeats, model, address and report."
-  @spec args(map(), String.t()) :: [String.t()]
-  def args(inputs, report) do
-    [
-      "--repeats",
-      Integer.to_string(inputs["repeats"]),
-      "--model",
-      inputs["model"],
-      "--ollama",
-      inputs["ollama"],
-      "--report",
-      report
-    ]
+  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.Workspace
+  alias UpliftFactory.Runner.{Tool, Uv}
+
+  @tool %Tool{
+    name: "verifiers",
+    version: "0.4.1",
+    command: "python",
+    environment: "measure",
+    runner: Uv,
+    # Below Oban's Lifeline, which takes a job still running after ten minutes
+    # for one whose machine stopped (config/config.exs).
+    time_limit: :timer.minutes(8),
+    network: :loopback
+  }
+
+  @settings %{"temperature" => 1.0, "top_p" => 0.95, "max_tokens" => 4096, "thinking" => true}
+  @level 0.05
+  @test "Cochran-Mantel-Haenszel, tasks as strata, continuity-corrected, two-sided"
+  @served "served.json"
+  @attempt "attempt.json"
+  @framing_tokens 1024
+
+  defstruct [:plan, :attempts, :weights]
+
+  @typedoc """
+  A measurement once every attempt has finished: the step's plan, the latest
+  attempt at each case, arm and repeat, and each measured model's weights.
+  """
+  @type t :: %__MODULE__{plan: map(), attempts: [struct()], weights: %{String.t() => String.t()}}
+
+  @typedoc """
+  What a measuring step asks (`c:UpliftFactory.Factory.Measuring.design/1`),
+  with string keys: `"runner"`, `"measure.py"` or `"rerun.py"`; `"sets"`, each
+  from `tasks/2` or `environment/3`, in order; `"arms"`, each from `arm/3`, in
+  order; `"repeats"`; and `"ollama"`, the address the models are served at.
+  """
+  @type design :: map()
+
+  @doc "The pinned tool every attempt runs, and its step's plan with it."
+  @spec tool() :: Tool.t()
+  def tool, do: @tool
+
+  @doc "The settings every attempt asks with."
+  @spec settings() :: map()
+  def settings, do: @settings
+
+  @doc "A case set that is a folder of task files, relative to the workspace."
+  @spec tasks(String.t(), Path.t()) :: map()
+  def tasks(name, folder),
+    do: %{"name" => name, "kind" => "tasks", "path" => folder, "folder" => folder}
+
+  @doc """
+  A case set that is a Verifiers environment package, relative to the
+  workspace, whose cases are the files in `cases`.
+  """
+  @spec environment(String.t(), Path.t(), Path.t()) :: map()
+  def environment(name, package, cases),
+    do: %{"name" => name, "kind" => "environment", "path" => package, "folder" => cases}
+
+  @doc """
+  An arm: `model`, with the Skill folder `skill` (relative to the workspace)
+  sent first when given. With `unserved`, the arm is measured only when Ollama
+  serves its model, and is otherwise recorded as not measured for that reason.
+  """
+  @spec arm(String.t(), String.t(), keyword()) :: map()
+  def arm(name, model, options \\ []),
+    do: %{
+      "name" => name,
+      "model" => model,
+      "skill" => options[:skill],
+      "unserved" => options[:unserved]
+    }
+
+  @doc """
+  Asks Ollama which of the models `design`'s arms name it serves, running the
+  tool in `dir`, the step's folder: each served model's weights by name, or
+  why Ollama cannot be asked.
+  """
+  # `dir` is the step's own folder and `workspace` the project's, built from
+  # its checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  @spec served(design(), Path.t(), Path.t()) :: {:ok, map()} | {:error, String.t()}
+  def served(design, workspace, dir) do
+    models = design["arms"] |> Enum.map(& &1["model"]) |> Enum.uniq()
+
+    args =
+      [served_runner(), "--ollama", design["ollama"], "--report", @served] ++ models
+
+    result = @tool.runner.run(@tool, args, dir, [])
+
+    output = Workspace.relative(result.output, workspace)
+    File.write!(Path.join(dir, "output.log"), output)
+
+    case {result.exit_status, File.read(Path.join(dir, @served))} do
+      {:timeout, _report} -> {:error, Kind.timed_out(@tool)}
+      {_status, {:ok, json}} -> {:ok, Jason.decode!(json)["models"]}
+      {_status, {:error, :enoent}} -> {:error, Kind.last_line(output, @tool)}
+    end
   end
+
+  @doc """
+  Plans the measurement `design` asks for, with the models Ollama serves
+  (`served/3`): one attempt's attributes for each case, measured arm and
+  repeat. Gives the plan, kept on the step, or why the measurement cannot
+  start.
+  """
+  # `workspace` is the project's, built from its checked name.
+  # sobelow_skip ["Traversal.FileModule"]
+  @spec plan(design(), map(), Path.t()) :: {:ok, map(), [map()]} | {:error, String.t()}
+  def plan(design, served, workspace) do
+    with {:ok, arms} <- arms(design["arms"], served, design["ollama"]),
+         {:ok, prices} <- prices(arms) do
+      sets =
+        Enum.map(design["sets"], fn set ->
+          cases =
+            workspace
+            |> Path.join(set["folder"])
+            |> File.ls!()
+            |> Enum.filter(&(Path.extname(&1) == ".json"))
+            |> Enum.map(&Path.rootname/1)
+            |> Enum.sort()
+
+          Map.put(set, "cases", cases)
+        end)
+
+      plan = %{
+        "runner" => design["runner"],
+        "ollama" => design["ollama"],
+        "repeats" => design["repeats"],
+        "settings" => @settings,
+        "sets" => sets,
+        "arms" => arms
+      }
+
+      attempts =
+        for set <- sets,
+            id <- set["cases"],
+            %{"not_measured" => nil} = arm <- arms,
+            repeat <- 1..design["repeats"] do
+          attempt(plan, set, id, arm, repeat, prices[arm["model"]], workspace)
+        end
+
+      {:ok, plan, attempts}
+    end
+  end
+
+  defp arms(arms, served, ollama) do
+    Enum.reduce_while(arms, {:ok, []}, fn arm, {:ok, planned} ->
+      case {served[arm["model"]], arm["unserved"]} do
+        {nil, nil} ->
+          {:halt,
+           {:error,
+            "Ollama at #{ollama} has no model #{arm["model"]}; pull it with: ollama pull #{arm["model"]}"}}
+
+        {nil, reason} ->
+          {:cont, {:ok, planned ++ [planned(arm, nil, reason)]}}
+
+        {weights, _reason} ->
+          {:cont, {:ok, planned ++ [planned(arm, weights, nil)]}}
+      end
+    end)
+  end
+
+  defp planned(arm, weights, not_measured),
+    do:
+      arm
+      |> Map.take(["name", "model", "skill"])
+      |> Map.merge(%{"weights" => weights, "not_measured" => not_measured})
+
+  # Each measured model's price, in cents per million tokens.
+  defp prices(arms) do
+    configured = Application.fetch_env!(:uplift_factory, :factory_prices)
+
+    arms
+    |> Enum.filter(&is_nil(&1["not_measured"]))
+    |> Enum.map(& &1["model"])
+    |> Enum.uniq()
+    |> Enum.reduce_while({:ok, %{}}, fn model, {:ok, prices} ->
+      case configured[model] do
+        %{prompt: prompt, completion: completion} ->
+          {:cont,
+           {:ok, Map.put(prices, model, %{"prompt" => prompt, "completion" => completion})}}
+
+        nil ->
+          {:halt, {:error, "The factory has no price for #{model} (:factory_prices)"}}
+      end
+    end)
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp attempt(plan, set, id, arm, repeat, price, workspace) do
+    case_file = Path.join(set["folder"], id <> ".json")
+    case_json = File.read!(Path.join(workspace, case_file))
+    skill = arm["skill"] && File.read!(Path.join([workspace, arm["skill"], "SKILL.md"]))
+
+    inputs = %{
+      "set_kind" => set["kind"],
+      "set" => set["path"],
+      "case" => id,
+      "case_file" => case_file,
+      "case_sha256" => sha256(case_json),
+      "skill" => arm["skill"],
+      "skill_sha256" => skill && sha256(skill),
+      "prompt_bytes" => byte_size(Jason.decode!(case_json)["prompt"]) + byte_size(skill || "")
+    }
+
+    config =
+      Map.merge(@settings, %{
+        "tool" => @tool.name,
+        "tool_version" => @tool.version,
+        "runner" => plan["runner"],
+        "harness" => "one-reply",
+        "max_turns" => 1,
+        "model" => arm["model"],
+        "ollama" => plan["ollama"],
+        "time_limit_seconds" => div(@tool.time_limit, 1000),
+        "network" => Atom.to_string(@tool.network),
+        "price" => price
+      })
+
+    %{
+      case_set: set["name"],
+      case_id: id,
+      repeat: repeat,
+      arm: arm["name"],
+      model: arm["model"],
+      skill_sha256: inputs["skill_sha256"],
+      inputs: inputs,
+      inputs_sha256: digest(inputs),
+      config: config,
+      config_sha256: digest(config)
+    }
+  end
+
+  @doc "The tool's arguments for one attempt, reading from `workspace` and writing into its own folder."
+  @spec attempt_args(map(), map(), Path.t()) :: [String.t()]
+  def attempt_args(inputs, config, workspace) do
+    skill = if inputs["skill"], do: ["--skill", Path.join(workspace, inputs["skill"])], else: []
+
+    [
+      @tool |> Uv.environment() |> Path.join(config["runner"]),
+      "--" <> inputs["set_kind"],
+      Path.join(workspace, inputs["set"]),
+      "--case",
+      inputs["case"]
+    ] ++
+      skill ++
+      [
+        "--model",
+        config["model"],
+        "--ollama",
+        config["ollama"],
+        "--temperature",
+        Float.to_string(config["temperature"]),
+        "--top-p",
+        Float.to_string(config["top_p"]),
+        "--max-tokens",
+        Integer.to_string(config["max_tokens"]),
+        "--report",
+        @attempt
+      ]
+  end
+
+  @doc "The file each attempt's tool writes its result to, in the attempt's folder."
+  @spec attempt_report() :: String.t()
+  def attempt_report, do: @attempt
+
+  @doc "The most an attempt with `inputs` and `config` can cost, in cents."
+  @spec reservation(map(), map()) :: Decimal.t()
+  def reservation(inputs, config),
+    do: cost(config, inputs["prompt_bytes"] + @framing_tokens, config["max_tokens"])
+
+  @doc "What `prompt_tokens` and `completion_tokens` cost at `config`'s price, in cents."
+  @spec cost(map(), non_neg_integer(), non_neg_integer()) :: Decimal.t()
+  def cost(%{"price" => price}, prompt_tokens, completion_tokens) do
+    prompt_tokens
+    |> Decimal.mult(Decimal.new(price["prompt"]))
+    |> Decimal.add(Decimal.mult(completion_tokens, Decimal.new(price["completion"])))
+    |> Decimal.div(1_000_000)
+  end
+
+  @doc """
+  The measurement's report from its attempts, in the shape every measuring
+  step keeps: Verifiers' version, the settings with the repeats, the number of
+  cases in each set, each measured arm's solved attempts on each set, the test,
+  each pair of arms compared on each set (the second against the first, in the
+  plan's order), and every case's answer and each arm's solved attempts and
+  replies.
+  """
+  @spec measured(t()) :: map()
+  def measured(%__MODULE__{plan: plan, attempts: attempts}) do
+    arms = for %{"not_measured" => nil, "name" => name} <- plan["arms"], do: name
+
+    tries =
+      attempts |> Enum.sort_by(& &1.repeat) |> Enum.group_by(&{&1.arm, &1.case_set, &1.case_id})
+
+    counts = fn arm, set -> counts(tries, arm, set) end
+
+    %{
+      "verifiers" => @tool.version,
+      "settings" => Map.put(plan["settings"], "repeats", plan["repeats"]),
+      "tasks" => Map.new(plan["sets"], &{&1["name"], length(&1["cases"])}),
+      "arms" =>
+        Map.new(arms, fn arm ->
+          {arm, Map.new(plan["sets"], &{&1["name"], score(counts.(arm, &1))})}
+        end),
+      "test" => @test,
+      "comparisons" =>
+        for set <- plan["sets"], {a, b} <- pairs(arms) do
+          compare(set["name"], {a, counts.(a, set)}, {b, counts.(b, set)})
+        end,
+      "results" =>
+        for set <- plan["sets"], id <- set["cases"] do
+          [first | _tries] = tries[{hd(arms), set["name"], id}]
+
+          arms
+          |> Map.new(fn arm ->
+            tried = tries[{arm, set["name"], id}]
+
+            {arm,
+             %{
+               "solved" => Enum.count(tried, &(&1.outcome == :passed)),
+               "replies" => Enum.map(tried, & &1.reply)
+             }}
+          end)
+          |> Map.merge(%{"task_set" => set["name"], "task" => id, "answer" => first.answer})
+        end
+    }
+  end
+
+  @doc """
+  The model a one-model measurement asked and its weights, as its report
+  names them.
+  """
+  @spec model(t()) :: map()
+  def model(%__MODULE__{plan: plan, weights: weights}) do
+    model = hd(plan["arms"])["model"]
+    %{"model" => model, "weights" => weights[model]}
+  end
+
+  @doc """
+  Each measured model's weights, as its attempts saw them, or why the
+  measurement cannot stand: a model whose weights changed between attempts.
+  """
+  @spec weights([struct()]) :: {:ok, map()} | {:error, String.t()}
+  def weights(attempts) do
+    attempts
+    |> Enum.group_by(& &1.model, & &1.weights)
+    |> Enum.reduce_while({:ok, %{}}, fn {model, seen}, {:ok, weights} ->
+      case Enum.uniq(seen) do
+        [one] -> {:cont, {:ok, Map.put(weights, model, one)}}
+        _changed -> {:halt, {:error, "The weights of #{model} changed during the measurement"}}
+      end
+    end)
+  end
+
+  @doc """
+  Arm `b` compared with arm `a` on `set`, from each case's solved attempts and
+  attempts in each: the difference in solved attempts and whether it is within
+  chance.
+  """
+  @spec compare(String.t(), {String.t(), map()}, {String.t(), map()}) :: map()
+  def compare(set, {a, a_counts}, {b, b_counts}) do
+    p = p_value(a_counts, b_counts)
+
+    %{
+      "task_set" => set,
+      "arms" => [a, b],
+      "difference" => solved_sum(b_counts) - solved_sum(a_counts),
+      "p_value" => p,
+      "within_chance" => p >= @level
+    }
+  end
+
+  @doc """
+  The Cochran-Mantel-Haenszel test of arms `a` and `b`, each case's solved
+  attempts and attempts by case: how likely a difference at least this large
+  is when the repeats alone make it.
+  """
+  @spec p_value(map(), map()) :: float()
+  def p_value(a, b) do
+    {deviation, variance} =
+      Enum.reduce(a, {0.0, 0.0}, fn {key, {solved_a, n_a}}, {deviation, variance} ->
+        {solved_b, n_b} = Map.fetch!(b, key)
+        total = n_a + n_b
+        solved = solved_a + solved_b
+
+        {deviation + solved_b - n_b * solved / total,
+         variance + n_a * n_b * solved * (total - solved) / (total * total * (total - 1))}
+      end)
+
+    if variance == 0 do
+      # Every case came out the same in every attempt of both arms: no difference.
+      1.0
+    else
+      # Two-sided, from the standard normal distribution: 2 (1 - Φ(z)) = erfc(z / √2).
+      z = max(abs(deviation) - 0.5, 0.0) / :math.sqrt(variance)
+      :math.erfc(z / :math.sqrt(2))
+    end
+  end
+
+  @doc "A set's solved attempts and attempts, from each case's: its score."
+  @spec score(map()) :: map()
+  def score(counts) do
+    solved = solved_sum(counts)
+    attempts = counts |> Map.values() |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+    %{"solved" => solved, "attempts" => attempts, "score" => solved / attempts}
+  end
+
+  @doc "Writes `measured` as `file` in `dir`, as indented JSON."
+  # `dir` is the step's own folder.
+  # sobelow_skip ["Traversal.FileModule"]
+  @spec write!(Path.t(), String.t(), map()) :: :ok
+  def write!(dir, file, measured),
+    do: File.write!(Path.join(dir, file), Jason.encode!(measured, pretty: true) <> "\n")
 
   @doc """
   A measurement's summary: the model, its weights, the settings, the number of
@@ -92,4 +520,34 @@ defmodule UpliftFactory.Factory.Measurement do
   @doc ~S|A share as a percentage: "40.0%".|
   @spec percent(number()) :: String.t()
   def percent(share), do: :erlang.float_to_binary(share * 100.0, decimals: 1) <> "%"
+
+  defp counts(tries, arm, set) do
+    Map.new(set["cases"], fn id ->
+      tried = tries[{arm, set["name"], id}]
+      {id, {Enum.count(tried, &(&1.outcome == :passed)), length(tried)}}
+    end)
+  end
+
+  defp solved_sum(counts), do: counts |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
+
+  defp pairs([]), do: []
+  defp pairs([first | rest]), do: Enum.map(rest, &{first, &1}) ++ pairs(rest)
+
+  defp served_runner, do: @tool |> Uv.environment() |> Path.join("served.py")
+
+  defp sha256(content), do: :sha256 |> :crypto.hash(content) |> Base.encode16(case: :lower)
+
+  # The sha256 of a map as JSON with its keys in order at every level, so the
+  # same inputs or settings always give the same digest.
+  defp digest(map), do: map |> ordered() |> Jason.encode!() |> sha256()
+
+  defp ordered(map) when is_map(map),
+    do:
+      map
+      |> Enum.sort()
+      |> Enum.map(fn {key, value} -> {key, ordered(value)} end)
+      |> Jason.OrderedObject.new()
+
+  defp ordered(list) when is_list(list), do: Enum.map(list, &ordered/1)
+  defp ordered(value), do: value
 end

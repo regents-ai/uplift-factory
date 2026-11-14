@@ -24,7 +24,7 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.Artifact
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Workspace
 
@@ -47,7 +47,7 @@ defmodule UpliftFactory.Factory.Step.Run do
     %{job: %{project: %{workspace: workspace}} = job} =
       Ash.load!(step, [job: [:project, :steps]], actor: %System{})
 
-    kind = Kind.module(step.kind)
+    kind = Kind.runner(step.kind)
     tool = kind.tool()
     folder = folder(step)
     dir = Path.join(workspace, folder)
@@ -61,18 +61,7 @@ defmodule UpliftFactory.Factory.Step.Run do
 
     with :ok <- finished(result, tool),
          {:ok, summary, report} <- kind.report(dir, job, result.output) do
-      artifacts =
-        for file <- Enum.uniq([@output, report | result.files]) do
-          path = Path.join(dir, file)
-
-          %{
-            step_id: step.id,
-            kind: kind(file, report),
-            path: Path.join(folder, file),
-            sha256: sha256(path),
-            size_bytes: File.stat!(path).size
-          }
-        end
+      artifacts = artifacts(step, Enum.uniq([@output, report | result.files]), report, dir)
 
       changeset
       |> Ash.Changeset.force_change_attributes(%{
@@ -89,13 +78,44 @@ defmodule UpliftFactory.Factory.Step.Run do
   end
 
   defp record(%{context: %{run: %{job: job, kind: kind, artifacts: artifacts}}}, step) do
-    Enum.each(artifacts, &Factory.record_artifact!(&1, actor: %System{}))
+    record!(artifacts)
     kind.finish(job)
     {:ok, step}
   end
 
-  defp finished(%{exit_status: :timeout}, tool),
-    do: {:error, "#{tool.name} ran past its time limit of #{div(tool.time_limit, 1000)} seconds"}
+  @doc """
+  An `UpliftFactory.Factory.Artifact`'s attributes for each of `files`, paths
+  in `step`'s folder `dir`: what it printed (`output.log`), its `report`, or
+  another file, each with its sha256 and size.
+  """
+  @spec artifacts(UpliftFactory.Factory.Step.t(), [Path.t()], String.t(), Path.t()) :: [map()]
+  def artifacts(step, files, report, dir) do
+    for file <- files do
+      path = Path.join(dir, file)
+
+      %{
+        step_id: step.id,
+        kind: kind(file, report),
+        path: Path.join(folder(step), file),
+        sha256: sha256(path),
+        size_bytes: File.stat!(path).size
+      }
+    end
+  end
+
+  @doc "Records each artifact, as the machine."
+  @spec record!([map()]) :: :ok
+  def record!(artifacts) do
+    Ash.bulk_create!(artifacts, Artifact, :record,
+      actor: %System{},
+      return_errors?: true,
+      stop_on_error?: true
+    )
+
+    :ok
+  end
+
+  defp finished(%{exit_status: :timeout}, tool), do: {:error, Kind.timed_out(tool)}
 
   defp finished(_result, _tool), do: :ok
 

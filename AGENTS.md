@@ -20,7 +20,10 @@ follows, what runs and what is planned. Read it first.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from
   its job, its tool, its arguments, how its report is read, where its job goes
   next), named in `Step`'s `kind` attribute and mapped to its module in
-  `Step.Kind`; `Step.Run` runs them all. The `Job` action that moves a job to a
+  `Step.Kind`; `Step.Start` runs a measuring kind's step through attempts
+  (`Step.Plan`) and every other through `Step.Run`. Read the kind when the step
+  starts, never in `Step`'s definition: a compile-time read would recompile the
+  domain whenever any kind changes. The `Job` action that moves a job to a
   step queues it (`Job.QueueStep`), so a job runs from its agreement to its
   report on its own. Add a step the same way.
 - Each line is its own chain of `Job` states and actions on the one engine: the
@@ -76,19 +79,23 @@ follows, what runs and what is planned. Read it first.
   matches; otherwise the loader's refusal is the finding. The settings have no
   validation or evaluation section. Never add a price or a GPU hour estimate
   nobody has measured; the report lists them as still to decide.
-- The model baseline (`runners/measure/models.py`) measures only models
-  Ollama already serves; a reference it does not serve is recorded as "not
-  measured: no reference model on this machine", never pulled and never given
-  a number.
-- Each moving part uses its standard tool: a job's state AshStateMachine; each
-  step an Oban job through its AshOban trigger (queue `factory`, one at a time,
-  three tries); a tool's time limit and its stopping MuonTrap; the spend cap an
-  Ash validation under a row lock. Never hand-build a queue, retry timer,
+- The model baseline measures only models Ollama already serves (asked first,
+  `runners/measure/served.py`); a reference it does not serve is recorded as
+  "not measured: no reference model on this machine", never pulled and never
+  given a number.
+- Each moving part uses its standard tool: a job's and an attempt's state
+  AshStateMachine; each step and each attempt an Oban job through its AshOban
+  trigger (queue `factory`, one at a time, three tries, unique to its record,
+  held back by its `where` while the job is paused); pausing and cancelling
+  Oban's own cancelling of a job's waiting or all background jobs; news for a
+  following command Oban's notifier (`Job.Notices`); a tool's time limit and
+  its stopping MuonTrap; the spend cap a check under a lock on the project's
+  row; a job's totals Ash aggregates. Never hand-build a queue, retry timer,
   polling loop or process killer.
-- A step that fails keeps why in one plain line (`Step.Fail`): the tool's last
-  line (`Step.Kind.last_line/2`, which every kind's `report/3` gives when there
-  is no report) or the error's own message, never the whole error with its
-  bread crumbs and stack trace, which stay in the server's log.
+- A step or attempt that fails keeps why in one plain line (`Step.Fail`,
+  `Attempt.Fail`): the tool's last line (`Step.Kind.last_line/2`, given when the
+  tool wrote no report or result) or the error's own message, never the whole
+  error with its bread crumbs and stack trace, which stay in the server's log.
 - Each tool is pinned in its own uv project under `runners/`, every wheel by
   sha256 in `uv.lock`, and runs with `uv run --frozen --offline`. Add a tool the
   same way. Python is always `uv`.
@@ -133,12 +140,19 @@ follows, what runs and what is planned. Read it first.
 - An eval's package is built and checked, never published: `prime env push`
   needs a Prime Intellect account. Score by exact match; a judge model may be
   added only on the same local model and recorded as such in the report.
-- Every measurement goes through `runners/measure/measure.py`, or an eval's
-  rerun through `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the
-  same harness and settings), and is read by `Measurement`: each task asked `repeats` times in every arm at the model's own
-  sampling, arms compared with the Cochran-Mantel-Haenszel test (p from
-  `statistics.NormalDist`, within chance at 0.05 or more). Never compare two
-  arms by their scores alone.
+- Every measurement is made of attempts (`Attempt`): each one case asked once,
+  through `runners/measure/measure.py`, or an eval's rerun through
+  `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the same harness
+  and settings), each task asked `repeats` times in every arm at the model's
+  own sampling. `Measurement` sums the step from the attempts' records alone,
+  the latest at each case, arm and repeat, and compares arms with the
+  Cochran-Mantel-Haenszel test (`Measurement.p_value/2`, within chance at 0.05
+  or more). Never compare two arms by their scores alone, and never take a
+  step's numbers from a tool's own sums. A finished attempt never changes; only
+  the latest attempt, ended in an error, is retried, as a new attempt naming it
+  (`retry_of`). An attempt's cost is its recorded tokens at its model's price
+  (`:factory_prices`); it starts only while the spend cap covers the most it
+  can cost.
 - The Environments line takes tasks in Harbor's format (Harbor 0.24.0), checks
   them with Harbor's own loader, offline, and runs them with Harbor's own trial
   runner, oracle and no-op agents and each task's own check, in

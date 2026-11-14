@@ -2,87 +2,96 @@ defmodule UpliftFactory.Factory.EvalRerun do
   @moduledoc """
   A reported eval's rerun step: the environment its build step packaged,
   measured again with Verifiers' own run command (`vf-run`,
-  `runners/measure/rerun.py`) on a model Ollama serves on this machine (the
-  baseline's model unless another is named), each case asked as many times as
-  in the baseline, with the settings every measurement shares
-  (`UpliftFactory.Factory.Measurement`). It needs no key and costs nothing; the
-  tool reaches only this machine's own addresses.
+  `runners/measure/rerun.py`), one attempt at a time, on a model Ollama serves
+  on this machine (the baseline's model unless another is named), each case
+  asked as many times as in the baseline, with the settings every measurement
+  shares (`UpliftFactory.Factory.Measurement`). It needs no key and costs
+  nothing; the tool reaches only this machine's own addresses.
 
-  The rerun is compared with the job's baseline by the chance test every
+  The rerun is compared with the job's baseline, each case's passed attempts
+  as the baseline step's summary keeps them, by the chance test every
   measurement uses. The step's summary keeps both scores, the baseline's model
   and weights beside the rerun's, the comparison and how many attempts at each
-  case each passed; `rerun.json` is its report, and `runs/rerun/` keeps what the
-  run command wrote, every attempt with its reward. The job's report is left as
-  it was. Each rerun is a step of its own; once it has run, or failed, the job
-  is `reported` again.
+  case each passed; `rerun.json` is its report, and each attempt's folder keeps
+  what the run command wrote, `runs/rerun/`, the attempt with its reward. The
+  job's report is left as it was. Each rerun is a step of its own; once it has
+  run, or failed, the job is `reported` again.
   """
 
-  @behaviour UpliftFactory.Factory.Step.Kind
+  @behaviour UpliftFactory.Factory.Measuring
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Measurement
-  alias UpliftFactory.Factory.Step.{Kind, Run}
-  alias UpliftFactory.Runner.{Tool, Uv}
-
-  @tool %Tool{
-    name: "verifiers",
-    version: "0.4.1",
-    command: "python",
-    environment: "measure",
-    runner: Uv,
-    time_limit: :timer.minutes(60),
-    network: :loopback
-  }
+  alias UpliftFactory.Factory.Step.Run
 
   @report "rerun.json"
   @set "cases"
 
   @impl true
-  def tool, do: @tool
+  def tool, do: Measurement.tool()
 
-  # The environment the build step packaged and the baseline's report, relative
-  # to the workspace, the repeats and the model's address. The model is the
-  # rerun's own choice (`:rerun`'s `model`).
+  # The environment the build step packaged and its cases, relative to the
+  # workspace, the repeats and the model's address. The model is the rerun's
+  # own choice (`:rerun`'s `model`).
   @impl true
   def inputs(job) do
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
     build = Enum.find(steps, &(&1.kind == :eval_build))
-    baseline = Enum.find(steps, &(&1.kind == :eval_baseline))
+    environment = Path.join(Run.folder(build), build.summary["environment"])
 
     %{
-      "environment" => Path.join(Run.folder(build), build.summary["environment"]),
-      "baseline" => Path.join(Run.folder(baseline), "baseline.json"),
+      "environment" => environment,
+      "cases" => Path.join([environment, "src", build.summary["module"], "cases"]),
       "repeats" => job.success.repeats,
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
     }
   end
 
   @impl true
-  def args(inputs, workspace, _dir) do
-    [
-      @tool |> Uv.environment() |> Path.join("rerun.py"),
-      "--environment",
-      Path.join(workspace, inputs["environment"]),
-      "--baseline",
-      Path.join(workspace, inputs["baseline"])
-    ] ++ Measurement.args(inputs, @report)
+  def design(inputs) do
+    %{
+      "runner" => "rerun.py",
+      "ollama" => inputs["ollama"],
+      "repeats" => inputs["repeats"],
+      "sets" => [Measurement.environment(@set, inputs["environment"], inputs["cases"])],
+      "arms" => [Measurement.arm("rerun", inputs["model"])]
+    }
   end
 
-  # `dir` is the step's own folder, built from the project's checked name and ids.
-  # sobelow_skip ["Traversal.FileModule"]
+  # The baseline's arm is the eval baseline's one arm, "model".
   @impl true
-  def report(dir, _job, output) do
-    case File.read(Path.join(dir, @report)) do
-      {:ok, json} ->
-        measured = Jason.decode!(json)
+  def report(dir, job, measurement) do
+    baseline = Enum.find(job.steps, &(&1.kind == :eval_baseline)).summary
+    repeats = baseline["settings"]["repeats"]
+    before = Map.new(baseline["results"], &{&1["task"], {&1["model"], repeats}})
+    rerun = Measurement.measured(measurement)
 
-        {:ok, measured |> Measurement.summary() |> Map.put("baseline", measured["baseline"]),
-         @report}
+    rerun_counts =
+      Map.new(
+        rerun["results"],
+        &{&1["task"], {&1["rerun"]["solved"], length(&1["rerun"]["replies"])}}
+      )
 
-      {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
-    end
+    measured =
+      rerun
+      |> Map.merge(Measurement.model(measurement))
+      |> Map.merge(%{
+        "run" => "vf-run",
+        "baseline" => Map.take(baseline, ["model", "weights"]),
+        "arms" => Map.put(rerun["arms"], "baseline", %{@set => Measurement.score(before)}),
+        "comparisons" => [
+          Measurement.compare(@set, {"baseline", before}, {"rerun", rerun_counts})
+        ],
+        "results" =>
+          Enum.map(
+            rerun["results"],
+            &Map.put(&1, "baseline", %{"solved" => elem(before[&1["task"]], 0)})
+          )
+      })
+
+    Measurement.write!(dir, @report, measured)
+    {:ok, measured |> Measurement.summary() |> Map.put("baseline", measured["baseline"]), @report}
   end
 
   @impl true

@@ -24,12 +24,14 @@ defmodule Mix.Tasks.UpliftFactory.Rerun do
   alias Mix.UpliftFactory.Command
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{EvalRerun, Job, Measurement}
+  alias UpliftFactory.Factory.{EvalRerun, Measurement}
   alias UpliftFactory.Factory.Step.Run
 
   @usage "Usage: mix uplift_factory.rerun <job> [--model <name>]"
 
-  # Three attempts of at most an hour, with Oban's backoff between them.
+  # The rerun is heard from as each attempt finishes; one attempt's three tries
+  # of at most eight minutes, with Oban's backoff between them, fit well inside
+  # this.
   @wait :timer.hours(4)
 
   @impl Mix.Task
@@ -46,10 +48,10 @@ defmodule Mix.Tasks.UpliftFactory.Rerun do
     actor = %System{}
     model = options[:model] || Application.fetch_env!(:uplift_factory, :factory_ollama)[:model]
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(job.project_id))
+    Command.listen()
 
     job |> Factory.rerun_eval(model, actor: actor) |> or_stop()
-    Command.wait!(job.id, @wait)
+    state = Command.wait!(job.id, @wait)
 
     job = Factory.get_job!(job.id, load: [:project, steps: :artifacts], actor: actor)
 
@@ -67,7 +69,7 @@ defmodule Mix.Tasks.UpliftFactory.Rerun do
             "Run with",
             "#{step.tool} #{step.tool_version}, vf-run" <> exit_status(step.exit_status)
           )
-        ] ++ measured(step),
+        ] ++ if(state == :paused, do: Command.stopped(job), else: measured(step)),
         "\n"
       )
     )

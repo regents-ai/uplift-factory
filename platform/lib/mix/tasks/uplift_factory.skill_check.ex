@@ -33,7 +33,7 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
 
     actor = %System{}
     project = name |> Factory.open_project(:skill, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(project.id))
+    Command.listen()
 
     %Job{id: job_id} =
       project.id |> Factory.open_skill(Path.expand(folder), actor: actor) |> or_stop()
@@ -79,8 +79,7 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
     ]
   end
 
-  defp outcome(%Job{state: :cancelled}, _step),
-    do: [line("Stopped", "Someone cancelled the job.")]
+  defp outcome(job, _step), do: Command.stopped(job)
 
   defp passed(true), do: "passed"
   defp passed(false), do: "not passed"

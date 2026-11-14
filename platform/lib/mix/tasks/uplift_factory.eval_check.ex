@@ -36,7 +36,7 @@ defmodule Mix.Tasks.UpliftFactory.EvalCheck do
 
     actor = %System{}
     project = name |> Factory.open_project(:eval, actor: actor) |> or_stop()
-    Phoenix.PubSub.subscribe(UpliftFactory.PubSub, Job.topic(project.id))
+    Command.listen()
 
     %Job{id: job_id} =
       project.id |> Factory.open_eval(Path.expand(folder), actor: actor) |> or_stop()
@@ -74,8 +74,7 @@ defmodule Mix.Tasks.UpliftFactory.EvalCheck do
     ]
   end
 
-  defp outcome(%Job{state: :cancelled}, _step),
-    do: [line("Stopped", "Someone cancelled the job.")]
+  defp outcome(job, _step), do: Command.stopped(job)
 
   defp finding(%{"check" => check, "cases" => [], "message" => message}),
     do: "  #{String.pad_trailing(check, 12)}#{message}"

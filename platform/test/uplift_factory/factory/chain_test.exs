@@ -11,6 +11,10 @@ defmodule UpliftFactory.Factory.ChainTest do
   # - The final test runs the original and the candidate on the unseen tasks with
   #   the baseline's settings, compares them, says whether the candidate met the
   #   pass bar, and writes the report; the job is then reported.
+  # - Each measurement is one attempt for each task, arm and repeat, each its own
+  #   background job, and its step's numbers are its attempts'.
+  # - Each attempt costs its recorded tokens at its model's price, and the job's
+  #   cost is its attempts' together.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's and the candidate's full paths.
@@ -27,8 +31,10 @@ defmodule UpliftFactory.Factory.ChainTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Measurement, Step}
+  alias UpliftFactory.Factory.{Attempt, Measurement, Step}
+  alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.StepJobs
 
   @moduletag :ollama
   @moduletag timeout: :timer.minutes(90)
@@ -45,6 +51,9 @@ defmodule UpliftFactory.Factory.ChainTest do
     "thinking" => true,
     "repeats" => @repeats
   }
+  # Nothing is paid: a price for the local model, so each attempt holds and costs
+  # something within the project's spend cap.
+  @price %{prompt: "100", completion: "200"}
   @actor %System{}
 
   setup do
@@ -54,8 +63,18 @@ defmodule UpliftFactory.Factory.ChainTest do
         ownership_timeout: :timer.minutes(90)
       )
 
+    prices = Application.fetch_env!(:uplift_factory, :factory_prices)
+    model = Application.fetch_env!(:uplift_factory, :factory_ollama)[:model]
+    Application.put_env(:uplift_factory, :factory_prices, %{model => @price})
+    on_exit(fn -> Application.put_env(:uplift_factory, :factory_prices, prices) end)
+
     project =
-      Factory.open_project!("chain-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!(
+        "chain-test-#{Ecto.UUID.generate()}",
+        :skill,
+        %{spend_cap_cents: 10_000},
+        actor: @actor
+      )
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
 
@@ -98,10 +117,27 @@ defmodule UpliftFactory.Factory.ChainTest do
     candidate_score = final.summary["arms"]["candidate"]["unseen"]["score"]
     assert final.summary["pass_bar_met"] == candidate_score >= @pass_bar
 
-    for step <- [baseline, final] do
-      json = Enum.find(step.artifacts, &String.ends_with?(&1.path, ".json"))
+    for {step, file} <- [{baseline, "baseline.json"}, {final, "final_test.json"}] do
+      json = Enum.find(step.artifacts, &(&1.path == Path.join(Step.Run.folder(step), file)))
       assert read(project, json) |> Jason.decode!() |> Map.fetch!("settings") == @settings
     end
+
+    # One attempt for each task, arm and repeat, each costing its tokens at the price.
+    attempts = Ash.read!(Attempt, actor: @actor) |> Enum.filter(&(&1.job_id == job.id))
+    assert length(attempts) == (10 + 10) * 2 * @repeats + 10 * 2 * @repeats
+
+    for attempt <- attempts do
+      assert %Attempt{state: :finished, outcome: outcome, prompt_tokens: prompt, completion_tokens: completion} =
+               attempt
+
+      assert outcome in [:passed, :failed]
+      assert prompt > 0 and completion > 0
+      assert Decimal.equal?(attempt.cost_cents, Measurement.cost(attempt.config, prompt, completion))
+      assert Decimal.compare(attempt.cost_cents, Measurement.reservation(attempt.inputs, attempt.config)) != :gt
+    end
+
+    cost = attempts |> Enum.map(& &1.cost_cents) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+    assert Decimal.equal?(Factory.get_job!(job.id, load: :cost_cents, actor: @actor).cost_cents, cost)
 
     report = Enum.find(final.artifacts, &(&1.kind == :report))
     assert Path.basename(report.path) == "report.md"
@@ -157,13 +193,14 @@ defmodule UpliftFactory.Factory.ChainTest do
     Factory.agree_skill!(job, terms, actor: @actor)
   end
 
-  # Runs the job's step of `kind` as its background job would, and gives it back
-  # with its artifacts.
+  # Runs the job's step of `kind` as its background jobs would, and gives it back
+  # with its artifacts. A measuring step has no exit status of its own: each
+  # attempt's tool has one.
   defp run(job, kind) do
-    step = step(job, kind)
-    perform_job(Run, args(step))
+    job |> step(kind) |> StepJobs.run!()
     finished = step(job, kind)
-    assert %{exit_status: 0, finished_at: %DateTime{}} = finished
+    assert %{finished_at: %DateTime{}} = finished
+    assert finished.exit_status == if(kind in Kind.measuring(), do: nil, else: 0)
     finished
   end
 
