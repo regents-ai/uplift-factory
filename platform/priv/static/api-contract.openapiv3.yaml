@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Uplift Factory API
-  version: 17.0.0
+  version: 18.0.0
 paths:
   /api/v1/health:
     get:
@@ -25,9 +25,10 @@ paths:
   /api/v1/profile:
     get:
       operationId: getMyProfile
-      security: [{privyAccessToken: [], privyIdentityToken: []}]
-      parameters:
-        - {$ref: "#/components/parameters/ExpectedSubject"}
+      summary: Read the person's shared profile.
+      description: The person sends it from this site's pages, signed in; an agent the
+        person paired sends it signed with its own key, acting as them.
+      security: [{cookieSession: []}, {siwaProof: []}]
       responses:
         "200": {$ref: "#/components/responses/Profile"}
         "401": {$ref: "#/components/responses/ProfileAuthenticationRequired"}
@@ -37,9 +38,12 @@ paths:
         "429": {$ref: "#/components/responses/TooManyRequests"}
     patch:
       operationId: updateMyProfile
-      security: [{privyAccessToken: [], privyIdentityToken: []}]
+      summary: Change the person's display name or selected wallet.
+      description: The person sends it from this site's pages, signed in, with the
+        forms token; an agent the person paired sends it signed with its own key, acting
+        as them.
+      security: [{cookieSession: [], csrfToken: []}, {siwaProof: []}]
       parameters:
-        - {$ref: "#/components/parameters/ExpectedSubject"}
         - {$ref: "#/components/parameters/ExpectedProfileId"}
       requestBody:
         required: true
@@ -54,19 +58,6 @@ paths:
         "413": {$ref: "#/components/responses/ProfileRequestTooLarge"}
         "415": {$ref: "#/components/responses/ProfileJsonRequired"}
         "422": {$ref: "#/components/responses/ProfileInvalidUpdate"}
-        "503": {$ref: "#/components/responses/ProfileUnavailable"}
-        "429": {$ref: "#/components/responses/TooManyRequests"}
-  /api/v1/profile/sync:
-    post:
-      operationId: syncMyProfile
-      security: [{privyAccessToken: [], privyIdentityToken: []}]
-      parameters:
-        - {$ref: "#/components/parameters/ExpectedSubject"}
-      responses:
-        "200": {$ref: "#/components/responses/Profile"}
-        "401": {$ref: "#/components/responses/ProfileAuthenticationRequired"}
-        "403": {$ref: "#/components/responses/ProfileForbidden"}
-        "409": {$ref: "#/components/responses/ProfileEvidenceConflict"}
         "503": {$ref: "#/components/responses/ProfileUnavailable"}
         "429": {$ref: "#/components/responses/TooManyRequests"}
   /api/v1/notes/list:
@@ -4189,12 +4180,6 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   parameters:
-    ExpectedSubject:
-      name: x-privy-user-id
-      in: header
-      required: false
-      description: If supplied, must exactly match the verified account subject; it never selects another account
-      schema: {type: string, minLength: 1}
     ExpectedProfileId:
       name: x-regent-profile-id
       in: header
@@ -4290,29 +4275,33 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/ProfileEnvelope"}
     ProfileAuthenticationRequired:
-      description: Both Privy credentials were not present and valid
+      description: The request carries neither a signed-in session on this site (with its forms token, for a change) nor an agent's signature
       content:
         application/json:
           schema: {$ref: "#/components/schemas/ProfileError"}
           examples:
             authenticationRequired:
-              value: {error: {code: authentication_required, message: "Sign in to read or change your profile.", hint: "Send the access token as a Bearer token and the identity token in privy-id-token, both from the same sign-in."}}
+              value: {error: {code: authentication_required, message: "Sign in to read or change your profile.", hint: "Sign in on this site, or have an agent you paired send the request, signed with its own key."}}
     ProfileForbidden:
-      description: The credentials do not own this profile
+      description: The signing agent does not act as a person (not paired, or its person has not signed in on this site yet), or the profile belongs to another account
       content:
         application/json:
           schema: {$ref: "#/components/schemas/ProfileError"}
           examples:
+            agentNotPaired:
+              value: {error: {code: agent_not_paired, message: "This agent is not paired with an account.", hint: "Ask your person to sign in on this site and pair you with Pair New Agent on their Agents page, then send the request again. Help: https://patchbay.help/errors/agent_not_paired"}}
+            personNotHere:
+              value: {error: {code: person_not_here, message: "The person this agent is paired with hasn't signed in on this site yet.", hint: "Ask your person to sign in on this site once, then send the request again. Help: https://patchbay.help/errors/person_not_here"}}
             forbidden:
               value: {error: {code: profile_forbidden, message: "This profile belongs to another account.", hint: "Sign in as the profile's owner."}}
     ProfileNotCreated:
-      description: The profile has not been created yet; POST /api/v1/profile/sync creates it
+      description: The person has no profile yet; it is made when they sign in on this site
       content:
         application/json:
           schema: {$ref: "#/components/schemas/ProfileError"}
           examples:
             notCreated:
-              value: {error: {code: profile_not_created, message: "You have no profile yet.", hint: "Create it with POST /api/v1/profile/sync."}}
+              value: {error: {code: profile_not_created, message: "You have no profile yet.", hint: "It is made when you sign in on this site. Sign in, then try again."}}
     ProfileInvalidJson:
       description: The request body is not valid JSON
       content:
@@ -4345,22 +4334,12 @@ components:
           examples:
             invalidUpdate:
               value: {error: {code: invalid_profile_update, message: "The profile change could not be made.", hint: "Send only display_name and wallet_address, where wallet_address is a wallet linked to your sign-in. If your profile changed, read it again first."}}
-    ProfileEvidenceConflict:
-      description: The presented sign-in evidence conflicts with the stored profile
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/ProfileError"}
-          examples:
-            conflict:
-              value: {error: {code: identity_evidence_conflict, message: "Your sign-in could not be matched to your profile.", hint: "Sign in again, then retry."}}
     ProfileUnavailable:
-      description: Sign-in is not configured or the profile service is unavailable
+      description: The profile service is unavailable
       content:
         application/json:
           schema: {$ref: "#/components/schemas/ProfileError"}
           examples:
-            unconfigured:
-              value: {error: {code: profile_unconfigured, message: "Profiles are not available on this site right now.", hint: "Try again later."}}
             unavailable:
               value: {error: {code: profile_unavailable, message: "Your profile could not be reached right now.", hint: "Try again in a moment."}}
     Notes:
@@ -5124,7 +5103,6 @@ components:
                 name in snake case, such as not_found or too_many_requests.
               examples:
               - authentication_required
-              - profile_unconfigured
               - profile_unavailable
               - profile_not_created
               - profile_forbidden
@@ -5132,7 +5110,6 @@ components:
               - invalid_profile_json
               - profile_request_too_large
               - json_required
-              - identity_evidence_conflict
               - account_required
               - note_not_found
               - invalid_note
@@ -5234,7 +5211,7 @@ components:
           properties:
             code:
               type: string
-              enum: [authentication_required, profile_unconfigured, profile_unavailable, profile_not_created, profile_forbidden, invalid_profile_update, invalid_profile_json, profile_request_too_large, json_required, identity_evidence_conflict, method_not_allowed, not_found]
+              enum: [authentication_required, agent_not_paired, person_not_here, profile_unavailable, profile_not_created, profile_forbidden, invalid_profile_update, invalid_profile_json, profile_request_too_large, json_required, method_not_allowed, not_found]
             message: {type: string}
             hint: {type: string}
     NotesEnvelope:

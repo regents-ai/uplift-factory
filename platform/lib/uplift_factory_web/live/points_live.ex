@@ -9,7 +9,6 @@ defmodule UpliftFactoryWeb.PointsLive do
   import UpliftFactoryWeb.Components.PageHead, only: [page_head: 1]
   import UpliftFactoryWeb.Components.Shell, only: [account_picture: 1]
   alias RegentPoints.{Amount, Rules}
-  alias UpliftFactory.Points.Seasons
   alias UpliftFactoryWeb.PointsEntries
 
   attr :account, :map, default: nil
@@ -117,7 +116,7 @@ defmodule UpliftFactoryWeb.PointsLive do
           >
             <:tip>
               <Regent.Primitives.tip id="points-bonus-about" label="About your points bonus">
-                Points runs in {Seasons.count()} seasons of 30 days.
+                Points runs in {Rules.season_count()} seasons of 30 days.
                 Animata I, Animata II and Regents Club count across your verified linked wallets.
                 At the end of each season, the tier your wallets hold that day adds its
                 bonus to the points you earned in that season, one-time awards included.

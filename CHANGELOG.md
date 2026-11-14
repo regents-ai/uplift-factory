@@ -10845,3 +10845,53 @@ needs his own named go.
 - Not converted: the environment baseline and the soundness check, which run Harbor's
   trials for all their tasks in one tool and read every container back from Docker
   over the whole run.
+
+## 2026-11-14 — elixir-utils f2138718: Points in three seasons, the profile API takes a session on this site or a paired agent
+
+- **Library.** elixir-utils pin `f5452442` to `f2138718`, for every package this app
+  takes from it: Points in three seasons (`2503f4f`), any site name as hosted
+  identity's audience (`4654f72`), Chainagent in agent activity (`de45399`) and
+  profile contract 2.0.0 (`f213871`). `mix.lock` moves only the elixir-utils entries.
+  No migration. As ash-template `9b1eb639`, `e76a4c71` and `d2202cdb`.
+- **Claude connector.** `regent_mcp_agents` takes any site name as its audience, so
+  `uplift-factory` switches hosted identity on and the connector's tests pass again.
+  Nothing here changes for it.
+- **Points.** Points runs in the shared library's three 30-day seasons and stops by
+  itself after the last. The Points page, the agent's Points answer and the tip read
+  `RegentPoints.Seasons` and `RegentPoints.Rules.season_count/0`;
+  `UpliftFactory.Points.Seasons`, its test and `config :uplift_factory, :points_seasons`
+  are gone. After the last season the to-do list is empty on the page and in the
+  agent's answer.
+- **Profile.** `GET` and `PATCH /api/v1/profile` (the shared `RegentIdentity.HTTP`)
+  answer the person signed in on this site, with the session cookie its pages hold
+  and, on a change, the session's forms token in `x-csrf-token`, or the person an
+  agent they paired acts for, once that person has signed in here. Without either
+  the answer is 401 `authentication_required`; an agent paired with no one gets 403
+  `agent_not_paired`, one whose person has not signed in here yet 403
+  `person_not_here`. `UpliftFactoryWeb.Plugs.PersonOrAgent` decides who calls, and
+  `UpliftFactoryWeb.Plugs.ProfileOwner` (router pipeline `:profile_owner`) hands the
+  owner to the library with `RegentIdentity.HTTP.put_owner/2`. A profile is made at
+  sign-in (`RegentIdentity.ensure/1`), so `POST /api/v1/profile/sync` is gone.
+- The notes API keeps taking a person's Privy access and identity tokens here, as
+  before; the template's move of the notes API to the session (ash-template
+  `4423cb2c`) is not taken in this change, so `NotesController` keeps its own rule.
+- The Account page's name form saves with the page's session and forms token; each
+  save keeps the forms token of its press. The Privy bridge no longer opens the
+  profile: `openProfile` and `oneSignIn` are gone from
+  `platform/assets/js/auth_lazy.ts` and `platform/assets/js/privy_bridge.tsx`.
+- The OpenAPI documents move to 18.0.0: the profile operations take `cookieSession`
+  (with `csrfToken` for a change) or `siwaProof`; the sync operation and the
+  `ExpectedSubject` parameter are gone; the 403 lists the agent's answers; and
+  `profile_unconfigured` and `identity_evidence_conflict` leave the error codes.
+  `platform/priv/capabilities.json` lists both operations for a paired agent over HTTP.
+  The docs' breaking changes, `cli/COMMANDS.md`, `/llms.txt`, `/agents.md`,
+  `/skill.md`, the public changelog, `docs/agent-parity.md` (G3), the feature map and
+  `platform/README.md` say so. No regents command calls the profile API.
+- An agent here still acts for its person after that person signs in with no
+  wallet; the template's rule that it then answers `person_not_here` (ash-template
+  `7ac131f1`) is not taken in this change, nor is its test.
+- Tests: `public_name_test.exs` (a person with and without the forms token, no
+  sign-in, a paired agent whose name reads back for its person only, and one paired
+  with nobody), `public_name.test.ts` (the form's save path, including a switch of
+  account), the browser walk's `public_name.spec.ts`, and the Points page test after
+  the last season. The Points tests start Points yesterday, inside the first season.

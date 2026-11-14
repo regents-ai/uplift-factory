@@ -1,8 +1,8 @@
 defmodule UpliftFactoryWeb.NotesController do
   @moduledoc """
   The notes API: the notes page's own Ash actions and policies, for a caller
-  presenting the Privy proof pair `/api/v1/profile` takes, or for an agent the
-  person paired, signing its request with its wallet
+  presenting a Privy proof pair (the access and identity tokens of one sign-in),
+  or for an agent the person paired, signing its request with its wallet
   (`UpliftFactoryWeb.Plugs.AgentWallet`), which acts as them. A change made here
   appears at once on every notes page its writer has open.
   """

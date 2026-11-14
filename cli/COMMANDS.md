@@ -527,10 +527,11 @@ address, and `agents pair` after 10 tries a minute; wait the seconds in `Retry-A
   counts more than once a day. `leaderboard` is the ten highest totals; `name` is null for a
   person shown by their `wallet`, under its `ens_name` when it has one; `you` marks your person's
   row. `status` is `counted` or `allowance_reached`; `by` is `agent` or `person`; `agent` is the
-  agent's name, or null. `seasons` run one after another from the start, 30 days each;
+  agent's name, or null. `seasons` are three, one after another from the start, 30 days each;
   `starts_at` and `ends_at` are null until Points has a start; `state` is `upcoming`, `running`
   or `ended`; `days_left` is the running season's, a part day counting as one, otherwise null;
   `earned` is null until the season begins; `bonus` is null until the season's NFT bonus is added.
+  After the last season nothing earns, and `to_do` is empty.
 - **Refusals:** as for `notes list`.
 
 ## activity list
@@ -789,6 +790,10 @@ address, and `agents pair` after 10 tries a minute; wait the seconds in `Retry-A
 
 ## Changes
 
+- 2026-11-14: The OpenAPI documents move to 18.0.0. `GET` and `PATCH /api/v1/profile` no longer
+  take a person's Privy tokens: they answer a person signed in on the site's own pages, or a
+  paired agent signing with its own key. `POST /api/v1/profile/sync` is gone; a profile is made
+  at sign-in. No command calls the profile API, so no command changes.
 - 2026-11-13: The OpenAPI documents move to 17.0.0. `account points` answers `seasons` (each
   season's dates, state, days left, what was earned in it and its NFT bonus) in place of
   `period_bonuses`; each `to_do` item always carries its `points`, never `false`, and gains

@@ -23,7 +23,7 @@ defmodule UpliftFactory.Points.FirstAgentNoteTest do
     UpliftFactory.RealCommits.start()
     starts_at = Application.get_env(:regent_points, :starts_at)
     rules = Application.get_env(:regent_points, :approved_rules)
-    Application.put_env(:regent_points, :starts_at, ~U[2020-01-01 00:00:00Z])
+    Application.put_env(:regent_points, :starts_at, DateTime.add(DateTime.utc_now(), -1, :day))
     Application.put_env(:regent_points, :approved_rules, [@rule])
 
     on_exit(fn ->

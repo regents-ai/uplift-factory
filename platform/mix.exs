@@ -4,7 +4,7 @@ defmodule UpliftFactory.MixProject do
   # Shared Regent libraries, each pinned to one published commit. To move a pin,
   # change its ref and run `mix deps.update <name>`.
   @elixir_utils "https://github.com/regents-ai/elixir-utils.git"
-  @elixir_utils_ref "f5452442590c6e207bdff180e58ade65bd5c77a7"
+  @elixir_utils_ref "f21387188c7438bec659ebb1672cebbfdb12e901"
   @design_system "https://github.com/regents-ai/design-system.git"
   @design_system_ref "9f20103e257e84e1bc9ff94380e6485d7fa81082"
 
