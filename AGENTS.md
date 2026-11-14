@@ -137,9 +137,9 @@ follows, what runs and what is planned. Read it first.
   Lifeline, which goes by time alone over every queue and so waits out the
   longest a factory job runs (`Step.Kind.longest_run/0`, set in
   `UpliftFactory.Application.oban/1`; a longer tool raises it by itself); the
-  spend cap a check under a lock on the project's row; a job's totals Ash
-  aggregates. Never hand-build a queue, retry timer, polling loop, lease,
-  heartbeat or process killer.
+  spend cap a reservation under a lock on the project's row (`Step.Reserve`,
+  `Attempt.Reserve`); a job's totals Ash aggregates. Never hand-build a queue,
+  retry timer, polling loop, lease, heartbeat or process killer.
 - A step or attempt that fails keeps why in one plain line (`Step.Fail`,
   `Attempt.Fail`): the tool's last line (`Step.Kind.last_line/2`, given when the
   tool wrote no report or result) or the error's own message, never the whole
@@ -166,8 +166,9 @@ follows, what runs and what is planned. Read it first.
   a Skill job's improver (`UpliftFactory.Factory.Improver`), which may be a
   hosted model named in `:factory_improvers`, OpenAI-compatible or Anthropic's
   (`protocol`): priced in `:factory_prices`, its key read from the environment
-  variable it names, its revisions within the project's spend cap, which only
-  an operator sets (`mix uplift_factory.spend_cap`, never below what is
+  variable it names, each revision within its allowance, what the project's
+  spend cap had free when it was queued (`Step.Reserve`), and the cap only an
+  operator sets (`mix uplift_factory.spend_cap`, never below what is
   committed). Never put a key in config, the database, arguments, logs,
   reports or the package; only the two revision steps' tools are given its
   variable and its port (`Improver.runs_with/1`). Tests never call a hosted
@@ -256,25 +257,35 @@ follows, what runs and what is planned. Read it first.
   release that carries them.
 - The plain rewrite and SkillOpt's optimiser are the job's improver, agreed
   with its success and kept in its terms: its protocol, address, model, key
-  variable and its protocol's settings from `:factory_improvers`, and a reply
-  limit of its own room for thinking and the Skill twice
-  (`Improver.reply_tokens/2`), all passed to `runners/skill_improvement/` as
-  arguments. An OpenAI-compatible improver has sampling (`temperature`,
-  `top_p`, `seed`); an Anthropic one has `effort`, always sent, and no
-  sampling, which its API refuses: the agreement refuses an entry with the
-  other protocol's settings. Ask Anthropic only through its own `anthropic`
+  variable and its protocol's settings from `:factory_improvers`, its price,
+  the step's allowance and a reply limit, all passed to
+  `runners/skill_improvement/` as arguments. The rewrite's reply limit is its
+  room for thinking and the Skill twice (`Improver.reply_tokens/2`); SkillOpt's
+  is that, never above the 16,384 tokens SkillOpt asks for, for an
+  OpenAI-compatible improver, and its room for thinking and those 16,384 for an
+  Anthropic one, whose thinking counts against the limit. An OpenAI-compatible
+  improver has sampling (`temperature`, `top_p`, `seed`); an Anthropic one has
+  `effort`, always sent, and no sampling, which its API refuses: the agreement
+  refuses an entry with the other protocol's settings. Ask Anthropic only through its own `anthropic`
   SDK (pinned in the runner's `uv.lock`), streamed, with `max_retries=0`, and
   check `stop_reason` before reading the reply: a refusal or a cut-off is a
   failed step that keeps its cost, never retried and never handed to another
   model. Thinking is billed as output; the factory asks for no prompt caching.
-  SkillOpt has no backend that asks Anthropic's Messages API with an effort
-  (its `claude_chat` drives the Claude Code CLI with no reply limit, and its
-  `openai_compatible` drops the effort), so `improve.py` refuses an Anthropic
-  improver; never patch SkillOpt or route it through an OpenAI-compatible
-  shim. Never ask the local improver at temperature 0: nemotron-3-nano's
-  thinking then repeats one sentence until the limit runs out. SkillOpt's
-  target, which answers the cases for its check, is always the model Ollama
-  serves, at temperature 0, with no key. Keep the optimiser's key in SkillOpt's
+  SkillOpt offers no way to add an optimiser backend (its `claude_chat` drives
+  the Claude Code CLI with no reply limit, and its `openai_compatible` drops
+  the effort), so `optimiser.py` replaces, at run time, `chat_optimizer` of its
+  `openai_compatible_backend` and nothing else; `skillopt_pin_test.exs` fails
+  if the pinned SkillOpt moves that function, its signature or its callers.
+  Never patch SkillOpt's files or route Anthropic through an OpenAI-compatible
+  shim. Every improver request, the rewrite's and each of SkillOpt's, goes
+  through `allowance.Allowance.send`, which refuses before sending one whose
+  most could take the step past its allowance and records what each used,
+  even when SkillOpt swallows the error; a refusal or a reply that is not whole
+  ends SkillOpt's run with a BaseException, as SkillOpt catches every
+  Exception its optimiser raises. Never ask the local improver at
+  temperature 0: nemotron-3-nano's thinking then repeats one sentence until
+  the limit runs out. SkillOpt's target, which answers the cases for its
+  check, is always the model Ollama serves, at temperature 0, with no key. Keep the optimiser's key in SkillOpt's
   optimiser settings, never in its config (`cfg`), which it writes to disk.
 - Make and migrate only local databases whose names start with
   `uplift_factory`. `mix ash.migrate` keeps its record of run migrations in

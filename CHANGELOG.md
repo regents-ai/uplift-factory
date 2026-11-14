@@ -11330,3 +11330,69 @@ needs his own named go.
   (no migration: the improver is embedded in the job's terms). The default suite passed
   370; `--only docker` passed 2. The Skills chain (`--only ollama`) passed 3 with the
   local improver, and its package checks valid.
+
+## 2026-11-14 — Factory phase thirteen, follow-up: SkillOpt asks Claude Opus 5.5, within an allowance
+
+- **SkillOpt's optimiser is asked by the factory's own code.** SkillOpt offers no way to
+  add an optimiser backend, so `runners/skill_improvement/optimiser.py` replaces, at run
+  time, the one function its OpenAI-compatible backend asks its optimiser with
+  (`chat_optimizer` of `skillopt/model/openai_compatible_backend.py`), and nothing else.
+  At the pinned commit every optimiser request with the factory's settings goes through
+  it: `gradient/reflect.py` (`run_error_analyst_minibatch`,
+  `run_success_analyst_minibatch`), `gradient/aggregate.py` (`_merge_batch`,
+  `merge_patches`) and `optimizer/clip.py` (`rank_and_select`), each asking for 16,384
+  tokens. An Anthropic improver is asked with the plain rewrite's own request
+  (`improver.ask_anthropic`, now shared): streamed, at its effort, no sampling, tried
+  once, `stop_reason` checked, SkillOpt's system prompt beside the message. An
+  OpenAI-compatible one is still asked by SkillOpt's own function, as before. The target
+  stays the model Ollama serves. `skillopt_pin_test.exs` runs in the step's own pinned
+  environment and fails if SkillOpt's callers stop asking that function, or its
+  signature changes.
+- **Reply limit.** An Anthropic improver's thinking counts against its limit, so
+  SkillOpt's step gives it its room for thinking and SkillOpt's 16,384: 80,384 tokens
+  for `opus-5-5-xhigh`. An OpenAI-compatible improver keeps its limit sized to the
+  Skill, never above 16,384.
+- **An allowance for each costly step.** A step that costs money is queued with
+  `allowance_cents`: what its project's spend cap has free, never more than its
+  estimate, reserved under a lock on the project's row (`Step.Reserve`, replacing
+  `Step.WithinSpendCap`); its cost replaces it when it finishes. A step whose allowance
+  does not cover even one of its requests at their limits is refused, and nothing runs.
+  Its tool is given the allowance and the price, and every improver request goes through
+  `allowance.Allowance.send`, which refuses one whose most (its real prompt's bytes at
+  the prompt price and its whole reply limit at the completion price), with what the
+  requests so far used, would pass the allowance. One rule for both protocols; an
+  improver priced at nothing is never refused. The migration
+  (`20261114182231_step_allowance`) gives existing steps an allowance of 0.
+- **What a refusal does.** The rewrite fails, saying its allowance is too small, with
+  nothing sent. SkillOpt stops at the refused request and its revision is the best
+  Skill it had kept, the original when no round had finished; the step succeeds, and
+  the job's report says the work stopped early because its spending limit ran out. A
+  SkillOpt reply the improver declined or that was cut off at its limit ends the run
+  and fails the step plainly, keeping its cost, as the rewrite's does.
+- **Every request is recorded.** `rewrite.json` and `improvement.json` keep the
+  allowance, what was spent, how many requests were sent and refused, and each request
+  sent with its tokens, even when SkillOpt swallows an error. A reply whose stream broke
+  off counts what the API had reported and its whole limit for the rest
+  (`worst_case` names which); a request that failed any other way counts its most. The
+  rewrite's broken reply now fails its step too, keeping that cost.
+- **Estimates with `opus-5-5-xhigh`** for a Skill like the sample one: the rewrite
+  $1.36, $1.39 and $1.44 with 24, 48 and 80 working cases; a SkillOpt round of 8, 14
+  and 22 requests at most, $33.59, $58.78 and $92.37, each request bounded at $4.20
+  (a 647,692-token prompt bound and an 80,384-token reply). A $6.50 allowance at 80
+  cases covers 0.07 of a round at that bound, and 0.70 at a tenth of it; the tool's own
+  check uses the real prompt, about $1.65 a request at most, so it sends at least 3.
+  README's operator steps suggest a cap of 800 cents for each Skill's project.
+- **Tests.** Against `AnthropicStub` and a new local `OllamaStub` for SkillOpt's
+  target: SkillOpt's requests carry the effort, the 80,384-token limit and a system
+  prompt, with no sampling, and only the target model is asked of Ollama; each
+  request's usage is recorded and costed; a small allowance stops SkillOpt after one
+  request with the original as its revision, 1 sent and 1 refused; a declined reply
+  fails the step with its cost; a broken stream is counted at its worst case; the
+  rewrite with too small an allowance sends nothing; a broken rewrite fails with its
+  cost. `spend_cap_test.exs` covers the allowance up to what is free, and the refusal
+  when that is less than one request. Nothing paid or hosted was called.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`
+  (after the migration). The default suite passed 376; `--only docker` passed 2. The
+  Skills chain (`--only ollama`) passed 3 with the local improver, its SkillOpt
+  requests going through the new optimiser and allowance, and its package checks
+  valid.

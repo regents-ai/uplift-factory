@@ -287,10 +287,9 @@ thinking (`thinking_tokens`), and its protocol's settings:
   `opus-5-5-xhigh` is Claude Opus 5.5 (`claude-opus-5-5`) at extra-high
   effort, its key read from `ANTHROPIC_API_KEY`, with 64,000 tokens of room for
   thinking, Anthropic's starting point at that effort: its thinking cannot be
-  turned off and counts against the reply's limit. Only the plain rewrite can
-  ask it today: SkillOpt has no backend that asks Anthropic's Messages API
-  with an effort, so its step refuses an Anthropic improver before asking
-  anything, and the job fails there.
+  turned off and counts against the reply's limit. The plain rewrite and
+  SkillOpt's optimiser ask it the same way, through one request in the
+  factory's own runner (`runners/skill_improvement/improver.py`), tried once.
 
 The key itself is never in the configuration, the database, a command line, a
 log, a report or the package: the job keeps only the variable's name, and only
@@ -305,9 +304,13 @@ has no price for its model, or when its key's variable is not set where the
 agreement runs. A revision step also fails, saying which, when its key's
 variable is not set where the step runs, or when the improver is unreachable,
 refuses the key or does not serve the model; it never falls back to another
-model. When the improver declines to answer (a refusal), its reply is cut off
-at its limit or holds no Skill, the reply was paid for: the step keeps what it
-cost, says why, and fails its job at once, without asking again.
+model. When the improver declines to answer (a refusal) or its reply is cut
+off at its limit, in either revision, or the rewrite's reply breaks off or
+holds no Skill, the reply was paid for: the step keeps what it cost, says why,
+and fails its job at once, without asking again. A reply to SkillOpt that
+breaks off, or a request SkillOpt's optimiser could not make, is SkillOpt's to
+handle, as with any optimiser: it carries on without that answer, and the
+request is counted all the same.
 
 The improver's tokens cost its model's price (cents per million prompt and
 completion tokens; the local model's is nothing; Claude Opus 5.5's is 4
@@ -319,19 +322,50 @@ with an estimate, the most its requests can cost at their limits: the
 rewrite's one request, of the Skill's and the failures' bytes (a token is at
 least a byte) with room for the instruction, and its whole reply; SkillOpt's
 round, at most twice the groups of up to 8 working cases and two more
-requests, each with the Skill and 8 cases twice over, and replies of at most
-16,384 tokens, SkillOpt's own limit (read from SkillOpt's code, not promised
-by it). It is queued only within the project's spend cap,
-holding its estimate until it has run, and then costs the tokens the improver
-reported. Its summary and the command name the improver's model and effort, its requests
-and their tokens, and its cost; the report's **What ran** and **Cost** name the
-improver's model, with its effort, and how many times it was asked, and the cost counts its
-tokens.
+requests, each with the Skill and 8 cases twice over, or as many replies, and
+its whole reply (read from SkillOpt's code, not promised by it). SkillOpt asks
+for replies of at most 16,384 tokens; an OpenAI-compatible improver's are
+held to that, and sized to the Skill, while an Anthropic improver's reply
+limit is its room for thinking and those 16,384 tokens, 80,384 for
+`opus-5-5-xhigh`, as its thinking counts against the limit.
 
-With `opus-5-5-xhigh`, the plain rewrite of a Skill the size of the sample
-one (524 bytes) is estimated at $1.36 with 24 working cases, $1.39 with 48 and
-$1.44 with 80, every case failed: the reply's 65,048-token limit at 20
-dollars a million is most of it. What it really costs is the tokens it uses.
+A revision step that costs money is queued with an **allowance**: what the
+project's spend cap has free when it is queued, never more than its estimate.
+A step whose allowance does not cover even one of its requests at their limits
+is refused, and nothing runs. The step holds its allowance until it has run,
+and then costs the tokens the improver reported. Its tool counts every
+request against the allowance before sending it: a request whose most (its
+real prompt's bytes at the prompt price and its whole reply limit at the
+completion price), with what the requests so far have used, would go past the
+allowance is not sent. The rewrite then fails, saying its allowance is too
+small, with nothing sent; SkillOpt stops there, and its revision is the best
+Skill it had kept by then, the original when no round had finished. A request
+whose reply broke off counts the tokens the improver had reported by then and
+its whole reply limit for the rest, and says which. An improver priced at
+nothing is never refused.
+
+Its summary and the command name the improver's model and effort, its
+requests sent and refused, their tokens, its allowance and its cost;
+`rewrite.json` and `improvement.json` keep each request sent, with its tokens.
+The report's **What ran** and **Cost** name the improver's model, with its
+effort, and how many times it was asked, and the cost counts its tokens; a
+SkillOpt run the allowance stopped says it stopped early.
+
+With `opus-5-5-xhigh`, a Skill the size of the sample one (524 bytes), cases
+of 185 bytes and every case failed with a 200-byte reply, the estimates are:
+
+| Working cases | Plain rewrite | SkillOpt requests | SkillOpt round |
+| --- | --- | --- | --- |
+| 24 | $1.36 | 8 | $33.59 |
+| 48 | $1.39 | 14 | $58.78 |
+| 80 | $1.44 | 22 | $92.37 |
+
+The rewrite's reply limit of 65,048 tokens at 20 dollars a million is most of
+its estimate. Each of SkillOpt's requests is bounded at $4.20: a prompt bound
+of 647,692 tokens and an 80,384-token reply. Its tool's own check uses the
+real prompt, a few thousand tokens, so it counts each request at about $1.65:
+the reply limit at 20 dollars a million is most of it. What they really cost
+is the tokens they use.
 
 To revise with Claude Opus 5.5 at extra-high effort, an operator, from
 `platform/`:
@@ -340,18 +374,24 @@ To revise with Claude Opus 5.5 at extra-high effort, an operator, from
    that runs the job's steps, typed at the prompt and never in a file of this
    repository: `export ANTHROPIC_API_KEY=...`. The agreement checks it is set,
    and the revision steps read it from there.
-2. Sets the project's spend cap to cover the revisions' estimates:
+2. Sets the project's spend cap to the most the job may spend on it:
    `mix uplift_factory.spend_cap <project> <cents>` (see
    [Spend cap](#spend-cap)). The cap starts at nothing, so until it is raised
-   the improver's revisions are refused by it.
+   the improver's revisions are refused by it. It must cover the rewrite's
+   estimate, under $1.50 for a Skill like the sample one, for the rewrite to
+   be queued; SkillOpt's step is then allowed what the cap has free once the
+   rewrite has run. A cap of 800 cents gives SkillOpt at least $6.50, after a
+   rewrite that cost $1.50 or less, and the job never spends more than $8.
+   Within its allowance, SkillOpt stops once less than about $1.65 is left,
+   one request's most.
 3. Agrees the job with it: `mix uplift_factory.agree <job> --cases <folder>
    --selection 0.25 --final 0.25 --statement "<what success means>"
    --pass-bar 0.75 --improver opus-5-5-xhigh --agreed-by "<who agreed>"`. The
    command prints the improver it agreed, its model, effort and address, and
    the variable its key is read from.
-
-Until SkillOpt can ask it, such a job runs its plain rewrite and then fails at
-SkillOpt's step, having spent the rewrite's cost.
+4. Follows the job as the command does: the rewrite's and SkillOpt's lines
+   name the requests sent and refused and the allowance, and SkillOpt's how
+   many of its rounds finished.
 
 To revise with another hosted improver, an operator:
 
@@ -662,10 +702,21 @@ extra-high effort) and two tokens for each byte of the original `SKILL.md` (a
 token is at least a byte), room for a Skill twice the original's length.
 
 SkillOpt's optimiser, the part that reflects on the attempts and proposes the
-edits, is the improver too, through SkillOpt's own optimiser settings (its
-address, model and key, apart from its target's), with the improver's
-temperature and the same limit sized to the Skill
-(`Improver.reply_tokens/2`), never above SkillOpt's own 16,384.
+edits, is the improver too. SkillOpt offers no way to add an optimiser
+backend, so the factory replaces, at run time and in one place
+(`optimiser.py`), the function SkillOpt's OpenAI-compatible backend asks its
+optimiser with; every one of SkillOpt's optimiser requests (its reflection on
+the failed and the solved cases, its merges of their proposals and its choice
+among the edits) goes through it, and through the step's allowance
+(`allowance.py`). SkillOpt's target, which answers the cases, is untouched. A
+test of the pinned SkillOpt (`skillopt_pin_test.exs`) fails if that function,
+its signature or its callers change. An OpenAI-compatible improver is then
+asked by SkillOpt's own backend, with its own optimiser settings (its address,
+model and key, apart from its target's), the improver's temperature and the
+same limit sized to the Skill (`Improver.reply_tokens/2`), never above
+SkillOpt's 16,384. An Anthropic improver is asked with the plain rewrite's own
+request, SkillOpt's system prompt beside its message, at its effort, with a
+reply limit of its room for thinking and 16,384 tokens.
 With the local improver: temperature 1. At temperature 0,
 on the sample, its thinking repeated one sentence until all 16,384 tokens ran
 out on 4 of 39 requests, and the round then ended with no edit. SkillOpt's
@@ -1582,9 +1633,9 @@ mix uplift_factory.spend_cap <project> <cents>
 `<cents>` is a whole number of cents, zero or more. Setting the cap spends
 nothing; it is only a limit. It is refused, and stays as it was, when it would
 be below what the project has already committed: what its steps and attempts
-have cost and what its unfinished steps and running attempts hold, read under
-the lock on the project's row that a costly step or attempt takes as it
-starts. The command prints the project, the cap
+have cost and what its unfinished steps (their allowances) and running
+attempts hold, read under the lock on the project's row that a costly step or
+attempt takes as it starts. The command prints the project, the cap
 before and after, and what is committed:
 
 ```text
@@ -1594,12 +1645,15 @@ Cap now       2500 cents
 Committed     0 cents
 ```
 
-Set the cap before agreeing a job whose revisions cost money. A revision the
-cap refuses when the baseline finishes holds the job at its baseline: the
-baseline's completion is tried again, three times in all, and the revision
-goes ahead at the first try the cap covers. Still refused at the last try, the
-job fails, its baseline saying the spend cap does not cover the step, and the
-work needs a new job.
+Set the cap before agreeing a job whose revisions cost money. A revision is
+queued with what the cap has free, up to its estimate (see
+[Improver](#improver)); one whose allowance would not cover even one of its
+requests is refused. A rewrite the cap refuses when the baseline finishes
+holds the job at its baseline: the baseline's completion is tried again, three
+times in all, and the rewrite goes ahead at the first try the cap covers.
+Still refused at the last try, the job fails, its baseline saying the spend
+cap does not cover even one of the step's requests, and the work needs a new
+job.
 
 ## Layout
 
@@ -1710,11 +1764,13 @@ process supervisor.
   package whose files name the workspaces, the runners or this user's home
   folder is refused. Of the project's customer, only the title goes into it;
   the company, contact, email and account stay in the database.
-- A step that costs money must say what it expects to cost, and starts only
-  while its project's spend cap covers what the project has spent, what its
-  unfinished steps and running attempts may still spend, and this estimate; an
-  attempt starts only while the cap covers the most it could cost, at its
-  model's price. The cap starts at nothing, and an operator sets it
+- A step that costs money must say what it expects to cost, and is queued
+  with an allowance: what its project's spend cap has free beyond what the
+  project has spent and what its unfinished steps and running attempts may
+  still spend, never more than its estimate, and only when that covers one of
+  its requests; its tool sends no request that could take it past the
+  allowance. An attempt starts only while the cap covers the most it could
+  cost, at its model's price. The cap starts at nothing, and an operator sets it
   (`mix uplift_factory.spend_cap`), never below what the project has
   committed. Only a Skill job's revisions by a hosted improver cost money (the
   local model is priced at nothing); a model job stops before training, and a
