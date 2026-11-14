@@ -12,7 +12,7 @@ follows, what runs and what is planned. Read it first.
   in `platform/lib/uplift_factory/runner/`, and the operator commands
   `mix uplift_factory.skill_check`, `mix uplift_factory.eval_check`,
   `mix uplift_factory.environment_check`, `mix uplift_factory.model_check`,
-  `mix uplift_factory.agree`,
+  `mix uplift_factory.agree`, `mix uplift_factory.revise_cases`,
   `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
   `mix uplift_factory.rerun` and `mix uplift_factory.report`. Only operators
   (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
@@ -27,8 +27,13 @@ follows, what runs and what is planned. Read it first.
   step queues it (`Job.QueueStep`), so a job runs from its agreement to its
   report on its own. Add a step the same way.
 - Each line is its own chain of `Job` states and actions on the one engine: the
-  Skills line `open_skill`, `agree_skill`, `baseline`, `improvement`,
-  `final_test`; the Evals line `open_eval`, `agree_eval`, `review_cases`,
+  Skills line `open_skill`, `agree_skill`, `finish_scoring_check`,
+  `refuse_cases` and `revise_cases` (a case that fails the scoring check holds
+  the job in `awaiting_cases` until an operator fixes or drops it),
+  `finish_baseline`, `finish_rewrite`, `finish_improvement`,
+  `finish_selection`, `finish_final_test` and, on a reported job,
+  `rerun_skill`, through the states `scoring_check`, `baseline`, `rewrite`,
+  `improvement`, `selection`, `final_test` and `reported`; the Evals line `open_eval`, `agree_eval`, `review_cases`,
   `build`, `eval_baseline` and, on a reported job, `rerun`; the Environments
   line `open_environment`, `agree_environment`, `supply_tasks`, `accept_tasks`,
   `refuse_tasks` (from the task check or the soundness check),
@@ -52,10 +57,19 @@ follows, what runs and what is planned. Read it first.
   (`Review`: who, when, notes, rejected case ids); the build leaves the
   rejected cases out and the report lists them. An environment's coverage
   (`Coverage`) is agreed only on material its source check found usable
-  (`Job.UsableSource`). A Skill job agrees two task sets with it
-  (`SkillTasks`): the learning tasks, the only ones the improvement step is ever
-  given, and the unseen tasks, which only the baseline and the final test
-  read. Keep it so: never pass the unseen tasks to an improvement tool.
+  (`Job.UsableSource`). A Skill job agrees one folder of cases with it
+  (`Job.CaseFiles`), split once by the agreement (`SkillTerms`: seeded by the
+  job's id, with the split's sha256 and the selection rule) into
+  `intake/working-cases`, `intake/selection-cases` and `intake/final-cases`.
+  The baseline, the plain rewrite and SkillOpt's improvement are given the
+  working cases alone, the selection the selection cases alone, and only the
+  one final test reads the final cases; a Skills rerun measures the selection
+  cases again, never the final ones. Each step's `reads/1` names what its tool
+  may read, and the sandbox refuses it the rest
+  (`unseen_cases_test.exs`). Keep it so: never pass a selection or final case
+  to an improvement tool, nor a final case to the selection. A case revision
+  (`CaseRevision`) fixes or drops a case where the split put it; it never moves
+  a case between sets.
   A model job's agreement (`ModelSuccess`: two questions with their own bars,
   the candidate model and its Hugging Face weights, the reference model,
   repeats, who agreed) is made only on cases its qualification found fit and
@@ -128,7 +142,8 @@ follows, what runs and what is planned. Read it first.
   `mix test --include ollama` runs the real Skill and eval chains, to their
   reports, after `uv sync --frozen` in `runners/measure`,
   `runners/skill_improvement` and `runners/eval_build` and
-  `ollama pull nemotron-3-nano:4b`, with Ollama running; the eval chain
+  `ollama pull nemotron-3-nano:4b`, with Ollama running; the Skill chain
+  includes a case its scoring check holds until it is fixed, the eval chain
   includes its review and its rerun, and the model chain (after `uv sync
   --frozen` in `runners/training_plan` too) runs to the training approval
   stop. `mix test --include training_plan` runs prime-rl's own loader on a

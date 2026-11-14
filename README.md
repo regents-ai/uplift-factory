@@ -17,7 +17,8 @@ public sample material and its test is in this repository.
 | Line | Step | Status |
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
-| Skills | Success, baseline, improvement, final test and report: a person records what success means, the tasks the improvement may learn from and the unseen tasks kept for the final test; Prime Intellect's Verifiers measures both sets without the Skill and with it, each task asked the agreed number of times; one round of Microsoft's SkillOpt proposes a candidate Skill from the learning tasks alone; Verifiers then measures the original and the candidate on the unseen tasks, and the job ends with a report that says whether the difference is more than asking again alone produces. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
+| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the model rewrites the Skill once, plainly, and one round of Microsoft's SkillOpt revises it, both from the working cases alone; Verifiers measures the original and both revisions on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
+| Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs (`platform/test/uplift_factory/factory/selection_test.exs`) |
 | Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
@@ -71,7 +72,10 @@ Each kind of step is one module (`Step.Kind`): the tool it runs, what it is
 given, how its report is read and where its job goes next. Every job goes from `intake` to
 `awaiting_success`; once a person agrees what success means, it goes on by
 itself: each step, once it has run, moves the job on and queues the next. A
-Skill job goes to `baseline`, `improvement`, `final_test` and `reported`; an
+Skill job goes to `scoring_check` (waiting in `awaiting_cases` while a case
+that fails it is fixed or dropped), then `baseline`, `rewrite`,
+`improvement`, `selection`, `final_test` and `reported`, and a reported Skill
+job can be measured again on its selection cases (`rerun`); an
 eval job waits in `awaiting_review` for a person to review its cases, then goes
 to `build`, `eval_baseline` and `reported`, and a reported eval job can be
 measured again (`rerun`, then `reported` again). An environment job waits in
@@ -164,109 +168,238 @@ printed:
 
 ```sh
 mix uplift_factory.agree 73a9f619-b8ca-450d-9867-b432c7461fa4 \
-  --learning-tasks ../samples/tasks/release-slug/learning \
-  --unseen-tasks ../samples/tasks/release-slug/unseen \
+  --cases ../samples/skill-cases/release-slug \
+  --selection 0.2 --final 0.2 \
   --statement "Given a release title, the agent replies with its release slug and nothing else." \
   --pass-bar 0.8 --repeats 3 --agreed-by "Techtree operator (sample)"
 ```
 
-Each task folder holds one `<id>.json` file for each task, with a `prompt` and
-its exact `answer`. The learning tasks are the only ones the improvement may
-learn from; the unseen tasks are kept for the final test, and no prompt may be
-in both. The pass bar is the share of the attempts at the unseen tasks the
-Skill must solve, from 0 to 1. `--repeats` is how many times each task is asked
-in every measurement, the same in every arm (3 when not given). The command
-records the agreement, copies both folders into the job's workspace, and the
-job runs its three steps one after another, printing each as it finishes:
+The cases folder holds one `<id>.json` file for each case, with a `prompt`,
+its exact `answer` and, where one is known, a plausible `wrong` answer; no two
+cases may share a prompt. The command records the agreement and splits the
+cases once, seeded by the job's id: ordered by the sha256 of the job's id, a
+colon and the case's id, the first `--final` share of them (rounded) are the
+final cases, the next `--selection` share the selection cases, and the rest
+the working cases; the shares must leave every set a case. The split, its
+sha256 and the rule the selection follows are recorded with the agreement,
+and each set is copied into its own folder of the job's intake
+(`working-cases`, `selection-cases`, `final-cases`). The pass bar is the share
+of the attempts at the final cases the selected Skill must solve, from 0 to 1.
+`--repeats` is how many times each case is asked in every measurement, the
+same in every arm (3 when not given). The job then runs its steps one after
+another, printing each as it finishes:
 
-1. **Baseline**: each learning and unseen task asked `repeats` times without
-   the Skill and as many with its `SKILL.md` as the system message, each ask
-   one attempt.
-2. **Improvement**: one round of Microsoft's SkillOpt on the learning tasks
-   alone. The model tries the tasks, reflects on what failed and what worked,
-   proposes at most four edits, and the edited Skill is kept only when it solves
-   more of the learning tasks. The candidate is written into the step's folder;
-   the Skill the job took in never changes.
-3. **Final test**: the original Skill and the candidate on the unseen tasks,
-   each asked `repeats` times, then the report.
+1. **Scoring check**: every case of the three sets scored, with no model, by
+   the scorer every measurement uses. Its answer must pass, and its wrong
+   answer and an empty reply must fail; a case with no wrong answer cannot be
+   checked. A case that fails holds the job until it is fixed or dropped (see
+   [Blocked cases](#blocked-cases)).
+2. **Baseline**: each working case asked `repeats` times without the Skill and
+   as many with its `SKILL.md` as the system message, each ask one attempt.
+3. **Plain rewrite**: the same model asked once, at temperature 0 with its
+   thinking on, with one fixed instruction to rewrite the Skill, the working
+   cases the Skill failed in the baseline in view (each one's prompt, answer
+   and the reply given). Nothing is tried again, scored or chosen: it is the
+   plain revision SkillOpt's is measured against. It is written into the
+   step's folder (`rewrite/`).
+4. **Improvement**: one round of Microsoft's SkillOpt on the working cases
+   alone. The model tries them, reflects on what failed and what worked,
+   proposes at most four edits, and the edited Skill is kept only when it
+   solves more of the working cases. The revision is written into the step's
+   folder (`candidate/`); the Skill the job took in never changes.
+5. **Selection**: the original, the plain rewrite and SkillOpt's revision,
+   each on the selection cases, each case asked `repeats` times. The rule,
+   agreed before anything ran: the candidate that solves the most attempts is
+   selected, a tie going to the original, then the rewrite, then SkillOpt's
+   revision. When neither revision solves more than the original, the
+   original is selected and the job goes on.
+6. **Final test**: the selected Skill and the original on the final cases,
+   once (the original alone when it was kept), then the report.
 
-Every step runs on the model Ollama serves here, with at most 4096 tokens per
-reply and the model's thinking on. The measurements sample as the model's makers
-publish it to (temperature 1, top p 0.95), the same in every arm, so asking a
-task again can give another reply and the repeats show how much the score moves
-by chance alone. SkillOpt runs at temperature 0, so its check of an edit
-compares Skills and not sampling. An attempt solves its task when the reply,
-trimmed, is exactly its answer; a reply the model never finishes within the
-limit solves nothing.
+Every measurement runs on the model Ollama serves here, with at most 4096
+tokens per reply and the model's thinking on. The measurements sample as the
+model's makers publish it to (temperature 1, top p 0.95), the same in every
+arm, so asking a case again can give another reply and the repeats show how
+much the score moves by chance alone. The rewrite and SkillOpt run at
+temperature 0, so SkillOpt's check of an edit compares Skills and not
+sampling. An attempt solves its case when the reply, trimmed, is exactly its
+answer; a reply the model never finishes within the limit solves nothing.
 
-Each measurement compares its two arms on each task set with the
-Cochran-Mantel-Haenszel test, each task its own stratum (with one repeat it is
-McNemar's test), counted from the attempts' own records, the latest at each
-task, arm and repeat, its p value from the normal distribution's tail (Erlang's
-`math:erfc`, in `Measurement.p_value/2`). A difference with a p value of 0.05
-or more is within what asking again alone produces, and the command and the
-report say so.
+Each measurement compares its arms with the Cochran-Mantel-Haenszel test, each
+case its own stratum (with one repeat it is McNemar's test), counted from the
+attempts' own records, the latest at each case, arm and repeat, its p value
+from the normal distribution's tail (Erlang's `math:erfc`, in
+`Measurement.p_value/2`). A difference with a p value of 0.05 or more is
+within what asking again alone produces, and the command and the report say
+so. The verdict follows the agreed rule: **improved** when the selected
+revision solves more attempts at the final cases than the original by more
+than chance; **inconclusive** within chance; **not improved** when the
+original was kept, or the revision did worse by more than chance. The pass bar
+is judged on the selected Skill.
+
+A run on the sample, in a project of its own (`release-slug-cases`), on
+`nemotron-3-nano:4b`, took about eight minutes from the agreement to the
+report. To show a held case, its cases were a copy of the sample's in which
+one case's wrong answer had been set to its right one. The agreement printed:
 
 ```text
-Project       release-slug (skill)
-Job           234caad4-fbb1-4b4d-8c54-dd3184043735
+Project       release-slug-cases (skill)
+Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51
 Success       Given a release title, the agent replies with its release slug and nothing else.
-Learning      jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/intake/learning-tasks
-Unseen        jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/intake/unseen-tasks
-Pass bar      80.0% of the attempts at the unseen tasks solved
-Repeats       each task asked 3 times in every measurement
-Agreed        Techtree operator (sample), 2026-11-13 19:54 UTC
+Split         12 working, 4 selection, 4 final cases
+Split sha256  0ecbb307a689afa679b90f98621372155ffa5ec98e19e013e66376fc2466a674
+Selection     its-always-dns, lessons-from-field, notes-and-queries, under-hood-of-scheduler
+Final         building-api-in-one-day, dont-panic-guide-to-outages, tour-of-postgres-indexes, writing-clear-error-messages
+Rule          the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt
+Pass bar      80.0% of the attempts at the final cases solved by the selected Skill
+Repeats       each case asked 3 times in every measurement
+Agreed        Techtree operator (sample), 2026-11-14 11:54 UTC
+```
+
+Its scoring check held that case (see [Blocked cases](#blocked-cases)). Once
+it was fixed, the check passed and the job ran on to its report:
+
+```text
+Scoring check verifiers 0.4.1, exit status 0
+Cases         all 20 score right: each answer passes, each wrong answer and an empty reply fail
 
 Baseline      verifiers 0.4.1
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
-Without Skill learning 8 of 30 attempts (26.7%), unseen 12 of 30 attempts (40.0%)
-With Skill    learning 8 of 30 attempts (26.7%), unseen 11 of 30 attempts (36.7%)
-Difference    learning 0 attempts, within chance (p = 1.000), unseen -1 attempt, within chance (p = 1.000)
+Without Skill 14 of 36 attempts (38.9%)
+With Skill    14 of 36 attempts (38.9%)
+Difference    0 attempts, within chance (p = 1.000)
+
+Rewrite       uplift-factory-skill-improvement 0.1.0, exit status 0
+Failures      8 working cases failed with the Skill, in view
+Changed       yes
+Rewritten     jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/e0af407d-5a07-434e-ab02-3fdc1a412e69/rewrite/SKILL.md
 
 Improvement   skillopt 0.2.0+45f65ca, exit status 0
 Rounds        1 of 1 kept its edits
-Learning      original 30.0%, candidate 50.0%
-Candidate     jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
+Working       original 41.7%, revision 58.3%
+Revision      jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/3bc8549e-eaf1-4297-ac82-35cf9bb79908/candidate/SKILL.md
+
+Selection     verifiers 0.4.1
+Candidate     Original Skill: 3 of 12 attempts (25.0%)
+Candidate     Plain rewrite: 10 of 12 attempts (83.3%)
+Candidate     SkillOpt revision: 8 of 12 attempts (66.7%)
+Selected      Plain rewrite
 
 Final test    verifiers 0.4.1
-Original      11 of 30 attempts (36.7%) at the unseen tasks
-Candidate     12 of 30 attempts (40.0%) at the unseen tasks
-Difference    unseen +1 attempt, within chance (p = 1.000)
+Original      3 of 12 attempts (25.0%) at the final cases
+Selected      Plain rewrite: 7 of 12 attempts (58.3%)
+Difference    +4 attempts, within chance (p = 0.073)
+Regressions   none
+Verdict       Inconclusive
 Pass bar      not met
-Report        jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/3bf250d0-1cd9-41eb-876d-9ce7e748a48f/report.md
-Job           234caad4-fbb1-4b4d-8c54-dd3184043735, reported
+Report        jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/75bbca18-be33-4ef8-afa8-86f36af1f986/report.md
+Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
+Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
 ```
 
-The whole run took under four minutes on an Apple M4 Max. On the sample, the
-Skill as it arrives leaves out two rules ("&" becomes "and"; "a", "an" and
-"the" are dropped), and with it the 4B model does no better than without it.
-On this run SkillOpt's edit lifted the learning tasks from 3 to 5 of 10, asked
-once each at temperature 0, but on the unseen tasks, asked three times each at
-the model's own sampling, the candidate solved 12 of 30 attempts against the
-original's 11: within what asking again alone produces, so the report reads it
-as no improvement, and the pass bar of 80% is not met. Another run can differ:
-the model's thinking runs long on some tasks, and SkillOpt's analyst does not
-always return an edit it can read, in which case the round keeps nothing and the
-report says "no improvement".
+On its working cases the Skill made no difference (14 of 36 attempts with it
+and without it). On the selection cases the plain rewrite solved 10 of 12
+attempts, SkillOpt's revision 8 and the original 3, so the rewrite was
+selected. On the final cases it solved 7 of 12 attempts to the original's 3,
+and no case less often; but four cases asked three times each are few, and a
+difference of four attempts (p = 0.073) is within what asking again alone
+produces. The verdict is inconclusive, and the rewrite's 58.3% is below the
+pass bar of 80%.
 
-The report (`report.md`) is written for the customer: the agreement, the
-baseline, the improvement, the final test in solved attempts, whether the pass
-bar was met, whether each difference is more than chance and how that was
-tested, the tools' and the model's versions and settings, and a plain reading
-of the result. The step
-folders keep every reply (`baseline.json`, `final_test.json`) and everything
-SkillOpt wrote (`skillopt/`: each try, the proposed edits and every Skill
-version); each attempt's own folder, `attempts/<attempt>/` inside its step's,
-keeps its result (`attempt.json`), every message (`traces.jsonl`) and what its
-tool printed (`output.log`).
+### Blocked cases
+
+A case the scoring check fails holds the job in `awaiting_cases`: the command
+prints each such case with its set and what is wrong with it, and stops. On
+the run above, one case's wrong answer had been set to its right one, so its
+score could not tell them apart:
+
+```text
+Scoring check verifiers 0.4.1, exit status 0
+Blocked       working case why-tests-fail: its wrong answer scores as passing
+Next          Fix or drop each blocked case: mix uplift_factory.revise_cases 69bd0eed-d3e0-48c4-9b57-e6e5301a6b51 --fixes <fixes.json> [--drop <case> --reason "<why>"] --revised-by "<who>"
+```
+
+An operator fixes a case's answer, its wrong answer or both, or drops it
+saying why, from `platform/`:
+
+```sh
+mix uplift_factory.revise_cases <job> --fixes fixes.json --revised-by "Techtree operator (sample)"
+mix uplift_factory.revise_cases <job> --drop <case> --reason "<why>" --revised-by "<who>"
+```
+
+`fixes.json` gives each case's new `answer`, `wrong` answer or both, by its
+id: `{"why-tests-fail": {"wrong": "why_tests_fail"}}`. A fixed case's file is
+rewritten in the set the split put it in; a dropped case's file moves to
+`intake/dropped-cases/` and leaves its set for good. No case moves between
+sets, the split is never changed, and every set must keep a case. Each
+revision (the cases fixed, those dropped and why, who revised them and when)
+is kept on the job after any before it, and the report lists them. The check
+then runs again on the three sets, and the command follows the job on as
+`agree` does. On the run above, the revision printed this before the job ran
+on:
+
+```text
+Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, scoring_check
+Fixed         why-tests-fail
+Dropped       none
+Revised       Techtree operator (sample), 2026-11-14 11:54 UTC
+```
+
+### One final test
+
+A job measures its final cases once. Changing the Skill or improving it again
+is a new job, with fresh final cases; the command, `mix uplift_factory.report`
+and the report all say so. A reported Skill job can be measured again, from
+`platform/`:
+
+```sh
+mix uplift_factory.rerun <job> [--model <another model Ollama serves>]
+```
+
+The rerun is a step of its own (`skill_rerun`): the selected Skill on the
+selection cases, each asked as many times as in the selection, beside the
+selection's measurement of the same Skill, by the same chance test; never on
+the final cases. The job is `rerun` while it runs and `reported` again once
+it has run or failed; its report is left as it was.
+
+On the run above, the rerun took 41 seconds and solved what the selection had:
+
+```text
+Project       release-slug-cases (skill)
+Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
+Run with      verifiers 0.4.1, one reply
+Selection     nemotron-3-nano:4b: Plain rewrite, 10 of 12 attempts (83.3%)
+Rerun         nemotron-3-nano:4b: 10 of 12 attempts (83.3%)
+Difference    0 attempts, within chance (p = 1.000)
+Weights       selection sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754, rerun sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754
+Report        jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/3ea627bf-18a9-4c4b-b936-e43bc59bb6c9/rerun.json
+```
+
+The report (`report.md`) is written for the customer: the agreement; the
+cases, their split and its sha256, their scoring check and every revision; the
+baseline; the candidates; the selection with its rule; the final test case by
+case, with each case's solved attempts for both Skills, the regressions (the
+final cases the selected revision solved less often than the original) and
+the chance test; the verdict and the pass bar; what the measurements, the
+final test alone, the rewrite and SkillOpt used; the tools' and the model's
+versions and settings; that a new job with fresh final cases is needed to
+change the Skill again; and that it is a Techtree-run evaluation, not an
+independent audit. The step folders keep every reply (`baseline.json`,
+`selection.json`, `final_test.json`), the scoring check's every case
+(`scoring.json`), the rewrite's message and reply (`prompt.md`, `reply.json`)
+and everything SkillOpt wrote (`skillopt/`: each try, the proposed edits and
+every Skill version); each attempt's own folder, `attempts/<attempt>/` inside
+its step's, keeps its result (`attempt.json`), every message (`traces.jsonl`)
+and what its tool printed (`output.log`).
 
 An agreement is made once: a second one is refused, and a changed agreement is
 a new job. Without Ollama running, or without its model, a step fails naming
 what is missing; no other model is tried. As with the Skill check, stop any
 local server on the same database first.
 
-The measurements use Verifiers 0.4.1, with the tasks, a scorer and a harness
-that asks the model once (`runners/measure/`). NVIDIA SkillEvaluator
+The measurements use Verifiers 0.4.1, with the cases, a scorer and a harness
+that asks the model once (`runners/measure/`); the scoring check uses the same
+scorer (`score_check.py`), with no network. NVIDIA SkillEvaluator
 0.9.0 also compares an agent without a Skill and with it (`evaluate`), but runs
 a coding agent (Codex, Claude Code or OpenCode) installed at run time in Docker
 containers through Harbor, and asks for a model provider's key even for a
@@ -275,13 +408,15 @@ offline environment and keeps every message.
 
 The improvement uses SkillOpt as a library (`runners/skill_improvement/`): its
 trainer, reflection, edit merging, selection and gate unchanged, with the
-learning tasks plugged in through its documented environment adapter. It is
+working cases plugged in through its documented environment adapter. It is
 pinned to a commit of its main branch (45f65ca, 10 November 2026), which still
 calls itself 0.2.0: the 0.2.0 release on PyPI leaves out the prompt files its
 optimiser reads (fixed on main in July 2026), and its backend for a local,
 OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
-outside the gate.
+outside the gate. The plain rewrite is the factory's own small runner in the
+same environment (`rewrite.py`): one request to Ollama's chat API, at
+temperature 0 with a fixed seed, its instruction's sha256 recorded.
 
 ## Eval check
 
@@ -827,27 +962,33 @@ Once a job is reported, or a model job waits for training approval, from
 `platform/`:
 
 ```sh
-mix uplift_factory.report 234caad4-fbb1-4b4d-8c54-dd3184043735
+mix uplift_factory.report 69bd0eed-d3e0-48c4-9b57-e6e5301a6b51
 ```
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
-Ollama. It prints where the report and the candidate Skill are, as full paths,
-the headline numbers, and, for every job, how many attempts its measurements
-made, how many of them were retries, and what it cost, from its attempts' and
-steps' own records. For a Skill job:
+Ollama. It prints where the report is, as a full path, the headline numbers,
+and, for every job, how many attempts its measurements made, how many of them
+were retries, and what it cost, from its attempts' and steps' own records. For
+a Skill job, also the split, how many times its cases were revised, the
+verdict and where the selected Skill is:
 
 ```text
-Project       release-slug (skill)
-Job           234caad4-fbb1-4b4d-8c54-dd3184043735, reported
+Project       release-slug-cases (skill)
+Job           69bd0eed-d3e0-48c4-9b57-e6e5301a6b51, reported
 Success       Given a release title, the agent replies with its release slug and nothing else.
-Repeats       each task asked 3 times in every measurement
-Original      11 of 30 attempts (36.7%) at the unseen tasks
-Candidate     12 of 30 attempts (40.0%) at the unseen tasks
-Difference    +1 attempt, within chance (p = 1.000)
+Repeats       each case asked 3 times in every measurement
+Split         12 working, 4 selection, 4 final cases, sha256 0ecbb307a689afa679b90f98621372155ffa5ec98e19e013e66376fc2466a674
+Revisions     1
+Original      3 of 12 attempts (25.0%) at the final cases
+Selected      Plain rewrite: 7 of 12 attempts (58.3%)
+Difference    +4 attempts, within chance (p = 0.073)
+Regressions   none
+Verdict       Inconclusive
 Pass bar      80.0%, not met
-Report        /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/3bf250d0-1cd9-41eb-876d-9ce7e748a48f/report.md
-Skill         /Users/sean/uplift-factory-workspaces/release-slug/jobs/234caad4-fbb1-4b4d-8c54-dd3184043735/steps/f7953187-1909-4493-910d-22144a23c599/candidate/SKILL.md
-Attempts      180, no retries
+Report        /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/75bbca18-be33-4ef8-afa8-86f36af1f986/report.md
+Skill         /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/69bd0eed-d3e0-48c4-9b57-e6e5301a6b51/steps/e0af407d-5a07-434e-ab02-3fdc1a412e69/rewrite/SKILL.md
+Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
+Attempts      132, no retries
 Cost          0 cents
 ```
 
@@ -910,8 +1051,9 @@ controls](#attempts-and-controls)), so it counts none.
 
 ## Attempts and controls
 
-A measuring step (the Skills line's baseline and final test, an eval's
-baseline and rerun, a model job's baseline) is made of attempts: one for each
+A measuring step (the Skills line's baseline, selection, final test and
+rerun, an eval's baseline and rerun, a model job's baseline) is made of
+attempts: one for each
 case, arm and repeat, each asked on its own by the pinned tool in its own
 folder, as its own background job. Each attempt keeps its case set, case, arm
 and repeat, what went in and how it was asked (each with its sha256), its
@@ -952,7 +1094,7 @@ it prints the attempt, why, and the two ways on:
 
 ```text
 Paused        Nothing new starts until the job is resumed.
-Error         learning art-of-debugging, without_skill, repeat 1: verifiers wrote no report and printed nothing
+Error         working art-of-debugging, without_skill, repeat 1: verifiers wrote no report and printed nothing
 Retry         mix uplift_factory.retry fe85dab7-8a77-46e4-a7dd-d38dba7ba47d
 Next          mix uplift_factory.resume 9c57e973-6aeb-4450-b3d7-ec35d83b0a06
 ```
@@ -1001,6 +1143,7 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.environment_check.ex
   lib/mix/tasks/uplift_factory.model_check.ex
   lib/mix/tasks/uplift_factory.agree.ex
+  lib/mix/tasks/uplift_factory.revise_cases.ex
   lib/mix/tasks/uplift_factory.review.ex
   lib/mix/tasks/uplift_factory.supply_tasks.ex
   lib/mix/tasks/uplift_factory.rerun.ex
@@ -1012,8 +1155,8 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.retry.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  measure/                                      Verifiers 0.4.1, with the tasks, scorer and harness every measurement shares: which models Ollama serves, one attempt at one case, and one attempt of an eval's rerun through Verifiers' own run command
-  skill_improvement/                            SkillOpt (main, 45f65ca), with the learning tasks as its environment
+  measure/                                      Verifiers 0.4.1, with the cases, scorer and harness every measurement shares: which models Ollama serves, a Skill job's scoring check, one attempt at one case, and one attempt of an eval's rerun through Verifiers' own run command
+  skill_improvement/                            SkillOpt (main, 45f65ca), with the working cases as its environment, and the plain rewrite
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
   environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
   training_plan/                                prime-rl v0.10.0's configuration package (prime-rl-configs, commit 9e15490), renderers and Hugging Face datasets: a model job's training plan, checked with prime-rl's own loader, never run
@@ -1041,11 +1184,11 @@ process supervisor.
 | [AshStateMachine](https://hexdocs.pm/ash_state_machine) | Ash Framework | Which step a job may move to next, and an attempt's state | Yes |
 | [AshOban](https://hexdocs.pm/ash_oban) and [Oban](https://hexdocs.pm/oban) | Ash Framework, Oban | Runs each step and each attempt as a background job: one at a time, three tries, never queued twice, held back while its job is paused, cancelled with its job; tells a following command, on any machine, when its job moves on | Yes |
 | [MuonTrap](https://hexdocs.pm/muontrap) | Frank Hunleth | Runs each tool with a time limit and stops it when the job running it stops | Yes |
-| `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only | Yes |
+| `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only, and inside the workspaces to its own folder and the files its step names | Yes |
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
 | [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
 | [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
-| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's baseline and final test; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
+| [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's scoring check, baseline, selection, final test and rerun; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too, and the sample model job's candidate (NVIDIA Open Model License); its weights' digest is kept with each step. Its Hugging Face weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`, are what a training plan names; they are not downloaded | Yes |
@@ -1070,16 +1213,21 @@ process supervisor.
 - A tool runs inside macOS's sandbox, which refuses it the network. A step that
   talks to the model on the same machine may reach only this machine's own
   addresses; a step that runs tasks, those and Docker's own socket, and every
-  container it starts has no network. Nothing a tool does leaves the machine,
-  and the factory's steps run only on macOS.
+  container it starts has no network. Inside the workspaces it reads and
+  writes its own folder and reads only what its step names (an attempt, its
+  case set and its Skill); the sandbox refuses it everything else there,
+  another job's material, another step's output and the cases it is not
+  given among it. Nothing a tool does leaves the machine, and the factory's
+  steps run only on macOS.
 - An agreement on what success means, once recorded, never changes, and the
-  tasks it names are copied into the job's workspace. An eval's cases are
+  cases it names are copied into the job's workspace. An eval's cases are
   copied in when its job opens, and its package is built in the job's
   workspace and never published. An environment's Skill or repository folder,
   and each supply of its tasks, is copied in the same way; a folder holding a
-  file that keeps a secret is refused before anything is copied. The improvement step is
-  given the learning tasks alone; the unseen tasks reach only the baseline and
-  the final test. A model job's cases are split once, when its success is
+  file that keeps a secret is refused before anything is copied. A Skill job's
+  cases are split once, when its success is agreed: the baseline, the plain
+  rewrite and SkillOpt are given the working cases alone, the selection the
+  selection cases, and the final cases reach only the one final test. A model job's cases are split once, when its success is
   agreed; the training environment and the training plan are given the
   training cases alone, and the held-out cases reach only the baseline.
 - Reports are kept with every path relative to the workspace, so a report can
@@ -1096,7 +1244,8 @@ process supervisor.
 
 - Python, managed with `uv`, each tool pinned to exact wheels by sha256.
 - One changed thing per comparison. Everything else is pinned and recorded.
-- The improvement step never reads the final test's cases, and nothing that
+- No step before the final test reads a final case, no improvement reads a
+  selection case, a job's final cases are measured once, and nothing that
   prepares training reads a model job's held-out cases.
 - Results from our own runs are a Techtree-run evaluation, not an independent
   audit, and every report says so.

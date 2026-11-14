@@ -10896,7 +10896,7 @@ needs his own named go.
   account), the browser walk's `public_name.spec.ts`, and the Points page test after
   the last season. The Points tests start Points yesterday, inside the first season.
 
-## 2026-11-14 — Factory phase nine: what a failed try spent, long steps under Lifeline
+## 2026-11-14 — Factory phase nine: what a failed try spent, long steps under Lifeline, each step's own files, the Skills line's three case sets
 
 - **Spend of a failed try.** A try that ends in an error after the model has answered
   spent its tokens all the same. `runners/measure/measure.py` (and `rerun.py`) now
@@ -10926,3 +10926,71 @@ needs his own named go.
   is still taken back, after about two hours rather than ten minutes, on every queue.
   The command's shutdown grace is the same `longest_run/0`.
 - Tests: `lifeline_test.exs` (Oban starts Lifeline waiting out every kind's tool).
+- **Each step's own files.** Inside the workspaces a tool reads and writes its own
+  folder, reads only what its step names (`Step.Kind.reads/1`; an attempt its case set
+  and its Skill, `Measurement.attempt_reads/2`), and may list, not read into, the
+  folders above its own; macOS's sandbox refuses it everything else there: another
+  job's material, another step's output, a held-back set of cases (`Runner.Uv`).
+  Outside the workspaces nothing changes.
+- Tests: `uv_test.exs` (the probe reads its own folder and what is named for it, and is
+  refused the rest).
+- **Skills line: three case sets, fixed once.** A Skill job agrees one folder of cases
+  (`--cases`) and the shares held back for the selection and the final test
+  (`--selection`, `--final`); the learning and unseen task folders are gone
+  (`SkillTasks`, `Job.TaskFiles` and `Job.TakeSkillTasks` removed). A case file holds
+  a prompt, its answer and, where known, a plausible wrong answer (`Job.CaseFiles`); no
+  two share a prompt. The agreement splits the cases once, seeded by the job's id
+  (ordered by the sha256 of the id, a colon and the case's id), and records the split,
+  its sha256 and the rules its selection and verdict follow (`SkillTerms`, on the job
+  as `skill_terms`); each set is copied into its own folder of the intake. The
+  baseline, the plain rewrite and SkillOpt are given the working cases alone, the
+  selection the selection cases, and the final cases reach only the final test, by
+  their inputs and by the sandbox.
+- **Scoring check.** Before any baseline counts, every case of the three sets is
+  scored with no model by the scorer every measurement uses
+  (`runners/measure/score_check.py`, `ScoringCheck`): its answer must pass, its wrong
+  answer and an empty reply must fail, and a case with no wrong answer cannot be
+  checked. A failing case holds the job in `awaiting_cases`, named with its set and
+  what is wrong, until an operator fixes its answer or wrong answer, or drops it saying
+  why (`mix uplift_factory.revise_cases`, `Job` `:revise_cases`); each revision is kept
+  on the job in order (`CaseRevision`), a dropped case's file moves to
+  `intake/dropped-cases/`, no case changes set, and the check runs again. Two
+  revisions at once cannot both be kept.
+- **Candidates and selection.** After the baseline, the plain rewrite
+  (`runners/skill_improvement/rewrite.py`, `Rewrite`): the same model asked once, at
+  temperature 0 with a fixed seed and one fixed instruction, with the working cases
+  the Skill failed in the baseline in view, writes `rewrite/`. SkillOpt's improvement
+  follows on the working cases. The selection (`Selection`) measures the original, the
+  rewrite and SkillOpt's revision on the selection cases and selects by the agreed
+  rule: the most solved attempts, a tie going to the original, then the rewrite, then
+  SkillOpt's; when no revision solves more than the original, the original is
+  selected and the job goes on.
+- **One final test.** The selected Skill and the original on the final cases, once
+  per job, the original alone when it was kept (`FinalTest`). The verdict, by the
+  agreed rule: improved only when the selected revision solves more by more than
+  chance (the CMH p value below 0.05), inconclusive within chance, not improved when
+  the original was kept or the revision did worse by more than chance. The summary and
+  `report.md` give each final case's paired counts, the regressions, the chance test,
+  the pass bar (judged on the selected Skill), the cost (attempts, tokens and cents by
+  step, the rewrite's and SkillOpt's tokens), the split and its scoring check with
+  every revision, and that changing the Skill or improving it again is a new job with
+  fresh final cases; `agree`, `report` and the report say so.
+- **Skills rerun.** `mix uplift_factory.rerun <job>` on a reported Skill job (`Job`
+  `:rerun_skill`, `SkillRerun`) measures the selected Skill again on the selection
+  cases, beside the selection's measurement of it; the final cases are never measured
+  again and the report is left as it was.
+- The Skill chain is now `scoring_check` (`awaiting_cases` while a case is held),
+  `baseline`, `rewrite`, `improvement`, `selection`, `final_test`, `reported`, and
+  `rerun` from `reported`. Migration `20261114112736_skill_cases_split_and_revisions`
+  adds `skill_terms` and `case_revisions` to `factory_jobs` and removes `skill_tasks`;
+  jobs agreed before keep their state and are not converted.
+- Sample: `samples/tasks/release-slug/{learning,unseen}` became
+  `samples/skill-cases/release-slug/`, each case with a plausible wrong answer.
+- Tests: `agreement_test.exs` (the split, its determinism and sha256, the copies and
+  the refusals, the chain in order, each step given its one set),
+  `scoring_check_test.exs` (a held job, fixes, drops, revisions in order, refused and
+  concurrent revisions), `selection_test.exs` (the rule and its ties, each verdict,
+  regressions, the pass bar, one final test, the rerun on the selection cases),
+  `unseen_cases_test.exs` (no final or selection case's text in an earlier step's
+  inputs, arguments or readable files, and the sandbox refusing the rest), and
+  `chain_test.exs` (`ollama`: the whole chain on the sample, a held case fixed).
