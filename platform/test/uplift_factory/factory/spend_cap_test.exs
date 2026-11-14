@@ -6,7 +6,8 @@ defmodule UpliftFactory.Factory.SpendCapTest do
   # - The cap starts at nothing, so no costly step starts until it is raised.
   # - A costly step must say what it expects to cost; a free step needs no cap.
   # - A finished step counts what it cost, not its allowance; a cancelled job's
-  #   unfinished steps hold nothing.
+  #   unfinished step keeps holding its allowance, as its tool may have spent
+  #   some of it before it was stopped.
   # - An operator sets the cap to any whole number of cents that covers what the
   #   project has committed; one below it, or below nothing, is refused and the
   #   cap stays as it was.
@@ -44,14 +45,13 @@ defmodule UpliftFactory.Factory.SpendCapTest do
     assert {:error, %Ash.Error.Invalid{}} = queue(job, 1)
   end
 
-  test "a cancelled job's unfinished steps hold nothing" do
+  test "a cancelled job's unfinished step keeps holding its allowance" do
     project = project(500)
     job = job(project)
     assert {:ok, _} = allowed(job, 5, 500)
-    assert {:error, %Ash.Error.Invalid{}} = queue(job(project), 1)
 
     Factory.cancel_job!(job, actor: @actor)
-    assert {:ok, _} = allowed(job(project), 5, 500)
+    assert {:error, %Ash.Error.Invalid{}} = queue(job(project), 1)
   end
 
   test "the cap is set to cover what the project has committed, never below it" do

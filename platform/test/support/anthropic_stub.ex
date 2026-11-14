@@ -4,9 +4,10 @@ defmodule UpliftFactory.AnthropicStub do
   Anthropic's own SDK to be pointed at: it answers only requests carrying its
   made-up `key` as a bearer token, and streams every message as the API does,
   as server-sent events. How the message ends is its `stop` (`:end_turn`,
-  `:refusal`, `:max_tokens` or `:broken`): an answer holding `skill`, a
-  refusal with no text, a reply cut off partway through, or a stream that ends
-  after its thinking, before the message does. Each streams a thinking block
+  `:refusal`, `:max_tokens`, `:broken` or `:hang`): an answer holding `skill`,
+  a refusal with no text, a reply cut off partway through, a stream that ends
+  after its thinking, before the message does, or one that never ends, a
+  ping every half second after its thinking until the asker hangs up. Each streams a thinking block
   first and reports the fixed token counts `tokens/0`, its thinking among the
   output; a broken one reports its input alone. Each request's method, path,
   Authorization header and decoded body are sent to the `test` process.
@@ -73,12 +74,14 @@ defmodule UpliftFactory.AnthropicStub do
     Enum.reduce_while(events(request, stop, skill), conn, fn {event, data}, conn ->
       case chunk(conn, "event: #{event}\ndata: #{Jason.encode!(data)}\n\n") do
         {:ok, conn} -> {:cont, conn}
-        {:error, :closed} -> {:halt, conn}
+        {:error, _closed} -> {:halt, conn}
       end
     end)
   end
 
   defp events(request, :broken, _skill), do: started(request)
+
+  defp events(request, :hang, _skill), do: Stream.concat(started(request), Stream.repeatedly(&ping/0))
 
   defp events(request, stop, skill) do
     started(request) ++
@@ -121,6 +124,12 @@ defmodule UpliftFactory.AnthropicStub do
       {"content_block_delta", %{type: "content_block_delta", index: 0, delta: %{type: "signature_delta", signature: "stub"}}},
       {"content_block_stop", %{type: "content_block_stop", index: 0}}
     ]
+  end
+
+  # Half a second, then a ping, as the API sends while a message is under way.
+  defp ping do
+    Process.sleep(500)
+    {"ping", %{type: "ping"}}
   end
 
   defp text(:refusal, _skill), do: []

@@ -44,6 +44,7 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
         model: @model,
         key_env: @key_env,
         thinking_tokens: 6144,
+        time_limits: %{rewrite: :timer.minutes(25), improvement: :timer.minutes(45)},
         temperature: 0.7,
         top_p: nil,
         seed: nil
@@ -170,18 +171,17 @@ defmodule UpliftFactory.Factory.HostedImproverTest do
   end
 
   @tag capture_log: true
-  test "a rewrite whose key is gone when it runs fails saying so", %{project: project} do
+  test "a rewrite whose key is gone when it runs fails saying so, at its first try, costing nothing", %{project: project} do
     job = project |> PlannedBaseline.agreed!(hosted()) |> PlannedBaseline.checked!() |> Factory.finish_baseline!(actor: @actor)
     System.delete_env(@key_env)
-    step = PlannedBaseline.step(job, :rewrite)
 
-    assert_raise Ash.Error.Unknown, fn ->
-      perform_job(Step.Workers.Run, args(step), attempt: 3, max_attempts: 3)
-    end
+    assert {:ok, %Step{}} = perform_job(Step.Workers.Run, args(PlannedBaseline.step(job, :rewrite)))
 
     refute_received {:improver_stub, _method, _path, _authorization}
     assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
-    assert PlannedBaseline.step(job, :rewrite).summary["error"] =~ "The improver's key is not set: #{@key_env}"
+    step = PlannedBaseline.step(job, :rewrite)
+    assert step.summary["error"] =~ "The improver's key is not set: #{@key_env}"
+    assert Decimal.equal?(step.cost_cents, 0)
   end
 
   @tag tmp_dir: true

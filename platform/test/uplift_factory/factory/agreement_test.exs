@@ -229,7 +229,8 @@ defmodule UpliftFactory.Factory.AgreementTest do
                "calls" => 1,
                "prompt_tokens" => skill_bytes + 4096,
                "completion_tokens" => 6144 + 2 * skill_bytes
-             }
+             },
+             "time_limit" => :timer.minutes(25)
            }
 
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => rewrite.id}})
@@ -256,7 +257,8 @@ defmodule UpliftFactory.Factory.AgreementTest do
                "calls" => 6,
                "prompt_tokens" => skill_bytes + 8 * max(each, 6144 + 2 * skill_bytes) + 4096,
                "completion_tokens" => 6144 + 2 * skill_bytes
-             }
+             },
+             "time_limit" => :timer.minutes(45)
            }
 
     refute rewrite.costs_money or improvement.costs_money

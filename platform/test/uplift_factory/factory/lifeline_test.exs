@@ -1,9 +1,10 @@
 defmodule UpliftFactory.Factory.LifelineTest do
   # Invariant: Oban's Lifeline, which goes by time alone over every queue, takes
   # a running job back for one whose machine stopped only once no factory tool
-  # of it could still be at work: after every kind's time limit and the time a
-  # tool stopped there has before it is killed. A long step is never run twice
-  # at once, and a dead one is still taken back.
+  # of it could still be at work: after every kind's time limit, every
+  # improver's for each improving step, and the time a tool stopped there has
+  # before it is killed. A long step is never run twice at once, and a dead one
+  # is still taken back.
   use ExUnit.Case, async: true
 
   alias UpliftFactory.Factory.Step
@@ -20,6 +21,11 @@ defmodule UpliftFactory.Factory.LifelineTest do
 
     for kind <- Ash.Resource.Info.attribute(Step, :kind).constraints[:one_of] do
       assert Kind.module(kind).tool().time_limit + Uv.stop_within() < rescue_after
+    end
+
+    for {_name, improver} <- Application.fetch_env!(:uplift_factory, :factory_improvers),
+        {_step, time_limit} <- improver.time_limits do
+      assert time_limit + Uv.stop_within() < rescue_after
     end
   end
 end

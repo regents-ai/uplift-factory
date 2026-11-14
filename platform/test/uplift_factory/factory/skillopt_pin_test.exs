@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.SkillOptPinTest do
   import inspect
   import sys
   from decimal import Decimal
+  from pathlib import Path
 
   sys.path.insert(0, sys.argv[1])
 
@@ -51,7 +52,7 @@ defmodule UpliftFactory.Factory.SkillOptPinTest do
 
   skillopt.model.set_optimizer_backend("openai_compatible")
   chosen = improver.Improver("anthropic", "http://127.0.0.1:9", "a-model", "made-up-key", 100)
-  nothing = allowance.Allowance(Decimal(0), allowance.Price(Decimal(1), Decimal(1)))
+  nothing = allowance.Allowance(Decimal(0), allowance.Price(Decimal(1), Decimal(1)), Path("spend.json").resolve())
   optimiser.install(chosen, nothing, {"effort": "high"})
   try:
       reflect.chat_optimizer(system="a system prompt", user="a user prompt")

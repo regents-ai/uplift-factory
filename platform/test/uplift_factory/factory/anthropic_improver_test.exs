@@ -15,13 +15,19 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
   #   cost: a broken one its reported input and its whole reply limit. Nothing is
   #   asked again. A rewrite whose allowance does not cover its request fails
   #   with nothing sent.
+  # - A rewrite that runs past its time limit fails it and its job at once,
+  #   keeping what its tool's record says: the request it was waiting on, at its
+  #   most. Another try runs nothing. A try that finds an earlier run's record in
+  #   the step's folder sends nothing and fails the job, keeping what the record
+  #   says, as does the step's last failed try.
   # - SkillOpt's optimiser asks the improver the same way, with SkillOpt's own
   #   prompts, while the model Ollama serves (a stand-in here,
   #   `UpliftFactory.OllamaStub`) answers the cases; no other model is asked.
   #   Every request's tokens are recorded, a broken one's as the rewrite's, and
   #   SkillOpt carries on past it. At the step's allowance it stops, with the
-  #   best Skill so far; a refusal ends its run and fails the step and its job,
-  #   keeping what it cost.
+  #   best Skill so far, and the job's report says when that was before its
+  #   first round finished; a refusal ends its run and fails the step and its
+  #   job, keeping what it cost.
   # - The package's report names the model and its effort, and holds neither
   #   the key, nor its variable's name, nor the address.
   use ExUnit.Case, async: false
@@ -36,6 +42,8 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
   @key_env "ANTHROPIC_IMPROVER_TEST_KEY"
   @key "made-up-key-not-a-real-one"
   @skill "---\nname: release-slug\ndescription: Turns a release title into its slug.\n---\n\nRevised by the stand-in.\n"
+  # What the tool's record says of a request it was still waiting on when it stopped.
+  @waiting "no reply was recorded: the tool stopped while it waited for one"
 
   setup context do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
@@ -183,6 +191,67 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
     refute File.exists?(Path.join([project.workspace, Step.Run.folder(step), "rewrite"]))
   end
 
+  @tag stop: :hang
+  test "a rewrite that runs past its time limit fails it and its job at once, keeping the request it waited on at its most",
+       %{project: project} do
+    put_env(:factory_improvers, &put_in(&1, [@name, :time_limits, :rewrite], 10_000))
+    job = rewritten!(project)
+    step = PlannedBaseline.step(job, :rewrite)
+    dir = Path.join(project.workspace, Step.Run.folder(step))
+    prompt = byte_size(File.read!(Path.join(dir, "prompt.md"))) + 256
+    limit = step.inputs["limit"]["completion_tokens"]
+
+    assert_received {:anthropic_stub, "POST", "/v1/messages", _authorization, _body}
+    refute_received {:anthropic_stub, _method, _path, _authorization, _body}
+    assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
+    assert %Step{exit_status: nil, started_at: %DateTime{}} = step
+    assert step.summary["error"] == "uplift-factory-skill-improvement ran past its time limit of 10 seconds"
+
+    assert [%{"tokens" => %{"prompt_tokens" => ^prompt, "completion_tokens" => ^limit}, "worst_case" => ["prompt_tokens", "completion_tokens"], "error" => @waiting}] =
+             step.summary["improver"]["requests"]
+
+    assert Decimal.equal?(step.cost_cents, cents(prompt, limit))
+
+    :ok = StepJobs.run!(step)
+    refute_received {:anthropic_stub, _method, _path, _authorization, _body}
+    assert Decimal.equal?(PlannedBaseline.step(job, :rewrite).cost_cents, step.cost_cents)
+  end
+
+  test "a rewrite that finds an earlier run's record sends nothing and fails its job, keeping what the record says",
+       %{project: project} do
+    job = project |> PlannedBaseline.agreed!(terms(@name)) |> PlannedBaseline.checked!() |> Factory.finish_baseline!(actor: @actor)
+    step = PlannedBaseline.step(job, :rewrite)
+    dir = Path.join(project.workspace, Step.Run.folder(step))
+    record = recorded!(dir)
+
+    :ok = StepJobs.run!(step)
+    step = Ash.load!(PlannedBaseline.step(job, :rewrite), :artifacts, actor: @actor)
+
+    refute_received {:anthropic_stub, _method, _path, _authorization, _body}
+    assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
+    assert %Step{started_at: nil, exit_status: nil, finished_at: %DateTime{}} = step
+    assert step.summary["improver"] == record
+    assert Decimal.equal?(step.cost_cents, cents(1000, 2000))
+    assert Jason.decode!(File.read!(Path.join(dir, "spend.json"))) == record
+    assert [%{kind: :report}] = Enum.filter(step.artifacts, &String.ends_with?(&1.path, "/spend.json"))
+  end
+
+  test "a costly step's last failed try keeps what its record says was spent", %{project: project} do
+    job = project |> PlannedBaseline.agreed!(terms(@name)) |> PlannedBaseline.checked!() |> Factory.finish_baseline!(actor: @actor)
+    step = PlannedBaseline.step(job, :rewrite)
+    record = recorded!(Path.join(project.workspace, Step.Run.folder(step)))
+
+    step =
+      step
+      |> Ash.Changeset.for_update(:fail, %{error: RuntimeError.exception("the database went away")}, actor: @actor)
+      |> Ash.update!()
+
+    assert %Job{state: :failed} = Factory.get_job!(job.id, actor: @actor)
+    assert step.summary["error"] =~ "the database went away"
+    assert step.summary["improver"] == record
+    assert Decimal.equal?(step.cost_cents, cents(1000, 2000))
+  end
+
   @tag capture_log: true
   test "a rewrite whose allowance does not cover its request fails at once, and nothing is sent", %{project: project} do
     job = project |> PlannedBaseline.agreed!(terms(@name)) |> PlannedBaseline.checked!() |> Factory.finish_baseline!(actor: @actor)
@@ -229,13 +298,16 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
     assert Factory.get_job!(step.job_id, actor: @actor).state == :selection
   end
 
-  test "SkillOpt stops at the step's allowance, with the best Skill so far" do
+  test "SkillOpt stops at the step's allowance, with the best Skill so far, and the job's report says why it is the original" do
     # Prompts free, so a request's most is its reply limit's, 160.768 cents, and
     # each reply costs 6. The allowance covers one request at its most and not a
     # second after it: what the cap has free once the recorded rewrite cost 0.4.
     put_env(:factory_prices, &Map.put(&1, @model, %{prompt: "0", completion: "2000"}))
     project = project(165)
-    :ok = project |> improving!() |> StepJobs.run!()
+    job = project |> PlannedBaseline.agreed!(terms(@name)) |> PlannedBaseline.checked!()
+    PlannedBaseline.measure!(project, PlannedBaseline.step(job, :baseline), &(&1.arm == "with_skill"))
+    job = PlannedBaseline.rewritten!(project, Factory.get_job!(job.id, actor: @actor))
+    :ok = job |> PlannedBaseline.step(:improvement) |> StepJobs.run!()
     step = improved(project)
 
     assert Decimal.equal?(step.allowance_cents, Decimal.new("164.6"))
@@ -249,6 +321,14 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
     assert File.read!(candidate) == File.read!(Path.join(PlannedBaseline.skill(), "SKILL.md"))
     assert %{"changed" => false} = step.summary
     assert Factory.get_job!(step.job_id, actor: @actor).state == :selection
+
+    # Not that SkillOpt tried changes and kept none: it could make no revision.
+    PlannedBaseline.measure!(project, PlannedBaseline.step(job, :selection), &(&1.arm == "rewrite"))
+    job = Factory.get_job!(job.id, actor: @actor)
+    PlannedBaseline.measure!(project, PlannedBaseline.step(job, :final_test), &(&1.arm == "rewrite"))
+    {files, _archive} = packaged(job)
+    assert files["report.md"] =~ "ran out before it finished its first round of changes, so it could make no revision"
+    refute files["report.md"] =~ "kept none"
   end
 
   @tag stop: :refusal
@@ -290,12 +370,7 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
     PlannedBaseline.measure!(project, PlannedBaseline.step(job, :selection), &(&1.arm == "rewrite"))
     job = Factory.get_job!(job.id, actor: @actor)
     PlannedBaseline.measure!(project, PlannedBaseline.step(job, :final_test), &(&1.arm == "rewrite"))
-
-    assert {:ok, package} = Factory.build_package(job.id, actor: @actor)
-    archive = project.workspace |> Path.join(package.path) |> File.read!()
-    name = Package.name(Factory.get_job!(job.id, load: :project, actor: @actor))
-    {:ok, entries} = :erl_tar.extract({:binary, archive}, [:compressed, :memory])
-    files = Map.new(entries, fn {entry, data} -> {entry |> List.to_string() |> String.trim_leading(name <> "/"), data} end)
+    {files, archive} = packaged(job)
 
     assert files["report.md"] =~ "A plain rewrite: #{@model} at extra-high effort, asked once"
 
@@ -333,6 +408,35 @@ defmodule UpliftFactory.Factory.AnthropicImproverTest do
         refute_received {:anthropic_stub, _method, _path, _authorization, _body}
         []
     end
+  end
+
+  # The record an earlier run's tool left in the step's folder `dir` when its
+  # machine stopped: one request of 1000 prompt and 2000 completion tokens
+  # sent, still waiting for its reply, at its most.
+  defp recorded!(dir) do
+    waiting = %{"prompt_tokens" => 1000, "completion_tokens" => 2000}
+
+    record = %{
+      "tokens" => Map.put(waiting, "calls", 1),
+      "allowance" => %{"cents" => "100", "spent_cents" => "4.4", "sent" => 1, "refused" => 0},
+      "requests" => [
+        %{"max_tokens" => 2000, "tokens" => waiting, "worst_case" => ["prompt_tokens", "completion_tokens"], "error" => @waiting}
+      ]
+    }
+
+    File.mkdir_p!(dir)
+    File.write!(Path.join(dir, "spend.json"), Jason.encode!(record))
+    record
+  end
+
+  # `job`'s package, built: its files by their paths inside it, and the archive.
+  defp packaged(job) do
+    job = Factory.get_job!(job.id, load: :project, actor: @actor)
+    assert {:ok, package} = Factory.build_package(job.id, actor: @actor)
+    archive = job.project.workspace |> Path.join(package.path) |> File.read!()
+    name = Package.name(job)
+    {:ok, entries} = :erl_tar.extract({:binary, archive}, [:compressed, :memory])
+    {Map.new(entries, fn {entry, data} -> {entry |> List.to_string() |> String.trim_leading(name <> "/"), data} end), archive}
   end
 
   # The model of every chat completion the Ollama stand-in answered.
