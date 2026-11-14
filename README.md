@@ -19,6 +19,7 @@ public sample material and its test is in this repository.
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
 | Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the model rewrites the Skill once, plainly, and one round of Microsoft's SkillOpt revises it, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
 | Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs (`platform/test/uplift_factory/factory/selection_test.exs`) |
+| Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs (`platform/test/uplift_factory/factory/package_test.exs`; the handover rehearsed in `chain_test.exs`) |
 | Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
@@ -61,7 +62,9 @@ way:
 A project that shows no improvement still ends with a report that says why.
 
 In the code (`platform/lib/uplift_factory/factory/`), a **project** holds its
-kind, its spend cap and its workspace folder. A **job** is one pass of the
+kind, its title (what the customer calls the work), its customer (the company,
+the person to contact and their email, and their account when there is one),
+its spend cap and its workspace folder. A **job** is one pass of the
 project's material through the chain; its state says which step it is on. A
 **step** is one run of one pinned tool, done as a background job, and an
 **artifact** is a file a step left, with its sha256 and size. A step that
@@ -108,16 +111,29 @@ Then, from `platform/`, with the local database set up as in the
 [platform quickstart](platform/README.md#quickstart):
 
 ```sh
-mix uplift_factory.skill_check release-slug ../samples/skills/release-slug
+mix uplift_factory.skill_check release-slug ../samples/skills/release-slug \
+  --title "Release slugs" --company "Sample Co" \
+  --contact-name "Sam Sample" --contact-email sam@example.com
 ```
 
 The first word names the project (lowercase letters and numbers, with single
 dashes); the command opens it as a Skill project the first time. The second is
-the folder that holds `SKILL.md`. The command copies the folder into the
-project's workspace, runs the quality check and prints what it found:
+the folder that holds `SKILL.md`. The options name the project's owner, and
+every intake command (`skill_check`, `eval_check`, `environment_check`,
+`model_check`) needs them: `--title`, what the customer calls the work, which
+heads their report and their package; `--company`, `--contact-name` and
+`--contact-email`, who the work is for and who to reach; and, when there is
+one, `--account`, their account's id (a UUID, kept as given, not looked up). A
+project that is already there keeps the title and customer it was opened with.
+Only the title ever leaves the machine, in the customer's report and package;
+the rest stays in the database, on the project and on the package's record.
+The command copies the folder into the project's workspace, runs the quality
+check and prints what it found:
 
 ```text
 Project       release-slug (skill)
+Title         Release slugs
+Customer      Sample Co; Sam Sample, sam@example.com
 Workspace     /Users/sean/uplift-factory-workspaces/release-slug
 Job           73a9f619-b8ca-450d-9867-b432c7461fa4, awaiting_success
 Check         skillevaluator 0.9.0, exit status 0
@@ -241,6 +257,51 @@ than chance; **inconclusive** within chance; **not improved** when the
 original was kept, or the revision did worse by more than chance. The pass bar
 is judged on the selected Skill.
 
+### Sizing
+
+With the split, the agreement works out how large a difference the final test
+can tell from chance, from its number of final cases and repeats alone, before
+anything runs, and records it with the split (`UpliftFactory.Factory.Sizing`).
+The method is exact, with the final test's own chance test at its level of
+0.05: a difference in solved attempts can fall across the cases in many ways,
+and the chance test is surest of it when it falls on as few cases as it can
+(cases the original never solved and the selected Skill always did) and least
+sure when it is spread so that each case is solved about `repeats` times by
+the two Skills together. For each difference from one attempt to all of them,
+both arrangements are put through the chance test:
+
+- the **smallest difference** is the first that can count as improved, when
+  it falls on few cases; no smaller difference counts, however it falls;
+- the **sure difference** is the first from which every difference counts,
+  however it falls.
+
+The command prints both in plain words, and the report repeats them in its
+limits. When the sure difference is more than a quarter of the selected
+Skill's final attempts, or there is none, it also warns that a real
+improvement smaller than that may read as inconclusive, and says how many
+final cases at the same repeats would not be warned of. A small job still
+runs; nothing is refused. `platform/test/uplift_factory/factory/sizing_test.exs`
+checks both numbers against every way the attempts can fall, for small
+numbers of cases and repeats.
+
+How many cases to ask a customer for: a Skill job's final cases are a fifth
+of its cases at the sample's split (`--final 0.2`), and these are the fewest
+final cases the warning leaves alone, with the cases in all that means at that
+split:
+
+| Repeats | Final cases | Cases in all, at a fifth final | Smallest difference | Sure difference |
+| --- | --- | --- | --- | --- |
+| 2 | 26 | 130 | 5 of 52 attempts | 13 of 52 |
+| 3 | 16 | 80 | 5 of 48 attempts | 12 of 48 |
+| 5 | 9 | 45 | 5 of 45 attempts | 11 of 45 |
+
+With one repeat it takes 72 final cases. The sample's 20 cases, 4 of them
+final and asked 3 times, can count only a difference of 5 or more solved
+attempts out of 12, and only when it falls on few cases; 7 or more counts
+however it falls. So ask a customer for at least 80 cases with 3 repeats, or
+45 with 5 repeats when each attempt is cheap; fewer still runs, with the
+warning, and its report says how small a difference it could have shown.
+
 A run on the sample, in a project of its own (`release-slug-cases`), on
 `nemotron-3-nano:4b`, took about ten minutes from the agreement to the
 report. To show a held case, its cases were a copy of the sample's in which
@@ -257,6 +318,8 @@ Final         building-api-in-one-day, how-we-ship, notes-and-queries, why-tests
 Rule          the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt; a revision holding a working case's prompt or answer is refused
 Pass bar      80.0% of the attempts at the final cases solved by the selected Skill
 Repeats       each case asked 3 times in every measurement
+Sizing        With 4 final cases asked 3 times (12 attempts with each Skill), only a difference of 5 or more solved attempts can count as improved, and only when it falls on few cases; 7 or more counts however it falls.
+Warning       Few final cases: a real improvement of fewer than 7 solved attempts may read as inconclusive. 16 final cases asked 3 times would let any difference of a quarter of the attempts or more count as improved, however it falls.
 Agreed        Techtree operator (sample), 2026-11-14 12:19 UTC
 ```
 
@@ -403,18 +466,26 @@ Weights       selection sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c8
 Report        jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/382aa571-5dd7-4473-aec0-5db6773402f2/rerun.json
 ```
 
-The report (`report.md`) is written for the customer: the agreement; the
-cases, their split and its sha256, their scoring check and every revision; the
-baseline; the candidates, and any refused with what it copied; the selection
-with its rule; the final test case by
-case, with each case's solved attempts for both Skills, the regressions (the
-final cases the selected revision solved less often than the original) and
-the chance test; the verdict and the pass bar; what the measurements, the
-final test alone, the rewrite and SkillOpt used; the tools' and the model's
-versions and settings; that a new job with fresh final cases is needed to
-change the Skill again; and that it is a Techtree-run evaluation, not an
-independent audit. The step folders keep every reply (`baseline.json`,
-`selection.json`, `final_test.json`), the scoring check's every case
+The report (`report.md`) is the customer's before-and-after report, headed by
+the project's title, in plain words: **Agreement** (what success means, who
+agreed it and when, the split's sizes, the repeats, the selection rule and the
+pass bar); **What ran** (the scoring check and any cases fixed or dropped, the
+baseline, the plain rewrite and SkillOpt's revision and whether either was set
+aside for copying a working case, the selection, and the final test, with the
+model and Verifiers' version); **Results** (each final case's solved attempts
+with each Skill, the change, the totals, and the regressions: the final cases
+the selected revision solved less often than the original); **Confidence**
+(how often a difference that size would turn up by chance, against the agreed
+line); **Verdict** (by the agreed rule, and when nothing improved, why) and
+the pass bar; **Cost** (how many times the model was asked, retries among
+them, and what it cost); **Limits** (the [sizing](#sizing), that the result
+speaks to these cases and this model only, that answers vary, that the final
+cases are used, and that it is a Techtree-run evaluation, not an independent
+audit); and **Next steps** (what a clearer answer would need). It names no
+working or selection case and no folder of this machine, so it can go to the
+customer as it is, in their [package](#package). The step folders keep every
+reply (`baseline.json`, `selection.json`, `final_test.json`), the scoring
+check's every case
 (`scoring.json`), the rewrite's message and reply (`prompt.md`, `reply.json`)
 and everything SkillOpt wrote (`skillopt/`: each try, the proposed edits and
 every Skill version); each attempt's own folder, `attempts/<attempt>/` inside
@@ -460,7 +531,9 @@ uv sync --frozen
 Then, from `platform/`:
 
 ```sh
-mix uplift_factory.eval_check support-triage ../samples/evals/support-triage
+mix uplift_factory.eval_check support-triage ../samples/evals/support-triage \
+  --title "Support triage" --company "Sample Co" \
+  --contact-name "Sam Sample" --contact-email sam@example.com
 ```
 
 The first word names the project; the command opens it as an eval project the
@@ -473,6 +546,8 @@ two cases, and that there are at least ten usable cases:
 
 ```text
 Project       support-triage (eval)
+Title         Support triage
+Customer      Sample Co; Sam Sample, sam@example.com
 Workspace     /Users/sean/uplift-factory-workspaces/support-triage
 Job           27185d20-a550-4472-9880-29f8643b0389, awaiting_success
 Check         uplift-factory-eval-build 0.1.0, exit status 0
@@ -619,7 +694,9 @@ uv sync --frozen
 Then, from `platform/`:
 
 ```sh
-mix uplift_factory.environment_check csv-dedupe ../samples/environments/csv-dedupe/skill
+mix uplift_factory.environment_check csv-dedupe ../samples/environments/csv-dedupe/skill \
+  --title "CSV duplicates" --company "Sample Co" \
+  --contact-name "Sam Sample" --contact-email sam@example.com
 ```
 
 The folder is a Skill folder (one that holds SKILL.md) or a repository folder.
@@ -632,6 +709,8 @@ large-file pointers (content fetched over the network):
 
 ```text
 Project       csv-dedupe (environment)
+Title         CSV duplicates
+Customer      Sample Co; Sam Sample, sam@example.com
 Workspace     /Users/sean/uplift-factory-workspaces/csv-dedupe
 Job           bab54756-d5c3-484c-b255-fd0a1adda598, awaiting_success
 Check         uplift-factory-environment-check 0.1.0, exit status 0
@@ -811,7 +890,9 @@ Then, from `platform/`, take in an eval folder, or a reported eval job's cases
 (`--eval-job <job>`, less the cases its review rejected):
 
 ```sh
-mix uplift_factory.model_check expense-categories ../samples/models/expense-categories
+mix uplift_factory.model_check expense-categories ../samples/models/expense-categories \
+  --title "Expense categories" --company "Sample Co" \
+  --contact-name "Sam Sample" --contact-email sam@example.com
 ```
 
 The first word names the project; the command opens it as a model project the
@@ -824,6 +905,8 @@ characters.
 
 ```text
 Project       expense-categories (model)
+Title         Expense categories
+Customer      Sample Co; Sam Sample, sam@example.com
 Workspace     /Users/sean/uplift-factory-workspaces/expense-categories
 Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting_success
 Check         uplift-factory-eval-build 0.1.0, exit status 0
@@ -1007,31 +1090,38 @@ Once a job is reported, or a model job waits for training approval, from
 `platform/`:
 
 ```sh
-mix uplift_factory.report 736232cb-3403-40a5-b12f-7df75d138596
+mix uplift_factory.report 851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3
 ```
 
 It reads the job's records, runs nothing, and needs neither the job queue nor
-Ollama. It prints where the report is, as a full path, the headline numbers,
-and, for every job, how many attempts its measurements made, how many of them
-were retries, and what it cost, from its attempts' and steps' own records. For
-a Skill job, also the split, how many times its cases were revised, the
-verdict and where the selected Skill is:
+Ollama. It prints the project's title and customer, where the report is, as a
+full path, the headline numbers, and, for every job, how many attempts its
+measurements made, how many of them were retries, and what it cost, from its
+attempts' and steps' own records. For a Skill job, also the split, how many
+times its cases were revised, the verdict, where the selected Skill is and,
+once it is built, where the customer's [package](#package) is, with the
+archive's size and sha256. A run on the sample (`release-slug`, its workspaces
+in a folder under `/tmp`):
 
 ```text
-Project       release-slug-cases (skill)
-Job           736232cb-3403-40a5-b12f-7df75d138596, reported
+Project       release-slug (skill)
+Title         Release slugs
+Customer      Sample Co; Sam Sample, sam@example.com
+Job           851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3, reported
 Success       Given a release title, the agent replies with its release slug and nothing else.
 Repeats       each case asked 3 times in every measurement
-Split         12 working, 4 selection, 4 final cases, sha256 18ebd79fd6d4536776b9f3d98db4ef69b78e3c8a67d6ddca789a6b0db4397e7d
-Revisions     1
-Original      6 of 12 attempts (50.0%) at the final cases
+Split         12 working, 4 selection, 4 final cases, sha256 f7c3d99b44c509ce2a954b4e20a81e1b6e405ee80dfb06d8e4cb51a99a60bdb2
+Revisions     0
+Original      2 of 12 attempts (16.7%) at the final cases
 Selected      Plain rewrite: 6 of 12 attempts (50.0%)
-Difference    0 attempts, within chance (p = 1.000)
-Regressions   why-tests-fail
+Difference    +4 attempts, within chance (p = 0.073)
+Regressions   none
 Verdict       Inconclusive
 Pass bar      80.0%, not met
-Report        /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/48eb97a7-85cb-479b-b055-6a25e359117e/report.md
-Skill         /Users/sean/uplift-factory-workspaces/release-slug-cases/jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/00ca0456-5aa0-40f3-86b8-cf94a743fbfb/rewrite/SKILL.md
+Report        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/steps/a8096c96-f139-4005-98a4-7d6f76b672e2/report.md
+Skill         /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/steps/f686d53e-bd21-407b-ae37-e4eedd31da74/rewrite/SKILL.md
+Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff.tar.gz
+Archive       80275 bytes, sha256 6f7610ffe3b472d91d466e99019fe2baf9fde6f2c39925a2c8bb7dcb4e0d6a7c
 Next          To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used.
 Attempts      132, no retries
 Cost          0 cents
@@ -1041,6 +1131,8 @@ For an eval job, where the report, the package and its wheel are:
 
 ```text
 Project       support-triage (eval)
+Title         Support triage
+Customer      Sample Co; Sam Sample, sam@example.com
 Job           27185d20-a550-4472-9880-29f8643b0389, reported
 A pass        The reply is exactly the label the team gave the message, and nothing else.
 Repeats       each case asked 3 times
@@ -1058,6 +1150,8 @@ that no baseline ran because too few tasks are sound:
 
 ```text
 Project       csv-dedupe (environment)
+Title         CSV duplicates
+Customer      Sample Co; Sam Sample, sam@example.com
 Job           bab54756-d5c3-484c-b255-fd0a1adda598, reported
 Coverage      Removing duplicate CSV rows: exact duplicates, duplicates by a named column, and duplicates that differ only by spaces.
 Sound bar     a known-good solution scores at least 1.0, doing nothing less
@@ -1073,6 +1167,8 @@ For a model job, at its training approval stop:
 
 ```text
 Project       expense-categories (model)
+Title         Expense categories
+Customer      Sample Co; Sam Sample, sam@example.com
 Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting training approval
 Success       The small model files each expense line under the same category our finance team gives it, as often as the hosted model does.
 Candidate     nemotron-3-nano:4b, from the weights nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
@@ -1093,6 +1189,134 @@ Cost          0 cents
 Any other job that is not reported yet is refused, saying which state it is in.
 An environment job's baseline is not yet made of attempts (see [Attempts and
 controls](#attempts-and-controls)), so it counts none.
+
+## Package
+
+Once a Skills job is reported, from `platform/`:
+
+```sh
+mix uplift_factory.package 851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3
+```
+
+It builds the job's package for its customer: one folder, and one `.tar.gz` of
+it, in the job's own `package/` folder of the project's workspace, and records
+the archive on the job's final test with its sha256, its size and the
+project's customer as they are then. It needs neither the job queue nor
+Ollama, runs no model, and sends nothing anywhere: handing the archive over is
+a person's job. It prints where both are, the archive's sha256 and size, and
+how many files it holds:
+
+```text
+Package       /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff.tar.gz
+Folder        /private/tmp/tt-factory-1114/workspaces/release-slug/jobs/851620ff-ae1a-4ea8-9d77-a7fdf98a9cc3/package/release-slug-851620ff
+Sha256        6f7610ffe3b472d91d466e99019fe2baf9fde6f2c39925a2c8bb7dcb4e0d6a7c
+Size          80275 bytes
+Files         16
+```
+
+At the archive's root, as the manifest's schema fixes it:
+
+```text
+manifest.json      what the package holds and the result (uplift-package/1)
+report.md          the customer's before-and-after report, as the final test wrote it
+original/          the Skill as the customer gave it
+selected/          the Skill the job selected; the original again when it was kept
+cases/final/       the final cases with their right answers
+rerun/README.md    how to repeat the final test, with its one command
+rerun/...          the pinned measuring tool (runners/measure): measure.py,
+                   one_reply.py, skill_tasks.py, pyproject.toml, uv.lock,
+                   .python-version, and final_test.py
+```
+
+`manifest.json` holds, in this order: `schema` (`uplift-package/1`), `line`
+(`skills`), the project's `title`, `job_id`, `created_at` (when the final test
+finished), the agreed `success`, the `verdict` (`improved`, `inconclusive` or
+`not_improved`), the final test's `summary` (the repeats, how many final cases,
+both Skills' solved attempts, the difference, the p value, null when only the
+original ran, the pass bar and whether it was met, how many regressions, the
+cost in cents and the attempts and retries), each candidate at the
+`selection` (its solved attempts, and whether it was refused or selected),
+each final case's solved attempts in `cases`, the `setup` (the model, each tool
+with its maker and version, the limits every attempt ran within with the
+chance level, and the split's sizes and digest), and every other file's path,
+sha256 and size in `files`.
+
+A package holds only the customer's own Skill, their final cases, their report
+and public tools. Of the working and selection cases it holds only how many
+there were and the split's digest; of the project's customer, only the title;
+nothing of another customer, and no path, host or secret of this machine. It
+is refused, with the reason and leaving nothing behind, when:
+
+- the job is not a reported Skills job;
+- its package is already built: a job has one;
+- any of its files names the workspaces folder, the runners folder or this
+  user's home folder, as a Skill that quotes a path would;
+- its files come to more than 5 MB.
+
+The archive is the same, byte for byte, each time it is built from the same
+job: its entries in order of path, each dated at the final test's finish,
+owned by no one, with the same permissions, and the gzip header carries no
+time. Its sha256 names the package.
+
+### What the customer needs
+
+The customer repeats the final test on their own computer with two programs
+and nothing of ours but the package:
+
+- Ollama, running on that computer, with the model the test used pulled
+  (`ollama pull nemotron-3-nano:4b`);
+- uv, which on its first run fetches Python 3.13 (uv's own build of it) and
+  the 93 packages the lock pins for this computer (from PyPI), about 325 MB in
+  uv's own folders;
+- an internet connection for that first run only.
+
+From the folder they unpacked it into, `cd rerun`, then
+`uv run --frozen python final_test.py` (with `--ollama <its address>` when
+Ollama is elsewhere). It asks the model once per final case, Skill and repeat,
+each within the test's time limit and up to three tries, prints each case
+beside ours, the totals, the chance test and the verdict by the agreed rule,
+and writes every reply to `rerun/result.json`. It exits with 2 when Ollama is
+not running or does not have the model, and with 1 when an attempt has no
+result after three tries.
+
+The handover is rehearsed twice. `chain_test.exs` (`ollama`) builds the
+package of the job it runs, unpacks it in an empty folder of its own, runs
+that command there with uv and Ollama alone, and checks the result's chance
+test against the factory's. By hand, the sample's package was unpacked into a
+fresh folder under `/tmp`, outside this repository and the workspaces, and
+the command run there with nothing of this machine's settings but a `PATH`
+holding uv and an empty home folder: uv fetched Python 3.13.16 and the 93
+packages, and the 24 attempts took 34 seconds. The model's answers vary, and
+this rerun shows it: the original solved 0 of 12 attempts and the plain
+rewrite 6 of 12, so it read Improved (about 0.8 in 100 by chance), where the
+job's own final test had read Inconclusive (2 and 6 of 12):
+
+```text
+Asking the model ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 24/24 0:00:34
+Attempts solved at each final case
+┏━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃               ┃               ┃               ┃        Plain ┃         Plain ┃
+┃               ┃     Original, ┃     Original, ┃     rewrite, ┃      rewrite, ┃
+┃ Case          ┃          ours ┃         yours ┃         ours ┃         yours ┃
+┡━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ building-api… │        2 of 3 │        0 of 3 │       3 of 3 │        3 of 3 │
+│ dont-panic-g… │        0 of 3 │        0 of 3 │       3 of 3 │        3 of 3 │
+│ notes-and-qu… │        0 of 3 │        0 of 3 │       0 of 3 │        0 of 3 │
+│ rust-and-web… │        0 of 3 │        0 of 3 │       0 of 3 │        0 of 3 │
+├───────────────┼───────────────┼───────────────┼──────────────┼───────────────┤
+│ All           │       2 of 12 │       0 of 12 │      6 of 12 │       6 of 12 │
+└───────────────┴───────────────┴───────────────┴──────────────┴───────────────┘
+╭─────────────────────────────────── Result ───────────────────────────────────╮
+│ Improved on your computer; ours was inconclusive.                            │
+│                                                                              │
+│ A difference of 6 attempts or more, either way, would turn up by chance      │
+│ about 0.8 in 100 times if the two Skills were equally good.                  │
+│                                                                              │
+│ Model nemotron-3-nano:4b, weights                                            │
+│ sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754.     │
+│ Every reply is in result.json.                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
 
 ## Attempts and controls
 
@@ -1193,6 +1417,7 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.supply_tasks.ex
   lib/mix/tasks/uplift_factory.rerun.ex
   lib/mix/tasks/uplift_factory.report.ex
+  lib/mix/tasks/uplift_factory.package.ex
   lib/mix/tasks/uplift_factory.attempts.ex
   lib/mix/tasks/uplift_factory.pause.ex
   lib/mix/tasks/uplift_factory.resume.ex
@@ -1200,7 +1425,7 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.retry.ex
 runners/       One pinned uv environment for each tool
   skill_evaluator/                              SkillEvaluator 0.9.0
-  measure/                                      Verifiers 0.4.1, with the cases, scorer and harness every measurement shares: which models Ollama serves, a Skill job's scoring check, one attempt at one case, and one attempt of an eval's rerun through Verifiers' own run command
+  measure/                                      Verifiers 0.4.1, with the cases, scorer and harness every measurement shares: which models Ollama serves, a Skill job's scoring check, one attempt at one case, one attempt of an eval's rerun through Verifiers' own run command, and the final test a Skills package's customer repeats (`final_test.py`, with Rich)
   skill_improvement/                            SkillOpt (main, 45f65ca), with the working cases as its environment, and the plain rewrite
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
   environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
@@ -1234,6 +1459,7 @@ process supervisor.
 | [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
 | [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
 | [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's scoring check, baseline, selection, final test and rerun; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
+| [Rich](https://github.com/Textualize/rich) | Textualize | Prints the progress, the table and the verdict of the final test a Skills package's customer repeats | Yes, 15.0.0 (MIT) |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too, and the sample model job's candidate (NVIDIA Open Model License); its weights' digest is kept with each step. Its Hugging Face weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`, are what a training plan names; they are not downloaded | Yes |
@@ -1277,6 +1503,12 @@ process supervisor.
   training cases alone, and the held-out cases reach only the baseline.
 - Reports are kept with every path relative to the workspace, so a report can
   leave the machine without naming its folders.
+- A Skills job's [package](#package) is what is built to leave the machine:
+  only the customer's own Skill, their final cases, their report and public
+  tools, never a working or selection case or another customer's material. A
+  package whose files name the workspaces, the runners or this user's home
+  folder is refused. Of the project's customer, only the title goes into it;
+  the company, contact, email and account stay in the database.
 - A step that costs money must say what it expects to cost, and starts only
   while its project's spend cap covers what the project has spent, what its
   unfinished steps and running attempts may still spend, and this estimate; an

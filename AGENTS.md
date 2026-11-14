@@ -14,9 +14,9 @@ follows, what runs and what is planned. Read it first.
   `mix uplift_factory.environment_check`, `mix uplift_factory.model_check`,
   `mix uplift_factory.agree`, `mix uplift_factory.revise_cases`,
   `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
-  `mix uplift_factory.rerun` and `mix uplift_factory.report`. Only operators
-  (`RegentAgents.Checks.Admin`) and the machine (`UpliftFactory.Actors.System`)
-  reach any of it.
+  `mix uplift_factory.rerun`, `mix uplift_factory.report` and
+  `mix uplift_factory.package`. Only operators (`RegentAgents.Checks.Admin`)
+  and the machine (`UpliftFactory.Actors.System`) reach any of it.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from
   its job, its tool, its arguments, how its report is read, where its job goes
   next), named in `Step`'s `kind` attribute and mapped to its module in
@@ -82,6 +82,27 @@ follows, what runs and what is planned. Read it first.
   case's ids) into `intake/training` and `intake/held-out`; the training
   environment and the training plan are given the training folder alone, and
   only the baseline reads the held-out cases. Keep it so.
+- A project has an owner from its first intake: its `title` and its
+  `customer` (`Customer`: company, contact name and email, an optional account
+  UUID that is kept, never looked up), both required, given by every intake
+  command's options (`Mix.UpliftFactory.Command.owner/1`). Only the title
+  reaches a customer's report or package; the rest stays in the database.
+- A Skill job's agreement records how large a difference its final test can
+  tell from chance (`Sizing`, on `SkillTerms`), worked out exactly with the
+  final test's own chance test; `sizing_test.exs` checks it against every way
+  the attempts can fall. Keep it exact: never replace it with a rule of thumb.
+  A small job is warned of, never refused.
+- A reported Skills job's package for its customer (`Package`, built and
+  recorded by the `Artifact` action `package`, `mix uplift_factory.package`)
+  holds only the customer's own Skill, final cases and report, and public
+  tools: never a working or selection case, another customer's material, or a
+  path, host or secret of this machine. Its layout and `manifest.json`
+  (`uplift-package/1`) are fixed: change them only with a new schema. Its
+  archive is deterministic (entries in order, one mtime, no owner, no time in
+  the gzip header). Its rerun (`runners/measure/final_test.py`) runs on the
+  customer's computer with uv and Ollama alone, and its chance test and
+  verdict stay the factory's, line for line; `chain_test.exs` rehearses the
+  handover.
 - The Models line's qualification thresholds are written once, in
   `Qualify.thresholds/0`, and passed to `runners/eval_build/qualify.py`; the
   split's minimums are the same numbers. Its intake and training environment

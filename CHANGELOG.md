@@ -11016,3 +11016,94 @@ needs his own named go.
   tokens and its second ran; the final test was inconclusive (6 of 12 attempts
   each, p = 1.000). Known limits: the prompt-token counts Ollama reports, and the
   copy check's reach.
+
+## 2026-11-14 — Factory phase ten: the customer's package, an owner on each project, honest sizing at agreement
+
+- **The customer's package.** `mix uplift_factory.package <job>`, on a reported Skills
+  job, builds one folder and one `.tar.gz` of it in the job's own `package/` folder of
+  the workspace (`Package`), and records the archive on the final test's step as an
+  artifact of the new kind `:package` with its sha256, size and the project's customer
+  (`Artifact` action `:package`, `Artifact.BuildPackage`, `Factory.build_package`). It
+  prints where both are, the archive's sha256 and size, and how many files it holds;
+  `mix uplift_factory.report` prints where it is, or that it is not built yet.
+- The layout: `manifest.json`, `report.md`, `original/`, `selected/` (the original
+  again when it was kept), `cases/final/`, `rerun/README.md` and the rerun's files
+  (the pinned measuring tool's `measure.py`, `one_reply.py`, `skill_tasks.py`, its
+  `pyproject.toml`, `uv.lock` and `.python-version`, and `final_test.py`).
+  `manifest.json` is `uplift-package/1`: the project's title and nothing else of the
+  project or its customer, the job, when its final test finished, the agreed success,
+  the verdict, the final test's summary (repeats, final cases, both Skills' solved
+  attempts, the difference, the p value, null when only the original ran, the pass
+  bar, the regressions, the cost, attempts and retries before any rerun), each
+  candidate at the selection, each final case, the setup (model, tools, the limits
+  every attempt ran within, the split's sizes and digest), and every other file with
+  its sha256 and size.
+- It holds only the customer's own material and public tools. A package whose files
+  name the workspaces, the runners or this user's home folder is refused, as is one
+  whose files come to more than 5 MB, a job that is not a reported Skills job, and a
+  second package; a refusal leaves nothing behind. The archive is the same byte for
+  byte from the same job: entries in order, each dated at the final test's finish,
+  owned by no one, and the gzip header carries no time.
+- **The rerun.** `runners/measure/final_test.py` repeats the final test on the
+  customer's computer: from `rerun/`, `uv run --frozen python final_test.py`, with
+  Ollama on this computer and the same model. It reads the manifest, asks each final
+  case as many times with each Skill as the factory did (`measure.ask`, the same
+  settings and time limit, three tries), applies the factory's chance test and rule
+  line for line, prints the result beside the package's with Rich, and writes every
+  reply to `rerun/result.json`. `runners/measure/pyproject.toml` adds Rich 15.0.0;
+  `uv.lock` was locked again offline, with Rich its only change.
+- **The customer's report.** The final test's `report.md` is now the customer's
+  before-and-after report in plain words, headed by the project's title: the
+  agreement, what ran, each final case's paired results with the regressions, how sure
+  the result is, the verdict by the agreed rule and, when nothing improved, why, the
+  cost, the limits (the sizing among them) and what a clearer answer would need. It
+  names no working or selection case and no folder of this machine. The package
+  carries it as it is.
+- **An owner on each project.** A project now has its `title` and its `customer`
+  (`Customer`: company, contact name, contact email, an optional account UUID kept as
+  given), both required. Every intake command (`skill_check`, `eval_check`,
+  `environment_check`, `model_check`) takes them as `--title`, `--company`,
+  `--contact-name`, `--contact-email` and `--account`, and prints them; a project
+  opened again keeps its own. `mix uplift_factory.report` prints them; the package's
+  record keeps the customer, the package itself only the title. Migration
+  `20261114131905_project_owners_and_packages` adds `title` and `customer` (not null)
+  to `factory_projects` and `customer` to `factory_artifacts`; no data migration, so a
+  development database with projects from before needs them set or the projects
+  removed before it migrates.
+- **Honest sizing at agreement.** A Skill job's agreement records how large a
+  difference its final test can tell from chance (`Sizing`, `SkillTerms`
+  `smallest_difference` and `sure_difference`), worked out exactly with the final
+  test's own chance test: the smallest difference that can count as improved when it
+  falls on few cases, and the difference from which every difference counts however
+  it falls. `agree` prints both in plain words and warns, without refusing, when the
+  sure difference is more than a quarter of the selected Skill's attempts; the report
+  repeats them in its limits. The README says how many cases to ask a customer for: at
+  a fifth final, 80 with 3 repeats, 130 with 2, 45 with 5.
+- Tests: `package_test.exs` (the layout, the manifest and its files, nothing of this
+  machine or the other cases or the customer but the title, the same bytes when built
+  again, one package, the refusals leaving nothing, the report's lines),
+  `sizing_test.exs` (both numbers against every way the attempts can fall, for small
+  numbers of cases and repeats), `project_owner_test.exs` (the owner from the intake
+  options, kept on reopening, refused when missing or malformed), and
+  `chain_test.exs` (`ollama`: the package unpacked in an empty folder of its own and
+  its final test repeated with uv and Ollama alone, its chance test and verdict the
+  factory's). Every test that opens a project gives it an owner
+  (`test/support/owner.ex`).
+- Sample run, on a development database of its own with nemotron-3-nano:4b on
+  Ollama: the Skills sample as `release-slug` ("Release slugs"), 20 cases, 3 repeats.
+  Its agreement printed the sizing: 5 solved attempts at the least, 7 however they
+  fall, of 12, with the warning. A first job failed at its plain rewrite (the model
+  ran out of its 16,384 tokens on all three tries, a step this phase leaves as it
+  was); a second, `851620ff`, reported: the plain rewrite selected (10 of 12 at the
+  selection, SkillOpt 10, the original 6), then 6 of 12 attempts at the final cases
+  against the original's 2, +4, p = 0.073, inconclusive, pass bar not met, 132
+  attempts, no retries, 0 cents. Its package: 16 files, 80,275 bytes, sha256
+  `6f7610ffe3b472d91d466e99019fe2baf9fde6f2c39925a2c8bb7dcb4e0d6a7c`; built again
+  and for the failed job, refused. The handover, by hand, in a fresh folder under
+  `/tmp` with an empty home folder: uv fetched Python 3.13.16 and 93 packages, and
+  the 24 attempts took 34 seconds; the original solved 0 of 12 and the plain rewrite
+  6 of 12, improved (p = 0.008), as the model's answers vary.
+- Checks: the default suite, 354 passed; `--include ollama`, 358 of 359, the Skills
+  chain stopping at the same cut-off plain rewrite, then passing on its own, its
+  package rehearsed. Known limit, unchanged by this phase: the plain rewrite can run
+  out of its 16,384 tokens on all three tries.
