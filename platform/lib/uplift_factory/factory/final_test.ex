@@ -311,6 +311,11 @@ defmodule UpliftFactory.Factory.FinalTest do
       refusal(summary)
   end
 
+  defp improved(%{summary: %{"rounds" => %{"finished" => 0}} = summary} = step),
+    do:
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: the spending limit for this work ran out before it finished its first round of changes, so it could make no revision and its version is your original Skill." <>
+        refusal(summary)
+
   defp improved(%{summary: %{"changed" => false} = summary} = step),
     do:
       "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it tried changes on the working cases and kept none, so its version is your original Skill." <>

@@ -27,18 +27,19 @@ defmodule Mix.UpliftFactory.SkillChain do
 
   alias UpliftFactory.Factory.Step.Run
 
-  # The longest time without news: the improvement's three tries of at most 45
-  # minutes, with Oban's backoff between them. A measurement is heard from as
-  # each attempt finishes.
-  @wait :timer.hours(4)
-
   # The states whose step is still to run.
   @running [:baseline, :rewrite, :improvement, :selection, :final_test]
 
-  @doc "Prints each step's results as the job `job_id` moves on, until it stops moving."
+  @doc """
+  Prints each step's results as the job `job_id` moves on, until it stops
+  moving. It gives up only when nothing is heard of the job for as long as
+  any step may take (`Mix.UpliftFactory.Command.longest_wait/0`), SkillOpt's
+  improvement with the slowest improver; a measurement is heard from as each
+  attempt finishes.
+  """
   @spec follow(String.t(), struct()) :: :ok
   def follow(job_id, actor) do
-    state = Command.wait!(job_id, @wait)
+    state = Command.wait!(job_id, Command.longest_wait())
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
     if state in @running, do: follow(job_id, actor), else: :ok
@@ -194,6 +195,10 @@ defmodule Mix.UpliftFactory.SkillChain do
 
   defp ran(label, %Step{} = step),
     do: line(label, "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
+
+  defp rounds(%{"rounds" => %{"budget" => budget, "finished" => 0}}),
+    do:
+      "none of #{budget} finished: its allowance ran out during the first, so no revision could be made and the revision is the original"
 
   defp rounds(%{
          "rounds" => %{"budget" => budget, "finished" => finished, "kept" => kept},

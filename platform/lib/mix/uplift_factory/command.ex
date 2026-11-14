@@ -71,6 +71,15 @@ defmodule Mix.UpliftFactory.Command do
     end
   end
 
+  @doc """
+  The longest a job whose steps may run as long as any may go without news
+  (`wait!/2`): three tries of a step as long as a factory background job may
+  run (`UpliftFactory.Factory.Step.Kind.longest_run/0`), with Oban's backoff
+  between them; a step that costs money runs once.
+  """
+  @spec longest_wait() :: pos_integer()
+  def longest_wait, do: 3 * Kind.longest_run()
+
   @doc ~S|How many attempts a job has made and how many were retries: "61, 1 retry".|
   @spec attempts(non_neg_integer(), non_neg_integer()) :: String.t()
   def attempts(count, retries), do: "#{count}, #{retries(retries)}"
