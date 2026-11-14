@@ -13,6 +13,7 @@ defmodule UpliftFactory.Factory.CaseCheckTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Owner
 
   @moduletag :eval_build
 
@@ -23,7 +24,7 @@ defmodule UpliftFactory.Factory.CaseCheckTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("case-check-test-#{Ecto.UUID.generate()}", :eval, actor: @actor)
+      Factory.open_project!("case-check-test-#{Ecto.UUID.generate()}", :eval, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project}

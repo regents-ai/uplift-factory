@@ -2,6 +2,10 @@ defmodule UpliftFactory.Factory.Project do
   @moduledoc """
   One customer's work of one kind: a Skill, an eval, an environment or a model.
   Its name is also the name of its workspace (`UpliftFactory.Factory.Workspace`).
+  Its `title` is what the customer calls the work, in plain text, and the only
+  part of the project a package carries; `customer` is who it is for
+  (`UpliftFactory.Factory.Customer`). Both are given when the project is
+  opened and kept as they are when it is opened again.
 
   `spend_cap_cents` is the most the project's steps and attempts may cost
   together; it starts at nothing, so a step or attempt that costs money cannot
@@ -29,6 +33,8 @@ defmodule UpliftFactory.Factory.Project do
     uuid_primary_key :id
 
     attribute :name, :string, allow_nil?: false, public?: true, constraints: [max_length: 63]
+    attribute :title, :string, allow_nil?: false, public?: true
+    attribute :customer, UpliftFactory.Factory.Customer, allow_nil?: false, public?: true
 
     attribute :kind, :atom,
       allow_nil?: false,
@@ -90,7 +96,7 @@ defmodule UpliftFactory.Factory.Project do
 
     # Opening a project that is already there gives it back as it is.
     create :open do
-      accept [:name, :kind, :spend_cap_cents]
+      accept [:name, :kind, :title, :customer, :spend_cap_cents]
 
       # The name is also its workspace folder's.
       validate match(:name, ~r/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/),

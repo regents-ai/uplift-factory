@@ -22,6 +22,9 @@ defmodule UpliftFactory.Factory.ChainTest do
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
   # - The report command gives the report's and the selected Skill's full paths.
+  # - The job's package, unpacked into an empty folder of its own, repeats the
+  #   final test with uv and Ollama alone, as its README says, and its chance
+  #   test and verdict are the factory's on its own numbers.
   # Without Ollama, or without its model, the step fails naming what is missing,
   # and its job with it.
   #
@@ -38,6 +41,7 @@ defmodule UpliftFactory.Factory.ChainTest do
   alias UpliftFactory.Factory.{Attempt, CopiedCases, FinalTest, Measurement, Selection, Step}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
   alias UpliftFactory.StepJobs
 
@@ -77,7 +81,7 @@ defmodule UpliftFactory.Factory.ChainTest do
       Factory.open_project!(
         "chain-test-#{Ecto.UUID.generate()}",
         :skill,
-        %{spend_cap_cents: 10_000},
+        Owner.params(%{spend_cap_cents: 10_000}),
         actor: @actor
       )
 
@@ -199,6 +203,50 @@ defmodule UpliftFactory.Factory.ChainTest do
              "Report" => Path.join(project.workspace, report.path),
              "Skill" => Path.join([project.workspace, selection.summary["skill"], "SKILL.md"])
            }
+
+    # The handover, as the customer has it: the package unpacked into an empty
+    # folder outside the repository and the workspace, and its final test
+    # repeated as rerun/README.md says, with uv and Ollama alone.
+    {:ok, package} = Factory.build_package(job.id, actor: @actor)
+    customer = Path.join(Elixir.System.tmp_dir!(), "uplift-package-#{Ecto.UUID.generate()}")
+    File.mkdir_p!(customer)
+    on_exit(fn -> File.rm_rf!(customer) end)
+
+    archive = String.to_charlist(Path.join(project.workspace, package.path))
+    :ok = :erl_tar.extract(archive, [:compressed, cwd: String.to_charlist(customer)])
+    assert File.read!(Path.join([customer, "rerun", "README.md"])) =~ "uv run --frozen python final_test.py"
+
+    assert {_output, 0} =
+             Elixir.System.cmd("uv", ~w(run --frozen python final_test.py),
+               cd: Path.join(customer, "rerun"),
+               env: [{"VIRTUAL_ENV", nil}],
+               stderr_to_stdout: true
+             )
+
+    manifest = customer |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    rerun = customer |> Path.join("rerun/result.json") |> File.read!() |> Jason.decode!()
+    assert {rerun["model"], rerun["repeats"]} == {manifest["setup"]["model"], @repeats}
+    assert Enum.map(rerun["cases"], & &1["id"]) == terms.final
+    assert rerun["original"]["attempts"] == length(terms.final) * @repeats
+
+    # Its chance test and verdict are the factory's, on its own numbers.
+    solved = fn key -> Map.new(rerun["cases"], &{&1["id"], {&1[key], @repeats}}) end
+
+    if selected == "original" do
+      assert {rerun["p_value"], rerun["verdict"]} == {nil, "not_improved"}
+    else
+      p = Measurement.p_value(solved.("original_solved"), solved.("selected_solved"))
+      assert_in_delta rerun["p_value"], p, 1.0e-12
+
+      verdict =
+        cond do
+          p >= Measurement.level() -> "inconclusive"
+          rerun["difference"] > 0 -> "improved"
+          true -> "not_improved"
+        end
+
+      assert rerun["verdict"] == verdict
+    end
   end
 
   # A failed attempt is logged as an error; the log is kept out of the test output.

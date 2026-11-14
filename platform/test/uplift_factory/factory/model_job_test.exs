@@ -19,6 +19,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Qualify, Step}
   alias UpliftFactory.Factory.Step.{Kind, Workers.Run}
+  alias UpliftFactory.Owner
 
   @sample Path.expand("../../../../samples/models/expense-categories", __DIR__)
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
@@ -324,7 +325,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     do: project.workspace |> Path.join(folder) |> File.ls!() |> Enum.map(&Path.basename(&1, ".json")) |> Enum.sort()
 
   defp project(prefix, kind) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

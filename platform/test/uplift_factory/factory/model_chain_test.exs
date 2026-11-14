@@ -25,6 +25,7 @@ defmodule UpliftFactory.Factory.ModelChainTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
   alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Owner
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.StepJobs
 
@@ -44,7 +45,7 @@ defmodule UpliftFactory.Factory.ModelChainTest do
         ownership_timeout: :timer.minutes(90)
       )
 
-    project = Factory.open_project!("model-chain-test-#{Ecto.UUID.generate()}", :model, actor: @actor)
+    project = Factory.open_project!("model-chain-test-#{Ecto.UUID.generate()}", :model, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project, job: Factory.open_model!(project.id, @sample, actor: @actor)}
   end

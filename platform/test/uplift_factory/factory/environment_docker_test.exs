@@ -33,6 +33,7 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Soundness, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Runner.Uv
 
@@ -62,6 +63,7 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
 
     project =
       Factory.open_project!("environment-docker-test-#{Ecto.UUID.generate()}", :environment,
+        Owner.params(),
         actor: @actor
       )
 

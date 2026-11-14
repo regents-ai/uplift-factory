@@ -22,6 +22,7 @@ defmodule UpliftFactory.Factory.JobTest do
   alias UpliftFactory.Factory.{Attempt, Job, Step}
   alias UpliftFactory.Factory.Step.Run, as: StepRun
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
@@ -184,7 +185,7 @@ defmodule UpliftFactory.Factory.JobTest do
   end
 
   defp project(prefix, kind \\ :skill) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

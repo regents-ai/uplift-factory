@@ -12,6 +12,7 @@ defmodule UpliftFactory.Factory.SkillCheckTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Owner
 
   @moduletag :skill_evaluator
 
@@ -40,7 +41,7 @@ defmodule UpliftFactory.Factory.SkillCheckTest do
 
   defp check(sample) do
     project =
-      Factory.open_project!("skill-check-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("skill-check-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     job = Factory.open_skill!(project.id, Path.join(@samples, sample), actor: @actor)

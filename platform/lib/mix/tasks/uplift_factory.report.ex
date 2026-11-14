@@ -2,15 +2,17 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   @shortdoc "Prints where a job's report is, and its headline numbers"
 
   @moduledoc """
-  Prints, for the reported job `<job>`, where its report is in the project's
-  workspace, what success was agreed to mean, the headline numbers and whether
-  the pass bar was met. For a Skill job, also how its cases were split and
-  revised, which Skill its selection chose and where it is, the selected
-  Skill and the original at the final cases, whether the difference is more
-  than asking again alone produces, the cases it regressed on, the verdict,
-  and that changing the Skill or improving it again is a new job with fresh
-  final cases; for an eval job, where the environment package
-  and its wheel are. For an environment job, what it must cover, the sound bar,
+  Prints, for the reported job `<job>`, its project's title and customer,
+  where its report is in the project's workspace, what success was agreed to
+  mean, the headline numbers and whether the pass bar was met. For a Skill
+  job, also how its cases were split and revised, which Skill its selection
+  chose and where it is, the selected Skill and the original at the final
+  cases, whether the difference is more than asking again alone produces, the
+  cases it regressed on, the verdict, where the customer's package is with its
+  size and sha256 once it is built (`mix uplift_factory.package`), and that
+  changing the Skill or improving it again is a new job with fresh final
+  cases; for an eval job, where the environment package and its wheel are.
+  For an environment job, what it must cover, the sound bar,
   how many tasks are sound and how many attempts at them passed in the
   baseline, or that no baseline ran. For a model job, which stops waiting for
   a person to approve training, what was agreed, the split, the baseline on the
@@ -59,17 +61,22 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     Logger.configure(level: :warning)
 
     Ecto.Migrator.with_repo(UpliftFactory.Repo, fn _repo ->
-      job_id
-      |> Factory.get_job(
-        load: [:project, :attempts_count, :retries, :cost_cents, steps: :artifacts],
-        actor: %System{}
-      )
-      |> or_stop()
-      |> lines()
+      job =
+        job_id
+        |> Factory.get_job(
+          load: [:project, :attempts_count, :retries, :cost_cents, steps: :artifacts],
+          actor: %System{}
+        )
+        |> or_stop()
+
+      (header(job.project) ++ lines(job))
       |> Enum.join("\n")
       |> Mix.shell().info()
     end)
   end
+
+  defp header(project),
+    do: [line("Project", "#{project.name} (#{project.kind})") | Command.owner_lines(project)]
 
   defp lines(
          %Job{
@@ -84,7 +91,6 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     selected = summary["selected"]
 
     [
-      line("Project", "#{project.name} (#{project.kind})"),
       line("Job", "#{job.id}, reported"),
       line("Success", success.statement),
       line("Repeats", "each case asked #{success.repeats} times in every measurement"),
@@ -106,9 +112,10 @@ defmodule Mix.Tasks.UpliftFactory.Report do
         line(
           "Skill",
           Path.join([project.workspace, step(job, :selection).summary["skill"], "SKILL.md"])
-        ),
-        line("Next", FinalTest.next())
-      ] ++ spend(job)
+        )
+      ] ++
+      package(job, final) ++
+      [line("Next", FinalTest.next())] ++ spend(job)
   end
 
   defp lines(%Job{state: :reported, project: %{kind: :eval} = project, success: success} = job) do
@@ -118,7 +125,6 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     folder = Path.join(project.workspace, Run.folder(build))
 
     [
-      line("Project", "#{project.name} (#{project.kind})"),
       line("Job", "#{job.id}, reported"),
       line("A pass", success.statement),
       line("Repeats", "each case asked #{success.repeats} times"),
@@ -141,7 +147,6 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     baseline = latest(job, :environment_baseline)
 
     [
-      line("Project", "#{project.name} (#{project.kind})"),
       line("Job", "#{job.id}, reported"),
       line("Coverage", coverage.statement),
       line(
@@ -167,7 +172,6 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     plan = step(job, :training_plan)
 
     [
-      line("Project", "#{project.name} (#{project.kind})"),
       line("Job", "#{job.id}, awaiting training approval"),
       line("Success", success.statement),
       line(
@@ -219,6 +223,20 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       line("Difference", summary |> FinalTest.comparison(selected) |> Measurement.difference()),
       line("Regressions", regressions(summary["regressions"]))
     ]
+  end
+
+  # The customer's package, kept on the final test's step once it is built.
+  defp package(job, final) do
+    case Enum.find(final.artifacts, &(&1.kind == :package)) do
+      nil ->
+        [line("Package", "not built yet: mix uplift_factory.package #{job.id}")]
+
+      package ->
+        [
+          line("Package", Path.join(job.project.workspace, package.path)),
+          line("Archive", "#{package.size_bytes} bytes, sha256 #{package.sha256}")
+        ]
+    end
   end
 
   defp regressions([]), do: "none"

@@ -15,6 +15,7 @@ defmodule UpliftFactory.Factory.UnseenCasesTest do
   alias UpliftFactory.Factory.Attempt.Run, as: AttemptRun
   alias UpliftFactory.Factory.Job.CaseFiles
   alias UpliftFactory.Factory.Step.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
   alias UpliftFactory.Runner.{Tool, Uv}
 
@@ -34,7 +35,7 @@ defmodule UpliftFactory.Factory.UnseenCasesTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("unseen-cases-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("unseen-cases-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     job = project |> PlannedBaseline.agreed!() |> PlannedBaseline.checked!()

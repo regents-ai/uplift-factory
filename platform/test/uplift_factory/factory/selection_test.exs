@@ -22,6 +22,7 @@ defmodule UpliftFactory.Factory.SelectionTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Attempt, FinalTest, Improvement, Rewrite, Selection, SkillRerun, SkillTerms}
   alias UpliftFactory.Factory.Step.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @actor %System{}
@@ -31,7 +32,7 @@ defmodule UpliftFactory.Factory.SelectionTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("selection-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("selection-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
 

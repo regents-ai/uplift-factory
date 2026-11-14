@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
 
   @sample Path.expand("../../../../samples/environments/csv-dedupe", __DIR__)
   @skill Path.join(@sample, "skill")
@@ -231,7 +232,7 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
   end
 
   defp project(prefix, kind) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

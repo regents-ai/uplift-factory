@@ -23,6 +23,7 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Step, TaskCheck}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.Runner.Uv
 
   @moduletag :environment_check
@@ -41,6 +42,7 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
 
     project =
       Factory.open_project!("environment-chain-test-#{Ecto.UUID.generate()}", :environment,
+        Owner.params(),
         actor: @actor
       )
 

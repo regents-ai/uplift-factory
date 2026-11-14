@@ -11,6 +11,7 @@ defmodule UpliftFactory.Factory.SpendCapTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
+  alias UpliftFactory.Owner
 
   @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @actor %System{}
@@ -66,7 +67,7 @@ defmodule UpliftFactory.Factory.SpendCapTest do
     name = "spend-cap-test-#{Ecto.UUID.generate()}"
 
     project =
-      Factory.open_project!(name, :skill, %{spend_cap_cents: spend_cap_cents}, actor: @actor)
+      Factory.open_project!(name, :skill, Owner.params(%{spend_cap_cents: spend_cap_cents}), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project

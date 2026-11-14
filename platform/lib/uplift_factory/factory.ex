@@ -7,7 +7,9 @@ defmodule UpliftFactory.Factory do
   and keeps what the tool wrote as artifacts in the workspace. A step that
   measures a model runs one attempt for each case, arm and repeat instead, each
   its own background job, and sums them into its report. A job can be paused,
-  resumed and cancelled, and an attempt that ended in an error retried.
+  resumed and cancelled, and an attempt that ended in an error retried. A
+  reported Skills job's package for its customer (`build_package`) is its
+  last artifact.
 
   Only the site's operators (`RegentAgents.Checks.Admin`) and the machine itself
   (`UpliftFactory.Actors.System`, which the command line and the step jobs act
@@ -81,6 +83,8 @@ defmodule UpliftFactory.Factory do
       define :retry_attempt, action: :retry, args: [:attempt_id]
     end
 
-    resource UpliftFactory.Factory.Artifact
+    resource UpliftFactory.Factory.Artifact do
+      define :build_package, action: :package, args: [:job_id]
+    end
   end
 end

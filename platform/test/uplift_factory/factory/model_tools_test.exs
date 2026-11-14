@@ -19,6 +19,7 @@ defmodule UpliftFactory.Factory.ModelToolsTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.TrainingPlan
+  alias UpliftFactory.Owner
 
   @sample Path.expand("../../../../samples/models/expense-categories", __DIR__)
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
@@ -26,7 +27,7 @@ defmodule UpliftFactory.Factory.ModelToolsTest do
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
-    project = Factory.open_project!("model-tools-test-#{Ecto.UUID.generate()}", :model, actor: @actor)
+    project = Factory.open_project!("model-tools-test-#{Ecto.UUID.generate()}", :model, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project}
   end

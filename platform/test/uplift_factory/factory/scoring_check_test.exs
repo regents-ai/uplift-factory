@@ -21,6 +21,7 @@ defmodule UpliftFactory.Factory.ScoringCheckTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{CaseRevision, Job, ScoringCheck, SkillTerms, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @actor %System{}
@@ -29,7 +30,7 @@ defmodule UpliftFactory.Factory.ScoringCheckTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("scoring-check-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("scoring-check-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     job = PlannedBaseline.agreed!(project)

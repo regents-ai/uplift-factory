@@ -8,6 +8,7 @@ defmodule UpliftFactory.Factory.PoliciesTest do
   alias UpliftFactory.Actors.{Human, System}
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Artifact, Job, Project, Step}
+  alias UpliftFactory.Owner
 
   @sample Path.expand("../../../../samples/skills/release-slug", __DIR__)
   @system %System{}
@@ -99,7 +100,7 @@ defmodule UpliftFactory.Factory.PoliciesTest do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.get_project(project.name, actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} =
-               Factory.open_project("refused", :skill, actor: actor)
+               Factory.open_project("refused", :skill, Owner.params(), actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} = Factory.get_job(job.id, actor: actor)
 
@@ -131,7 +132,7 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
   defp project do
     project =
-      Factory.open_project!("policies-test-#{Ecto.UUID.generate()}", :skill, actor: @system)
+      Factory.open_project!("policies-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @system)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project

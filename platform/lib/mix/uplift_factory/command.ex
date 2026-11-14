@@ -3,13 +3,14 @@ defmodule Mix.UpliftFactory.Command do
   What the factory's operator commands share: starting the site with its job
   queue on this machine, or without it for a command that only records,
   following a job until it moves on, stopping with a refusal's plain reason,
-  and printing a labelled line.
+  the options every intake command names a new project's owner with, and
+  printing a labelled line.
   """
 
   require Ash.Query
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Attempt, Job}
+  alias UpliftFactory.Factory.{Attempt, Job, Project}
   alias UpliftFactory.Factory.Step.{Kind, Run}
 
   @doc """
@@ -94,6 +95,54 @@ defmodule Mix.UpliftFactory.Command do
   @doc "One labelled line of a command's output."
   @spec line(String.t(), String.t()) :: String.t()
   def line(label, value), do: String.pad_trailing(label, 14) <> value
+
+  @owner [
+    title: :string,
+    company: :string,
+    contact_name: :string,
+    contact_email: :string,
+    account: :string
+  ]
+
+  @doc """
+  The options an intake command names its project's owner with, for
+  `OptionParser`: the title, the customer's company, contact name and email,
+  and, when there is one, their account (a UUID). Every run needs all but the
+  account; a project that is already there keeps the ones it was opened with.
+  """
+  @spec owner_switches() :: keyword()
+  def owner_switches, do: @owner
+
+  @doc "How the owner options are written, for an intake command's usage."
+  @spec owner_usage() :: String.t()
+  def owner_usage,
+    do:
+      ~s{--title "<title>" --company "<company>" --contact-name "<name>" --contact-email <email> [--account <uuid>]}
+
+  @doc "A project's title and customer, from an intake command's options."
+  @spec owner(keyword()) :: map()
+  def owner(options),
+    do: %{
+      title: options[:title],
+      customer: %{
+        company: options[:company],
+        contact_name: options[:contact_name],
+        contact_email: options[:contact_email],
+        account_id: options[:account]
+      }
+    }
+
+  @doc "A project's title and customer, as the commands print them."
+  @spec owner_lines(Project.t()) :: [String.t()]
+  def owner_lines(%Project{title: title, customer: customer}),
+    do: [line("Title", title), line("Customer", customer(customer))]
+
+  defp customer(%{account_id: nil} = customer),
+    do: "#{customer.company}; #{customer.contact_name}, #{customer.contact_email}"
+
+  defp customer(customer),
+    do:
+      "#{customer.company}; #{customer.contact_name}, #{customer.contact_email}; account #{customer.account_id}"
 
   @doc """
   Why a job stopped: the step that failed, its error and where its output is;

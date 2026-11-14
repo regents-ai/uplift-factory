@@ -11,14 +11,17 @@ defmodule Mix.Tasks.UpliftFactory.ModelCheck do
   both and where their reports are. No model is asked, nothing leaves the
   machine and nothing costs money.
 
-      mix uplift_factory.model_check <project> <eval folder>
-      mix uplift_factory.model_check <project> --eval-job <job>
+      mix uplift_factory.model_check <project> <eval folder> --title "<title>" --company "<company>" --contact-name "<name>" --contact-email <email> [--account <uuid>]
+      mix uplift_factory.model_check <project> --eval-job <job> --title "<title>" --company "<company>" --contact-name "<name>" --contact-email <email> [--account <uuid>]
 
   A project name is lowercase letters and numbers, with single dashes between
-  them. The folder holds `description.md` and `cases/`, one `<id>.json` file per
-  case with a `prompt` and its known-good `answer`. When the cases are fit, the
-  job waits for a person to agree what success means
-  (`mix uplift_factory.agree`).
+  them. Every run names the project's title, what the customer calls the work,
+  and its customer: the company, the person to contact and their email, and,
+  when there is one, their account (a UUID). A project that is already there
+  keeps the title and customer it was opened with; both are printed. The
+  folder holds `description.md` and `cases/`, one `<id>.json` file per case
+  with a `prompt` and its known-good `answer`. When the cases are fit, the job
+  waits for a person to agree what success means (`mix uplift_factory.agree`).
   """
 
   use Mix.Task
@@ -30,30 +33,39 @@ defmodule Mix.Tasks.UpliftFactory.ModelCheck do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Qualify}
 
-  @usage "Usage: mix uplift_factory.model_check <project> (<eval folder> | --eval-job <job>)"
-
   # Each step: three attempts, with Oban's backoff between them.
   @wait :timer.minutes(30)
 
   @impl Mix.Task
   def run(args) do
-    case OptionParser.parse(args, strict: [eval_job: :string]) do
-      {[], [name, folder], []} ->
-        check(name, &Factory.open_model(&1, Path.expand(folder), &2))
+    {options, positional, invalid} =
+      OptionParser.parse(args, strict: [eval_job: :string] ++ Command.owner_switches())
 
-      {[eval_job: job_id], [name], []} ->
-        check(name, &Factory.open_model_from_eval(&1, job_id, &2))
+    {eval_job, owner} = Keyword.pop(options, :eval_job)
+
+    case {positional, eval_job, invalid} do
+      {[name, folder], nil, []} ->
+        check(name, owner, &Factory.open_model(&1, Path.expand(folder), &2))
+
+      {[name], job_id, []} when is_binary(job_id) ->
+        check(name, owner, &Factory.open_model_from_eval(&1, job_id, &2))
 
       _otherwise ->
-        Mix.raise(@usage)
+        Mix.raise(
+          "Usage: mix uplift_factory.model_check <project> (<eval folder> | --eval-job <job>) " <>
+            Command.owner_usage()
+        )
     end
   end
 
-  defp check(name, open) do
+  defp check(name, options, open) do
     Command.start!()
 
     actor = %System{}
-    project = name |> Factory.open_project(:model, actor: actor) |> or_stop()
+
+    project =
+      name |> Factory.open_project(:model, Command.owner(options), actor: actor) |> or_stop()
+
     Command.listen()
     %Job{id: job_id} = project.id |> open.(actor: actor) |> or_stop()
 
@@ -70,11 +82,10 @@ defmodule Mix.Tasks.UpliftFactory.ModelCheck do
   defp header(%Job{project: project} = job) do
     source = if job.eval_job_id, do: ["eval job #{job.eval_job_id}"], else: []
 
-    [
-      line("Project", "#{project.name} (#{project.kind})"),
-      line("Workspace", project.workspace),
-      line("Job", "#{job.id}, #{job.state}")
-    ] ++ Enum.map(source, &line("Cases from", &1))
+    [line("Project", "#{project.name} (#{project.kind})")] ++
+      Command.owner_lines(project) ++
+      [line("Workspace", project.workspace), line("Job", "#{job.id}, #{job.state}")] ++
+      Enum.map(source, &line("Cases from", &1))
   end
 
   defp outcome(:awaiting_success, job) do

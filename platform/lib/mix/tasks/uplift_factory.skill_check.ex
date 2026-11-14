@@ -7,11 +7,15 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
   factory's job queue on this machine. Then it prints what the check found and
   where the report is. Nothing leaves the machine and nothing costs money.
 
-      mix uplift_factory.skill_check <project> <skill folder>
+      mix uplift_factory.skill_check <project> <skill folder> --title "<title>" --company "<company>" --contact-name "<name>" --contact-email <email> [--account <uuid>]
 
   A project name is lowercase letters and numbers, with single dashes between
-  them. The folder holds SKILL.md. The job then waits for a person to agree
-  what success means for the Skill (`mix uplift_factory.agree`).
+  them. Every run names the project's title, what the customer calls the work,
+  and its customer: the company, the person to contact and their email, and,
+  when there is one, their account (a UUID). A project that is already there
+  keeps the title and customer it was opened with; both are printed. The
+  folder holds SKILL.md. The job then waits for a person to agree what success
+  means for the Skill (`mix uplift_factory.agree`).
   """
 
   use Mix.Task
@@ -28,11 +32,27 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
   @wait :timer.minutes(30)
 
   @impl Mix.Task
-  def run([name, folder]) do
+  def run(args) do
+    case OptionParser.parse(args, strict: Command.owner_switches()) do
+      {options, [name, folder], []} ->
+        check(name, folder, options)
+
+      _otherwise ->
+        Mix.raise(
+          "Usage: mix uplift_factory.skill_check <project> <skill folder> " <>
+            Command.owner_usage()
+        )
+    end
+  end
+
+  defp check(name, folder, options) do
     Command.start!()
 
     actor = %System{}
-    project = name |> Factory.open_project(:skill, actor: actor) |> or_stop()
+
+    project =
+      name |> Factory.open_project(:skill, Command.owner(options), actor: actor) |> or_stop()
+
     Command.listen()
 
     %Job{id: job_id} =
@@ -43,15 +63,14 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
     Mix.shell().info(Enum.join(lines(job), "\n"))
   end
 
-  def run(_args), do: Mix.raise("Usage: mix uplift_factory.skill_check <project> <skill folder>")
-
   defp lines(%Job{project: project, steps: [step]} = job) do
-    [
-      line("Project", "#{project.name} (#{project.kind})"),
-      line("Workspace", project.workspace),
-      line("Job", "#{job.id}, #{job.state}"),
-      line("Check", "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
-    ] ++ outcome(job, step)
+    [line("Project", "#{project.name} (#{project.kind})")] ++
+      Command.owner_lines(project) ++
+      [
+        line("Workspace", project.workspace),
+        line("Job", "#{job.id}, #{job.state}"),
+        line("Check", "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
+      ] ++ outcome(job, step)
   end
 
   defp outcome(%Job{state: :awaiting_success} = job, %{summary: summary} = step) do

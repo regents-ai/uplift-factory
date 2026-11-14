@@ -21,13 +21,14 @@ defmodule UpliftFactory.Factory.AttemptTest do
   alias UpliftFactory.Factory.Attempt.Run, as: AttemptRun
   alias UpliftFactory.Factory.Attempt.Workers.{Run, Start}
   alias UpliftFactory.Factory.Step.Workers.Complete
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @actor %System{}
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
-    project = Factory.open_project!("attempt-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+    project = Factory.open_project!("attempt-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     {job, step, attempts} = PlannedBaseline.plan!(project)
     %{project: project, job: job, step: step, attempts: attempts}

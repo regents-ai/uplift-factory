@@ -22,15 +22,17 @@ defmodule UpliftFactory.Factory.FinalTest do
   verdict, the pass bar and whether it was met; `final_test.json` keeps every
   reply, and each attempt's folder every message.
 
-  Then it writes the job's report for the customer, `report.md`: what success
-  was agreed to mean, the cases and their split, their scoring check and every
-  revision, the baseline, the candidates and any refused for copying the
-  working cases, the selection and its rule, the final test case by case with
-  its regressions and chance test, the verdict and the pass bar, what the
-  job's measurements and revisions used, the tools' and the model's versions,
-  that a new job with fresh final cases is needed to change the Skill or
-  improve it again, and that it is a Techtree-run evaluation, not an
-  independent audit. Once it has run, the job is `reported`.
+  Then it writes the customer's before-and-after report, `report.md`, in plain
+  words, with no path of this machine and no case of the working or selection
+  sets by name: what was agreed and the split's sizes; what ran, from the
+  scoring check through the baseline, the two revisions and the selection to
+  the final test; each final case, solved by each Skill, with its regressions;
+  how sure the difference is, by the chance test; the verdict by the agreed
+  rule and the pass bar; what the job asked of the model and cost
+  (`spent/1`); its limits, among them the smallest difference these final
+  cases can show (`UpliftFactory.Factory.Sizing`); and what a clearer answer
+  needs. Once it has run, the job is `reported`; its package for the customer
+  (`UpliftFactory.Factory.Package`) carries the same report.
   """
 
   @behaviour UpliftFactory.Factory.Measuring
@@ -42,9 +44,9 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   alias UpliftFactory.Factory.{
     Attempt,
-    CopiedCases,
     Measurement,
     Selection,
+    Sizing,
     SkillTerms,
     Workspace
   }
@@ -114,7 +116,7 @@ defmodule UpliftFactory.Factory.FinalTest do
         "pass_bar_met" => summary["arms"][selected][@set]["score"] >= pass_bar
       })
 
-    File.write!(Path.join(dir, @report), markdown(job, summary, spend(job)))
+    File.write!(Path.join(dir, @report), markdown(job, summary, spent(job)))
     {:ok, summary, @report}
   end
 
@@ -169,6 +171,38 @@ defmodule UpliftFactory.Factory.FinalTest do
     do:
       "To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used."
 
+  @doc """
+  What the job's work up to its final test took: its attempts, how many of
+  them were retries, and what its attempts and steps cost in cents. A rerun
+  after the report is left out, so the report and the package give the same
+  numbers.
+  """
+  @spec spent(struct()) :: %{
+          attempts: non_neg_integer(),
+          retries: non_neg_integer(),
+          cents: Decimal.t()
+        }
+  def spent(job) do
+    job_id = job.id
+    steps = Enum.reject(job.steps, &(&1.kind == :skill_rerun))
+
+    attempts =
+      Attempt
+      |> Ash.Query.filter(job_id == ^job_id and step.kind != :skill_rerun)
+      |> Ash.read!(actor: %System{})
+
+    %{
+      attempts: length(attempts),
+      retries: Enum.count(attempts, &(&1.retry_of_id != nil)),
+      cents:
+        Enum.reduce(
+          Enum.map(attempts, & &1.cost_cents) ++ Enum.map(steps, & &1.cost_cents),
+          Decimal.new(0),
+          &Decimal.add/2
+        )
+    }
+  end
+
   # The final cases the selected Skill solved fewer attempts at than the original.
   defp regressions(_summary, "original"), do: []
 
@@ -180,208 +214,146 @@ defmodule UpliftFactory.Factory.FinalTest do
         do: id
       )
 
-  # Every attempt the job made, by the kind of its step: how many, the tokens the
-  # model reported and the cost.
-  defp spend(job) do
-    job_id = job.id
-    kinds = Map.new(job.steps, &{&1.id, &1.kind})
-
-    Attempt
-    |> Ash.Query.filter(job_id == ^job_id)
-    |> Ash.read!(actor: %System{})
-    |> Enum.group_by(&kinds[&1.step_id])
-    |> Map.new(fn {kind, attempts} ->
-      {kind,
-       %{
-         attempts: length(attempts),
-         prompt_tokens: attempts |> Enum.map(&(&1.prompt_tokens || 0)) |> Enum.sum(),
-         completion_tokens: attempts |> Enum.map(&(&1.completion_tokens || 0)) |> Enum.sum(),
-         cents:
-           attempts |> Enum.map(& &1.cost_cents) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
-       }}
-    end)
-  end
-
-  defp markdown(%{project: project, success: success, skill_terms: terms} = job, final, spend) do
+  # The customer's report, in plain words: no path of this machine, and no
+  # working or selection case by name.
+  defp markdown(%{project: project, success: success, skill_terms: terms} = job, final, spent) do
     selected = final["selected"]
-    baseline = step(job, :baseline).summary
-    rewrite = step(job, :rewrite).summary
-    improvement = step(job, :improvement)
-    selection = step(job, :selection).summary
-    checks = Enum.count(job.steps, &(&1.kind == :scoring_check))
+    cases = length(final["results"])
+    sizing = Sizing.sizing(cases, success.repeats, terms.level)
 
     """
-    # Skill report: #{project.name}
+    # #{project.title}
 
-    Job #{job.id}, #{Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d %H:%M UTC")}.
+    Before-and-after report on your Skill, #{Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d")}.
 
-    ## Agreed success
+    ## Agreement
 
-    #{success.statement}
+    What success means, as agreed by #{success.agreed_by} on #{Calendar.strftime(success.agreed_at, "%Y-%m-%d")}, before anything ran:
 
-    Pass bar: the selected Skill solves at least #{percent(success.pass_bar)} of its attempts at the final cases.
-    Each case is asked #{times(success.repeats)} in every measurement.
-    Agreed by #{success.agreed_by}, #{Calendar.strftime(success.agreed_at, "%Y-%m-%d %H:%M UTC")}.
+    > #{success.statement}
 
-    ## Cases
+    - Your #{length(terms.working) + length(terms.selection) + length(terms.final)} cases were split once, by a fixed shuffle anyone can repeat, into #{length(terms.working)} working, #{length(terms.selection)} selection and #{length(terms.final)} final cases. Only the working cases were used to revise the Skill; the selection cases chose among the versions; the final cases were kept apart for one final test.
+    - Each case was asked #{times(success.repeats)} with each version in every test, as the model's answers vary from one asking to the next.
+    - The rule: the version that solves the most attempts at the selection cases is selected, a tie going to your original Skill. The selected version counts as improved only when it solves more of the final attempts than the original, by more than chance.
+    - The pass bar: the selected version solves at least #{percent(success.pass_bar)} of its attempts at the final cases.
 
-    The cases were split once, when success was agreed, seeded by this job's id: #{length(terms.working)} working, #{length(terms.selection)} selection and #{length(terms.final)} final cases (split sha256 `#{terms.split_sha256}`). The baseline and both revisions used the working cases alone; the selection used the selection cases; the final cases were used once, in the final test.
+    ## What ran
 
-    - Working: #{Enum.join(terms.working, ", ")}
-    - Selection: #{Enum.join(terms.selection, ", ")}
-    - Final: #{Enum.join(terms.final, ", ")}
+    1. #{checked(job.case_revisions)}
+    2. #{baseline(step(job, :baseline).summary)}
+    3. Two revisions, both made from the working cases alone:
+       - #{rewritten(step(job, :rewrite).summary)}
+       - #{improved(step(job, :improvement))}
+    4. #{selection(step(job, :selection).summary)}
+    5. #{final_measured(selected, cases)}
 
-    Scoring check: before any measurement, every case's known-good answer scored as passing, and its wrong answer and an empty reply as failing, with the scorer every measurement uses. #{checked(checks)}
+    Every test ran #{final["model"]}, a small open model, on our own machine, through Prime Intellect's Verifiers #{Measurement.tool().version}, with the same settings throughout.
 
-    #{revisions(job.case_revisions)}
+    ## Results
 
-    ## Baseline
-
-    On the working cases, before any change, each case was asked #{times(success.repeats)} without the Skill and #{times(success.repeats)} with it.
-
-    | | Working cases |
-    | --- | --- |
-    | Without the Skill | #{Measurement.solved(baseline, "without_skill", "working")} |
-    | With the Skill | #{Measurement.solved(baseline, "with_skill", "working")} |
-
-    With the Skill against without it: #{baseline |> Measurement.comparison("working", "without_skill", "with_skill") |> Measurement.difference()}.
-
-    ## Candidates
-
-    - Original Skill: the Skill as it arrived.
-    - Plain rewrite: the same model, asked once with one fixed instruction to rewrite the Skill, #{failures(rewrite["failures"])}. #{changed(rewrite["changed"])}#{refusal(rewrite)}
-    - SkillOpt revision: #{improved(improvement.summary)}#{refusal(improvement.summary)}
-
-    ## Selection
-
-    The rule, agreed with the success before anything ran: the candidate that solves the most attempts at the selection cases is selected; a tie goes to the original, then the plain rewrite, then the SkillOpt revision. A revision that holds a working case's prompt or right answer is refused and not measured.
-
-    | | Selection cases |
-    | --- | --- |
-    #{Enum.map_join(terms.candidates, "\n", &"| #{label(&1)} | #{selection_solved(selection, &1)} |")}
-
-    Selected: #{label(selected)}.#{kept(selected, selection)}
-
-    ## Final test
-
-    #{final_measured(selected)}
-
-    | | Final cases |
-    | --- | --- |
-    #{Enum.map_join(arms(selected), "\n", &"| #{label(&1)} | #{solved(final, &1)} |")}
-
-    Each case, attempts solved of #{success.repeats}:
-
-    | Case | #{Enum.map_join(arms(selected), " | ", &label/1)} |
-    | --- | #{Enum.map_join(arms(selected), " | ", fn _arm -> "---" end)} |
-    #{Enum.map_join(final["results"], "\n", fn result -> "| #{result["task"]} | " <> Enum.map_join(arms(selected), " | ", &Integer.to_string(result[&1])) <> " |" end)}
+    #{results(final, success.repeats)}
 
     #{regressed(final["regressions"], selected)}
 
-    #{chance(final, selected)}
+    ## Confidence
 
-    ## Result
+    #{confidence(final, selected, terms.level)}
 
-    #{reading(final, selected, selection)}
+    ## Verdict
+
+    **#{verdict_words(final["verdict"])}.** #{reading(final, selected, step(job, :selection).summary)}
 
     #{met(final)}
 
     ## Cost
 
-    #{cost(spend, rewrite, improvement.summary)}
+    #{cost(spent)}
 
-    ## Method
+    ## Limits
 
-    Each comparison is a Cochran-Mantel-Haenszel test with each case its own stratum: it asks whether the difference in solved attempts is larger than asking the same cases again would produce when the two Skills are alike. A p value of #{terms.level} or more is within chance. It speaks to these cases only; other cases can differ.
+    - #{Sizing.words(sizing, cases, success.repeats)}
+    - These results speak to these #{cases} final cases and this model only; other work and other models can differ.
+    - The model's answers vary from one asking to the next, so asking again gives somewhat different numbers.
+    - The final cases have now been used: changing the Skill or improving it again needs a new job with fresh final cases.
+    - This is a Techtree-run evaluation, not an independent audit.
 
-    ## Versions
+    ## Next steps
 
-    - Model: #{final["model"]}, weights #{final["weights"]}, served on this machine by Ollama.
-    - Every measurement: the model's own sampling (temperature #{final["settings"]["temperature"]}, top p #{final["settings"]["top_p"]}), at most #{final["settings"]["max_tokens"]} tokens per reply, the model's thinking on, each case asked #{times(success.repeats)} with each Skill.
-    - Measured with Verifiers #{Measurement.tool().version}; rewritten by the same model at temperature 0; improved with SkillOpt #{improvement.tool_version}, at temperature 0.
-    - Selected Skill: `#{selection["skill"]}/SKILL.md`, in this project's workspace.
-
-    #{next()}
-
-    This is a Techtree-run evaluation, not an independent audit.
+    #{next_steps(final["verdict"], sizing, cases, job)}
     """
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 
-  defp arms("original"), do: ["original"]
-  defp arms(selected), do: ["original", selected]
-
-  defp checked(1), do: "Every case passed the first check."
-  defp checked(count), do: "It took #{count} checks; the revisions below came between them."
-
-  defp revisions([]), do: "Revisions: none."
-
-  defp revisions(revisions) do
-    "Revisions:\n\n" <>
-      Enum.map_join(revisions, "\n", fn revision ->
-        "- #{Calendar.strftime(revision.revised_at, "%Y-%m-%d %H:%M UTC")}, #{revision.revised_by}: " <>
-          Enum.join(
-            for(
-              {verb, ids} <- [{"fixed", revision.fixed}, {"dropped", revision.dropped}],
-              ids != [],
-              do: "#{verb} #{Enum.join(ids, ", ")}"
-            ),
-            "; "
-          ) <> if(revision.reason, do: " (#{revision.reason})", else: "")
-      end)
-  end
-
-  defp failures([]), do: "with no failures to show, as the Skill solved every working case"
-
-  defp failures([one]),
-    do: "with the 1 working case the Skill failed in the baseline in view (#{one})"
-
-  defp failures(cases),
+  defp checked([]),
     do:
-      "with the #{length(cases)} working cases the Skill failed in the baseline in view (#{Enum.join(cases, ", ")})"
+      "Checks. Before any test, each case's right answer was checked to score as right, and its wrong answer and an empty reply as wrong. Every case passed the first time."
 
-  defp changed(true), do: "It changed the Skill."
-  defp changed(false), do: "It left the Skill as it was."
+  defp checked(revisions) do
+    fixed = revisions |> Enum.flat_map(& &1.fixed) |> Enum.uniq() |> length()
+    dropped = revisions |> Enum.flat_map(& &1.dropped) |> Enum.uniq() |> length()
+    reasons = for %{reason: reason} <- revisions, reason, do: reason
 
-  defp improved(%{"changed" => false, "rounds" => rounds}) do
-    "SkillOpt ran #{rounds(rounds["budget"])} on the working cases and kept no edit, " <>
-      "so its revision is the original Skill."
+    "Checks. Before any test, each case's right answer was checked to score as right, and its wrong answer and an empty reply as wrong. " <>
+      "Before every case passed, #{count(fixed, "case was", "cases were")} fixed and #{count(dropped, "case was", "cases were")} dropped" <>
+      if(reasons == [], do: ".", else: " (#{Enum.join(reasons, "; ")}).")
   end
 
-  defp improved(%{"rounds" => rounds, "edit_budget" => budget} = summary) do
-    "SkillOpt ran #{rounds(rounds["budget"])} on the working cases, with at most #{budget} edits a round, " <>
-      "and kept the edits of #{rounds(rounds["kept"])}: on the working cases, asked once each at temperature 0, " <>
-      "its revision solved #{percent(summary["candidate"]["score"])}, against #{percent(summary["original"]["score"])} for the original."
+  defp baseline(summary),
+    do:
+      "Starting point. On the working cases, the model solved #{Measurement.solved(summary, "without_skill", "working")} without your Skill " <>
+        "and #{Measurement.solved(summary, "with_skill", "working")} with it."
+
+  defp rewritten(summary) do
+    "A plain rewrite: the same model, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} it got wrong in view. " <>
+      if(summary["changed"], do: "It changed the Skill.", else: "It left the Skill as it was.") <>
+      refusal(summary)
   end
 
-  # A revision refused for copying the working cases says so, and what it copied.
+  defp improved(%{summary: %{"changed" => false} = summary} = step),
+    do:
+      "Microsoft's SkillOpt #{step.tool_version}: it tried changes on the working cases and kept none, so its version is your original Skill." <>
+        refusal(summary)
+
+  defp improved(%{summary: summary} = step),
+    do:
+      "Microsoft's SkillOpt #{step.tool_version}: it tried changes on the working cases and kept those that scored better; " <>
+        "in its own check its version solved #{percent(summary["candidate"]["score"])} of the working cases, against #{percent(summary["original"]["score"])} for the original." <>
+        refusal(summary)
+
+  # A revision refused for copying the working cases says so.
   defp refusal(%{"copied" => []}), do: ""
 
-  defp refusal(%{"copied" => copied}),
+  defp refusal(_summary),
     do:
-      " Refused as a candidate: it holds #{CopiedCases.words(copied)}, copied from the working cases, so it was not measured."
+      " It was set aside and not tested: it held a working case's question or answer, which would make its results unfair."
 
-  defp selection_solved(selection, candidate) do
-    if candidate in selection["refused"],
-      do: "refused, not measured",
-      else: Selection.solved(selection, candidate)
+  defp selection(selection) do
+    measured =
+      Enum.map_join(
+        selection["candidates"],
+        "; ",
+        &"#{label(&1)} #{Selection.solved(selection, &1)}"
+      )
+
+    "Selection. On the selection cases: #{measured}. Selected: #{label(selection["selected"])}." <>
+      kept(selection)
   end
 
-  defp kept("original", selection),
-    do: " #{capitalise(why_kept(selection))}, so the original is kept."
+  defp kept(%{"selected" => "original"} = selection),
+    do: " #{capitalise(why_kept(selection))}, so your original was kept."
 
-  defp kept(_selected, _selection), do: ""
+  defp kept(_selection), do: ""
 
-  # Why the selection kept the original: the revisions it measured solved no
-  # more attempts than the original, and the others were refused.
+  # Why the selection kept the original: the revisions it tested solved no
+  # more attempts than the original, and the others were set aside.
   defp why_kept(%{"candidates" => candidates, "refused" => refused}) do
-    measured = candidates -- ["original"]
+    tested = candidates -- ["original"]
 
     [
-      measured != [] &&
-        "#{listed(measured)} solved no more attempts at the selection cases than the original",
-      refused != [] && "#{listed(refused)} #{were(refused)} refused for copying the working cases"
+      tested != [] &&
+        "#{listed(tested)} solved no more attempts at the selection cases than the original",
+      refused != [] && "#{listed(refused)} #{were(refused)} set aside for holding working cases"
     ]
     |> Enum.filter(& &1)
     |> Enum.join(", and ")
@@ -400,52 +372,123 @@ defmodule UpliftFactory.Factory.FinalTest do
   # String.capitalize/1 would lower the rest: "SkillOpt" stays as it is.
   defp capitalise(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
 
-  defp final_measured("original"),
+  defp final_measured("original", cases),
     do:
-      "The original Skill was selected, so it alone was measured on the final cases, which no earlier step saw."
+      "Final test. Your original Skill was kept, so it alone was tested on the #{cases} final cases, which nothing before had seen."
 
-  defp final_measured(selected),
+  defp final_measured(selected, cases),
     do:
-      "The #{named(selected)} and the original Skill, each on the final cases, which no earlier step saw."
+      "Final test. The #{named(selected)} and your original Skill, each on the #{cases} final cases, which nothing before had seen."
 
-  defp regressed(_regressions, "original"), do: "Regressions: none; the original was kept."
+  # Each final case, solved by each Skill, with the totals.
+  defp results(%{"selected" => "original"} = final, repeats) do
+    rows =
+      Enum.map_join(
+        final["results"],
+        "\n",
+        &"| #{&1["task"]} | #{&1["original"]} of #{repeats} |"
+      )
+
+    """
+    Attempts solved at each final case:
+
+    | Case | Original |
+    | --- | --- |
+    #{rows}
+    | All | #{totals(final, "original")} |\
+    """
+  end
+
+  defp results(%{"selected" => selected} = final, repeats) do
+    rows =
+      Enum.map_join(final["results"], "\n", fn result ->
+        "| #{result["task"]} | #{result["original"]} of #{repeats} | #{result[selected]} of #{repeats} | #{signed(result[selected] - result["original"])} |"
+      end)
+
+    difference =
+      final["arms"][selected][@set]["solved"] - final["arms"]["original"][@set]["solved"]
+
+    """
+    Attempts solved at each final case:
+
+    | Case | Original | #{label(selected)} | Change |
+    | --- | --- | --- | --- |
+    #{rows}
+    | All | #{totals(final, "original")} | #{totals(final, selected)} | #{signed(difference)} |\
+    """
+  end
+
+  defp totals(final, arm) do
+    %{"solved" => solved, "attempts" => attempts, "score" => score} = final["arms"][arm][@set]
+    "#{solved} of #{attempts} (#{percent(score)})"
+  end
+
+  defp signed(difference) when difference > 0, do: "+#{difference}"
+  defp signed(difference), do: Integer.to_string(difference)
+
+  defp regressed(_regressions, "original"), do: "Regressions: none; your original was kept."
 
   defp regressed([], _selected),
-    do: "Regressions: none; no final case was solved less often than by the original."
+    do: "Regressions: none; no final case was solved less often than by your original."
 
   defp regressed(regressions, _selected),
     do:
-      "Regressions, the final cases solved less often than by the original: #{Enum.join(regressions, ", ")}."
+      "Regressions, the final cases solved less often than by your original: #{Enum.join(regressions, ", ")}."
 
-  defp chance(_final, "original"), do: "Chance test: none, with one Skill measured."
-
-  defp chance(final, selected),
+  defp confidence(_final, "original", _level),
     do:
-      "Chance test, the #{named(selected)} against the original: #{final |> comparison(selected) |> Measurement.difference()}."
+      "Only your original Skill was tested on the final cases, so there is no difference to weigh."
+
+  defp confidence(final, selected, level) do
+    comparison = comparison(final, selected)
+    difference = comparison["difference"]
+
+    if difference == 0 do
+      "The two versions solved the same number of final attempts, so there is no difference to weigh."
+    else
+      "If the two versions were equally good, a difference of #{count(abs(difference), "attempt", "attempts")} or more, either way, " <>
+        "would turn up by chance #{chance(comparison["p_value"])} times. The agreed line is #{in_100(level)} in 100: " <>
+        if(comparison["within_chance"],
+          do: "this difference is within chance.",
+          else: "this difference is beyond chance."
+        ) <>
+        " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
+    end
+  end
+
+  defp chance(p) when p < 0.001, do: "fewer than 1 in 1,000"
+  defp chance(p), do: "about #{in_100(p)} in 100"
+
+  # A share as a number of times in 100, to a tenth: "3.2", "5".
+  defp in_100(share),
+    do: (share * 100.0) |> :erlang.float_to_binary(decimals: 1) |> String.trim_trailing(".0")
 
   defp reading(%{"verdict" => "not_improved"}, "original", selection),
-    do: "#{verdict_words("not_improved")}: #{why_kept(selection)}, so the original was kept."
+    do: "#{capitalise(why_kept(selection))}, so your original was kept and nothing improved."
 
   defp reading(%{"verdict" => "inconclusive"} = final, selected, _selection) do
-    comparison = comparison(final, selected)
+    difference = comparison(final, selected)["difference"]
 
-    "#{verdict_words("inconclusive")}: the #{named(selected)}'s difference from the original at the final cases " <>
-      "(#{Measurement.change(comparison)}, #{Measurement.p(comparison)}) is within what asking again alone produces."
+    "The #{named(selected)} #{moved(difference)} at the final cases, but a difference that size is within what asking again alone produces: " <>
+      "these cases cannot tell it from your original."
   end
 
-  defp reading(%{"verdict" => "improved"} = final, selected, _selection) do
-    comparison = comparison(final, selected)
+  defp reading(%{"verdict" => "improved"} = final, selected, _selection),
+    do:
+      "The #{named(selected)} #{moved(comparison(final, selected)["difference"])} at the final cases than your original, " <>
+        "more than asking again alone produces."
 
-    "#{verdict_words("improved")}: the #{named(selected)} solved #{Measurement.attempts(comparison["difference"])} more at the final cases than the original, " <>
-      "more than asking again alone produces (#{Measurement.p(comparison)})."
-  end
+  defp reading(%{"verdict" => "not_improved"} = final, selected, _selection),
+    do:
+      "The #{named(selected)} #{moved(comparison(final, selected)["difference"])} at the final cases than your original, " <>
+        "more than asking again alone produces: keep your original."
 
-  defp reading(%{"verdict" => "not_improved"} = final, selected, _selection) do
-    comparison = comparison(final, selected)
+  defp moved(0), do: "solved as many attempts"
 
-    "#{verdict_words("not_improved")}: the #{named(selected)} did worse at the final cases, #{Measurement.attempts(abs(comparison["difference"]))} fewer than the original, " <>
-      "more than asking again alone produces (#{Measurement.p(comparison)}); keep the original."
-  end
+  defp moved(difference) when difference > 0,
+    do: "solved #{count(difference, "attempt", "attempts")} more"
+
+  defp moved(difference), do: "solved #{count(-difference, "attempt", "attempts")} fewer"
 
   defp met(%{"pass_bar_met" => met, "pass_bar" => pass_bar, "selected" => selected} = final) do
     verdict = if met, do: "meets", else: "does not meet"
@@ -454,39 +497,41 @@ defmodule UpliftFactory.Factory.FinalTest do
       "it solved #{solved(final, selected)} at the final cases."
   end
 
-  defp cost(spend, rewrite, improvement) do
-    measured = spend |> Map.values() |> Enum.reduce(&add/2)
-    final = spend[:final_test]
+  defp cost(%{attempts: attempts, retries: retries, cents: cents}) do
+    asked_again =
+      if retries == 0,
+        do: "",
+        else: ", #{retries} of them asked again after an attempt ended in an error"
 
-    """
-    - Measurements: #{used(measured)}.
-    - The final test alone: #{used(final)}.
-    - Plain rewrite: #{rewrite["tokens"]["prompt_tokens"]} prompt and #{rewrite["tokens"]["completion_tokens"]} completion tokens, one request.
-    - SkillOpt: #{improvement["tokens"]["prompt_tokens"]} prompt and #{improvement["tokens"]["completion_tokens"]} completion tokens, #{improvement["tokens"]["calls"]} requests.
-
-    Every request went to the model on this machine.\
-    """
+    "The job asked the model #{count(attempts, "time", "times")} in all#{asked_again}, for " <>
+      "#{cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents. " <>
+      "Every request went to the model on our own machine."
   end
 
-  defp add(a, b),
-    do: %{
-      attempts: a.attempts + b.attempts,
-      prompt_tokens: a.prompt_tokens + b.prompt_tokens,
-      completion_tokens: a.completion_tokens + b.completion_tokens,
-      cents: Decimal.add(a.cents, b.cents)
-    }
+  defp next_steps("improved", _sizing, _cases, _job),
+    do:
+      "The selected version did better than your original by more than chance on these cases. " <>
+        "To see whether it holds on other work, test it on fresh cases in a new job."
 
-  defp used(totals) do
-    "#{totals.attempts} attempts, #{totals.prompt_tokens} prompt and #{totals.completion_tokens} completion tokens, " <>
-      (totals.cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)) <>
-      " cents"
+  defp next_steps(_verdict, sizing, cases, %{success: success, skill_terms: terms}) do
+    if Sizing.small?(sizing, cases, success.repeats) do
+      clear = Sizing.clear_cases(success.repeats, terms.level)
+      total = length(terms.working) + length(terms.selection) + length(terms.final)
+      final = length(terms.final)
+
+      "For a clearer answer, a new job with more cases: " <>
+        Sizing.clearer(success.repeats, terms.level) <>
+        " At the same split, that is about #{div(clear * total + final - 1, final)} cases in all."
+    else
+      "For a clearer answer, a new job with fresh final cases: more of them, or more repeats, can tell a smaller difference from chance."
+    end
   end
+
+  defp count(1, one, _many), do: "1 #{one}"
+  defp count(count, _one, many), do: "#{count} #{many}"
 
   defp times(1), do: "once"
   defp times(count), do: "#{count} times"
-
-  defp rounds(1), do: "1 round"
-  defp rounds(count), do: "#{count} rounds"
 
   defp percent(share), do: Measurement.percent(share)
 end

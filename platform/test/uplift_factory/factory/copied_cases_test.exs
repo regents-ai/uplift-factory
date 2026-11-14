@@ -15,6 +15,7 @@ defmodule UpliftFactory.Factory.CopiedCasesTest do
   alias UpliftFactory.Factory.{SkillTerms, Workspace}
   alias UpliftFactory.Factory.Job.CaseFiles
   alias UpliftFactory.Factory.Step.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @actor %System{}
@@ -23,7 +24,7 @@ defmodule UpliftFactory.Factory.CopiedCasesTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("copied-cases-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("copied-cases-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
 

@@ -27,6 +27,7 @@ defmodule UpliftFactory.Factory.EvalChainTest do
   alias UpliftFactory.Factory.Step
   alias UpliftFactory.Factory.Attempt.Run, as: AttemptRun
   alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Owner
   alias UpliftFactory.StepJobs
 
   @moduletag :ollama
@@ -44,7 +45,7 @@ defmodule UpliftFactory.Factory.EvalChainTest do
         ownership_timeout: :timer.minutes(90)
       )
 
-    project = Factory.open_project!("eval-chain-test-#{Ecto.UUID.generate()}", :eval, actor: @actor)
+    project = Factory.open_project!("eval-chain-test-#{Ecto.UUID.generate()}", :eval, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project, job: Factory.open_eval!(project.id, @sample, actor: @actor)}
   end

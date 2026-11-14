@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.EvalJobTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
@@ -293,7 +294,7 @@ defmodule UpliftFactory.Factory.EvalJobTest do
     do: UpliftFactory.Repo.update!(Ecto.Changeset.change(step, summary: summary))
 
   defp project(prefix, kind) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, actor: @actor)
+    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

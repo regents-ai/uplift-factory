@@ -26,6 +26,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, SkillTerms, Step, Success}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @skill PlannedBaseline.skill()
@@ -36,7 +37,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("agreement-test-#{Ecto.UUID.generate()}", :skill, actor: @actor)
+      Factory.open_project!("agreement-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     job = Factory.open_skill!(project.id, @skill, actor: @actor)

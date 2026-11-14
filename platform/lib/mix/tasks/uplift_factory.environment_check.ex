@@ -8,12 +8,16 @@ defmodule Mix.Tasks.UpliftFactory.EnvironmentCheck do
   whole here. Then it prints what the check found and where the report is.
   Nothing leaves the machine and nothing costs money.
 
-      mix uplift_factory.environment_check <project> <Skill or repository folder>
+      mix uplift_factory.environment_check <project> <Skill or repository folder> --title "<title>" --company "<company>" --contact-name "<name>" --contact-email <email> [--account <uuid>]
 
   A project name is lowercase letters and numbers, with single dashes between
-  them. A folder holding a file whose name says it keeps a secret (`.env`,
-  `.envrc`, `.netrc`, a private key) is refused before anything is copied.
-  When the check finds nothing, the job waits for a person to agree what the
+  them. Every run names the project's title, what the customer calls the work,
+  and its customer: the company, the person to contact and their email, and,
+  when there is one, their account (a UUID). A project that is already there
+  keeps the title and customer it was opened with; both are printed. A folder
+  holding a file whose name says it keeps a secret (`.env`, `.envrc`,
+  `.netrc`, a private key) is refused before anything is copied. When the
+  check finds nothing, the job waits for a person to agree what the
   environment must cover (`mix uplift_factory.agree`).
   """
 
@@ -30,11 +34,29 @@ defmodule Mix.Tasks.UpliftFactory.EnvironmentCheck do
   @wait :timer.minutes(30)
 
   @impl Mix.Task
-  def run([name, folder]) do
+  def run(args) do
+    case OptionParser.parse(args, strict: Command.owner_switches()) do
+      {options, [name, folder], []} ->
+        check(name, folder, options)
+
+      _otherwise ->
+        Mix.raise(
+          "Usage: mix uplift_factory.environment_check <project> <Skill or repository folder> " <>
+            Command.owner_usage()
+        )
+    end
+  end
+
+  defp check(name, folder, options) do
     Command.start!()
 
     actor = %System{}
-    project = name |> Factory.open_project(:environment, actor: actor) |> or_stop()
+
+    project =
+      name
+      |> Factory.open_project(:environment, Command.owner(options), actor: actor)
+      |> or_stop()
+
     Command.listen()
 
     %Job{id: job_id} =
@@ -45,19 +67,14 @@ defmodule Mix.Tasks.UpliftFactory.EnvironmentCheck do
     Mix.shell().info(Enum.join(lines(job), "\n"))
   end
 
-  def run(_args),
-    do:
-      Mix.raise(
-        "Usage: mix uplift_factory.environment_check <project> <Skill or repository folder>"
-      )
-
   defp lines(%Job{project: project, steps: [step]} = job) do
-    [
-      line("Project", "#{project.name} (#{project.kind})"),
-      line("Workspace", project.workspace),
-      line("Job", "#{job.id}, #{job.state}"),
-      line("Check", "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
-    ] ++ outcome(job, step)
+    [line("Project", "#{project.name} (#{project.kind})")] ++
+      Command.owner_lines(project) ++
+      [
+        line("Workspace", project.workspace),
+        line("Job", "#{job.id}, #{job.state}"),
+        line("Check", "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
+      ] ++ outcome(job, step)
   end
 
   defp outcome(%Job{state: :awaiting_success} = job, %{summary: summary} = step) do

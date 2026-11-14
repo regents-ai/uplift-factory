@@ -16,6 +16,7 @@ defmodule UpliftFactory.Factory.AttemptSpendTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Attempt, Measurement, Project}
   alias UpliftFactory.Factory.Attempt.Workers.{Run, Start}
+  alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
 
   @actor %System{}
@@ -169,7 +170,7 @@ defmodule UpliftFactory.Factory.AttemptSpendTest do
 
   defp project(spend_cap_cents) do
     name = "attempt-spend-test-#{Ecto.UUID.generate()}"
-    project = Factory.open_project!(name, :skill, %{spend_cap_cents: spend_cap_cents}, actor: @actor)
+    project = Factory.open_project!(name, :skill, Owner.params(%{spend_cap_cents: spend_cap_cents}), actor: @actor)
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end
