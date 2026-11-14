@@ -106,6 +106,13 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @callback args(inputs :: map(), workspace :: Path.t(), dir :: Path.t()) :: [String.t()]
 
   @doc """
+  What the tool may read inside the workspaces, from the step's `inputs`: paths
+  relative to the workspace. Besides them it reads and writes its own folder,
+  and nothing else there (`UpliftFactory.Runner`).
+  """
+  @callback reads(inputs :: map()) :: [Path.t()]
+
+  @doc """
   Reads the report the tool wrote into `dir` and gives the step's summary and the
   report's file name, or, when there is none, why the step failed, from the tool's
   `output` where it says. `job` is the step's job, with its project and steps.

@@ -1,10 +1,12 @@
 defmodule UpliftFactory.Runner do
   @moduledoc """
   How the factory runs one tool: as an operating-system process, in a working
-  folder, with a bare environment and only the network its tool names. The
-  process gets only the settings the step names (`allowed_env`), never the
-  server's own keys, and it dies with the Elixir process that started it: a
-  cancelled or timed-out job leaves nothing running.
+  folder, with a bare environment and only the network its tool names. Inside
+  the workspaces it reads and writes its working folder alone, and reads only
+  the paths named for it (`:reads`), so a step sees only the files it may. The
+  process gets only the settings named for it (`:env`), never the server's own
+  keys, and it dies with the Elixir process that started it: a cancelled or
+  timed-out job leaves nothing running.
 
   `UpliftFactory.Runner.Uv` runs a Python tool from its pinned environment.
   """
@@ -55,6 +57,14 @@ defmodule UpliftFactory.Runner do
           files: [Path.t()]
         }
 
-  @callback run(Tool.t(), args :: [String.t()], dir :: Path.t(), allowed_env :: [String.t()]) ::
-              result()
+  @typedoc """
+  What a run may use besides its tool and its working folder: `reads`, the
+  folders and files inside the workspaces it may read, as full paths with every
+  link followed, as a workspace's own are (`UpliftFactory.Factory.Workspace`);
+  `env`, the names of the server's settings passed on to it. Either left out is
+  none.
+  """
+  @type options :: [reads: [Path.t()], env: [String.t()]]
+
+  @callback run(Tool.t(), args :: [String.t()], dir :: Path.t(), options()) :: result()
 end

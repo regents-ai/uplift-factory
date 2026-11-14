@@ -70,12 +70,13 @@ defmodule UpliftFactory.Factory.AttemptSpendTest do
   end
 
   # Each failed try is logged as an error; the log is kept out of the test output.
-  @tag capture_log: true
-  test "a try that fails after the model answered keeps what it spent; the next adds its own" do
+  @tag capture_log: true, tmp_dir: true
+  test "a try that fails after the model answered keeps what it spent; the next adds its own",
+       %{tmp_dir: tmp_dir} do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
     project = project(50)
     {_job, _step, [attempt | _queued]} = PlannedBaseline.plan!(project)
-    runners = stand_in_runners(project)
+    runners = stand_in_runners(tmp_dir)
     perform_job(Start, args(attempt))
 
     # 2000 completion tokens at 1000 cents a million: 2 cents, spent though the try failed.
@@ -95,13 +96,14 @@ defmodule UpliftFactory.Factory.AttemptSpendTest do
     assert Decimal.equal?(committed(project), 3)
   end
 
-  @tag capture_log: true
-  test "a try runs only while the spend cap still covers it, its earlier tries' spend counted" do
+  @tag capture_log: true, tmp_dir: true
+  test "a try runs only while the spend cap still covers it, its earlier tries' spend counted",
+       %{tmp_dir: tmp_dir} do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
     # Room for one attempt's 4.096 cents, not for that and 2 cents spent.
     project = project(5)
     {_job, _step, [attempt | _queued]} = PlannedBaseline.plan!(project)
-    runners = stand_in_runners(project)
+    runners = stand_in_runners(tmp_dir)
     perform_job(Start, args(attempt))
 
     stand_in(runners, 1, spent(100, 2000))
@@ -118,22 +120,18 @@ defmodule UpliftFactory.Factory.AttemptSpendTest do
     assert Decimal.equal?(committed(project), 2)
   end
 
-  # A measuring tool standing in for the real one, in a folder of its own: the
-  # probe's environment, which needs no network, with a `measure.py` that writes
-  # `report` as its result and exits with `status`, as the real one does once
-  # the model has reported its tokens.
-  defp stand_in_runners(project) do
-    runners = project.workspace <> "-runners"
+  # A measuring tool standing in for the real one, in `tmp_dir`, outside the
+  # workspaces as the real runners are: the probe's environment, which needs no
+  # network, with a `measure.py` that writes `report` as its result and exits
+  # with `status`, as the real one does once the model has reported its tokens.
+  defp stand_in_runners(tmp_dir) do
+    runners = Path.join(tmp_dir, "runners")
     File.mkdir_p!(Path.join(runners, "measure"))
     for file <- ~w(pyproject.toml uv.lock), do: File.cp!(Path.join(@probe, file), Path.join([runners, "measure", file]))
     previous = Application.fetch_env!(:uplift_factory, :factory_runners)
     Application.put_env(:uplift_factory, :factory_runners, runners)
 
-    on_exit(fn ->
-      Application.put_env(:uplift_factory, :factory_runners, previous)
-      File.rm_rf!(runners)
-    end)
-
+    on_exit(fn -> Application.put_env(:uplift_factory, :factory_runners, previous) end)
     runners
   end
 

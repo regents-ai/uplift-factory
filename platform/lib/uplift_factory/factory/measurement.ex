@@ -299,6 +299,14 @@ defmodule UpliftFactory.Factory.Measurement do
       ]
   end
 
+  @doc """
+  What one attempt's tool may read inside the workspaces, besides its own
+  folder: its case set and, when its arm sends one, its Skill.
+  """
+  @spec attempt_reads(map(), Path.t()) :: [Path.t()]
+  def attempt_reads(inputs, workspace),
+    do: for(path <- [inputs["set"], inputs["skill"]], path, do: Path.join(workspace, path))
+
   @doc "The file each attempt's tool writes its result to, in the attempt's folder."
   @spec attempt_report() :: String.t()
   def attempt_report, do: @attempt

@@ -12,8 +12,8 @@ defmodule UpliftFactory.Runner.Uv do
   which uv passes on to the tool), then, if it has not within 30 seconds,
   killed. A tool that starts containers removes them in that time.
   Its environment is bare: `PATH` is `/usr/bin:/bin`, `HOME` is this user's home
-  (where uv keeps its cache and Python), and only the settings named in
-  `allowed_env` are passed on from the server's own environment.
+  (where uv keeps its cache and Python), and only the settings named in `:env`
+  are passed on from the server's own environment.
 
   It runs inside macOS's sandbox (`sandbox-exec`), which refuses every network
   connection the tool's `network` does not allow: with `:none`, all of them;
@@ -23,6 +23,15 @@ defmodule UpliftFactory.Runner.Uv do
   (`DOCKER_HOST`), with Docker's command first on its `PATH`. A refused
   connection never leaves the machine, and an outside name does not even
   resolve.
+
+  The same sandbox keeps the tool to its own files inside the workspaces
+  (`UpliftFactory.Factory.Workspace.root/0`): it reads and writes its working
+  folder, reads the paths named in `:reads`, and reads nothing else there,
+  another project's, another job's or a part of its own job its step may not
+  see. Of the folders above its working folder it may list the names, as a
+  tool that opens each folder of its path in turn needs, and open nothing in
+  them. Outside the workspaces it reads what its user may: its pinned
+  environment, uv's cache, the system's own files.
   """
 
   @behaviour UpliftFactory.Runner
@@ -40,13 +49,13 @@ defmodule UpliftFactory.Runner.Uv do
   @stop_within 30_000
 
   @impl true
-  def run(tool, args, dir, allowed_env) do
+  def run(tool, args, dir, options) do
     {output, exit_status} =
       MuonTrap.cmd(
         executable("sandbox-exec"),
         [
           "-p",
-          sandbox(tool.network),
+          sandbox(tool.network) <> files(dir, Keyword.get(options, :reads, [])),
           executable("uv"),
           "run",
           "--frozen",
@@ -58,7 +67,7 @@ defmodule UpliftFactory.Runner.Uv do
           tool.command | args
         ],
         cd: dir,
-        env: env(allowed_env, tool.network),
+        env: env(Keyword.get(options, :env, []), tool.network),
         stderr_to_stdout: true,
         timeout: tool.time_limit,
         delay_to_sigkill: @stop_within
@@ -87,6 +96,22 @@ defmodule UpliftFactory.Runner.Uv do
 
   defp socket,
     do: :uplift_factory |> Application.fetch_env!(:factory_docker) |> Keyword.fetch!(:socket)
+
+  # The later rule wins: nothing in the workspaces; then each folder above the
+  # working folder, itself alone, as a tool that opens each folder of its path in
+  # turn to write safely needs (SkillEvaluator does), which shows the names in it
+  # and nothing inside them; then the working folder; then each read.
+  defp files(dir, reads) do
+    "(deny file-read-data file-write* (subpath #{quoted(Workspace.root())}))" <>
+      Enum.map_join(above(dir), &"(allow file-read-data (literal #{quoted(&1)}))") <>
+      "(allow file-read-data file-write* (subpath #{quoted(dir)}))" <>
+      Enum.map_join(reads, &"(allow file-read-data (subpath #{quoted(&1)}))")
+  end
+
+  defp above(dir),
+    do: dir |> Path.dirname() |> Stream.iterate(&Path.dirname/1) |> Enum.take_while(&(&1 != "/"))
+
+  defp quoted(path), do: ~s("#{String.replace(path, ["\\", "\""], &("\\" <> &1))}")
 
   defp executable(name),
     do: System.find_executable(name) || raise("#{name} is not on this machine's PATH")

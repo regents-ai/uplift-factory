@@ -23,6 +23,9 @@ defmodule UpliftFactory.Factory.ModelIntake do
   defdelegate args(inputs, workspace, dir), to: CaseCheck
 
   @impl true
+  defdelegate reads(inputs), to: CaseCheck
+
+  @impl true
   defdelegate report(dir, job, output), to: CaseCheck
 
   @impl true

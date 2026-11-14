@@ -103,6 +103,9 @@ defmodule UpliftFactory.Factory.Qualify do
   defp number(value) when value == trunc(value), do: Integer.to_string(trunc(value))
   defp number(value), do: to_string(value)
 
+  @impl true
+  def reads(inputs), do: [inputs["material"], inputs["intake"]]
+
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true

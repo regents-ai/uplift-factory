@@ -38,6 +38,9 @@ defmodule UpliftFactory.Factory.TrainingPackage do
   defdelegate args(inputs, workspace, dir), to: EvalBuild
 
   @impl true
+  defdelegate reads(inputs), to: EvalBuild
+
+  @impl true
   defdelegate report(dir, job, output), to: EvalBuild
 
   @impl true

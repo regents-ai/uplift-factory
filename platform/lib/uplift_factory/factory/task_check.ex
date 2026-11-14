@@ -56,6 +56,9 @@ defmodule UpliftFactory.Factory.TaskCheck do
     ]
   end
 
+  @impl true
+  def reads(inputs), do: [inputs["tasks"]]
+
   # The report names tasks by their folders' names, never by their paths.
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]

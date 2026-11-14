@@ -132,7 +132,8 @@ defmodule UpliftFactory.Factory.ModelToolsTest do
     dir = Path.join(project.workspace, folder)
     File.mkdir_p!(dir)
     inputs = %{"training" => "training", "model" => model, "run_name" => "model-tools-test"}
-    result = tool.runner.run(tool, TrainingPlan.args(inputs, project.workspace, dir), dir, [])
+    reads = [Path.join(project.workspace, "training")]
+    result = tool.runner.run(tool, TrainingPlan.args(inputs, project.workspace, dir), dir, reads: reads)
     assert result.exit_status == 0, result.output
     dir |> Path.join("plan.json") |> File.read!() |> Jason.decode!()
   end

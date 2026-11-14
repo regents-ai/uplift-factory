@@ -59,6 +59,9 @@ defmodule UpliftFactory.Factory.SkillCheck do
     ]
   end
 
+  @impl true
+  def reads(inputs), do: [inputs["skill"]]
+
   # The report is rewritten in place with its paths relative to `workspace`.
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]

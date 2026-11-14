@@ -55,6 +55,9 @@ defmodule UpliftFactory.Factory.SourceCheck do
     ]
   end
 
+  @impl true
+  def reads(inputs), do: [inputs["material"]]
+
   # The report names the material's files relative to its folder.
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]

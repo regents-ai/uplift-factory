@@ -7,7 +7,9 @@ defmodule UpliftFactory.Factory.Attempt.Run do
   connection is held while it works, in a fresh folder for the attempt inside
   its step's, `jobs/<job>/steps/<step>/attempts/<attempt>/`, with the same
   sandbox, network rule and time limit as every measurement
-  (`UpliftFactory.Factory.Measurement.tool/0`). What it printed is kept there,
+  (`UpliftFactory.Factory.Measurement.tool/0`), reading nothing else in the
+  workspaces but its case set and its arm's Skill
+  (`UpliftFactory.Factory.Measurement.attempt_reads/2`). What it printed is kept there,
   with every path inside the workspace made relative to it, in `output.log`,
   beside its result (`attempt.json`) and every message (`traces.jsonl`).
 
@@ -68,7 +70,8 @@ defmodule UpliftFactory.Factory.Attempt.Run do
     File.mkdir_p!(dir)
 
     args = Measurement.attempt_args(attempt.inputs, attempt.config, workspace)
-    result = tool.runner.run(tool, args, dir, [])
+    reads = Measurement.attempt_reads(attempt.inputs, workspace)
+    result = tool.runner.run(tool, args, dir, reads: reads)
     output = Workspace.relative(result.output, workspace)
     File.write!(Path.join(dir, @output), output)
 

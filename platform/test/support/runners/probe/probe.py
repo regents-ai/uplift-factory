@@ -7,6 +7,11 @@ probe.py net PORT DOCKER SOCKET
                       routed (192.0.2.1, kept for documentation), Docker's socket
                       DOCKER and another local socket SOCKET, and writes to
                       net.json whether each was reached or blocked
+probe.py files PATH...
+                      tries to read each PATH (a folder's listing, a file's
+                      contents) and to write a new file in it (a folder) or
+                      beside it (a file), and writes to files.json, for each,
+                      whether it was read and whether written, or blocked
 """
 
 import errno
@@ -23,6 +28,22 @@ def outcome(connect):
         return "reached"
     except OSError as error:
         return "blocked" if error.errno == errno.EPERM else "unreachable"
+
+
+def read(path):
+    if os.path.isdir(path):
+        return outcome(lambda: os.listdir(path)).replace("reached", "read")
+    return outcome(lambda: open(path).read()).replace("reached", "read")
+
+
+def write(path):
+    folder = path if os.path.isdir(path) else os.path.dirname(path)
+
+    def create():
+        with open(os.path.join(folder, "probe-wrote.txt"), "w") as out:
+            out.write("probe")
+
+    return outcome(create).replace("reached", "written")
 
 
 def reach(host, port):
@@ -52,6 +73,9 @@ elif sys.argv[1] == "net":
             },
             out,
         )
+elif sys.argv[1] == "files":
+    with open("files.json", "w") as out:
+        json.dump({path: {"read": read(path), "write": write(path)} for path in sys.argv[2:]}, out)
 else:
     with open(sys.argv[2], "w") as out:
         out.write(str(os.getpid()))

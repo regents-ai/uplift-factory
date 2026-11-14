@@ -17,14 +17,13 @@ defmodule UpliftFactory.Factory.Workspace do
   the paths they read, so their paths can be made relative to the workspace.
   """
 
+  @doc "The folder every project's workspace is in, with every link in its path followed."
+  @spec root() :: Path.t()
+  def root, do: :uplift_factory |> Application.fetch_env!(:factory_workspaces) |> real_path()
+
   @doc "The workspace of the project named `name`."
   @spec for_project(String.t()) :: Path.t()
-  def for_project(name) do
-    :uplift_factory
-    |> Application.fetch_env!(:factory_workspaces)
-    |> real_path()
-    |> Path.join(name)
-  end
+  def for_project(name), do: Path.join(root(), name)
 
   @doc """
   Where the job `job_id` keeps the `material` it took in (one of the folders

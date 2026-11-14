@@ -81,7 +81,7 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
 
     {result, started} =
       watching(fn ->
-        Uv.run(Soundness.tool(), Soundness.args(inputs, project.workspace, dir), dir, [])
+        Uv.run(Soundness.tool(), Soundness.args(inputs, project.workspace, dir), dir, reads: [tasks])
       end)
 
     assert result.exit_status == 0, result.output

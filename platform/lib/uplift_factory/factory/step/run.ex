@@ -7,7 +7,8 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   The tool runs before the step's transaction opens, so no database connection
   is held while it works, in a fresh folder for the step inside the project's
-  workspace, `jobs/<job>/steps/<step>/`. What it printed is kept there, with
+  workspace, `jobs/<job>/steps/<step>/`, reading nothing else in the
+  workspaces but what its kind names (`reads/1`). What it printed is kept there, with
   every path inside the workspace made relative to it, in `output.log`; the
   report is the file meant to be read, written by the tool or, from what the
   tool wrote, by the step's kind.
@@ -55,7 +56,8 @@ defmodule UpliftFactory.Factory.Step.Run do
     File.mkdir_p!(dir)
 
     started_at = DateTime.utc_now()
-    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, [])
+    reads = step.inputs |> kind.reads() |> Enum.map(&Path.join(workspace, &1))
+    result = tool.runner.run(tool, kind.args(step.inputs, workspace, dir), dir, reads: reads)
     result = %{result | output: Workspace.relative(result.output, workspace)}
     File.write!(Path.join(dir, @output), result.output)
 

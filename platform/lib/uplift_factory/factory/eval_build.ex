@@ -75,6 +75,9 @@ defmodule UpliftFactory.Factory.EvalBuild do
     ] ++ Enum.flat_map(inputs["rejected"], &["--reject", &1])
   end
 
+  @impl true
+  def reads(inputs), do: [inputs["material"]]
+
   # The report names the package's files relative to the step's folder.
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]

@@ -8,8 +8,12 @@ defmodule UpliftFactory.Runner.UvTest do
   # - reaches only the network its tool names: nothing; this machine's own
   #   addresses; or those and Docker's own socket, through Docker's command
   #   pointed at that one Engine. Never an outside address or another socket.
+  # - inside the workspaces, reads and writes its own folder, reads the paths
+  #   named for it, lists the folders above its own, and can neither read, list
+  #   nor write anything else there.
   use ExUnit.Case, async: false
 
+  alias UpliftFactory.Factory.Workspace
   alias UpliftFactory.Runner.{Tool, Uv}
 
   @runners Path.expand("../../support/runners", __DIR__)
@@ -67,7 +71,7 @@ defmodule UpliftFactory.Runner.UvTest do
     end)
 
     assert %{exit_status: 0, files: ["env.json"]} =
-             Uv.run(@tool, [@probe, "env"], dir, ["UPLIFT_FACTORY_TEST_NAMED"])
+             Uv.run(@tool, [@probe, "env"], dir, env: ["UPLIFT_FACTORY_TEST_NAMED"])
 
     env = dir |> Path.join("env.json") |> File.read!() |> Jason.decode!()
     assert env["UPLIFT_FACTORY_TEST_NAMED"] == "named"
@@ -115,6 +119,36 @@ defmodule UpliftFactory.Runner.UvTest do
              none: blocked,
              loopback: %{blocked | "local" => "reached"},
              containers: %{blocked | "local" => "reached", "docker" => "reached"}
+           }
+  end
+
+  test "inside the workspaces, a tool reads and writes its own folder, reads what is named for it, and nothing else",
+       %{dir: outside} do
+    workspace = Path.join(Workspace.root(), "uv-test-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(workspace) end)
+
+    [own, named, other] = for name <- ~w(own named other), do: Path.join(workspace, name)
+    for folder <- [own, named, other], do: File.mkdir_p!(folder)
+    for folder <- [named, other, outside], do: File.write!(Path.join(folder, "case.json"), "{}")
+    [named_case, other_case, outside_case] = for folder <- [named, other, outside], do: Path.join(folder, "case.json")
+
+    assert %{exit_status: 0} =
+             Uv.run(
+               @tool,
+               [@probe, "files", own, workspace, named, named_case, other, other_case, outside_case],
+               own,
+               reads: [named]
+             )
+
+    assert own |> Path.join("files.json") |> File.read!() |> Jason.decode!() == %{
+             own => %{"read" => "read", "write" => "written"},
+             # A folder above its own: the names in it, and nothing written there.
+             workspace => %{"read" => "read", "write" => "blocked"},
+             named => %{"read" => "read", "write" => "blocked"},
+             named_case => %{"read" => "read", "write" => "blocked"},
+             other => %{"read" => "blocked", "write" => "blocked"},
+             other_case => %{"read" => "blocked", "write" => "blocked"},
+             outside_case => %{"read" => "read", "write" => "written"}
            }
   end
 
