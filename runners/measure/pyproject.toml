@@ -1,7 +1,8 @@
 # The pinned environment Uplift Factory measures in (UpliftFactory.Factory.Measurement,
 # for every measuring step): Prime Intellect's Verifiers asks one case once, each
 # attempt on its own, against a model Ollama serves on this machine, from a folder of
-# Skill tasks or from an eval's environment package.
+# Skill tasks or from an eval's environment package. A Skills job's package carries it,
+# with final_test.py, so its customer can repeat the final test (rich prints that).
 # uv.lock pins every wheel by address and sha256; the factory runs it with
 # `uv run --frozen --offline`, so a job never resolves or downloads anything.
 # `uv sync --frozen` here fetches the wheels once.
@@ -9,7 +10,7 @@
 name = "uplift-factory-measure"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["verifiers==0.4.1"]
+dependencies = ["verifiers==0.4.1", "rich==15.0.0"]
 
 [tool.uv]
 package = false
