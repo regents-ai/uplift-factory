@@ -1,30 +1,35 @@
 defmodule UpliftFactory.Factory.AgreementTest do
-  # Invariant: what success means is agreed once per job, after its Skill check
-  # and before anything else, and the job then moves itself along the chain.
+  # Invariant: what success means is agreed once per Skill job, after its Skill
+  # check and before anything else, and the job then moves itself along the chain.
   # - Agreeing records the statement, the pass bar, the repeats (3 unless given)
-  #   and who agreed, and the learning and unseen tasks, copies both task folders
-  #   into the workspace, moves the job to baseline and queues its baseline step
-  #   with the repeats, all together.
-  # - Once recorded, the agreement and its tasks never change: a second agreement
-  #   is refused and leaves the first, its copies and its one step as they were.
-  # - A job agrees only while it waits for its agreement, only on two folders of
-  #   task files, and only when no prompt is in both; a refused agreement leaves
-  #   no agreement, no copy and no step.
+  #   and who agreed; splits the cases once, seeded by the job's id, into
+  #   working, selection and final cases, with the split's sha256 and the rules
+  #   its selection and verdict follow; copies each set into its own folder;
+  #   moves the job to its scoring check and queues it on the three sets, all
+  #   together.
+  # - The split is the same for the same seed and cases, in whatever order, and
+  #   anyone can recompute its sha256.
+  # - Once recorded, the agreement and its split never change: a second
+  #   agreement is refused and leaves the first, its copies and its one check as
+  #   they were.
+  # - A job agrees only while it waits for its agreement, only on a folder of
+  #   case files no two of which share a prompt, at shares that leave every set a
+  #   case; a refused agreement leaves no agreement, no copy and no step.
   # - Each step, once run, moves the job on and queues the next step in the same
-  #   transaction: baseline, improvement, final test, then reported, in that
-  #   order only. The improvement is given the learning tasks alone: neither its
-  #   inputs nor the tool's arguments name the unseen tasks.
+  #   transaction: scoring check, baseline, rewrite, improvement, selection, final
+  #   test, then reported, in that order only, each step given the one set it
+  #   may see.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Job, SkillTasks, Step, Success}
+  alias UpliftFactory.Factory.{Job, SkillTerms, Step, Success}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.PlannedBaseline
 
-  @skill Path.expand("../../../../samples/skills/release-slug", __DIR__)
-  @learning Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__)
-  @unseen Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
+  @skill PlannedBaseline.skill()
+  @cases PlannedBaseline.cases()
   @actor %System{}
 
   setup do
@@ -38,12 +43,12 @@ defmodule UpliftFactory.Factory.AgreementTest do
     %{project: project, job: job}
   end
 
-  test "agreeing records what success means, takes the tasks in and queues the baseline",
+  test "agreeing records what success means, splits the cases and queues their scoring check",
        %{project: project, job: job} do
     job = Factory.finish_intake!(job, actor: @actor)
 
-    assert {:ok, %Job{state: :baseline, success: %Success{} = success, skill_tasks: tasks}} =
-             Factory.agree_skill(job, terms(), actor: @actor)
+    assert {:ok, %Job{state: :scoring_check, success: %Success{} = success, skill_terms: terms}} =
+             Factory.agree_skill(job, Map.delete(terms(), :repeats), actor: @actor)
 
     assert %{
              statement: "Each title gets its release slug.",
@@ -53,119 +58,203 @@ defmodule UpliftFactory.Factory.AgreementTest do
            } = success
 
     assert %DateTime{} = success.agreed_at
-    assert %SkillTasks{} = tasks
-    assert tasks.learning == "jobs/#{job.id}/intake/learning-tasks"
-    assert tasks.unseen == "jobs/#{job.id}/intake/unseen-tasks"
-    assert copied(project, tasks.learning) == contents(@learning)
-    assert copied(project, tasks.unseen) == contents(@unseen)
 
-    assert [_check, %Step{kind: :baseline, costs_money: false, finished_at: nil} = baseline] =
-             steps(job)
+    # Four final and four selection cases of the twenty, the rest working, seeded by the job.
+    assert %SkillTerms{seed: seed, working: working, selection: selection, final: final} = terms
+    assert seed == job.id
+    assert {length(working), length(selection), length(final)} == {12, 4, 4}
+    assert Enum.sort(working ++ selection ++ final) == ids(@cases)
+    assert %{working: working, selection: selection, final: final} == SkillTerms.split(seed, ids(@cases), 0.2, 0.2)
+    assert terms.split_sha256 == digest(seed, working, selection, final)
+    assert {terms.measure, terms.candidates, terms.level} == {:solved_attempts, ~w(original rewrite skillopt), 0.05}
 
-    assert {baseline.tool, baseline.tool_version} == {"verifiers", "0.4.1"}
+    for {set, ids} <- [working: working, selection: selection, final: final] do
+      assert copied(project, SkillTerms.folder(job.id, set)) == Map.take(contents(@cases), Enum.map(ids, &"#{&1}.json"))
+    end
 
-    assert baseline.inputs == %{
-             "skill" => "jobs/#{job.id}/intake/skill",
-             "learning_tasks" => tasks.learning,
-             "unseen_tasks" => tasks.unseen,
-             "repeats" => 3,
-             "model" => "nemotron-3-nano:4b",
-             "ollama" => "http://127.0.0.1:11434"
+    assert [_check, %Step{kind: :scoring_check, costs_money: false, finished_at: nil} = check] = steps(job)
+    assert {check.tool, check.tool_version} == {"verifiers", "0.4.1"}
+
+    assert check.inputs == %{
+             "working" => "jobs/#{job.id}/intake/working-cases",
+             "selection" => "jobs/#{job.id}/intake/selection-cases",
+             "final" => "jobs/#{job.id}/intake/final-cases"
            }
 
     assert_enqueued(
       worker: Run,
       queue: :factory,
-      args: %{"primary_key" => %{"id" => baseline.id}, "job_id" => job.id}
+      args: %{"primary_key" => %{"id" => check.id}, "job_id" => job.id}
     )
+  end
+
+  test "the split is the same for the same seed and cases in any order, and its sha256 recomputes" do
+    ids = ids(@cases)
+    split = SkillTerms.split("a seed", ids, 0.25, 0.3)
+
+    assert SkillTerms.split("a seed", Enum.shuffle(ids), 0.25, 0.3) == split
+    refute SkillTerms.split("another seed", ids, 0.25, 0.3) == split
+    assert {length(split.final), length(split.selection), length(split.working)} == {6, 5, 9}
+    assert Enum.sort(split.working ++ split.selection ++ split.final) == ids
+    assert SkillTerms.digest("a seed", split) == digest("a seed", split.working, split.selection, split.final)
   end
 
   test "an agreement is made once and never changes", %{project: project, job: job} do
     job = Factory.finish_intake!(job, actor: @actor)
     agreed = Factory.agree_skill!(job, terms(), actor: @actor)
-    other = task_folder(project, "other-tasks", %{"one" => {"Say yes.", "yes"}})
+    other = case_folder(project, "other-cases", %{"one" => "Say yes.", "two" => "Say no."})
 
     for job <- [agreed, job] do
       assert {:error, %Ash.Error.Invalid{}} =
                Factory.agree_skill(
                  job,
-                 %{terms() | learning_tasks: other, statement: "Changed.", pass_bar: 0.1},
+                 %{terms() | cases: other, statement: "Changed.", pass_bar: 0.1},
                  actor: @actor
                )
     end
 
-    assert %Job{success: success, skill_tasks: tasks} = Factory.get_job!(job.id, actor: @actor)
-    assert {success, tasks} == {agreed.success, agreed.skill_tasks}
-    assert copied(project, tasks.learning) == contents(@learning)
-    assert copied(project, tasks.unseen) == contents(@unseen)
-    assert [_check, %Step{kind: :baseline}] = steps(job)
+    assert %Job{success: success, skill_terms: split} = Factory.get_job!(job.id, actor: @actor)
+    assert {success, split} == {agreed.success, agreed.skill_terms}
+
+    assert project
+           |> copied(SkillTerms.folder(job.id, :final))
+           |> Map.keys() == Enum.map(split.final, &"#{&1}.json")
+
+    assert [_check, %Step{kind: :scoring_check}] = steps(job)
   end
 
-  test "a job agrees only while it waits, on two folders of task files that share no prompt",
+  test "a job agrees only while it waits, on case files that share no prompt, leaving every set a case",
        %{project: project, job: job} do
     assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(job, terms(), actor: @actor)
 
     job = Factory.finish_intake!(job, actor: @actor)
-    unfinished = Path.join(project.workspace, "unfinished-tasks")
-    File.mkdir_p!(unfinished)
-    File.write!(Path.join(unfinished, "one.json"), ~s({"prompt": "Say yes."}))
+    [first | _rest] = @cases |> Path.join("*.json") |> Path.wildcard()
+    %{"prompt" => prompt} = first |> File.read!() |> Jason.decode!()
 
-    [learnt | _rest] = @learning |> Path.join("*.json") |> Path.wildcard()
-    %{"prompt" => prompt, "answer" => answer} = learnt |> File.read!() |> Jason.decode!()
-    repeated = task_folder(project, "repeated-tasks", %{"again" => {prompt, answer}})
+    unanswered = folder_of(project, "unanswered", %{"one" => ~s({"prompt": "Say yes."})})
+    numbered = folder_of(project, "numbered", %{"one" => ~s({"prompt": "Say one.", "answer": 1})})
+
+    extra =
+      folder_of(project, "extra", %{"one" => ~s({"prompt": "Say yes.", "answer": "yes", "hint": "yes"})})
+
+    shared = Path.join(project.workspace, "shared")
+    File.cp_r!(@cases, shared)
+    File.write!(Path.join(shared, "again.json"), Jason.encode!(%{prompt: prompt, answer: "again"}))
+    two = case_folder(project, "two-cases", %{"one" => "Say yes.", "two" => "Say no."})
 
     for refused <- [
-          %{terms() | learning_tasks: @skill},
-          %{terms() | unseen_tasks: @skill},
-          %{terms() | unseen_tasks: unfinished},
-          %{terms() | unseen_tasks: repeated},
-          %{terms() | unseen_tasks: @learning},
+          %{terms() | cases: @skill},
+          %{terms() | cases: unanswered},
+          %{terms() | cases: numbered},
+          %{terms() | cases: extra},
+          %{terms() | cases: shared},
+          %{terms() | cases: two},
+          %{terms() | selection: 0.5, final: 0.5},
+          %{terms() | selection: 0.0},
+          %{terms() | final: 1.0},
           %{terms() | pass_bar: 1.5},
-          Map.put(terms(), :repeats, 0),
+          %{terms() | repeats: 0},
           %{terms() | statement: nil},
           %{terms() | agreed_by: nil}
         ] do
       assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(job, refused, actor: @actor)
     end
 
-    assert %Job{state: :awaiting_success, success: nil, skill_tasks: nil} =
+    assert %Job{state: :awaiting_success, success: nil, skill_terms: nil} =
              Factory.get_job!(job.id, actor: @actor)
+
     assert File.ls!(Path.join([project.workspace, "jobs", job.id, "intake"])) == ["skill"]
     assert [%Step{kind: :skill_check}] = steps(job)
   end
 
-  test "each step moves its job on and queues the next; the improvement never sees the unseen tasks",
-       %{project: project, job: job} do
-    job = Factory.finish_intake!(job, actor: @actor)
-    job = Factory.agree_skill!(job, Map.put(terms(), :repeats, 5), actor: @actor)
+  test "each step moves its job on and queues the next, given only the set it may see",
+       %{project: project} do
+    job = PlannedBaseline.agreed!(project, %{terms() | repeats: 5})
+    working = SkillTerms.folder(job.id, :working)
 
-    assert {:ok, %Job{state: :improvement} = job} = Factory.finish_baseline(job, actor: @actor)
-    assert [_check, _baseline, %Step{kind: :improvement} = improvement] = steps(job)
+    # Nothing moves on from the scoring check but its own result.
+    for move <- [
+          &Factory.finish_baseline/2,
+          &Factory.finish_rewrite/2,
+          &Factory.finish_improvement/2,
+          &Factory.finish_selection/2,
+          &Factory.finish_final_test/2
+        ] do
+      assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
+    end
+
+    job = PlannedBaseline.checked!(job)
+    assert job.state == :baseline
+    baseline = PlannedBaseline.step(job, :baseline)
+
+    assert baseline.inputs == %{
+             "skill" => "jobs/#{job.id}/intake/skill",
+             "set" => working,
+             "repeats" => 5,
+             "model" => "nemotron-3-nano:4b",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => baseline.id}})
+
+    assert {:ok, %Job{state: :rewrite} = job} = Factory.finish_baseline(job, actor: @actor)
+    rewrite = PlannedBaseline.step(job, :rewrite)
+    assert {rewrite.tool, rewrite.tool_version} == {"uplift-factory-skill-improvement", "0.1.0"}
+
+    assert rewrite.inputs == %{
+             "skill" => "jobs/#{job.id}/intake/skill",
+             "cases" => working,
+             "failures" => [],
+             "model" => "nemotron-3-nano:4b",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => rewrite.id}})
+
+    assert {:ok, %Job{state: :improvement} = job} = Factory.finish_rewrite(job, actor: @actor)
+    improvement = PlannedBaseline.step(job, :improvement)
     assert {improvement.tool, improvement.tool_version} == {"skillopt", "0.2.0+45f65ca"}
 
     assert improvement.inputs == %{
              "skill" => "jobs/#{job.id}/intake/skill",
-             "tasks" => job.skill_tasks.learning,
+             "tasks" => working,
              "model" => "nemotron-3-nano:4b",
              "ollama" => "http://127.0.0.1:11434",
              "rounds" => 1,
              "edit_budget" => 4
            }
 
-    dir = Path.join(project.workspace, Step.Run.folder(improvement))
-    args = Improvement.args(improvement.inputs, project.workspace, dir)
-    refute Enum.any?(Map.values(improvement.inputs) ++ args, &(to_string(&1) =~ "unseen"))
-    assert Path.expand(Enum.at(args, 2), dir) == Path.join(project.workspace, job.skill_tasks.learning)
-
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => improvement.id}})
 
-    assert {:ok, %Job{state: :final_test} = job} = Factory.finish_improvement(job, actor: @actor)
-    assert [_check, _baseline, _improvement, %Step{kind: :final_test} = final] = steps(job)
+    assert {:ok, %Job{state: :selection} = job} = Factory.finish_improvement(job, actor: @actor)
+    selection = PlannedBaseline.step(job, :selection)
+
+    assert selection.inputs == %{
+             "set" => SkillTerms.folder(job.id, :selection),
+             "candidates" => ~w(original rewrite skillopt),
+             "skills" => %{
+               "original" => "jobs/#{job.id}/intake/skill",
+               "rewrite" => Path.join(Step.Run.folder(rewrite), "rewrite"),
+               "skillopt" => Path.join(Step.Run.folder(improvement), "candidate")
+             },
+             "repeats" => 5,
+             "model" => "nemotron-3-nano:4b",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => selection.id}})
+
+    # The selection's result names the Skill the final test measures.
+    skill = Path.join(Step.Run.folder(rewrite), "rewrite")
+    PlannedBaseline.ran!(selection, %{"selected" => "rewrite", "skill" => skill})
+    assert {:ok, %Job{state: :final_test} = job} = Factory.finish_selection(job, actor: @actor)
+    final = PlannedBaseline.step(job, :final_test)
 
     assert final.inputs == %{
+             "set" => SkillTerms.folder(job.id, :final),
              "original" => "jobs/#{job.id}/intake/skill",
-             "candidate" => Path.join(Step.Run.folder(improvement), "candidate"),
-             "tasks" => job.skill_tasks.unseen,
+             "selected" => "rewrite",
+             "skill" => skill,
              "repeats" => 5,
              "model" => "nemotron-3-nano:4b",
              "ollama" => "http://127.0.0.1:11434"
@@ -177,8 +266,12 @@ defmodule UpliftFactory.Factory.AgreementTest do
 
     for move <- [
           &Factory.finish_intake/2,
+          &Factory.finish_scoring_check/2,
+          &Factory.refuse_cases/2,
           &Factory.finish_baseline/2,
+          &Factory.finish_rewrite/2,
           &Factory.finish_improvement/2,
+          &Factory.finish_selection/2,
           &Factory.finish_final_test/2,
           &Factory.fail_job/2,
           &Factory.cancel_job/2
@@ -186,41 +279,49 @@ defmodule UpliftFactory.Factory.AgreementTest do
       assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
     end
 
-    assert length(steps(job)) == 4
+    assert job |> steps() |> Enum.map(& &1.kind) ==
+             ~w(skill_check scoring_check baseline rewrite improvement selection final_test)a
   end
 
-  test "a job moves along the chain only in order", %{job: job} do
-    job = Factory.finish_intake!(job, actor: @actor)
-    job = Factory.agree_skill!(job, terms(), actor: @actor)
+  test "a job moves along the chain only in order", %{project: project} do
+    job = PlannedBaseline.agreed!(project)
 
-    for move <- [&Factory.finish_improvement/2, &Factory.finish_final_test/2] do
+    for move <- [&Factory.finish_rewrite/2, &Factory.finish_selection/2] do
       assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
     end
 
-    job = Factory.finish_baseline!(job, actor: @actor)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.finish_final_test(job, actor: @actor)
+    job = job |> PlannedBaseline.checked!() |> Factory.finish_baseline!(actor: @actor)
+
+    for move <- [&Factory.finish_improvement/2, &Factory.finish_selection/2, &Factory.finish_final_test/2] do
+      assert {:error, %Ash.Error.Invalid{}} = move.(job, actor: @actor)
+    end
+
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
   end
 
-  defp terms do
-    %{
-      statement: "Each title gets its release slug.",
-      learning_tasks: @learning,
-      unseen_tasks: @unseen,
-      pass_bar: 0.8,
-      agreed_by: "Ada"
-    }
+  defp terms, do: PlannedBaseline.terms()
+
+  # The sha256 of the split as JSON, its keys in order: final, seed, selection, working.
+  defp digest(seed, working, selection, final) do
+    json =
+      ~s({"final":#{Jason.encode!(final)},"seed":#{Jason.encode!(seed)},"selection":#{Jason.encode!(selection)},"working":#{Jason.encode!(working)}})
+
+    :sha256 |> :crypto.hash(json) |> Base.encode16(case: :lower)
   end
 
-  defp task_folder(project, name, tasks) do
+  defp case_folder(project, name, prompts) do
+    files = Map.new(prompts, fn {id, prompt} -> {id, Jason.encode!(%{prompt: prompt, answer: id})} end)
+    folder_of(project, name, files)
+  end
+
+  defp folder_of(project, name, files) do
     folder = Path.join(project.workspace, name)
     File.mkdir_p!(folder)
-
-    for {id, {prompt, answer}} <- tasks,
-        do: File.write!(Path.join(folder, "#{id}.json"), Jason.encode!(%{prompt: prompt, answer: answer}))
-
+    for {id, json} <- files, do: File.write!(Path.join(folder, "#{id}.json"), json)
     folder
   end
+
+  defp ids(folder), do: folder |> File.ls!() |> Enum.map(&Path.rootname/1) |> Enum.sort()
 
   defp copied(project, folder), do: contents(Path.join(project.workspace, folder))
 

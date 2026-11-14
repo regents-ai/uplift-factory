@@ -1,36 +1,37 @@
 defmodule UpliftFactory.Factory.Improvement do
   @moduledoc """
   A Skill's improvement step: Microsoft's SkillOpt improves the Skill on the
-  learning tasks, for a bounded number of rounds
+  working cases, for a bounded number of rounds
   (`runners/skill_improvement/improve.py`). Each round it runs the Skill on
   them, has the model reflect on what failed and what worked, merges what it
   proposes into at most `edit_budget` edits, and keeps the edited Skill only
-  when it solves more of the learning tasks than the Skill it started from. The
+  when it solves more of the working cases than the Skill it started from. The
   model Ollama serves on this machine plays both parts, at temperature 0, so
   SkillOpt's check compares the Skills and not the model's sampling. It needs
   no key and costs nothing.
 
-  The step is given the learning tasks and nothing else: its inputs and the
-  tool's arguments name no other task folder, so the unseen tasks stay unseen
-  until the final test. The round and edit budgets are recorded in its inputs.
+  The step is given the working cases and nothing else: its inputs, the
+  tool's arguments and the folders it may read name no other cases, so the
+  selection and final cases stay unseen. The round and edit budgets are
+  recorded in its inputs.
 
-  The candidate Skill is written into the step's own folder, `candidate/`, a
-  copy of the Skill with SKILL.md replaced by SkillOpt's best; the Skill the job
-  took in is never changed. The report (`improvement.json`) keeps SkillOpt's
-  version and source, the share of the learning tasks the original and the
-  candidate solved, how many rounds kept their edits, and the tokens used;
-  `skillopt/` keeps every round's attempts, proposed edits and Skill versions.
-  The tool reaches only this machine's own addresses; without Ollama or its
-  model the step fails saying which. Once it has run, the job moves on to the
-  final test.
+  SkillOpt's revision is written into the step's own folder, `candidate/`, a
+  copy of the Skill with SKILL.md replaced by SkillOpt's best; the Skill the
+  job took in is never changed. The report (`improvement.json`) keeps
+  SkillOpt's version and source, the share of the working cases the original
+  and the revision solved, how many rounds kept their edits, and the tokens
+  used; `skillopt/` keeps every round's attempts, proposed edits and Skill
+  versions. The tool reaches only this machine's own addresses; without Ollama
+  or its model the step fails saying which. Once it has run, the job moves on
+  to the selection (`UpliftFactory.Factory.Selection`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.{SkillTerms, Workspace}
   alias UpliftFactory.Factory.Step.Kind
-  alias UpliftFactory.Factory.Workspace
   alias UpliftFactory.Runner.{Tool, Uv}
 
   # SkillOpt from its main branch, which still calls itself 0.2.0: the 0.2.0
@@ -56,7 +57,7 @@ defmodule UpliftFactory.Factory.Improvement do
   @impl true
   def tool, do: @tool
 
-  # The Skill the job took in and its learning tasks, relative to the workspace,
+  # The Skill the job took in and its working cases, relative to the workspace,
   # the model, the address it is served at, and the budgets.
   @impl true
   def inputs(job) do
@@ -64,7 +65,7 @@ defmodule UpliftFactory.Factory.Improvement do
 
     %{
       "skill" => Workspace.intake(job.id, "skill"),
-      "tasks" => job.skill_tasks.learning,
+      "tasks" => SkillTerms.folder(job.id, :working),
       "model" => ollama[:model],
       "ollama" => ollama[:address],
       "rounds" => @rounds,
@@ -106,7 +107,7 @@ defmodule UpliftFactory.Factory.Improvement do
           json
           |> Jason.decode!()
           |> Map.take(
-            ~w(skillopt model weights edit_budget rounds tasks original candidate changed)
+            ~w(skillopt model weights edit_budget rounds tasks original candidate changed tokens)
           )
 
         {:ok, summary, @report}

@@ -7,7 +7,8 @@ defmodule UpliftFactory.Factory.Workspace do
 
   Inside a workspace, each job keeps the material it took in under
   `jobs/<job>/intake/` (a Skill job's Skill in `skill/` and, once agreed, its
-  learning tasks in `learning-tasks/` and unseen tasks in `unseen-tasks/`; an
+  cases in `working-cases/`, `selection-cases/` and `final-cases/`, and any it
+  dropped since in `dropped-cases/`; an
   eval job's material in `eval/`; an environment job's Skill or repository in
   `source/` and each supply of its tasks in `tasks-<n>/`; a model job's cases in
   `eval/` and, once agreed, its training cases in `training/` and its held-out

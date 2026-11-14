@@ -1,4 +1,4 @@
-"""The tasks a Skill may learn from, as a SkillOpt environment.
+"""The working cases a Skill may learn from, as a SkillOpt environment.
 
 SkillOpt connects to a task family through its `EnvAdapter` extension point (its
 guide, docs/guide/new-benchmark.md): a data loader that gives the trainer its splits,
@@ -6,13 +6,15 @@ and a rollout that runs the target model on a batch of tasks with the current Sk
 scores each one. Reflection, aggregation, edit selection, the update and the selection
 gate are SkillOpt's own, unchanged.
 
-A task is one JSON file in the tasks folder, `{"prompt": ..., "answer": ...}`; its file
+A task is one case file in the working cases folder, `{"prompt": ..., "answer": ...}`,
+with a plausible `"wrong"` answer that only the factory's scoring check reads; its file
 name without `.json` is its id. A reply solves its task when, with the whitespace around
 it removed, it is exactly the answer, as in the factory's measurements.
 
 Every task here is one the improvement may learn from: SkillOpt's train split and its
-selection split are both these tasks, and its test split is empty, because the unseen
-tasks are never given to this step. An edit is kept only when it scores better on them.
+own selection split are both these working cases, and its test split is empty, because
+the job's selection and final cases are never given to this step. An edit is kept only
+when it scores better on the working cases.
 """
 
 from __future__ import annotations

@@ -90,7 +90,7 @@ defmodule UpliftFactory.Factory.AttemptTest do
              "score" => 1 / cases
            }
 
-    assert get_job(job).state == :improvement
+    assert get_job(job).state == :rewrite
   end
 
   @tag capture_log: true

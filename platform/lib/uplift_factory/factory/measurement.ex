@@ -82,6 +82,10 @@ defmodule UpliftFactory.Factory.Measurement do
   @spec settings() :: map()
   def settings, do: @settings
 
+  @doc "The chance test's level: a difference with a p value at or above it is within chance."
+  @spec level() :: float()
+  def level, do: @level
+
   @doc "A case set that is a folder of task files, relative to the workspace."
   @spec tasks(String.t(), Path.t()) :: map()
   def tasks(name, folder),

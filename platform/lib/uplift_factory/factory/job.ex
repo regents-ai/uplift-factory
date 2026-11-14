@@ -2,12 +2,14 @@ defmodule UpliftFactory.Factory.Job do
   @moduledoc """
   One pass of a project's material through its line's chain. Its `state` says
   where it is. Every job starts in `intake` and waits in `awaiting_success`;
-  then a Skill job goes through `baseline`, `improvement` and `final_test`, and
-  an eval job waits in `awaiting_review` and goes through `build` and
-  `eval_baseline`, each to `reported`. A reported eval job can be measured
-  again (`:rerun`): it is in `rerun` while its rerun step
-  (`UpliftFactory.Factory.EvalRerun`) runs, and `reported` again once it has
-  run or failed. An environment job waits in `awaiting_tasks` for an operator
+  then a Skill job has its cases' scoring checked in `scoring_check`, waiting
+  in `awaiting_cases` while a case fails it, and goes through `baseline`,
+  `rewrite`, `improvement`, `selection` and `final_test`, and an eval job
+  waits in `awaiting_review` and goes through `build` and `eval_baseline`,
+  each to `reported`. A reported eval or Skill job can be measured again
+  (`:rerun`, `:rerun_skill`): it is in `rerun` while its rerun step
+  (`UpliftFactory.Factory.EvalRerun`, `UpliftFactory.Factory.SkillRerun`)
+  runs, and `reported` again once it has run or failed. An environment job waits in `awaiting_tasks` for an operator
   to supply its tasks, has them checked in `task_check`, then goes through
   `soundness` and `environment_baseline` to `reported`; with too few sound
   tasks it is `reported` from `soundness`, and tasks its soundness check
@@ -44,10 +46,14 @@ defmodule UpliftFactory.Factory.Job do
 
   Agreeing records the agreement on the job (`success`,
   `UpliftFactory.Factory.Success`) and queues the line's next step in the same
-  transaction. A Skill's agreement (`:agree_skill`) also takes the learning and
-  unseen tasks into the workspace (`skill_tasks`,
-  `UpliftFactory.Factory.SkillTasks`) and queues the baseline
-  (`UpliftFactory.Factory.Baseline`). An eval's (`:agree_eval`), only on cases
+  transaction. A Skill's agreement (`:agree_skill`) also splits its cases once
+  into working, selection and final cases, records the split and the rules
+  its selection and final test follow (`skill_terms`,
+  `UpliftFactory.Factory.SkillTerms`), takes each set into the workspace, and
+  queues the check of its cases' scoring (`UpliftFactory.Factory.ScoringCheck`).
+  A case the check fails holds the job in `awaiting_cases` until an operator
+  fixes or drops it (`:revise_cases`, recorded in `case_revisions`,
+  `UpliftFactory.Factory.CaseRevision`), which queues the check again. An eval's (`:agree_eval`), only on cases
   its intake found usable, leaves the job waiting for a person to review the
   cases; the review (`:review_cases`, `UpliftFactory.Factory.Review`) records
   who reviewed them, their notes and the cases they rejected, and queues the
@@ -64,9 +70,12 @@ defmodule UpliftFactory.Factory.Job do
   (`model_success`, `UpliftFactory.Factory.ModelSuccess`), and queues its
   baseline (`UpliftFactory.Factory.ModelBaseline`). From there the job moves
   itself on: each step, once it has run, moves the job to the next state and
-  queues that state's step in the same transaction. For a Skill: the improvement
-  (`UpliftFactory.Factory.Improvement`), then the final test
-  (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
+  queues that state's step in the same transaction. For a Skill, once its
+  scoring check passes: the baseline (`UpliftFactory.Factory.Baseline`), the
+  plain rewrite (`UpliftFactory.Factory.Rewrite`), SkillOpt's improvement
+  (`UpliftFactory.Factory.Improvement`), the selection among the original and
+  the two revisions (`UpliftFactory.Factory.Selection`), then the one final
+  test (`UpliftFactory.Factory.FinalTest`); for an eval, its baseline
   (`UpliftFactory.Factory.EvalBaseline`); for an environment, the soundness
   check of its usable tasks (`UpliftFactory.Factory.Soundness`), then, with
   enough sound tasks, their baseline
@@ -95,6 +104,7 @@ defmodule UpliftFactory.Factory.Job do
     AgreeModel,
     AgreeSuccess,
     Cancel,
+    CaseFiles,
     EvalSource,
     Line,
     Material,
@@ -105,10 +115,11 @@ defmodule UpliftFactory.Factory.Job do
     RecordReview,
     Resume,
     ReviewedCases,
+    ReviseCases,
+    RevisedCases,
     TakeEvalCases,
-    TakeSkillTasks,
+    TakeSkillCases,
     TakeTasks,
-    TaskFiles,
     TaskFolder,
     UsableCases,
     UsableSource
@@ -117,8 +128,12 @@ defmodule UpliftFactory.Factory.Job do
   @under_way [
     :intake,
     :awaiting_success,
+    :scoring_check,
+    :awaiting_cases,
     :baseline,
+    :rewrite,
     :improvement,
+    :selection,
     :final_test,
     :awaiting_review,
     :build,
@@ -152,10 +167,16 @@ defmodule UpliftFactory.Factory.Job do
 
     transitions do
       transition :finish_intake, from: :intake, to: :awaiting_success
-      transition :agree_skill, from: :awaiting_success, to: :baseline
-      transition :finish_baseline, from: :baseline, to: :improvement
-      transition :finish_improvement, from: :improvement, to: :final_test
+      transition :agree_skill, from: :awaiting_success, to: :scoring_check
+      transition :finish_scoring_check, from: :scoring_check, to: :baseline
+      transition :refuse_cases, from: :scoring_check, to: :awaiting_cases
+      transition :revise_cases, from: :awaiting_cases, to: :scoring_check
+      transition :finish_baseline, from: :baseline, to: :rewrite
+      transition :finish_rewrite, from: :rewrite, to: :improvement
+      transition :finish_improvement, from: :improvement, to: :selection
+      transition :finish_selection, from: :selection, to: :final_test
       transition :finish_final_test, from: :final_test, to: :reported
+      transition :rerun_skill, from: :reported, to: :rerun
       transition :agree_eval, from: :awaiting_success, to: :awaiting_review
       transition :review_cases, from: :awaiting_review, to: :build
       transition :finish_build, from: :build, to: :eval_baseline
@@ -189,8 +210,16 @@ defmodule UpliftFactory.Factory.Job do
     uuid_primary_key :id
     # Unset until a person agrees what success means; then it never changes.
     attribute :success, UpliftFactory.Factory.Success, public?: true
-    # A Skill job's learning and unseen tasks, agreed with its success.
-    attribute :skill_tasks, UpliftFactory.Factory.SkillTasks, public?: true
+
+    # A Skill job's split of its cases and its selection and verdict rules, agreed with its success.
+    attribute :skill_terms, UpliftFactory.Factory.SkillTerms, public?: true
+
+    # Each revision of a Skill job's cases while its scoring check held it, in order.
+    attribute :case_revisions, {:array, UpliftFactory.Factory.CaseRevision},
+      allow_nil?: false,
+      default: [],
+      public?: true
+
     # An eval job's case review, recorded after its agreement.
     attribute :review, UpliftFactory.Factory.Review, public?: true
     # What an environment job must deliver, agreed after its intake.
@@ -288,15 +317,21 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:awaiting_success)
     end
 
-    # `learning_tasks` is the folder of task files the improvement may learn from,
-    # `unseen_tasks` the folder kept for the final test; `pass_bar` the share of the
-    # final test's attempts on the unseen tasks the Skill must solve; `repeats` how
-    # many times each task is asked in every measurement; `agreed_by` who agreed.
+    # `cases` is the folder of case files to split; `selection` and `final` the
+    # shares of them held back for the selection and the final test; `pass_bar`
+    # the share of the final test's attempts the selected Skill must solve;
+    # `repeats` how many times each case is asked in every measurement;
+    # `agreed_by` who agreed.
     update :agree_skill do
       require_atomic? false
       argument :statement, :string, allow_nil?: false
-      argument :learning_tasks, :string, allow_nil?: false
-      argument :unseen_tasks, :string, allow_nil?: false
+      argument :cases, :string, allow_nil?: false
+
+      argument :selection, :float,
+        allow_nil?: false,
+        constraints: [greater_than: 0.0, less_than: 1.0]
+
+      argument :final, :float, allow_nil?: false, constraints: [greater_than: 0.0, less_than: 1.0]
       argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
       argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
       argument :agreed_by, :string, allow_nil?: false
@@ -305,20 +340,62 @@ defmodule UpliftFactory.Factory.Job do
         message: "This job is not waiting for its agreement"
 
       validate {Line, kind: :skill}, only_when_valid?: true
-      change transition_state(:baseline), only_when_valid?: true
-      validate TaskFiles, only_when_valid?: true
+      validate CaseFiles, only_when_valid?: true
+      change transition_state(:scoring_check), only_when_valid?: true
       change AgreeSuccess, only_when_valid?: true
-      change TakeSkillTasks, only_when_valid?: true
-      change {QueueStep, kind: :baseline}, only_when_valid?: true
+      change TakeSkillCases, only_when_valid?: true
+      change {QueueStep, kind: :scoring_check}, only_when_valid?: true
+    end
+
+    update :finish_scoring_check do
+      require_atomic? false
+      change transition_state(:baseline)
+      change {QueueStep, kind: :baseline}
+    end
+
+    update :refuse_cases do
+      change transition_state(:awaiting_cases)
+    end
+
+    # `fixes` gives, by case id, a case's new `answer`, `wrong` answer or both;
+    # `dropped` the ids of the cases to take out of their sets; `reason` why they
+    # are dropped; `revised_by` who revised them.
+    update :revise_cases do
+      require_atomic? false
+      argument :fixes, :map, allow_nil?: false, default: %{}
+      argument :dropped, {:array, :string}, allow_nil?: false, default: []
+      argument :reason, :string
+      argument :revised_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_cases),
+        message: "This job is not waiting for its cases to be revised"
+
+      validate {Line, kind: :skill}, only_when_valid?: true
+      validate RevisedCases, only_when_valid?: true
+      change transition_state(:scoring_check), only_when_valid?: true
+      change {QueueStep, kind: :scoring_check}, only_when_valid?: true
+      change ReviseCases, only_when_valid?: true
     end
 
     update :finish_baseline do
+      require_atomic? false
+      change transition_state(:rewrite)
+      change {QueueStep, kind: :rewrite}
+    end
+
+    update :finish_rewrite do
       require_atomic? false
       change transition_state(:improvement)
       change {QueueStep, kind: :improvement}
     end
 
     update :finish_improvement do
+      require_atomic? false
+      change transition_state(:selection)
+      change {QueueStep, kind: :selection}
+    end
+
+    update :finish_selection do
       require_atomic? false
       change transition_state(:final_test)
       change {QueueStep, kind: :final_test}
@@ -384,6 +461,17 @@ defmodule UpliftFactory.Factory.Job do
       validate {Line, kind: :eval}
       change transition_state(:rerun), only_when_valid?: true
       change {QueueStep, kind: :eval_rerun, arguments: [:model]}, only_when_valid?: true
+    end
+
+    # `model` is the model Ollama serves on this machine to measure the selected
+    # Skill with.
+    update :rerun_skill do
+      require_atomic? false
+      argument :model, :string, allow_nil?: false
+
+      validate {Line, kind: :skill}
+      change transition_state(:rerun), only_when_valid?: true
+      change {QueueStep, kind: :skill_rerun, arguments: [:model]}, only_when_valid?: true
     end
 
     update :finish_rerun do
@@ -560,12 +648,14 @@ defmodule UpliftFactory.Factory.Job do
              :open_model,
              :open_model_from_eval,
              :agree_skill,
+             :revise_cases,
              :agree_eval,
              :review_cases,
              :agree_environment,
              :supply_tasks,
              :agree_model,
              :rerun,
+             :rerun_skill,
              :cancel,
              :pause,
              :resume
@@ -577,8 +667,12 @@ defmodule UpliftFactory.Factory.Job do
     # Only a step's own job moves a job on or fails it.
     policy action([
              :finish_intake,
+             :finish_scoring_check,
+             :refuse_cases,
              :finish_baseline,
+             :finish_rewrite,
              :finish_improvement,
+             :finish_selection,
              :finish_final_test,
              :finish_build,
              :finish_eval_baseline,

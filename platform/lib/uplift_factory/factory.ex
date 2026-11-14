@@ -29,9 +29,15 @@ defmodule UpliftFactory.Factory do
       define :get_job, action: :read, get_by: [:id]
       define :finish_intake, action: :finish_intake
       define :agree_skill, action: :agree_skill
+      define :finish_scoring_check, action: :finish_scoring_check
+      define :refuse_cases, action: :refuse_cases
+      define :revise_cases, action: :revise_cases
       define :finish_baseline, action: :finish_baseline
+      define :finish_rewrite, action: :finish_rewrite
       define :finish_improvement, action: :finish_improvement
+      define :finish_selection, action: :finish_selection
       define :finish_final_test, action: :finish_final_test
+      define :rerun_skill, action: :rerun_skill, args: [:model]
       define :agree_eval, action: :agree_eval
       define :review_cases, action: :review_cases
       define :finish_build, action: :finish_build

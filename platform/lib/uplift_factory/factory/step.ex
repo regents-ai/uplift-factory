@@ -54,9 +54,13 @@ defmodule UpliftFactory.Factory.Step do
       constraints: [
         one_of: [
           :skill_check,
+          :scoring_check,
           :baseline,
+          :rewrite,
           :improvement,
+          :selection,
           :final_test,
+          :skill_rerun,
           :case_check,
           :eval_build,
           :eval_baseline,

@@ -9,22 +9,35 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   1), how many times each task or case is asked in every measurement
   (`--repeats`, 3 when not given) and who agreed.
 
-  For a Skill job, it also names the folder of learning tasks the improvement
-  may learn from and the folder of unseen tasks kept for the final test; the
-  pass bar is the share of the attempts at the unseen tasks the Skill must
-  solve. The tasks are copied into the project's workspace, and the steps run
-  one after another:
+  For a Skill job, it also names the folder of cases (`--cases`) and the
+  shares of them held back for the selection (`--selection`) and for the final
+  test (`--final`); the pass bar is the share of the attempts at the final
+  cases the selected Skill must solve. The cases are split once, seeded by the
+  job's id, into working, selection and final cases, the split and its sha256
+  recorded with the rule the selection follows, and each set copied into the
+  project's workspace. Then the steps run one after another:
 
-  1. the baseline: each learning and unseen task, asked `repeats` times
-     without the Skill and as many with it;
-  2. the improvement: one round of Microsoft's SkillOpt on the learning tasks
-     alone, which writes a candidate Skill;
-  3. the final test: the Skill and the candidate on the unseen tasks, asked
-     `repeats` times each, and the job's report.
+  1. the scoring check: every case's answer must score as passing and its
+     wrong answer and an empty reply as failing, with no model; a case that
+     does not holds the job until it is fixed or dropped
+     (`mix uplift_factory.revise_cases`);
+  2. the baseline: each working case, asked `repeats` times without the Skill
+     and as many with it;
+  3. the plain rewrite: the model asked once to rewrite the Skill, with the
+     working cases it failed in view;
+  4. the improvement: one round of Microsoft's SkillOpt on the working cases
+     alone;
+  5. the selection: the original, the rewrite and SkillOpt's revision on the
+     selection cases, and the one the agreed rule selects: the most solved
+     attempts, a tie going to the original, then the rewrite;
+  6. the final test: the selected Skill and the original, once, on the final
+     cases, and the job's report.
 
   It prints each step's results as the step finishes, with whether each
-  difference is more than asking again alone produces, then whether the pass
-  bar was met and where the report is.
+  difference is more than asking again alone produces, then the verdict,
+  whether the pass bar was met and where the report is. Once the final test
+  has run, changing the Skill or improving it again is a new job, with fresh
+  final cases.
 
   For an eval job, the statement says what a pass is, and the pass bar is the
   share of the model's attempts at the cases that must pass. The job's cases
@@ -61,30 +74,32 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   Nothing leaves the machine and nothing costs money.
 
-      mix uplift_factory.agree <job> --learning-tasks <folder> --unseen-tasks <folder> --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
+      mix uplift_factory.agree <job> --cases <folder> --selection 0.25 --final 0.25 --statement "<what success means>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what a pass is>" --pass-bar 0.75 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what it must cover>" --task-count 3 --sound-bar 1.0 [--repeats 3] --agreed-by "<who agreed>"
       mix uplift_factory.agree <job> --statement "<what the model must do>" --candidate-model <ollama name> --candidate-weights <org/name> --reference-model <ollama name> --training-bar 0.1 --replacement-bar 0.9 --held-out 0.3 [--repeats 3] --agreed-by "<who agreed>"
 
-  Each task file is `<id>.json`, holding a `prompt` and its `answer`; no prompt
-  may be in both folders. Once recorded, the agreement does not change: a
-  changed agreement is a new job.
+  Each case file is `<id>.json`, holding a `prompt`, its known-good `answer`
+  and, where one is known, a plausible `wrong` answer; no two cases share a
+  prompt. Once recorded, the agreement does not change: a changed agreement is
+  a new job.
   """
 
   use Mix.Task
 
   import Mix.UpliftFactory.Command, only: [exit_status: 1, line: 2, or_stop: 1]
 
-  alias Mix.UpliftFactory.Command
+  alias Mix.UpliftFactory.{Command, SkillChain}
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improvement, Job, Measurement, ModelBaseline, Step}
+  alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s{Usage: mix uplift_factory.agree <job> [--learning-tasks <folder> --unseen-tasks <folder>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
+  @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
   @switches [
-    learning_tasks: :string,
-    unseen_tasks: :string,
+    cases: :string,
+    selection: :float,
+    final: :float,
     statement: :string,
     pass_bar: :float,
     task_count: :integer,
@@ -99,9 +114,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     agreed_by: :string
   ]
 
-  # The longest time without news: the improvement's three tries of at most 45
-  # minutes, with Oban's backoff between them. A measurement is heard from as
-  # each attempt finishes.
+  # The longest time without news: a model job's measurement is heard from as
+  # each attempt finishes, and its other steps' three tries are short.
   @wait :timer.hours(4)
 
   @impl Mix.Task
@@ -127,7 +141,10 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     |> print()
 
     case job.project.kind do
-      kind when kind in [:skill, :model] ->
+      :skill ->
+        SkillChain.follow(job.id, actor)
+
+      :model ->
         follow(job.id, actor)
 
       :eval ->
@@ -143,15 +160,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     end
   end
 
-  defp agree(job, :skill, options, actor) do
-    options =
-      Map.merge(options, %{
-        learning_tasks: expand(options[:learning_tasks]),
-        unseen_tasks: expand(options[:unseen_tasks])
-      })
-
-    Factory.agree_skill(job, options, actor: actor)
-  end
+  defp agree(job, :skill, options, actor),
+    do: Factory.agree_skill(job, Map.put(options, :cases, expand(options[:cases])), actor: actor)
 
   defp agree(job, :eval, options, actor), do: Factory.agree_eval(job, options, actor: actor)
 
@@ -162,14 +172,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     Factory.agree_environment(job, Map.put(options, :tasks, count), actor: actor)
   end
 
-  # Prints each step's results as its job moves on, until the job stops.
+  # Prints each step of a model job's results as it moves on, until it stops.
   defp follow(job_id, actor) do
     state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
-
-    if state in [:improvement, :final_test, :training_package, :training_plan],
-      do: follow(job_id, actor)
+    if state in [:training_package, :training_plan], do: follow(job_id, actor)
   end
 
   defp agreed(%Job{project: project} = job) do
@@ -181,13 +189,25 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       [line("Agreed", "#{agreed_by}, #{Calendar.strftime(agreed_at, "%Y-%m-%d %H:%M UTC")}")]
   end
 
-  defp terms(%Job{project: %{kind: :skill}, success: success, skill_tasks: tasks}) do
+  defp terms(%Job{project: %{kind: :skill}, success: success, skill_terms: terms}) do
     [
       line("Success", success.statement),
-      line("Learning", tasks.learning),
-      line("Unseen", tasks.unseen),
-      line("Pass bar", "#{percent(success.pass_bar)} of the attempts at the unseen tasks solved"),
-      line("Repeats", "each task asked #{success.repeats} times in every measurement")
+      line(
+        "Split",
+        "#{length(terms.working)} working, #{length(terms.selection)} selection, #{length(terms.final)} final cases"
+      ),
+      line("Split sha256", terms.split_sha256),
+      line("Selection", Enum.join(terms.selection, ", ")),
+      line("Final", Enum.join(terms.final, ", ")),
+      line(
+        "Rule",
+        "the most solved attempts at the selection cases; a tie goes to the original, then the rewrite, then SkillOpt"
+      ),
+      line(
+        "Pass bar",
+        "#{percent(success.pass_bar)} of the attempts at the final cases solved by the selected Skill"
+      ),
+      line("Repeats", "each case asked #{success.repeats} times in every measurement")
     ]
   end
 
@@ -234,46 +254,6 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   end
 
   # The job has just moved to `state`: the step before it has run.
-  defp moved(:improvement, job) do
-    %{summary: summary} = step = step(job, :baseline)
-
-    [
-      ran("Baseline", step),
-      line("Model", "#{summary["model"]} (#{summary["weights"]})"),
-      line("Without Skill", sets(summary, "without_skill")),
-      line("With Skill", sets(summary, "with_skill")),
-      line("Difference", differences(summary, "without_skill", "with_skill"))
-    ]
-  end
-
-  defp moved(:final_test, job) do
-    %{summary: summary} = step = step(job, :improvement)
-
-    [
-      ran("Improvement", step),
-      line("Rounds", rounds(summary)),
-      line(
-        "Learning",
-        "original #{percent(summary["original"]["score"])}, candidate #{percent(summary["candidate"]["score"])}"
-      ),
-      line("Candidate", Path.join([Run.folder(step), Improvement.candidate(), "SKILL.md"]))
-    ]
-  end
-
-  defp moved(:reported, job) do
-    %{summary: summary} = step = step(job, :final_test)
-
-    [
-      ran("Final test", step),
-      line("Original", solved(summary, "original")),
-      line("Candidate", solved(summary, "candidate")),
-      line("Difference", differences(summary, "original", "candidate")),
-      line("Pass bar", if(summary["pass_bar_met"], do: "met", else: "not met")),
-      line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
-      line("Job", "#{job.id}, reported")
-    ]
-  end
-
   defp moved(:training_package, job) do
     %{summary: summary} = step = step(job, :model_baseline)
 
@@ -330,25 +310,6 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp ran(label, %Step{} = step),
     do: line(label, "#{step.tool} #{step.tool_version}" <> exit_status(step.exit_status))
-
-  defp sets(summary, arm),
-    do: Enum.map_join(~w(learning unseen), ", ", &"#{&1} #{Measurement.solved(summary, arm, &1)}")
-
-  defp differences(summary, reference, arm) do
-    Enum.map_join(summary["tasks"] |> Map.keys() |> Enum.sort(), ", ", fn set ->
-      "#{set} " <>
-        (summary |> Measurement.comparison(set, reference, arm) |> Measurement.difference())
-    end)
-  end
-
-  defp solved(summary, arm),
-    do: Measurement.solved(summary, arm, "unseen") <> " at the unseen tasks"
-
-  defp rounds(%{"rounds" => %{"budget" => budget, "kept" => kept}, "changed" => changed}) do
-    if changed,
-      do: "#{kept} of #{budget} kept its edits",
-      else: "#{budget} run, no edit kept: the candidate is the original"
-  end
 
   defp expand(nil), do: nil
   defp expand(folder), do: Path.expand(folder)

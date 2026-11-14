@@ -4,9 +4,12 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   @moduledoc """
   Prints, for the reported job `<job>`, where its report is in the project's
   workspace, what success was agreed to mean, the headline numbers and whether
-  the pass bar was met. For a Skill job, also where the candidate Skill is and
-  whether the difference between the original and the candidate is more than
-  asking again alone produces; for an eval job, where the environment package
+  the pass bar was met. For a Skill job, also how its cases were split and
+  revised, which Skill its selection chose and where it is, the selected
+  Skill and the original at the final cases, whether the difference is more
+  than asking again alone produces, the cases it regressed on, the verdict,
+  and that changing the Skill or improving it again is a new job with fresh
+  final cases; for an eval job, where the environment package
   and its wheel are. For an environment job, what it must cover, the sound bar,
   how many tasks are sound and how many attempts at them passed in the
   baseline, or that no baseline ran. For a model job, which stops waiting for
@@ -31,7 +34,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   alias UpliftFactory.Factory.{
     EnvironmentBaseline,
     EvalBaseline,
-    Improvement,
+    FinalTest,
     Job,
     Measurement,
     ModelBaseline,
@@ -68,41 +71,44 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     end)
   end
 
-  defp lines(%Job{state: :reported, project: %{kind: :skill} = project, success: success} = job) do
+  defp lines(
+         %Job{
+           state: :reported,
+           project: %{kind: :skill} = project,
+           success: success,
+           skill_terms: terms
+         } = job
+       ) do
     final = step(job, :final_test)
-    improvement = step(job, :improvement)
     %{summary: summary} = final
-    comparison = Measurement.comparison(summary, "unseen", "original", "candidate")
+    selected = summary["selected"]
 
     [
       line("Project", "#{project.name} (#{project.kind})"),
       line("Job", "#{job.id}, reported"),
       line("Success", success.statement),
-      line("Repeats", "each task asked #{success.repeats} times in every measurement"),
+      line("Repeats", "each case asked #{success.repeats} times in every measurement"),
       line(
-        "Original",
-        Measurement.solved(summary, "original", "unseen") <> " at the unseen tasks"
+        "Split",
+        "#{length(terms.working)} working, #{length(terms.selection)} selection, #{length(terms.final)} final cases, sha256 #{terms.split_sha256}"
       ),
-      line(
-        "Candidate",
-        Measurement.solved(summary, "candidate", "unseen") <> " at the unseen tasks"
-      ),
-      line("Difference", Measurement.difference(comparison)),
-      line(
-        "Pass bar",
-        "#{Measurement.percent(summary["pass_bar"])}, #{met(summary["pass_bar_met"])}"
-      ),
-      line("Report", Path.join(project.workspace, report_path(final))),
-      line(
-        "Skill",
-        Path.join([
-          project.workspace,
-          Run.folder(improvement),
-          Improvement.candidate(),
-          "SKILL.md"
-        ])
-      )
-    ] ++ spend(job)
+      line("Revisions", Integer.to_string(length(job.case_revisions))),
+      line("Original", FinalTest.solved(summary, "original") <> " at the final cases")
+    ] ++
+      selected(summary, selected) ++
+      [
+        line("Verdict", FinalTest.verdict_words(summary["verdict"])),
+        line(
+          "Pass bar",
+          "#{Measurement.percent(summary["pass_bar"])}, #{met(summary["pass_bar_met"])}"
+        ),
+        line("Report", Path.join(project.workspace, report_path(final))),
+        line(
+          "Skill",
+          Path.join([project.workspace, step(job, :selection).summary["skill"], "SKILL.md"])
+        ),
+        line("Next", FinalTest.next())
+      ] ++ spend(job)
   end
 
   defp lines(%Job{state: :reported, project: %{kind: :eval} = project, success: success} = job) do
@@ -203,6 +209,20 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       )
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  defp selected(_summary, "original"),
+    do: [line("Selected", "the original, so it alone was measured")]
+
+  defp selected(summary, selected) do
+    [
+      line("Selected", "#{FinalTest.label(selected)}: #{FinalTest.solved(summary, selected)}"),
+      line("Difference", summary |> FinalTest.comparison(selected) |> Measurement.difference()),
+      line("Regressions", regressions(summary["regressions"]))
+    ]
+  end
+
+  defp regressions([]), do: "none"
+  defp regressions(cases), do: Enum.join(cases, ", ")
 
   defp spend(job) do
     [

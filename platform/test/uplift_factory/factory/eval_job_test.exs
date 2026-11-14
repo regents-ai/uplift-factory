@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.EvalJobTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Job, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.PlannedBaseline
 
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
   @skill Path.expand("../../../../samples/skills/release-slug", __DIR__)
@@ -93,13 +94,9 @@ defmodule UpliftFactory.Factory.EvalJobTest do
     skill = project("eval-job-test-skill", :skill)
     skill_job = skill.id |> Factory.open_skill!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
 
-    skill_terms =
-      Map.merge(@terms, %{
-        learning_tasks: Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__),
-        unseen_tasks: Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
-      })
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.agree_skill(eval_job, PlannedBaseline.terms(), actor: @actor)
 
-    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_skill(eval_job, skill_terms, actor: @actor)
     assert {:error, %Ash.Error.Invalid{}} = Factory.agree_eval(skill_job, @terms, actor: @actor)
 
     for job <- [eval_job, skill_job] do

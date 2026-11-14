@@ -1,23 +1,27 @@
 defmodule UpliftFactory.Factory.ChainTest do
   # Invariant: once success is agreed, a Skill job runs end to end through the
   # job queue against the model Ollama serves on this machine, to its report.
-  # - The baseline asks each learning and unseen task the agreed number of times
-  #   without the Skill and as many with it, keeps each arm's solved attempts on
-  #   each set apart, and compares the arms on each set.
+  # - The scoring check scores every case of the three sets with no model; a
+  #   case whose wrong answer scores as passing holds the job until it is fixed,
+  #   and the check run again lets the job on.
+  # - The baseline asks each working case the agreed number of times without the
+  #   Skill and as many with it, and compares the arms.
+  # - The plain rewrite and SkillOpt's improvement each write their revision into
+  #   their own folder, from the working cases alone; the Skill the job took in
+  #   is unchanged.
+  # - The selection measures the three candidates on the selection cases and
+  #   selects by the agreed rule; the final test measures the selected Skill and
+  #   the original on the final cases, gives the verdict by the agreed rule, says
+  #   whether the selected Skill met the pass bar, and writes the report; the
+  #   job is then reported.
   # - Every measurement samples with the model's own defaults and records them,
-  #   with the repeats.
-  # - The improvement runs SkillOpt on the learning tasks alone and writes a
-  #   candidate Skill into its own folder; the Skill the job took in is unchanged.
-  # - The final test runs the original and the candidate on the unseen tasks with
-  #   the baseline's settings, compares them, says whether the candidate met the
-  #   pass bar, and writes the report; the job is then reported.
-  # - Each measurement is one attempt for each task, arm and repeat, each its own
-  #   background job, and its step's numbers are its attempts'.
+  #   with the repeats; each is one attempt for each case, arm and repeat, each
+  #   its own background job, and its step's numbers are its attempts'.
   # - Each attempt costs its recorded tokens at its model's price, and the job's
   #   cost is its attempts' together.
   # - Every file a step left is kept as an artifact with its sha256 and size, and
   #   none names a folder of this machine.
-  # - The report command gives the report's and the candidate's full paths.
+  # - The report command gives the report's and the selected Skill's full paths.
   # Without Ollama, or without its model, the step fails naming what is missing,
   # and its job with it.
   #
@@ -31,17 +35,18 @@ defmodule UpliftFactory.Factory.ChainTest do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Attempt, Measurement, Step}
+  alias UpliftFactory.Factory.{Attempt, FinalTest, Measurement, Selection, Step}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.PlannedBaseline
   alias UpliftFactory.StepJobs
 
   @moduletag :ollama
-  @moduletag timeout: :timer.minutes(90)
+  @moduletag timeout: :timer.minutes(120)
 
   @skill Path.expand("../../../../samples/skills/release-slug", __DIR__)
-  @learning Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__)
-  @unseen Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__)
+  @cases Path.expand("../../../../samples/skill-cases/release-slug", __DIR__)
+  @broken "why-tests-fail"
   @pass_bar 0.8
   @repeats 2
   @settings %{
@@ -60,7 +65,7 @@ defmodule UpliftFactory.Factory.ChainTest do
     # The test holds its connection for as long as the real tools run.
     :ok =
       Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo,
-        ownership_timeout: :timer.minutes(90)
+        ownership_timeout: :timer.minutes(120)
       )
 
     prices = Application.fetch_env!(:uplift_factory, :factory_prices)
@@ -87,44 +92,77 @@ defmodule UpliftFactory.Factory.ChainTest do
     %{project: project, job: job}
   end
 
-  test "a Skill job runs from its baseline to its report", %{project: project, job: job} do
-    job = agree(job)
+  test "a Skill job runs from its scoring check to its report", %{project: project, job: job} do
+    # One case's wrong answer is its right one, so its score cannot tell them apart.
+    cases = Path.join(project.workspace, "cases")
+    File.cp_r!(@cases, cases)
+    broken = Path.join(cases, @broken <> ".json")
+    %{"wrong" => wrong} = case_file = broken |> File.read!() |> Jason.decode!()
+    File.write!(broken, Jason.encode!(%{case_file | "wrong" => case_file["answer"]}))
+
+    job = agree(job, cases)
+    terms = job.skill_terms
+    check = run(job, :scoring_check)
+    assert Factory.get_job!(job.id, actor: @actor).state == :awaiting_cases
+    assert check.summary["sets"] == %{"working" => 12, "selection" => 4, "final" => 4}
+    assert [%{"case" => @broken, "problems" => [_problem]}] = check.summary["failing"]
+
+    job =
+      Factory.revise_cases!(
+        Factory.get_job!(job.id, actor: @actor),
+        %{fixes: %{@broken => %{"wrong" => wrong}}, revised_by: "Ada"},
+        actor: @actor
+      )
+
+    assert run(job, :scoring_check).summary["failing"] == []
+
     baseline = run(job, :baseline)
+    rewrite = run(job, :rewrite)
     improvement = run(job, :improvement)
+    selection = run(job, :selection)
     final = run(job, :final_test)
 
     assert Factory.get_job!(job.id, actor: @actor).state == :reported
 
-    # The baseline: both arms on both sets.
-    ids = %{"learning" => ids(@learning), "unseen" => ids(@unseen)}
-    assert baseline.summary["tasks"] == %{"learning" => 10, "unseen" => 10}
-    assert_scores(baseline.summary, ~w(without_skill with_skill), ids)
-    assert_compared(baseline.summary, ~w(learning unseen), ~w(without_skill with_skill))
+    # The baseline: both arms on the working cases.
+    assert baseline.summary["tasks"] == %{"working" => 12}
+    assert_scores(baseline.summary, ~w(without_skill with_skill), %{"working" => terms.working})
+    assert_compared(baseline.summary, "working", ~w(without_skill with_skill))
 
-    # The improvement: the learning tasks only, a candidate beside the untouched original.
-    assert %{"rounds" => %{"budget" => 1}, "tasks" => 10, "edit_budget" => 4} =
-             improvement.summary
-
-    candidate = Path.join([project.workspace, Step.Run.folder(improvement), "candidate", "SKILL.md"])
+    # The revisions: each in its own folder, from the working cases alone, beside the untouched original.
     original = Path.join([project.workspace, "jobs", job.id, "intake", "skill", "SKILL.md"])
     assert File.read!(original) == File.read!(Path.join(@skill, "SKILL.md"))
-    assert (File.read!(candidate) != File.read!(original)) == improvement.summary["changed"]
+    assert rewrite.summary["failures"] -- terms.working == []
+    assert %{"rounds" => %{"budget" => 1}, "tasks" => 12, "edit_budget" => 4} = improvement.summary
 
-    # The final test: both Skills on the unseen tasks, and the verdict.
-    assert final.summary["tasks"] == %{"unseen" => 10}
-    assert_scores(final.summary, ~w(original candidate), Map.take(ids, ["unseen"]))
-    assert_compared(final.summary, ~w(unseen), ~w(original candidate))
-    candidate_score = final.summary["arms"]["candidate"]["unseen"]["score"]
-    assert final.summary["pass_bar_met"] == candidate_score >= @pass_bar
+    for {step, folder, summary} <- [{rewrite, "rewrite", rewrite.summary}, {improvement, "candidate", improvement.summary}] do
+      revision = Path.join([project.workspace, Step.Run.folder(step), folder, "SKILL.md"])
+      assert (File.read!(revision) != File.read!(original)) == summary["changed"]
+    end
 
-    for {step, file} <- [{baseline, "baseline.json"}, {final, "final_test.json"}] do
+    # The selection: the three candidates on the selection cases, chosen by the rule.
+    candidates = ~w(original rewrite skillopt)
+    assert selection.summary["tasks"] == %{"selection" => 4}
+    assert_scores(selection.summary, candidates, %{"selection" => terms.selection})
+    selected = Selection.select(selection.summary, candidates)
+    assert selection.summary["selected"] == selected
+
+    # The final test: the selected Skill and the original on the final cases, and the verdict.
+    arms = Enum.uniq(["original", selected])
+    assert final.summary["tasks"] == %{"final" => 4}
+    assert_scores(final.summary, arms, %{"final" => terms.final})
+    if selected != "original", do: assert_compared(final.summary, "final", arms)
+    assert final.summary["verdict"] == FinalTest.verdict(final.summary, selected, Measurement.level())
+    assert final.summary["pass_bar_met"] == final.summary["arms"][selected]["final"]["score"] >= @pass_bar
+
+    for {step, file} <- [{baseline, "baseline.json"}, {selection, "selection.json"}, {final, "final_test.json"}] do
       json = Enum.find(step.artifacts, &(&1.path == Path.join(Step.Run.folder(step), file)))
       assert read(project, json) |> Jason.decode!() |> Map.fetch!("settings") == @settings
     end
 
-    # One attempt for each task, arm and repeat, each costing its tokens at the price.
+    # One attempt for each case, arm and repeat, each costing its tokens at the price.
     attempts = Ash.read!(Attempt, actor: @actor) |> Enum.filter(&(&1.job_id == job.id))
-    assert length(attempts) == (10 + 10) * 2 * @repeats + 10 * 2 * @repeats
+    assert length(attempts) == (12 * 2 + 4 * 3 + 4 * length(arms)) * @repeats
 
     for attempt <- attempts do
       assert %Attempt{state: :finished, outcome: outcome, prompt_tokens: prompt, completion_tokens: completion} =
@@ -142,17 +180,17 @@ defmodule UpliftFactory.Factory.ChainTest do
     report = Enum.find(final.artifacts, &(&1.kind == :report))
     assert Path.basename(report.path) == "report.md"
 
-    for step <- [baseline, improvement, final], artifact <- step.artifacts do
+    for step <- [check, baseline, rewrite, improvement, selection, final], artifact <- step.artifacts do
       file = read(project, artifact)
       assert artifact.sha256 == Base.encode16(:crypto.hash(:sha256, file), case: :lower)
       assert artifact.size_bytes == byte_size(file)
       refute file =~ project.workspace
     end
 
-    # The report command points at the job's report and its candidate, in full.
+    # The report command points at the job's report and the selected Skill, in full.
     assert ReportCommand.paths(job.id, ["Report", "Skill"]) == %{
              "Report" => Path.join(project.workspace, report.path),
-             "Skill" => candidate
+             "Skill" => Path.join([project.workspace, selection.summary["skill"], "SKILL.md"])
            }
   end
 
@@ -180,11 +218,12 @@ defmodule UpliftFactory.Factory.ChainTest do
     assert step.summary["error"] =~ model
   end
 
-  defp agree(job) do
+  defp agree(job, cases) do
     terms = %{
       statement: "Each title gets its release slug.",
-      learning_tasks: @learning,
-      unseen_tasks: @unseen,
+      cases: cases,
+      selection: 0.2,
+      final: 0.2,
       pass_bar: @pass_bar,
       repeats: @repeats,
       agreed_by: "Ada"
@@ -193,9 +232,9 @@ defmodule UpliftFactory.Factory.ChainTest do
     Factory.agree_skill!(job, terms, actor: @actor)
   end
 
-  # Runs the job's step of `kind` as its background jobs would, and gives it back
-  # with its artifacts. A measuring step has no exit status of its own: each
-  # attempt's tool has one.
+  # Runs the job's latest step of `kind` as its background jobs would, and gives
+  # it back with its artifacts. A measuring step has no exit status of its own:
+  # each attempt's tool has one.
   defp run(job, kind) do
     job |> step(kind) |> StepJobs.run!()
     finished = step(job, kind)
@@ -204,8 +243,9 @@ defmodule UpliftFactory.Factory.ChainTest do
     finished
   end
 
+  # The scoring check is recorded as passed: these tests start at the baseline.
   defp fail_baseline(job) do
-    step = job |> agree() |> step(:baseline)
+    step = job |> agree(@cases) |> PlannedBaseline.checked!() |> step(:baseline)
 
     assert_raise Ash.Error.Unknown, fn ->
       perform_job(Run, args(step), attempt: 3, max_attempts: 3)
@@ -232,31 +272,26 @@ defmodule UpliftFactory.Factory.ChainTest do
     end
   end
 
-  # Each set's arms are compared once, the second against the first, with the
+  # The arms are compared on the set, the second against the first, with the
   # difference in solved attempts and whether it is within chance.
-  defp assert_compared(summary, sets, [reference, arm] = arms) do
-    assert length(summary["comparisons"]) == length(sets)
+  defp assert_compared(summary, set, [reference, arm] = arms) do
+    comparison = Measurement.comparison(summary, set, reference, arm)
 
-    for set <- sets do
-      comparison = Measurement.comparison(summary, set, reference, arm)
+    assert comparison["difference"] ==
+             summary["arms"][arm][set]["solved"] - summary["arms"][reference][set]["solved"]
 
-      assert comparison["difference"] ==
-               summary["arms"][arm][set]["solved"] - summary["arms"][reference][set]["solved"]
-
-      assert comparison["p_value"] >= 0 and comparison["p_value"] <= 1
-      assert comparison["within_chance"] == comparison["p_value"] >= 0.05
-      assert comparison["arms"] == arms
-    end
+    assert comparison["p_value"] >= 0 and comparison["p_value"] <= 1
+    assert comparison["within_chance"] == comparison["p_value"] >= 0.05
+    assert comparison["arms"] == arms
   end
 
   defp step(job, kind) do
     job.id
     |> Factory.get_job!(load: [steps: :artifacts], actor: @actor)
     |> Map.fetch!(:steps)
-    |> Enum.find(&(&1.kind == kind))
+    |> Enum.filter(&(&1.kind == kind))
+    |> Enum.max_by(& &1.inserted_at, DateTime)
   end
-
-  defp ids(folder), do: folder |> File.ls!() |> Enum.map(&Path.rootname/1) |> Enum.sort()
 
   defp read(project, artifact), do: File.read!(Path.join(project.workspace, artifact.path))
 

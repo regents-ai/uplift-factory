@@ -1,9 +1,10 @@
-"""The tasks a Skill is measured on, as a Verifiers taskset.
+"""The cases a Skill is measured on, as a Verifiers taskset, and their scorer.
 
-A task is one JSON file in the tasks folder, `{"prompt": ..., "answer": ...}`; its file
-name without `.json` is its id. A reply solves its task when, with the whitespace
-around it removed, it is exactly the answer. The reward is 1 for a solved task and 0
-otherwise, so an arm's mean reward is the share of attempts that solved their task.
+A case is one JSON file in the cases folder, `{"prompt": ..., "answer": ...}`, with a
+plausible `"wrong"` answer where one is known; its file name without `.json` is its id.
+A reply solves its case when, with the whitespace around it removed, it is exactly the
+answer (`reward`). The reward is 1 for a solved case and 0 otherwise, so an arm's mean
+reward is the share of attempts that solved their case.
 """
 
 from __future__ import annotations
@@ -13,12 +14,19 @@ from pathlib import Path
 
 import verifiers.v1 as vf
 
-__all__ = ["SkillTasks"]
+__all__ = ["SkillTasks", "reward"]
+
+
+def reward(reply: str | None, answer: str) -> float:
+    """The reward of `reply` for a case whose answer is `answer`: 1 when, trimmed, it is
+    exactly the answer, and 0 otherwise. Every Skill measurement scores with this."""
+    return float((reply or "").strip() == answer)
 
 
 class SkillTaskData(vf.TaskData):
     id: str
     answer: str
+    wrong: str | None = None
 
 
 class SkillTask(vf.Task[SkillTaskData]):
@@ -32,12 +40,12 @@ class SkillTask(vf.Task[SkillTaskData]):
 
     @vf.reward(weight=1.0)
     async def exact(self, trace: vf.Trace) -> float:
-        return float((trace.last_reply or "").strip() == self.data.answer)
+        return reward(trace.last_reply, self.data.answer)
 
 
 class SkillTasksConfig(vf.TasksetConfig):
     tasks: Path
-    """The folder of task files."""
+    """The folder of case files."""
 
 
 class SkillTasks(vf.Taskset[SkillTask, SkillTasksConfig]):

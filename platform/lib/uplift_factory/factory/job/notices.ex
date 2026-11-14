@@ -16,8 +16,12 @@ defmodule UpliftFactory.Factory.Job.Notices do
 
   @events [
     :finish_intake,
+    :finish_scoring_check,
+    :refuse_cases,
     :finish_baseline,
+    :finish_rewrite,
     :finish_improvement,
+    :finish_selection,
     :finish_final_test,
     :finish_build,
     :finish_eval_baseline,

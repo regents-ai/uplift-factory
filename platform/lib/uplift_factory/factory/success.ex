@@ -6,8 +6,8 @@ defmodule UpliftFactory.Factory.Success do
   every measurement (`repeats`, the same in every arm); who agreed and when.
 
   Kept on its job (`UpliftFactory.Factory.Job`), all of it or none of it. A
-  Skill job also agrees its task sets (`UpliftFactory.Factory.SkillTasks`) at
-  the same time. Once recorded it never changes: a changed agreement is a new
+  Skill job also agrees the split of its cases and the rules its selection and
+  final test follow (`UpliftFactory.Factory.SkillTerms`) at the same time. Once recorded it never changes: a changed agreement is a new
   job.
   """
 

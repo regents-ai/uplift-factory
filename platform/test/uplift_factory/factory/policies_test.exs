@@ -13,8 +13,9 @@ defmodule UpliftFactory.Factory.PoliciesTest do
   @system %System{}
   @terms %{
     statement: "Each title gets its release slug.",
-    learning_tasks: Path.expand("../../../../samples/tasks/release-slug/learning", __DIR__),
-    unseen_tasks: Path.expand("../../../../samples/tasks/release-slug/unseen", __DIR__),
+    cases: Path.expand("../../../../samples/skill-cases/release-slug", __DIR__),
+    selection: 0.2,
+    final: 0.2,
     pass_bar: 0.8,
     agreed_by: "Ada"
   }
@@ -41,14 +42,23 @@ defmodule UpliftFactory.Factory.PoliciesTest do
     assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: operator)
 
     job = Factory.finish_intake!(job, actor: @system)
-    assert {:ok, %Job{state: :baseline} = job} = Factory.agree_skill(job, @terms, actor: operator)
+    assert {:ok, %Job{state: :scoring_check} = job} = Factory.agree_skill(job, @terms, actor: operator)
+
+    # A case the scoring check holds is the operator's to revise.
+    assert {:error, %Ash.Error.Forbidden{}} = Factory.refuse_cases(job, actor: operator)
+    job = Factory.refuse_cases!(job, actor: @system)
+    fix = %{fixes: %{hd(job.skill_terms.working) => %{"wrong" => "a-wrong-slug"}}, revised_by: "Ada"}
+    assert {:ok, %Job{state: :scoring_check} = job} = Factory.revise_cases(job, fix, actor: operator)
 
     # Each step's move, tried by the operator while the job waits on that step.
     job =
       Enum.reduce(
         [
+          &Factory.finish_scoring_check/2,
           &Factory.finish_baseline/2,
+          &Factory.finish_rewrite/2,
           &Factory.finish_improvement/2,
+          &Factory.finish_selection/2,
           &Factory.finish_final_test/2
         ],
         job,
@@ -60,6 +70,8 @@ defmodule UpliftFactory.Factory.PoliciesTest do
       )
 
     assert job.state == :reported
+    assert {:ok, %Job{state: :rerun} = job} = Factory.rerun_skill(job, "nemotron-3-nano:4b", actor: operator)
+    assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_rerun(job, actor: operator)
 
     other = Factory.open_skill!(project.id, @sample, actor: @system)
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(other, actor: operator)
@@ -67,6 +79,16 @@ defmodule UpliftFactory.Factory.PoliciesTest do
 
   test "anyone else is refused and changes nothing", %{did: did, project: project, job: job} do
     waiting = Factory.finish_intake!(job, actor: @system)
+
+    # A job its scoring check holds, waiting for its cases to be revised.
+    held =
+      project.id
+      |> Factory.open_skill!(@sample, actor: @system)
+      |> Factory.finish_intake!(actor: @system)
+      |> Factory.agree_skill!(@terms, actor: @system)
+      |> Factory.refuse_cases!(actor: @system)
+
+    drop = %{dropped: [hd(held.skill_terms.working)], reason: "No", revised_by: "Eve"}
 
     for actor <- [
           nil,
@@ -87,17 +109,24 @@ defmodule UpliftFactory.Factory.PoliciesTest do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.cancel_job(job, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_intake(job, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Factory.agree_skill(waiting, @terms, actor: actor)
+
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.revise_cases(held, drop, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Step, actor: actor)
       assert {:error, %Ash.Error.Forbidden{}} = Ash.read(Artifact, actor: actor)
     end
 
     assert [%Project{id: project_id}] = Ash.read!(Project, actor: @system)
-    assert [%Job{id: job_id, state: :awaiting_success, success: nil}] =
-             Ash.read!(Job, actor: @system)
+    assert project_id == project.id
+    jobs = Map.new(Ash.read!(Job, actor: @system), &{&1.id, &1})
+    assert map_size(jobs) == 2
+    assert %Job{state: :awaiting_success, success: nil} = jobs[job.id]
+    assert %Job{state: :awaiting_cases, case_revisions: []} = jobs[held.id]
 
-    assert {project_id, job_id} == {project.id, job.id}
-    assert File.ls!(Path.join(project.workspace, "jobs")) == [job.id]
+    assert project.workspace |> Path.join("jobs") |> File.ls!() |> Enum.sort() == Enum.sort([job.id, held.id])
     assert File.ls!(Path.join([project.workspace, "jobs", job.id, "intake"])) == ["skill"]
+
+    assert project.workspace |> Path.join("jobs/#{held.id}/intake") |> File.ls!() |> Enum.sort() ==
+             ~w(final-cases selection-cases skill working-cases)
   end
 
   defp project do

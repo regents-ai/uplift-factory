@@ -10,12 +10,20 @@ defmodule UpliftFactory.Factory.Step.Kind do
   attempts once they have finished.
 
   - `:skill_check`, `UpliftFactory.Factory.SkillCheck`: a Skill's intake.
-  - `:baseline`, `UpliftFactory.Factory.Baseline`: the learning and unseen
-    tasks, without and with the Skill.
-  - `:improvement`, `UpliftFactory.Factory.Improvement`: a candidate Skill,
-    learnt from the learning tasks alone.
-  - `:final_test`, `UpliftFactory.Factory.FinalTest`: the Skill and the
-    candidate on the unseen tasks, and the job's report.
+  - `:scoring_check`, `UpliftFactory.Factory.ScoringCheck`: each of a Skill
+    job's cases scored with its known-good and its wrong answer, no model.
+  - `:baseline`, `UpliftFactory.Factory.Baseline`: the working cases, without
+    and with the Skill.
+  - `:rewrite`, `UpliftFactory.Factory.Rewrite`: one plain rewrite of the
+    Skill, with its working-case failures in view.
+  - `:improvement`, `UpliftFactory.Factory.Improvement`: SkillOpt's revision,
+    learnt from the working cases alone.
+  - `:selection`, `UpliftFactory.Factory.Selection`: the original and the two
+    revisions on the selection cases, and the one the agreed rule selects.
+  - `:final_test`, `UpliftFactory.Factory.FinalTest`: the selected Skill and
+    the original on the final cases, once, and the job's report.
+  - `:skill_rerun`, `UpliftFactory.Factory.SkillRerun`: a reported Skill
+    job's selected Skill measured again on the selection cases.
   - `:case_check`, `UpliftFactory.Factory.CaseCheck`: an eval's intake.
   - `:eval_build`, `UpliftFactory.Factory.EvalBuild`: the eval's cases
     packaged as a Verifiers environment.
@@ -59,7 +67,11 @@ defmodule UpliftFactory.Factory.Step.Kind do
     ModelBaseline,
     ModelIntake,
     Qualify,
+    Rewrite,
+    ScoringCheck,
+    Selection,
     SkillCheck,
+    SkillRerun,
     Soundness,
     SourceCheck,
     TaskCheck,
@@ -72,6 +84,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
   # The kinds whose step runs its tool once, and the kinds that measure a model.
   @runs %{
     skill_check: SkillCheck,
+    scoring_check: ScoringCheck,
+    rewrite: Rewrite,
     improvement: Improvement,
     case_check: CaseCheck,
     eval_build: EvalBuild,
@@ -87,7 +101,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
 
   @measures %{
     baseline: Baseline,
+    selection: Selection,
     final_test: FinalTest,
+    skill_rerun: SkillRerun,
     eval_baseline: EvalBaseline,
     eval_rerun: EvalRerun,
     model_baseline: ModelBaseline

@@ -3,11 +3,11 @@
     python improve.py --tasks DIR --skill DIR --model NAME --ollama ADDRESS \
         --rounds N --edit-budget N
 
-SkillOpt's trainer runs on the tasks in DIR, the only tasks this step is given
-(`skill_env.SkillTasks`): each round it runs the Skill on them, has the model reflect
-on the failures and successes, merges what it proposes into at most `--edit-budget`
-edits, and keeps the edited Skill only when it solves more of them than the Skill it
-started the round with. The model Ollama serves at ADDRESS plays both of SkillOpt's
+SkillOpt's trainer runs on the job's working cases in DIR, the only cases this step is
+given (`skill_env.SkillTasks`): each round it runs the Skill on them, has the model
+reflect on the failures and successes, merges what it proposes into at most
+`--edit-budget` edits, and keeps the edited Skill only when it solves more of them than
+the Skill it started the round with. The model Ollama serves at ADDRESS plays both of SkillOpt's
 parts, the target that answers the tasks and the optimiser that proposes the edits,
 with temperature 0, so its check compares the Skills and not the model's sampling,
 and thinking on. SkillOpt's
