@@ -14,7 +14,10 @@
 name = "uplift-factory-skill-improvement"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["skillopt"]
+dependencies = [
+    "anthropic==2.8.0",
+    "skillopt",
+]
 
 [tool.uv]
 package = false
