@@ -1,11 +1,11 @@
 defmodule UpliftFactory.Factory.Job.TakeSkillCases do
   @moduledoc """
-  Splits a Skill job's agreed cases and takes them in: records the split and
-  the rules on the job (`skill_terms`, `UpliftFactory.Factory.SkillTerms`), and
-  copies each set's case files into its own folder of the project's workspace,
-  `jobs/<job>/intake/working-cases`, `selection-cases` and `final-cases`,
-  before the transaction opens. An agreement that is not saved leaves no copy
-  behind.
+  Splits a Skill job's agreed cases and takes them in: records the split, the
+  rules and the final test's sizing on the job (`skill_terms`,
+  `UpliftFactory.Factory.SkillTerms`), and copies each set's case files into
+  its own folder of the project's workspace, `jobs/<job>/intake/working-cases`,
+  `selection-cases` and `final-cases`, before the transaction opens. An
+  agreement that is not saved leaves no copy behind.
 
   The copies go into folders that must not be there yet, so a second agreement
   cannot overwrite the first's cases. The steps run on the copies, so the
@@ -29,7 +29,8 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
         job.id,
         Enum.map(files, &CaseFiles.id/1),
         Ash.Changeset.get_argument(changeset, :selection),
-        Ash.Changeset.get_argument(changeset, :final)
+        Ash.Changeset.get_argument(changeset, :final),
+        Ash.Changeset.get_argument(changeset, :repeats)
       )
 
     changeset

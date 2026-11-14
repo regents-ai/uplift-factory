@@ -15,7 +15,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   cases the selected Skill must solve. The cases are split once, seeded by the
   job's id, into working, selection and final cases, the split and its sha256
   recorded with the rule the selection follows, and each set copied into the
-  project's workspace. Then the steps run one after another:
+  project's workspace. With the split it prints the sizing
+  (`UpliftFactory.Factory.Sizing`): the smallest difference the final test
+  could count as improved with that many final cases and repeats, with a
+  warning when there are too few final cases to count a real improvement of
+  a quarter of the attempts; the job still runs. Then the steps run one after
+  another:
 
   1. the scoring check: every case's answer must score as passing and its
      wrong answer and an empty reply as failing, with no model; a case that
@@ -93,7 +98,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias Mix.UpliftFactory.{Command, SkillChain}
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, Step}
+  alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, Sizing, Step}
   alias UpliftFactory.Factory.Step.Run
 
   @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1>] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
@@ -208,8 +213,9 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         "Pass bar",
         "#{percent(success.pass_bar)} of the attempts at the final cases solved by the selected Skill"
       ),
-      line("Repeats", "each case asked #{success.repeats} times in every measurement")
-    ]
+      line("Repeats", "each case asked #{success.repeats} times in every measurement"),
+      line("Sizing", Sizing.words(terms, length(terms.final), success.repeats))
+    ] ++ small(terms, success.repeats)
   end
 
   defp terms(%Job{project: %{kind: :eval}, success: success}) do
@@ -253,6 +259,27 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("Repeats", "each case asked #{success.repeats} times in every measurement")
     ]
   end
+
+  # A final test too small to tell a modest improvement from chance runs all
+  # the same, with a warning.
+  defp small(terms, repeats) do
+    if Sizing.small?(terms, length(terms.final), repeats) do
+      [
+        line(
+          "Warning",
+          "Few final cases: " <> missed(terms) <> Sizing.clearer(repeats, terms.level)
+        )
+      ]
+    else
+      []
+    end
+  end
+
+  defp missed(%{sure_difference: nil}),
+    do: "a real improvement may read as inconclusive however large it is. "
+
+  defp missed(%{sure_difference: sure}),
+    do: "a real improvement of fewer than #{sure} solved attempts may read as inconclusive. "
 
   # The job has just moved to `state`: the step before it has run.
   defp moved(:training_package, job) do

@@ -27,11 +27,16 @@ defmodule UpliftFactory.Factory.SkillTerms do
   at the final cases than the original, by more than chance (the chance test's
   p value below `level`); inconclusive within chance; not improved when the
   original was kept, or the revision did worse by more than chance.
+
+  With the split, the agreement records how large a difference its final test
+  can tell from chance, from the number of final cases and the agreed repeats
+  (`smallest_difference` and `sure_difference`, `UpliftFactory.Factory.Sizing`):
+  a small final test is warned of, not refused.
   """
 
   use Ash.Resource, data_layer: :embedded
 
-  alias UpliftFactory.Factory.{Measurement, Workspace}
+  alias UpliftFactory.Factory.{Measurement, Sizing, Workspace}
 
   @candidates ["original", "rewrite", "skillopt"]
 
@@ -49,23 +54,28 @@ defmodule UpliftFactory.Factory.SkillTerms do
 
     attribute :candidates, {:array, :string}, allow_nil?: false, public?: true
     attribute :level, :float, allow_nil?: false, public?: true
+    attribute :smallest_difference, :integer, public?: true
+    attribute :sure_difference, :integer, public?: true
   end
 
   @doc """
   The terms agreed for the job `job_id` on the cases `ids`: their split by the
-  `selection` and `final` shares, its digest, and the rules.
+  `selection` and `final` shares, its digest, the rules, and the sizing of a
+  final test whose cases are each asked `repeats` times.
   """
-  @spec agreed(String.t(), [String.t()], float(), float()) :: map()
-  def agreed(job_id, ids, selection, final) do
+  @spec agreed(String.t(), [String.t()], float(), float(), pos_integer()) :: map()
+  def agreed(job_id, ids, selection, final, repeats) do
     split = split(job_id, ids, selection, final)
 
-    Map.merge(split, %{
+    split
+    |> Map.merge(%{
       seed: job_id,
       split_sha256: digest(job_id, split),
       measure: :solved_attempts,
       candidates: @candidates,
       level: Measurement.level()
     })
+    |> Map.merge(Sizing.sizing(length(split.final), repeats, Measurement.level()))
   end
 
   @doc """
