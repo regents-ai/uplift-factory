@@ -17,7 +17,7 @@ public sample material and its test is in this repository.
 | Line | Step | Status |
 | --- | --- | --- |
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
-| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the model rewrites the Skill once, plainly, and one round of Microsoft's SkillOpt revises it, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. All on a small open model served on the same machine, free and with no key | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
+| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the job's improver rewrites the Skill once, plainly, and proposes the edits of one round of Microsoft's SkillOpt, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. Measured on a small open model served on the same machine, free and with no key; the improver is that model too unless the job names a hosted one (see [Improver](#improver)) | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
 | Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs (`platform/test/uplift_factory/factory/selection_test.exs`) |
 | Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs (`platform/test/uplift_factory/factory/package_test.exs`; the handover rehearsed in `chain_test.exs`) |
 | Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
@@ -93,8 +93,9 @@ again. A model job is qualified in `qualify` before it waits in
 Each line has its own open and agree actions on the job, and the
 engine (the state machine, the step queue, the runner) is the same for all of
 them. At any point a job may be paused and resumed, or end as `failed` or
-`cancelled`. Every step and attempt so far is free; one that costs money starts
-only within its project's spend cap.
+`cancelled`. Every step and attempt on the local model is free; a Skill job's
+revisions by a hosted improver cost money (see [Improver](#improver)), and a
+step or attempt that costs money starts only within its project's spend cap.
 
 ## Skill check
 
@@ -190,7 +191,9 @@ mix uplift_factory.agree 73a9f619-b8ca-450d-9867-b432c7461fa4 \
   --pass-bar 0.8 --repeats 3 --agreed-by "Techtree operator (sample)"
 ```
 
-The cases folder holds one `<id>.json` file for each case, with a `prompt`,
+`--improver <name>` names the model that revises the Skill, one the factory
+knows (see [Improver](#improver)); without it, `local`, the model Ollama serves
+here. The cases folder holds one `<id>.json` file for each case, with a `prompt`,
 its exact `answer` and, where one is known, a plausible `wrong` answer; no two
 cases may share a prompt. The command records the agreement and splits the
 cases once, seeded by the job's id: ordered by the sha256 of the job's id, a
@@ -212,7 +215,7 @@ another, printing each as it finishes:
    [Blocked cases](#blocked-cases)).
 2. **Baseline**: each working case asked `repeats` times without the Skill and
    as many with its `SKILL.md` as the system message, each ask one attempt.
-3. **Plain rewrite**: the same model asked once, with its thinking on, with
+3. **Plain rewrite**: the job's improver asked once, with
    one fixed instruction to rewrite the Skill, the working cases the Skill
    failed in the baseline in view (each one's prompt, answer and the reply
    given). The instruction asks for rules and guidance only, never these
@@ -221,9 +224,9 @@ another, printing each as it finishes:
    scored or chosen: it is the plain revision SkillOpt's is measured against.
    It is written into the step's folder (`rewrite/`).
 4. **Improvement**: one round of Microsoft's SkillOpt on the working cases
-   alone. The model tries them, reflects on what failed and what worked,
-   proposes at most four edits, and the edited Skill is kept only when it
-   solves more of the working cases. The revision is written into the step's
+   alone. The model Ollama serves tries them, the improver reflects on what
+   failed and what worked and proposes at most four edits, and the edited
+   Skill is kept only when it solves more of the working cases. The revision is written into the step's
    folder (`candidate/`); the Skill the job took in never changes.
 5. **Selection**: the original, the plain rewrite and SkillOpt's revision,
    each on the selection cases, each case asked `repeats` times. A revision
@@ -240,11 +243,13 @@ Every measurement runs on the model Ollama serves here, with at most 4096
 tokens per reply and the model's thinking on. The measurements sample as the
 model's makers publish it to (temperature 1, top p 0.95), the same in every
 arm, so asking a case again can give another reply and the repeats show how
-much the score moves by chance alone. The rewrite samples the same way, with
-a fixed seed: at temperature 0 this model's thinking repeats itself word for
-word until it runs out of tokens. SkillOpt answers the cases at temperature 0,
-so its check of an edit compares Skills and not sampling; its proposing of
-edits samples as the rewrite does, without a fixed seed, as SkillOpt sets none.
+much the score moves by chance alone. The improver samples with its own
+settings (see [Improver](#improver)); the local one as the measurements do,
+with a fixed seed for the rewrite: at temperature 0 this model's thinking
+repeats itself word for word until it runs out of tokens. SkillOpt answers the
+cases at temperature 0, so its check of an edit compares Skills and not
+sampling; it sends its optimiser the improver's temperature alone, so no seed
+is fixed there.
 An attempt solves its case
 when the reply, trimmed, is exactly its answer; a reply the model never
 finishes within the limit solves nothing.
@@ -260,6 +265,80 @@ revision solves more attempts at the final cases than the original by more
 than chance; **inconclusive** within chance; **not improved** when the
 original was kept, or the revision did worse by more than chance. The pass bar
 is judged on the selected Skill.
+
+### Improver
+
+The improver is the model that revises the Skill: the plain rewrite asks it,
+and it is SkillOpt's optimiser. The model the job measures, SkillOpt's target
+among them, is always the one Ollama serves here; only the improver may be
+hosted elsewhere. The factory knows each improver by name, in
+`:factory_improvers` (`platform/config/config.exs`): an OpenAI-compatible
+address, its model, the name of the environment variable that holds its key
+(`key_env`, none for a server that needs no key), and its sampling
+(`temperature`, `top_p`, `seed`; one left out is not sent, and the improver's
+own default applies). `local` is the model Ollama serves here, at Ollama's own
+OpenAI-compatible address, with no key. The key itself is never in the
+configuration, the database, a command line, a log, a report or the package:
+the job keeps only the variable's name, and only the two revision steps' tools
+are given that variable.
+
+The agreement is refused, and nothing runs, when the improver is not one the
+factory knows, when its address is not an http or https address or carries a
+user name or password, when `:factory_prices` has no price for its model, or
+when its key's variable is not set where the agreement runs. A revision step
+also fails, saying which, when its key's variable is not set where the step
+runs, or when the improver is unreachable, refuses the key or does not serve
+the model; it never falls back to another model.
+
+The improver's tokens cost its model's price (cents per million prompt and
+completion tokens; the local model's is nothing). Each revision step is queued
+with an estimate, the most its requests can cost at their limits: the
+rewrite's one request, of the Skill's and the failures' bytes (a token is at
+least a byte) with room for the instruction, and its whole reply; SkillOpt's
+round, at most twice the groups of up to 8 working cases and two more
+requests, each with the Skill and 8 cases twice over (read from SkillOpt's
+code, not promised by it). It is queued only within the project's spend cap,
+holding its estimate until it has run, and then costs the tokens the improver
+reported. Its summary and the command name the improver's model, its requests
+and their tokens, and its cost; the report's **What ran** and **Cost** name the
+improver's model and how many times it was asked, and the cost counts its
+tokens.
+
+To revise with a hosted improver, an operator:
+
+1. Adds it to `:factory_improvers` and its model's price to `:factory_prices`
+   in `platform/config/config.exs`, for example:
+
+   ```elixir
+   config :uplift_factory, :factory_improvers, %{
+     "local" => %{...},
+     "hosted-example" => %{
+       address: "https://api.example.com/v1",
+       model: "example-model",
+       key_env: "EXAMPLE_IMPROVER_KEY",
+       temperature: 1.0
+     }
+   }
+
+   config :uplift_factory, :factory_prices, %{
+     "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"},
+     "example-model" => %{prompt: "<cents per million>", completion: "<cents per million>"}
+   }
+   ```
+
+2. Sets the key's variable in the environment of the commands and of any
+   server that runs the job's steps (`export EXAMPLE_IMPROVER_KEY=...` in the
+   shell that runs them), never in a file of this repository.
+3. Makes sure the project's spend cap covers the revisions' estimates. The cap
+   starts at nothing and no command raises it yet: until one does, a hosted
+   improver's revisions are refused by the cap.
+4. Agrees the job with it: `mix uplift_factory.agree <job> ... --improver
+   hosted-example`. The command prints the improver it agreed, its model and
+   address, and the variable its key is read from.
+
+A revision step's tool may reach the improver's port on any address, besides
+this machine's own, with names resolved: macOS's sandbox allows a remote port,
+not a remote host.
 
 ### Sizing
 
@@ -520,15 +599,18 @@ optimiser reads (fixed on main in July 2026), and its backend for a local,
 OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
 end-of-round "slow update" and its meta-Skill are off, as they change the Skill
 outside the gate. The plain rewrite is the factory's own small runner in the
-same environment (`rewrite.py`): one request to Ollama's chat API, with the
-model's thinking on and its own sampling (temperature 1, top p 0.95) and a
-fixed seed, its instruction's sha256 recorded. The reply may use 6,144 tokens
+same environment (`rewrite.py`): one chat completion from the improver
+(`improver.py`, its key read from the variable it names), with the
+improver's sampling (the local one's: temperature 1, top p 0.95 and a fixed
+seed), its instruction's sha256 recorded. The reply may use 6,144 tokens
 for the thinking and two tokens for each byte of the original `SKILL.md` (a
 token is at least a byte), room for a Skill twice the original's length.
 
 SkillOpt's optimiser, the part that reflects on the attempts and proposes the
-edits, samples the same way (`sampling.py` holds the settings and the limit for
-both): temperature 1 and the same limit sized to the Skill. At temperature 0,
+edits, is the improver too, through SkillOpt's own optimiser settings (its
+address, model and key, apart from its target's), with the improver's
+temperature and the same limit sized to the Skill (`Improver.reply_tokens/1`).
+With the local improver: temperature 1. At temperature 0,
 on the sample, its thinking repeated one sentence until all 16,384 tokens ran
 out on 4 of 39 requests, and the round then ended with no edit. SkillOpt's
 backend sends a request's temperature and token limit and nothing more, so
@@ -1544,8 +1626,9 @@ process supervisor.
   while its project's spend cap covers what the project has spent, what its
   unfinished steps and running attempts may still spend, and this estimate; an
   attempt starts only while the cap covers the most it could cost, at its
-  model's price. The cap starts at nothing. Nothing costs money yet (the local
-  model is priced at nothing), and no command raises a cap yet: a model job
+  model's price. The cap starts at nothing. Only a Skill job's revisions by a
+  hosted improver cost money (the local model is priced at nothing), and no
+  command raises a cap yet: such a revision is refused by the cap, a model job
   stops before training, and a costly step queued for it is refused.
 
 ## Rules

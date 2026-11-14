@@ -11184,3 +11184,66 @@ needs his own named go.
 - Not done: SkillOpt's optimiser has no fixed seed, as SkillOpt offers no setting for
   one; giving it one needs SkillOpt to pass a seed, or a model Ollama serves with its
   seed set.
+
+## 2026-11-14 — Factory phase twelve: the improver, a named model that revises the Skill
+
+- **The improver.** The plain rewrite and SkillOpt's optimiser now ask the job's
+  improver, agreed with its success (`mix uplift_factory.agree ... --improver <name>`)
+  and kept in its terms: an OpenAI-compatible address, a model, the name of the
+  environment variable that holds its key, and its sampling, from `:factory_improvers`
+  in `platform/config/config.exs`. `local`, the default, is the model Ollama serves
+  here at `http://127.0.0.1:11434/v1`, with no key, temperature 1, top p 0.95 and seed
+  42 (the rewrite's settings until now). The tested model, SkillOpt's target among
+  them, stays on Ollama. `runners/skill_improvement/improver.py` reads the key from the
+  named variable and checks the improver serves the model (`GET /models`) before asking;
+  `sampling.py` is gone, its settings now the improver's and its reply limit
+  `Improver.reply_tokens/1`.
+- **What SkillOpt allows.** Its OpenAI-compatible backend keeps the optimiser and the
+  target apart: each has its own base address, model, key, temperature and token limit
+  (`OPTIMIZER_CONFIG`, `TARGET_CONFIG`), and `configure_openai_compatible` takes the
+  optimiser's key on its own, which a later call without one keeps. It sends a request's
+  model, messages, token limit and temperature and nothing else, so no top p or seed
+  reaches the optimiser. Its config is written to disk with only `api_key`,
+  `openai_api_key` and `azure_api_key` redacted, so the key goes to the backend and never
+  into the config. It swallows an optimiser's provider errors with fallbacks, so
+  `improve.py` checks the improver first.
+- **Refusals.** The agreement is refused, and nothing runs, when the improver is not one
+  the factory knows, its address is not http or https or carries a user name or
+  password, `:factory_prices` has no price for its model, or its key's variable is not
+  set. A revision step whose key is gone when it runs fails saying so; nothing falls
+  back to another model.
+- **Cost.** Each revision step is queued with an estimate, its requests at their limits
+  at the improver's price, within the project's spend cap, and costs the improver's
+  tokens at that price once it has run. Step costs are fractions of a cent now
+  (migration `20261114160845_step_costs_in_fractions_of_a_cent`). The commands print
+  each revision's improver, requests, tokens and cost; the report names the improver's
+  model in **What ran** and **Cost**, and its cost counts the revisions.
+- **Sandbox.** Only the two revision steps' tools are given the key's variable and may
+  reach the improver's port, on any address, with names resolved: macOS's sandbox takes
+  a remote host only as `*` or `localhost`. A measuring step's tool sees neither.
+- **Package.** `uplift-package/1` is unchanged: the site's checker refuses a key it does
+  not know inside `setup`, so the improver is named in `report.md` alone.
+- **Tests.** `UpliftFactory.ImproverStub`, an OpenAI-compatible server on 127.0.0.1 that
+  answers only a made-up key, stands in for a hosted improver
+  (`hosted_improver_test.exs`): the key reaches it, the refusals, the rewrite's cost
+  (1.56 cents at a made-up price), the spend cap holding a revision back, a measuring
+  step's tool without the variable, and the package's report naming the model with
+  nothing of the key, its variable or the address. Nothing paid was called.
+- Checks: compile with warnings as errors, format, credo strict, `ash.codegen --check`;
+  the default suite, 361 passed; `--only docker`, 2 passed; the Skills chain (`ollama`)
+  three times in a row, 3 of 3 passed each time. With the local improver priced at 100
+  and 200 cents a million for the test: the rewrite used 1 request, 642 and 1,784
+  tokens (0.421 cents of a 2.04 estimate), then 776 and 1,166; SkillOpt's optimiser 2
+  requests, 6,004 and 3,477 tokens (1.30 of a 57.71 estimate), then 5 requests, 8,346
+  and 4,049 (1.64).
+- Sample run, on a development database of its own: job `0d8ecaaf` reported, the
+  rewrite 1 request, 670 and 2,683 tokens, SkillOpt's optimiser 3 requests, 6,869 and
+  7,075, 0 cents; the rewrite selected (6 of 12 at the selection, SkillOpt 6, the
+  original 3), then 2 of 12 at the final cases against the original's 3, inconclusive.
+  Its package, `release-slug-0d8ecaaf.tar.gz`, 80,189 bytes, sha256
+  `6f8c9664a786b713f9ae25f07da59ca4ae3d28f9e4ab38a62affa499b91ba5ab`, passes the site's
+  package check.
+- Not done: no command raises a project's spend cap, which starts at nothing, so a
+  hosted improver's revisions are refused by the cap until one does. A failed try's
+  improver tokens are not recorded. SkillOpt's estimate is a bound read from its code,
+  and the OpenAI client's own retries could be billed beyond what it reports.

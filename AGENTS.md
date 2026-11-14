@@ -162,7 +162,14 @@ follows, what runs and what is planned. Read it first.
   Nothing that spends money, calls a model provider or needs a key runs until
   the line that needs it is built, inside its project's spend cap. Models run on
   Ollama on the same machine (`:factory_ollama`); when it or its model is
-  missing, the step fails saying so, with no other model.
+  missing, the step fails saying so, with no other model. The one exception is
+  a Skill job's improver (`UpliftFactory.Factory.Improver`), which may be a
+  hosted, OpenAI-compatible model named in `:factory_improvers`: priced in
+  `:factory_prices`, its key read from the environment variable it names. Never
+  put a key in config, the database, arguments, logs, reports or the package;
+  only the two revision steps' tools are given its variable and its port
+  (`Improver.runs_with/1`). Tests never call a hosted service: a hosted
+  improver is the local stub `UpliftFactory.ImproverStub` with a made-up key.
 - A line moves to "Runs" in the README's status table only when it has run end
   to end on public sample material and its test is committed. Lines not built
   have no code, stubs or switches, only their "Planned" row.
@@ -243,11 +250,15 @@ follows, what runs and what is planned. Read it first.
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or
   release that carries them.
-- The plain rewrite and SkillOpt's optimiser sample from one place,
-  `runners/skill_improvement/sampling.py`: the model's own sampling and a token
-  limit sized to the Skill. Never ask either at temperature 0: nemotron-3-nano's
+- The plain rewrite and SkillOpt's optimiser are the job's improver, agreed
+  with its success and kept in its terms: its address, model, key variable and
+  sampling from `:factory_improvers`, and a reply limit sized to the Skill
+  (`Improver.reply_tokens/1`), all passed to `runners/skill_improvement/` as
+  arguments. Never ask the local improver at temperature 0: nemotron-3-nano's
   thinking then repeats one sentence until the limit runs out. SkillOpt's
-  target, which answers the cases for its check, stays at temperature 0.
+  target, which answers the cases for its check, is always the model Ollama
+  serves, at temperature 0, with no key. Keep the optimiser's key in SkillOpt's
+  optimiser settings, never in its config (`cfg`), which it writes to disk.
 - Make and migrate only local databases whose names start with
   `uplift_factory`. `mix ash.migrate` keeps its record of run migrations in
   `uplift_factory_app`, beside the tables; never migrate without that prefix.
