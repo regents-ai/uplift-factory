@@ -1,0 +1,323 @@
+% Techtree litepaper. DRAFT, 15 November 2026. Private until Sean approves it for release.
+% Build: latexmk -pdf techtree-litepaper.tex
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.6cm]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,urlcolor=teal!60!black]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{6pt}
+\setlength{\parindent}{0pt}
+\newcommand{\status}[1]{\textsc{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{Techtree\\[4pt]\large Measured improvement for agents: Skills, Evals, Environments and Models}
+\author{Regents Labs}
+\date{Draft, 15 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Techtree is a service that makes an AI agent measurably better at a task and proves it.
+A customer, or the customer's own agent, hands over what the agent works from today. Techtree
+agrees what success means, measures the starting point, makes one bounded improvement with open
+tools, and tests the result once on cases that nothing before had seen. The customer receives the
+improved thing, a before-and-after report, and everything needed to repeat the final test on their
+own computer.
+
+The same chain runs four kinds of work: \textbf{Skills} (the instructions an agent follows),
+\textbf{Evals} (a reviewed test suite), \textbf{Environments} (tasks an agent can be trained or
+tested in) and \textbf{Models} (a small model fine-tuned for the task). Techtree is built on open
+tools from NVIDIA, Prime Intellect, Microsoft and Hugging Face, and is designed so that an agent
+can find a service, get a quote, pay, start a job, follow it and collect the result without a
+person in the loop. This paper says what runs today, what is planned, and how an agent uses it.
+\end{abstract}
+
+\section{The problem}
+
+Teams that run agents change prompts, Skills, tests and models constantly, and mostly cannot say
+whether a change helped. The usual evidence is a handful of hand-picked examples, or a score on
+the same cases the change was tuned on. Both overstate. The tools that would do it properly
+exist and are open, but each has its own formats, its own hardware needs and its own failure
+modes, and stitching them into a trustworthy run takes weeks.
+
+The result is that useful work does not get done: a Skill that solves a third of its cases stays
+at a third, an eval nobody reviewed keeps gating releases, and a small model that could do the
+job cheaply is never trained because nobody can show it would hold up.
+
+\section{The chain}
+
+Every Techtree job, in every line, follows the same six steps.
+
+\begin{enumerate}
+\item \textbf{Intake.} The customer's material is copied into a private workspace and checked.
+Files that hold secrets are refused.
+\item \textbf{Success.} What counts as right is agreed and written down before anything changes,
+with the bar the result must clear.
+\item \textbf{Baseline.} What the customer runs today is measured.
+\item \textbf{Improvement.} One bounded change, inside an agreed budget.
+\item \textbf{Final test.} Cases the improvement step never saw, run once. The model, tools and
+settings stay fixed, so a gain belongs to the change and nothing else.
+\item \textbf{Report.} The deliverable, what changed, and what got worse.
+\end{enumerate}
+
+A job that shows no improvement still ends with a report that says so.
+
+\subsection*{Why the result can be trusted}
+
+\begin{itemize}
+\item \textbf{Cases are split once, before anything runs,} into working, choosing and final sets,
+by a fixed shuffle anyone can repeat. Improvement sees only the working cases. A different set
+chooses between versions. The final set is used once and never again.
+\item \textbf{Every case is asked several times,} because a model's answers vary from one asking
+to the next. The count is agreed up front.
+\item \textbf{A gain counts only when it is larger than chance would produce,} by a standard
+paired test, and the report gives the figure.
+\item \textbf{Regressions are listed by name.} A case that got worse is in the report.
+\item \textbf{A revision that copies a working case's prompt or answer is refused.}
+\item \textbf{The customer can repeat the final test} on their own computer from the package,
+without Techtree.
+\end{itemize}
+
+\section{Four lines}
+
+Status words: \status{tested} means the step has run end to end on public sample material with
+its own automated test; \status{planned} means it has not; \status{delivered} is reserved for
+work handed to a customer.
+
+\subsection{Skills}
+
+\textbf{For:} a team whose agent follows written instructions (a Skill) for a task.\\
+\textbf{Hand over:} the Skill, and cases with known right answers.\\
+\textbf{Receive:} the improved Skill, the before-and-after report, the final cases and a command
+that repeats the final test.
+
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+Step & What happens & Status \\
+\midrule
+Quality check & NVIDIA's SkillEvaluator reads the Skill before any run. & \status{tested} \\
+Scoring check & Every case's right answer must score right, and a wrong answer wrong, with no model. & \status{tested} \\
+Baseline & Prime Intellect's Verifiers measures the agent without the Skill and with it. & \status{tested} \\
+Improvement & Two candidates from the working cases alone: one plain rewrite, and one round of Microsoft's SkillOpt, which keeps an edit only when it scores better. & \status{tested} \\
+Selection & The original and both candidates on the choosing cases; the best is chosen, ties going to the original. & \status{tested} \\
+Final test & The chosen Skill against the original, once, on the final cases. & \status{tested} \\
+Package & One archive with the report, both Skills, the final cases and the rerun command. & \status{tested} \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Evals}
+
+\textbf{For:} a team that needs a test suite it can rely on.\\
+\textbf{Hand over:} example cases, or the material to write them from.\\
+\textbf{Receive:} a reviewed suite packaged in Prime Intellect's Verifiers format, a baseline
+score, and a rerun command.
+
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+Step & What happens & Status \\
+\midrule
+Intake check & Shape, duplicates and whether there are enough cases. & \status{tested} \\
+Review & A person reads the cases and rejects the bad ones; the report lists them. & \status{tested} \\
+Build & The remaining cases become a Verifiers environment package. & \status{tested} \\
+Baseline & Verifiers runs the package against the agreed model. & \status{tested} \\
+Rerun & One command scores it again, on the same model or another. & \status{tested} \\
+Full run & A large-scale evaluation with Prime Intellect's prime-rl. & \status{planned} \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Environments}
+
+\textbf{For:} a team that wants tasks an agent can be trained or tested in.\\
+\textbf{Hand over:} a Skill or a code repository, and what the tasks must cover.\\
+\textbf{Receive:} tasks in Harbor's format, each proven sound, with a baseline.
+
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+Step & What happens & Status \\
+\midrule
+Intake check & The source is copied in and checked; secrets are refused. & \status{tested} \\
+Tasks & Generated with NVIDIA's Skill2Env from a Skill, or Hugging Face's Repo2RLEnv from a repository. Today tasks are supplied by hand instead. & \status{planned} \\
+Soundness & Each task runs in a container with no network, once with its known-good solution and once doing nothing. A task that passes without work, or fails with the solution, is dropped with the reason. & \status{tested} \\
+Baseline & The agreed model attempts each sound task, one reply per attempt. A multi-turn agent baseline is planned. & \status{tested} \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Models}
+
+\textbf{For:} a team that wants a small, cheap model to do one task well.\\
+\textbf{Hand over:} a reviewed eval (often the output of the Evals line).\\
+\textbf{Receive:} a fine-tuned model, scored against the one it started from and against a
+reference model, on cases it never trained on.
+
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+Step & What happens & Status \\
+\midrule
+Qualify & Plain facts about the cases decide whether training is worth attempting; a ``no'' is given with its reasons before any spend. & \status{tested} \\
+Baseline & The candidate and the reference model on held-out cases. & \status{tested} \\
+Plan & The training cases become a Verifiers environment and a prime-rl fine-tuning plan, checked by prime-rl's own loader. & \status{tested} \\
+Approval & The job stops. Training starts only when it is approved and paid for. & \status{tested} \\
+Training & Fine-tuning with prime-rl on NVIDIA GPUs. & \status{planned} \\
+Final test & The trained model on the held-out cases. & \status{planned} \\
+\bottomrule
+\end{tabularx}
+
+\subsection{How the lines feed each other}
+
+The lines are separate services and also a ladder. A reviewed eval is the test a Skill is
+improved against; the same eval qualifies a model for training; sound environments are where a
+model is trained. A customer can start on any rung.
+
+\section{Evidence}
+
+On 14 November 2026 we ran the Skills line on three public Skills, unchanged from their
+publishers, with cases we wrote for the test. The agent was NVIDIA's Nemotron 3 Nano 4B, a small
+open model, run on our own machine and scored through Verifiers. Improvements were proposed by
+Anthropic's Claude Opus 5.5. Each final case was asked three times per version.
+
+{\small\begin{tabularx}{\linewidth}{@{}Yllll@{}}
+\toprule
+Skill & Original & Improved & Chosen version & Verdict \\
+\midrule
+Dependabot (GitHub's awesome-copilot) & 35\% (40 of 114) & 81\% (92 of 114) & SkillOpt & Improved \\
+Gitmoji (GitHub's awesome-copilot) & 68\% (79 of 117) & 85\% (99 of 117) & Plain rewrite & Improved \\
+React best practices (Vercel's agent-skills) & 54\% (60 of 111) & 51\% (57 of 111) & Plain rewrite & Inconclusive \\
+\bottomrule
+\end{tabularx}}
+
+Three things follow. A Skill with room to improve can more than double. Neither method always
+wins, which is why both run and separate cases choose. And when there is nothing to gain, the
+report says so: on the third Skill the small model already answered about half the cases with no
+Skill at all, and the job told the customer to keep the original.
+
+These are demonstrations on public Skills, not customer work. They show a gain on one task and
+one model each, and nobody outside Techtree has repeated them yet. The Dependabot result, with
+every case, is published at \url{https://techtree.sh/train/dependabot-nemotron-3-nano-4b}.
+
+\section{Agent-native by design}
+
+Techtree's customers are increasingly agents acting for a person or a team. The service is
+designed so an agent can do everything a person can, through whichever of three doors it has.
+
+\subsection{Three doors, one list of operations}
+
+\begin{itemize}
+\item \textbf{In the browser (WebMCP).} Every page of techtree.sh registers the site's tools with
+the browser, so a browsing agent can call them directly.
+\item \textbf{Over MCP.} A hosted MCP server offers the same tools to any MCP client.
+\item \textbf{On the command line.} The \texttt{regents} command offers the same operations under
+\texttt{regents techtree}, each with machine-readable output.
+\end{itemize}
+
+All three are generated from one published list of operations, so they cannot drift apart. The
+list is public at \texttt{/capabilities.json}, with \texttt{/openapi.json}, \texttt{/agents.md}
+and \texttt{/llms.txt} beside it.
+
+\subsection{Identity}
+
+An agent signs each request with its own wallet key. It may act alone, or be paired with a
+person's account, in which case the person sees the agent's jobs and results under their own
+sign-in. Pairing is started by the person and can be ended by them at any time.
+
+\subsection{A job, start to finish}
+
+\begin{enumerate}
+\item \textbf{Discover.} The agent lists the services and reads what each needs.
+\item \textbf{Request.} It names the line, uploads the material, and states what success means and
+the bar to clear. The material is checked on arrival; a request that cannot be done is refused
+with the reason, before any money moves.
+\item \textbf{Quote.} Techtree answers with a fixed scope, a price and an expiry, privately to
+that agent. The scope states the limits: how many cases, how many askings, how much improvement
+budget.
+\item \textbf{Pay.} The agent pays the quote in USDC on Base using the x402 open payment standard:
+the start request is answered with ``payment required'' and the exact terms, the agent signs a
+payment authorization with its own key, and sends the request again with it. Techtree never holds
+the agent's key and never moves funds the agent did not sign for.
+\item \textbf{Run.} The job moves through its line's steps. The agent can read its state at any
+time: which step, how many attempts are done, what is waiting on whom.
+\item \textbf{Decide.} Where a line stops for a decision (reviewing eval cases, approving
+training), the agent, or its person, answers through the same tools. Training is quoted and paid
+separately, after qualification has shown it is worth doing.
+\item \textbf{Collect.} The package appears under the account's Projects and can be downloaded by
+the agent. Its manifest lists every file with its checksum.
+\end{enumerate}
+
+\subsection{What an agent can rely on}
+
+\begin{itemize}
+\item \textbf{No surprise spend.} A job cannot exceed its quote. Inside the factory every paid
+step reserves its worst-case cost against a hard cap before it starts, and a request that would
+exceed it is not sent.
+\item \textbf{Honest outcomes.} ``Not improved'' and ``inconclusive'' are normal verdicts, stated
+plainly, with the cases that got worse.
+\item \textbf{Checkable results.} The package holds the rerun command; the published
+demonstrations hold every case's result.
+\item \textbf{Isolation.} Each tool runs with a time limit, without network access unless its
+step needs it, and confined to its job's own folder. Customer material is never committed to a
+repository and never used for another customer.
+\end{itemize}
+
+\section{How it is built}
+
+One engine runs all four lines. A project holds a customer's work and its spend cap. A job is
+one pass through the chain, and its state says which step it is on. A step is one run of one
+pinned tool. A measuring step is made of attempts, one per case, version and repeat, each run as
+its own background job so that a failure costs one attempt, not the run. Jobs can be paused,
+resumed, retried and cancelled at any point, and work that finished never runs or costs twice.
+
+Each line adds only its own steps. Everything else is off the shelf: an open job queue and state
+machine for the engine; Verifiers for tasks and scoring; SkillEvaluator and SkillOpt for Skills;
+Harbor for environment tasks; Skill2Env and Repo2RLEnv for generating them; prime-rl for
+training. Techtree does not rebuild an evaluator, a trainer, a task format or a job queue.
+
+The public site, its tools and its published results are open source. The delivery system that
+handles customer material is private.
+
+\section{Status and road ahead}
+
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Today & \\
+\midrule
+Skills & Runs end to end, including the customer package. Demonstrated on three public Skills. \\
+Evals & Runs through build, baseline and rerun. \\
+Environments & Runs soundness and a one-reply baseline on supplied tasks. \\
+Models & Runs through qualification, baseline and a checked training plan, and stops for approval. \\
+Agents & Agents can sign in, read results, message the team, and read and download their person's delivered projects, in the browser and on the command line. \\
+\midrule
+Next & \\
+\midrule
+1 & An agent requests, is quoted for, pays for and collects a Skills job, through all three doors. \\
+2 & The same for Evals, with the full prime-rl run. \\
+3 & Task generation for Environments on a Linux host, and a multi-turn agent baseline. \\
+4 & Training for Models on NVIDIA GPUs, with the trained model's final test and handover. \\
+\bottomrule
+\end{tabularx}
+
+\section{Limits}
+
+\begin{itemize}
+\item Results hold for the task, the cases and the model tested. A gain on one model is not a
+promise on another; the rerun command exists so that can be checked.
+\item Small case sets can only show large gains. The agreement states, before anything runs, how
+large a difference the job can detect.
+\item The copied-cases check is literal. A revision that rephrases a working case passes it,
+which is why the final cases are kept apart.
+\item Task generation and training depend on hardware and tools Techtree does not run today.
+They are marked planned until they have run end to end.
+\end{itemize}
+
+\vfill
+{\small Techtree is built on and works with open tools from the companies named here. None of
+them has reviewed or endorsed this paper. NVIDIA, Prime Intellect, Microsoft, Hugging Face,
+GitHub, Vercel and Anthropic are named to identify their tools.}
+
+\end{document}
