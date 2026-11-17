@@ -273,7 +273,7 @@ and the command line, for all four lanes.
 | `services_list`, `service_show` | Read: each lane's inputs, limits and status | Anyone | `regents techtree services list`, `show <lane>` |
 | `jobs_request` | Write: lane, title, success statement, bar, repeats, material archive | Signed agent | `regents techtree jobs request <lane> <folder> …` |
 | `jobs_show`, `jobs_list` | Read: state, step, attempts done, what is waiting on whom, the quote | The requesting agent and its person | `jobs show <id>`, `jobs list` |
-| `jobs_start` | Write, pays: accepts the quote | The requesting agent | `jobs start <id>` |
+| `jobs_start` | Read: the two calls to sign that pay the quote (approve, then deposit); the agent's own wallet sends them | The requesting agent | `jobs start <id>` |
 | `jobs_decide` | Write: review cases, supply tasks, approve training | The requesting agent or its person | `jobs decide <id> …` |
 | `jobs_cancel` | Write: before the job starts | The requesting agent or its person | `jobs cancel <id>` |
 | `account_projects`, `account_project`, package download | Read (exist today) | Paired agent; to extend to the requesting agent | `projects list`, `show`, `download` |
@@ -311,21 +311,65 @@ with `refused` (material cannot be used; before any payment), `expired` (quote l
 
 ### 6.4 Payment
 
-- x402 version 2, the `exact` scheme, USDC on Base. `jobs_start` without payment answers
-  "payment required" with the exact terms from the quote; the agent signs a payment authorization
-  with its own key and repeats the call with it; a facilitator verifies and settles; the order
-  becomes `paid`.
-- The agent signs the transfer. The site prepares and verifies; it never holds a customer key
-  and never moves customer funds. This satisfies Regent's rule that value transfer is
-  user-signed, operator-signed or contract-defined.
-- Over MCP and WebMCP there is no HTTP status to carry "payment required", so the tool returns
-  the terms as its result and accepts the signed payment as an argument on the second call.
-  **Uncertain:** check this against the x402 project's current guidance for MCP before building;
-  if a standard shape exists, use it unchanged.
-- Models pays twice: once for qualification through the plan, once at the training approval.
-- Open: the receiving wallet, the facilitator, and the refund rule when a job fails for
-  Techtree's reasons (a refund is an operator-signed transfer). "Not improved" is a completed
-  job, not a failure.
+Sean's rulings of 17 Nov 2026 replace the earlier x402 plan (hard cutover; no x402, no
+facilitator, no test-network stage):
+
+- "build on Base mainnet - design it to be kicked off with an agent payment (and that agent
+  payment goes to the REGENT staking contract as a depositUSDC()"
+- Any signed-in agent may buy, "but most customers will be people I talk to and they do a
+  payment to my stripe business with a card or with USDC, and I manually depositUSDC(). but the
+  site/contracts should allow fully agentic, me-being-handsoff usage of it as a goal"
+
+**The contract.** `RegentRevenueStaking` on Base (chain 8453) at
+`0xb027Dc261636E30Cbc0fE25b2F8e1ed273354AB5`; source
+`/Users/sean/Documents/regent/repos/regents/contracts/src/staking/RegentRevenueStaking.sol`,
+record `/Users/sean/Documents/regent/repos/regents/platform/contracts/base-mainnet.json`. USDC is
+`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`.
+
+- `depositUSDC(uint256 amount, bytes32 sourceTag, bytes32 sourceRef)`: anyone may call; refused
+  only while the contract is paused. The caller first approves the exact USDC amount.
+- It emits `USDCRevenueDeposited(amountReceived, stakerRewardsCredited, treasuryResidualIncrease,
+  sourceKind indexed, depositor indexed, sourceTag, sourceRef indexed)`.
+
+**One payment path, two starts.** A quote carries a payment reference: 32 random bytes made for
+that order. A job is paid when deposits carrying that reference add up to the quoted amount.
+
+1. *Agent, hands off.* `jobs_start` returns the two calls to sign, already encoded: approve the
+   quoted amount, then `depositUSDC(amount, "techtree.job", reference)`. The agent signs and sends
+   both with its own wallet. The site never holds a key and never sends a transaction.
+2. *Sean, by hand.* A customer pays Sean directly (card or USDC); Sean calls `depositUSDC` with
+   the same tag and the order's reference from his own wallet. The site treats it exactly as the
+   first start: who deposited is recorded, not checked.
+
+**Verification, from the chain only.** The site reads `USDCRevenueDeposited` logs on the staking
+contract filtered by the indexed reference, and accepts those with the direct-deposit kind and the
+`techtree.job` tag. The order becomes `paid` when the accepted amounts reach the quote and the
+newest of them is deep enough to be final. Nothing the payer sends the site is trusted: a
+transaction hash an agent reports only tells the site to look now. The read is an AshOban trigger
+on orders in `quoted` (Oban's own schedule and retries; no hand-built polling loop), using
+`RegentChain` for the calls. No shared library reads this event yet; the only decoder is a Keyfleet
+fork test (`/Users/sean/Documents/regent/repos/keyfleet/contracts/test/fork/KeyfleetBaseFork.t.sol`),
+so the reader is new code, built here or offered to elixir-utils.
+
+**Rules that follow.**
+
+- The Start button on a page follows the on-chain button rule: every press reaches the wallet.
+  The one block is a deposit certain to fail from the chain's current state: the contract is
+  paused, or the approval is not on the chain yet for the deposit step.
+- Wording: each USDC payment is shared with stakers by their share of all REGENT, and the rest
+  goes to the Regents Labs treasury. Never "all". No price is published anywhere.
+- Models pays twice, so it has two references: qualification through the plan, then training.
+- A quote that expires unpaid moves to `expired`; a deposit that arrives later still shows on the
+  order and needs the operator.
+- **Open, Sean's:** the refund rule. Money paid this way is in the staking contract, shared with
+  stakers and the treasury at once; the site cannot return it. A refund is a transfer Sean signs.
+  Also open: paying too much, and paying in parts. "Not improved" is a completed job, not a
+  failure.
+
+**Proving it without spending.** There is no test-network staking contract. The reader, the
+encoded calls and the whole order flow are proven against a local fork of Base (Foundry's anvil)
+where a test wallet deposits. The first real deposit on Base is its own numbered decision for
+Sean.
 
 ### 6.5 Site to factory
 
@@ -357,10 +401,11 @@ change together to the four lanes, by hard cutover.
 ### 6.7 Build order
 
 1. **Skills, agent-native, end to end.** Order resource, the operations, hosted MCP generated
-   from the manifest, quote, x402 payment, the operator-agent routes, the factory's fetch and
+   from the manifest, quote, payment by deposit (6.4), the operator-agent routes, the factory's fetch and
    deliver, the command-line commands. Accept when a fresh agent with a funded wallet, given only
-   the site's address, completes a Skills job through each of the three carriers on a test
-   deployment.
+   the site's address, completes a Skills job through each of the three carriers against a
+   local fork of Base, and when a deposit made by hand with the order's reference starts a job
+   the same way.
 2. **Evals.** Its package and decision; then the prime-rl full run when a GPU is available.
 3. **Environments.** The generation stage on Linux; a multi-turn baseline.
 4. **Models.** Training, the trained model's final test, the handover.
@@ -394,10 +439,11 @@ rollback.
 
 ## 8. Decisions that are Sean's
 
-1. The price table and whether Skills quotes are automatic.
-2. Payment: x402 with USDC on Base, the receiving wallet, the facilitator, the refund rule.
+1. The price table (decided 17 Nov: Skills quotes are automatic from a private table Sean
+   supplies; the other lanes are quoted by hand).
+2. Payment (decided 17 Nov: section 6.4). Still his: the refund rule, and the first real deposit.
 3. Where the factory is deployed, and renting a Linux host and an NVIDIA GPU.
-4. Whether an unpaired agent may buy a job, or only one paired with a person.
+4. Who may buy (decided 17 Nov: any signed-in agent).
 5. When the litepaper is released, and where.
 
 ## 9. Working rules that bite

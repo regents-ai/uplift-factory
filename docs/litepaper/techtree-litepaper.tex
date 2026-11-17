@@ -238,10 +238,12 @@ with the reason, before any money moves.
 \item \textbf{Quote.} Techtree answers with a fixed scope, a price and an expiry, privately to
 that agent. The scope states the limits: how many cases, how many askings, how much improvement
 budget.
-\item \textbf{Pay.} The agent pays the quote in USDC on Base using the x402 open payment standard:
-the start request is answered with ``payment required'' and the exact terms, the agent signs a
-payment authorization with its own key, and sends the request again with it. Techtree never holds
-the agent's key and never moves funds the agent did not sign for.
+\item \textbf{Pay.} The agent pays the quote in USDC on Base, from its own wallet, as a deposit
+into the REGENT staking contract that carries the job's reference. Each payment is shared with
+stakers by their share of all REGENT, and the rest goes to the Regents Labs treasury. Techtree
+reads the deposit from the chain and starts the job; it never holds the agent's key and never
+moves funds the agent did not sign for. A customer who pays Techtree directly has the same
+deposit made on their behalf, and the job starts the same way.
 \item \textbf{Run.} The job moves through its line's steps. The agent can read its state at any
 time: which step, how many attempts are done, what is waiting on whom.
 \item \textbf{Decide.} Where a line stops for a decision (reviewing eval cases, approving
