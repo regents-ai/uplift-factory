@@ -60,7 +60,7 @@ SETTINGS = PLAN / "sft.toml"
 DATASET = PLAN / "dataset"
 ROWS = DATASET / "train.jsonl"
 
-# Renderers named for models renderers 0.1.13.dev5 does not register, each with why its
+# Renderers named for models renderers 0.2.0 does not register, each with why its
 # template is the registered model's.
 RENDERERS = {
     "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": {

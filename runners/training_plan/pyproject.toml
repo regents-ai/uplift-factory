@@ -4,12 +4,14 @@
 # the `cli` loader that prime-rl's `sft` command parses its settings file with first,
 # without the GPU training stack). prime-rl-configs is not on PyPI: it is taken from
 # prime-rl's v0.10.0 release commit (9e15490) as GitHub's source archive, pinned by
-# sha256 in uv.lock, and needs Python 3.12. Its three companions are pinned to the
-# releases of the commits prime-rl v0.10.0 builds against (its `deps/` submodules):
-# Verifiers e888a71 is 0.4.1.dev12, renderers 5d870d8 is 0.1.13.dev5, pydantic-config
-# 65b15df is 0.4.3; pydantic, transformers and Hugging Face datasets are the versions its
-# uv.lock pins. datasets reads the training examples back as prime-rl's SFT trainer
-# loads them. Nothing here trains.
+# sha256 in uv.lock, and needs Python 3.12. Each companion is the newest release that
+# prime-rl v0.10.0's own requirements allow and its loader still accepts the plan with;
+# renderers, prime-pydantic-config, pydantic and Hugging Face datasets are their latest.
+# Two are held back by prime-rl:
+# Verifiers stays at 0.4.1.dev12 (its `deps/verifiers` commit e888a71): 0.4.1 drops the `ServeConfig` prime-rl-configs imports.
+# transformers stays at 5.6.2: prime-rl v0.10.0 requires exactly `transformers==5.6.2`.
+# datasets reads the training examples back as prime-rl's SFT trainer loads them.
+# Nothing here trains.
 # The factory runs it with `uv run --frozen --offline`, so a job never resolves or
 # downloads anything. `uv sync --frozen` here fetches the archive and wheels once.
 [project]
@@ -19,11 +21,11 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
   "prime-rl-configs @ https://github.com/PrimeIntellect-ai/prime-rl/archive/9e15490dcab1d506ce3462e69b8aa5dde45c6b3a.tar.gz#subdirectory=packages/prime-rl-configs",
   "verifiers==0.4.1.dev12",
-  "renderers==0.1.13.dev5",
+  "renderers==0.2.0",
   "prime-pydantic-config==0.4.3",
-  "pydantic==2.13.4",
+  "pydantic==2.14.3",
   "transformers==5.6.2",
-  "datasets==4.6.1",
+  "datasets==5.2.0",
 ]
 
 [tool.uv]
