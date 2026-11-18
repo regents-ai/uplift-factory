@@ -15,7 +15,8 @@ defmodule UpliftFactory.Factory.Step.Complete do
   Otherwise the step's kind writes its report from the attempts into the
   step's folder and gives its summary (`c:UpliftFactory.Factory.Measuring.report/3`),
   every file in the folder, each attempt's among them, gets an
-  `UpliftFactory.Factory.Artifact` record, and the job moves on.
+  `UpliftFactory.Factory.Artifact` record, and the job moves on. If the kind
+  refuses the measurement, the step keeps its reason and the job fails.
   """
 
   use Ash.Resource.Change
@@ -70,15 +71,23 @@ defmodule UpliftFactory.Factory.Step.Complete do
 
     kind = Kind.measurer(step.kind)
     dir = Path.join(workspace, Run.folder(step))
-    {:ok, summary, report} = kind.report(dir, job, measurement)
 
-    changeset
-    |> Ash.Changeset.force_change_attributes(%{finished_at: DateTime.utc_now(), summary: summary})
-    |> Ash.Changeset.put_context(:complete, %{
-      job: job,
-      kind: kind,
-      artifacts: Run.artifacts(step, Workspace.files(dir), report, dir)
-    })
+    case kind.report(dir, job, measurement) do
+      {:ok, summary, report} ->
+        changeset
+        |> Ash.Changeset.force_change_attributes(%{
+          finished_at: DateTime.utc_now(),
+          summary: summary
+        })
+        |> Ash.Changeset.put_context(:complete, %{
+          job: job,
+          kind: kind,
+          artifacts: Run.artifacts(step, Workspace.files(dir), report, dir)
+        })
+
+      {:error, reason} ->
+        stop(changeset, reason)
+    end
   end
 
   defp stop(changeset, reason) do

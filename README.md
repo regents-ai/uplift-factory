@@ -36,6 +36,10 @@ The website, sign-in and API this repository started with (from ash-template)
 are unchanged. The factory has no pages yet; an operator runs it from the
 command line.
 
+The Models final test reports a verdict only when its attempts observe the
+trained model and weight digest recorded by the training step. A different
+digest under the same model name fails the job.
+
 ## Services
 
 A project is one customer's job of one kind:

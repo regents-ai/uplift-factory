@@ -26,6 +26,19 @@ runs without the code reloader, as a release does, built into its own folder
 the first check it opens one signed-in page once, so no check meets a cold server
 (`platform/test/browser/support/warm_up.ts`).
 
+## Factory operator commands
+
+The factory runs on the operator's machine. Checks marked opt-in run the
+pinned tools locally and are separate from `make check`.
+
+| What | Check |
+| --- | --- |
+| Improve a Skill, select a revision on separate cases, and test it once on cases neither revision saw. Build a reproducible handover package. | `factory/job_test.exs`, `factory/unseen_cases_test.exs`, `factory/package_test.exs`; opt-in `factory/chain_test.exs` |
+| Agree what passes an eval, reject cases in review, build a Verifiers package, measure a baseline, and rerun it. | `factory/eval_job_test.exs`; opt-in `factory/eval_chain_test.exs` |
+| Supply Harbor tasks and check that their solutions pass and that doing nothing fails. Report a one-reply baseline for the sound tasks. | `factory/environment_job_test.exs`; opt-in `factory/environment_docker_test.exs`. **Gap:** automated task generation and a multi-turn baseline. |
+| Qualify model cases, prepare a training plan, approve local training, and evaluate the trained model on held-out cases. A mismatch with the digest recorded by training prevents a verdict. | `factory/model_job_test.exs`; opt-in `factory/model_chain_test.exs`. **Gap:** the candidate's served weights are not cross-checked against the training weights. |
+| Run each line on its public sample and get a report. | The dated `make toys` run in [README.md](../README.md#toys). **Gap:** customer handover packages for Evals, Environments and Models, and remote ordering and delivery. |
+
 ## Every page and document
 
 | What | Check |

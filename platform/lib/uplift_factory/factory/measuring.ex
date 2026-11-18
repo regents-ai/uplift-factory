@@ -27,9 +27,11 @@ defmodule UpliftFactory.Factory.Measuring do
   @doc """
   Writes the measurement's report into `dir`, the step's folder, from its
   attempts, and gives the step's summary and the report's file name. `job` is
-  the step's job, with its project and steps.
+  the step's job, with its project and steps. Gives an error instead if the
+  measurement cannot stand.
   """
-  @callback report(dir :: Path.t(), job :: Job.t(), Measurement.t()) :: {:ok, map(), String.t()}
+  @callback report(dir :: Path.t(), job :: Job.t(), Measurement.t()) ::
+              {:ok, map(), String.t()} | {:error, String.t()}
 
   @doc "Moves the step's job on, once the step has its report."
   @callback finish(Job.t()) :: Job.t()

@@ -26,6 +26,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   alias UpliftFactory.Factory.{Job, Measurement, ModelFinalTest, Qualify, Step}
   alias UpliftFactory.Factory.Step.{Kind, Workers.Run}
   alias UpliftFactory.Owner
+  alias UpliftFactory.PlannedBaseline
 
   @sample Path.expand("../../../../samples/models/expense-categories", __DIR__)
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
@@ -314,6 +315,26 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert ModelFinalTest.verdict(beyond, 0.3, 0.1) == "improved"
     assert ModelFinalTest.verdict(beyond, 0.05, 0.1) == "not_improved"
     assert ModelFinalTest.verdict(beyond, -0.2, 0.1) == "not_improved"
+  end
+
+  test "the final test fails when every attempt saw the same model name with different weights",
+       %{project: project} do
+    job = waiting_for_approval(project) |> approved()
+    training = step(job, :training)
+
+    summarise(training, %{
+      "served" => %{
+        "model" => training.inputs["model"],
+        "weights" => "sha256:" <> String.duplicate("1", 64)
+      }
+    })
+
+    job = Factory.finish_training!(job, actor: @actor)
+    final = PlannedBaseline.measure!(project, step(job, :model_final_test), fn _ -> true end)
+
+    assert final.summary["error"] =~ "model weights recorded by training"
+    assert Factory.get_job!(job.id, actor: @actor).state == :failed
+    refute File.exists?(Path.join([project.workspace, Step.Run.folder(final), "report.md"]))
   end
 
   test "a costly step on a model job waiting for training approval is refused by the spend cap",

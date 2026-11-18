@@ -11587,3 +11587,9 @@ needs his own named go.
 - Checks: `make check` exited 0 (`mix test` 382 passed, 16 excluded). The tagged
   tests passed: `model_training` 1 (392 s), `ollama` 4 (516 s), `docker` 2 (180 s),
   and `skill_evaluator`, `eval_build`, `training_plan` and `environment_check` 9.
+
+## 2026-11-18 — Check the trained model's weights in the final test
+
+- Models keeps a failed job with the reason when the final test's attempts did
+  not observe the model name and weight digest recorded by training. It writes
+  no before-and-after report for that test.

@@ -9,6 +9,10 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
   it was trained from. It needs no key and costs nothing; the tool reaches
   only this machine's own addresses.
 
+  The attempts must observe the model name and weight digest recorded by
+  training. If that evidence is missing or differs, the job fails before
+  producing a before-and-after report.
+
   The trained model is compared with the candidate as the baseline measured it
   before training (`UpliftFactory.Factory.ModelBaseline`), case by case, by
   the same Cochran-Mantel-Haenszel test. The training question's verdict
@@ -72,11 +76,24 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
     }
   end
 
-  # `dir` is the step's own folder, built from the project's checked name and ids.
-  # sobelow_skip ["Traversal.FileModule"]
   @impl true
   def report(dir, job, measurement) do
-    measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
+    training = step(job, :training)
+    observed = Measurement.model(measurement)
+
+    with %{"model" => model, "weights" => "sha256:" <> hex = digest} when byte_size(hex) == 64 <-
+           observed,
+         %{"model" => ^model, "weights" => ^digest} <- training.summary["served"] do
+      write_report(dir, job, measurement, observed, training)
+    else
+      _ -> {:error, "The final test did not observe the model weights recorded by training"}
+    end
+  end
+
+  # `dir` is the step's own folder, built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp write_report(dir, job, measurement, observed, training) do
+    measured = measurement |> Measurement.measured() |> Map.merge(observed)
     Measurement.write!(dir, @measured, measured)
 
     success = job.model_success
@@ -109,7 +126,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
         "replacement_met" => score["score"] >= success.replacement_bar
       })
 
-    File.write!(Path.join(dir, @report), markdown(job, summary, step(job, :training)))
+    File.write!(Path.join(dir, @report), markdown(job, summary, training))
     {:ok, summary, @report}
   end
 

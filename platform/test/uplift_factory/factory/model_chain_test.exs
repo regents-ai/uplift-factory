@@ -157,7 +157,7 @@ defmodule UpliftFactory.Factory.ModelChainTest do
              "weights" => %{"repository" => @weights},
              "optimizer" => %{"learning_rate" => 1.0e-4},
              "losses" => losses,
-             "served" => %{"model" => ^trained_model, "weights" => "sha256:" <> _trained_digest},
+             "served" => %{"model" => ^trained_model, "weights" => "sha256:" <> _ = trained_digest},
              "adapter" => %{"folder" => "adapter", "files" => adapter_files}
            } = training.summary
 
@@ -188,7 +188,8 @@ defmodule UpliftFactory.Factory.ModelChainTest do
              "arms" => %{"trained" => %{"held_out" => trained}},
              "before" => before,
              "comparisons" => [comparison],
-             "model" => ^trained_model
+             "model" => ^trained_model,
+             "weights" => ^trained_digest
            } = final.summary
 
     assert trained["attempts"] == 11 * @repeats
