@@ -236,7 +236,10 @@ defmodule UpliftFactory.MixProject do
         # `authorize_if` check module at compile time).
         # The hosted MCP server's address budgets add one: McpAgent builds them at compile time
         # with ClientAddress's key.
-        "xref graph --label compile-connected --fail-above 53",
+        # A Skill job's terms add two: Job keeps them (SkillTerms) and they keep the job's
+        # improver (Improver), embedded resources Ash reads at compile time, each calling
+        # the factory's own code (Sizing, Workspace; Measurement's cost).
+        "xref graph --label compile-connected --fail-above 54",
         "ash.codegen --check",
         "usage_rules.sync --check",
         "uplift_factory.route_handoff --check",
