@@ -14,8 +14,10 @@ follows, what runs and what is planned. Read it first.
   `mix uplift_factory.environment_check`, `mix uplift_factory.model_check`,
   `mix uplift_factory.agree`, `mix uplift_factory.revise_cases`,
   `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
-  `mix uplift_factory.rerun`, `mix uplift_factory.report` and
-  `mix uplift_factory.package`. Only operators (`RegentAgents.Checks.Admin`)
+  `mix uplift_factory.approve_training`, `mix uplift_factory.rerun`,
+  `mix uplift_factory.report` and `mix uplift_factory.package`, and
+  `mix uplift_factory.toy`, which runs one line's public sample through them
+  (`make toys`). Only operators (`RegentAgents.Checks.Admin`)
   and the machine (`UpliftFactory.Actors.System`) reach any of it.
 - Each kind of step is one module implementing `Step.Kind` (what it takes from
   its job, its tool, its arguments, how its report is read, where its job goes
@@ -43,10 +45,13 @@ follows, what runs and what is planned. Read it first.
   `reported`; the Models line `open_model` (an eval folder) or
   `open_model_from_eval` (a reported eval job's cases, less those its review
   rejected; `Job.EvalSource`), `finish_model_intake`, `finish_qualify`,
-  `agree_model`, `finish_model_baseline`, `finish_training_package` and
-  `finish_training_plan`, through the states `qualify`, `model_baseline`,
-  `training_package`, `training_plan` and `awaiting_training_approval`, where
-  it stops: nothing after training's approval is built. `Job.Material` and
+  `agree_model`, `finish_model_baseline`, `finish_training_package`,
+  `finish_training_plan`, `approve_training` (a person's, once:
+  `TrainingApproval`, the learning rate and who approved), `finish_training`
+  and `finish_model_final_test`, through the states `qualify`,
+  `model_baseline`, `training_package`, `training_plan`,
+  `awaiting_training_approval`, `training`, `model_final_test` and
+  `reported`. `Job.Material` and
   `Job.Line` keep each action to its own
   line's projects and jobs. Add a line the same way: its own states, actions and
   step kinds, never a branch inside another line's.
@@ -80,8 +85,9 @@ follows, what runs and what is planned. Read it first.
   with a split leaving enough on both sides (`Job.ModelTerms`). It splits the
   cases once (`Job.AgreeModel`: ordered by the sha256 of the job's and the
   case's ids) into `intake/training` and `intake/held-out`; the training
-  environment and the training plan are given the training folder alone, and
-  only the baseline reads the held-out cases. Keep it so.
+  environment and the training plan are given the training folder alone, the
+  training the plan's folder alone, and only the baseline and the final test
+  read the held-out cases. Keep it so.
 - A project has an owner from its first intake: its `title` and its
   `customer` (`Customer`: company, contact name and email, an optional account
   UUID that is kept, never looked up), both required, given by every intake
@@ -123,6 +129,16 @@ follows, what runs and what is planned. Read it first.
   matches; otherwise the loader's refusal is the finding. The settings have no
   validation or evaluation section. Never add a price or a GPU hour estimate
   nobody has measured; the report lists them as still to decide.
+- A model job's training (`Training`, `runners/model_training/train.py`) is a
+  small local run on this Mac's GPU with TRL and PEFT, on the plan's settings
+  and rows alone, at the approved learning rate, taking prime-rl v0.10.0's
+  defaults for what the plan leaves unset. The weights come from this
+  machine's Hugging Face cache at the revision `weights.py` pins, and the
+  trained model is served through Ollama as `uplift/<project>:<job>`, priced
+  as its candidate; it is free and costs the spend cap nothing. The final
+  test (`ModelFinalTest`) measures it as the baseline measured the candidate.
+  Its report calls it a local toy run, never a GPU run with prime-rl. Training
+  with prime-rl is not built, and neither is a paid or hosted training path.
 - The model baseline measures only models Ollama already serves (asked first,
   `runners/measure/served.py`); a reference it does not serve is recorded as
   "not measured: no reference model on this machine", never pulled and never
@@ -185,10 +201,13 @@ follows, what runs and what is planned. Read it first.
   reports, after `uv sync --frozen` in `runners/measure`,
   `runners/skill_improvement` and `runners/eval_build` and
   `ollama pull nemotron-3-nano:4b`, with Ollama running; the Skill chain
-  includes a case its scoring check holds until it is fixed, the eval chain
-  includes its review and its rerun, and the model chain (after `uv sync
-  --frozen` in `runners/training_plan` too) runs to the training approval
-  stop. `mix test --include training_plan` runs prime-rl's own loader on a
+  includes a case its scoring check holds until it is fixed, and the eval
+  chain includes its review and its rerun. `mix test --include
+  model_training` runs the model chain from its agreement through its local
+  training and final test to its report, after `uv sync --frozen` in
+  `runners/training_plan` and `runners/model_training` too, with the weights
+  fetched and served as the README's Model training section says; it removes
+  the model it trained from Ollama. `mix test --include training_plan` runs prime-rl's own loader on a
   written plan, after `uv sync --frozen` in `runners/training_plan`. `mix test --include environment_check`
   runs the Environments line's real source and task checks and the check of
   the Harbor internals below, after `uv sync --frozen` in

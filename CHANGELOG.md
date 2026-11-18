@@ -11525,3 +11525,65 @@ needs his own named go.
   script tests 152 and the browser walk, 653 passed and 5 skipped) and the default
   suite (379 passed, 16 excluded), the required fixes, the CLI descriptions and the
   SIWA check.
+
+## 2026-11-18 — Toys: each line's sample end to end, and the Models line through a local training
+
+- **Toys.** `mix uplift_factory.toy skills|evals|environments|models`, and `make
+  toy-skills`, `toy-evals`, `toy-environments`, `toy-models` or `make toys` for all
+  four, run each line's public sample from its intake to its report through the
+  operator commands, with the real, pinned tools, as a new job in the line's own toy
+  project. Where the chain waits for a person, the sample's documented answer is
+  given through that person's own command, agreed by `Public sample (toy run)`. Each
+  prints its steps as they finish and ends with the report and the deliverables; it
+  exits 1 when its job is not where the next command needs it or not reported at
+  the end. The README's new Toys section has the set-up and the results.
+- **Models: approval, local training and final test.** `mix
+  uplift_factory.approve_training <job> --learning-rate <above 0> --approved-by
+  "<who>"` records a person's approval once (`TrainingApproval`) on a job waiting in
+  `awaiting_training_approval`, and the job runs on: `training` (`Training`, TRL
+  1.18.1), then `model_final_test` (`ModelFinalTest`), then `reported`. The training
+  (`runners/model_training/train.py`) trains a LoRA adapter with PEFT on Apple's GPU
+  from the plan's `sft.toml` and training rows alone (rank 16, alpha 32, 10 steps of
+  8 rows), at the approved learning rate and prime-rl v0.10.0's defaults for the
+  rest, and serves the merged model through Ollama's API as
+  `uplift/<project>:<job>` (`serve.py`). The final test measures it on the held-out
+  cases with the baseline's harness and repeats, compares it with the baseline by
+  the chance test, gives the verdict on the training bar and whether the
+  replacement bar is met, and writes the customer's report with the adapter and each
+  file's sha256. `mix uplift_factory.report` prints a reported model job.
+- **Free.** The training has no improver, so it costs nothing and the spend cap lets
+  it through at nothing; the trained model is priced as its candidate
+  (`Measurement.arm/3`'s `priced_as`). Nothing is downloaded during a job: the
+  weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` at the revision
+  `runners/model_training/weights.py` pins, are fetched once with `hf download`, and
+  `serve.py` serves them as they are as `uplift/nemotron-3-nano-4b:bf16`, priced at
+  nothing, so the baseline measures the model training starts from. Training with
+  prime-rl on NVIDIA GPUs is still not built.
+- **Held-out cases.** The training is given the plan's folder alone; the test that
+  checks the steps preparing training for held-out cases now checks the training's
+  inputs, arguments and reads too.
+- **Notices.** `finish_training` and `finish_model_final_test` tell the command
+  following the job, as every other step's end does.
+- **Tests.** The model chain test (`model_chain_test.exs`) is tagged
+  `model_training` and runs from the agreement through the approval, the training
+  and the final test to `reported`, then removes its trained model from Ollama;
+  `mix test --include ollama` now runs the Skills and Evals chains. The model job
+  tests cover the approval (once, only while waiting, a learning rate above 0), the
+  training's inputs and free tool, the final test's inputs, attempts and pricing,
+  the verdict, the notices, the spend cap and who may move the job on.
+- **Runs.** `make toys` exited 0 in 1378 s on an Apple M4 Max: Skills 659 s (the
+  final cases from 9 to 12 of 12 attempts, +3 within chance, so inconclusive; the
+  pass bar met; the package built), Evals 126 s (32 of 33 attempts passed, the pass
+  bar met), Environments 134 s (3 of 3 tasks sound, the baseline 2 of 9), Models
+  446 s (the held-out cases from 27 to 32 of 33 attempts, +5 within chance, so
+  inconclusive; the replacement bar met; training 52.3 s). An earlier run had the
+  Skills toy improved (3 to 8 of 12, p = 0.030), as each job splits its cases by
+  its own id, and a Models toy on its own improved (28 to 33 of 33, p = 0.030).
+- **Docs.** The README's Status, Chain, Toys, Model agreement, Model training, Known
+  limits, Report, Layout, Libraries, Customer material, Rules and Checks;
+  `AGENTS.md`; `docs/tools.md` (TRL, PEFT, Accelerate, huggingface_hub and PyTorch
+  2.15.0 in `runners/model_training`, each its latest release, with Transformers
+  5.23.0 and datasets 5.2.0 there too).
+- Checks: `make check` exited 0 (`mix test` 382 passed, 16 excluded). The tagged
+  tests passed: `model_training` 1 (392 s), `ollama` 4 (516 s), `docker` 2 (180 s),
+  and `skill_evaluator`, `eval_build`, `training_plan` and `environment_check` 9.
