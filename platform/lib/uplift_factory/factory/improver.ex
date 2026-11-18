@@ -240,6 +240,9 @@ defmodule UpliftFactory.Factory.Improver do
   against the allowance and each request. Nothing when there is no record:
   the tool sent nothing.
   """
+  # `dir` is the step's own folder, built from the project's checked workspace
+  # and the job's and step's ids; the record's name is fixed.
+  # sobelow_skip ["Traversal.FileModule"]
   @spec recorded(Path.t()) :: map()
   def recorded(dir) do
     case File.read(Path.join(dir, @record)) do
