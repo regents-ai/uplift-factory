@@ -21,7 +21,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
 
       mix uplift_factory.supply_tasks <job> <tasks folder>
 
-  The folder holds one folder per task in Harbor's task format (Harbor 0.24.0,
+  The folder holds one folder per task in Harbor's task format (Harbor 0.26.0,
   task schema 1.4): `instruction.md`; `task.toml`, with every network mode
   `"no-network"` and, under `[environment]`, `docker_image` naming an image
   already on this machine by digest alone, with no tag (`"name@sha256:..."`);

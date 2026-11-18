@@ -94,7 +94,7 @@ defmodule UpliftFactory.Factory.EnvironmentChainTest do
     assert_enqueued(worker: Run, args: args(soundness))
 
     assert %{
-             "harbor" => "0.24.0",
+             "harbor" => "0.26.0",
              "tasks" => 3,
              "usable_tasks" => ["dedupe-by-key", "dedupe-exact", "dedupe-trimmed"],
              "usable" => true,

@@ -216,7 +216,7 @@ follows, what runs and what is planned. Read it first.
   included; it starts only while the spend cap covers the most it can cost,
   and each try runs only while the cap still covers its earlier tries' spend
   and its hold.
-- The Environments line takes tasks in Harbor's format (Harbor 0.24.0), checks
+- The Environments line takes tasks in Harbor's format (Harbor 0.26.0), checks
   them with Harbor's own loader, offline, and runs them with Harbor's own trial
   runner, oracle and no-op agents and each task's own check, in
   `runners/environment_check/no_network_docker.py`: Harbor's local Docker

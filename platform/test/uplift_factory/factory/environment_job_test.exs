@@ -123,7 +123,7 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     assert project.workspace |> Path.join(tasks) |> File.ls!() |> Enum.sort() == Enum.sort(File.ls!(@tasks))
 
     assert [_source, %Step{kind: :task_check} = check] = steps(job)
-    assert {check.tool, check.tool_version} == {"harbor", "0.24.0"}
+    assert {check.tool, check.tool_version} == {"harbor", "0.26.0"}
     assert check.inputs == %{"tasks" => tasks, "wanted" => 3}
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => check.id}})
     assert {:error, %Ash.Error.Invalid{}} = Factory.supply_tasks(job, @tasks, actor: @actor)
@@ -141,7 +141,7 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
 
     assert {:ok, %Job{state: :soundness} = job} = Factory.accept_tasks(job, actor: @actor)
     assert [_source, _first, _second, %Step{kind: :soundness} = soundness] = steps(job)
-    assert {soundness.tool, soundness.tool_version} == {"harbor", "0.24.0"}
+    assert {soundness.tool, soundness.tool_version} == {"harbor", "0.26.0"}
     assert soundness.inputs == %{"tasks" => again, "sound_bar" => 1.0}
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => soundness.id}})
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
@@ -169,7 +169,7 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
 
     baseline = job |> steps() |> List.last()
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
-    assert %Step{kind: :environment_baseline, tool: "harbor", tool_version: "0.24.0"} = baseline
+    assert %Step{kind: :environment_baseline, tool: "harbor", tool_version: "0.26.0"} = baseline
 
     assert baseline.inputs == %{
              "tasks" => job.tasks,

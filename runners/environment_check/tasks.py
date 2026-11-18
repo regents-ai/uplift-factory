@@ -2,7 +2,7 @@
 
     python tasks.py --tasks DIR --wanted N --report FILE
 
-DIR holds one folder per task in Harbor's task format (Harbor 0.24.0, task schema 1.4):
+DIR holds one folder per task in Harbor's task format (Harbor 0.26.0, task schema 1.4):
 `instruction.md`, `task.toml` (whose `[environment]` names the task's image by digest
 alone, `docker_image = "name@sha256:..."`, with no tag), `environment/` (files copied
 into the task's container), `tests/test.sh` (the check, which writes the task's reward) and

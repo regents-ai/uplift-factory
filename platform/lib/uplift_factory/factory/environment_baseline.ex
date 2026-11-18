@@ -3,7 +3,7 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   An environment's baseline (`runners/environment_check/baseline.py`): each
   task its soundness check found sound, attempted the agreed number of times
   (`repeats`) by the small open model Ollama serves on this machine, in
-  Harbor's own trials (Harbor 0.24.0), each attempt in a fresh container with
+  Harbor's own trials (Harbor 0.26.0), each attempt in a fresh container with
   no network, from the task's image already on this machine and named by
   digest.
 
@@ -38,7 +38,7 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
 
   @tool %Tool{
     name: "harbor",
-    version: "0.24.0",
+    version: "0.26.0",
     command: "python",
     environment: "environment_check",
     runner: Uv,
