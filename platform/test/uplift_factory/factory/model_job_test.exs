@@ -9,15 +9,21 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   #   recorded once, the same for the same job, and copied into two folders.
   # - Each step moves the job on and queues the next in the same transaction:
   #   baseline, training environment, training plan, then it waits for a person
-  #   to approve training. No step it queues costs money, and a costly step is
-  #   refused while the project's spend cap is nothing.
-  # - Only an operator or the machine opens one or agrees its success.
+  #   to approve training; the approval, given once and with a learning rate
+  #   above nothing, queues the training, then the trained model's final test,
+  #   priced as its candidate, and the report. No step it queues costs money,
+  #   so the training is queued while the project's spend cap is nothing, and a
+  #   costly step is refused then.
+  # - The training verdict is inconclusive within chance, improved beyond it
+  #   with a gain of at least the training bar, and not improved otherwise.
+  # - Only an operator or the machine opens one, agrees its success or approves
+  #   its training.
   use ExUnit.Case, async: false
   use Oban.Testing, repo: UpliftFactory.Repo, prefix: "uplift_factory_app"
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Job, Qualify, Step}
+  alias UpliftFactory.Factory.{Job, Measurement, ModelFinalTest, Qualify, Step}
   alias UpliftFactory.Factory.Step.{Kind, Workers.Run}
   alias UpliftFactory.Owner
 
@@ -34,6 +40,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     held_out: 0.3,
     agreed_by: "Ada"
   }
+  @approval %{learning_rate: 1.0e-4, approved_by: "Grace"}
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
@@ -174,7 +181,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert split_again(other.id, all) == agreed.model_success.held_out_cases
   end
 
-  test "the held-out cases are never given to the steps that prepare training",
+  test "the held-out cases are never given to the steps that prepare or run training",
        %{project: project} do
     job = project |> qualified(true) |> Factory.agree_model!(@terms, actor: @actor)
     held_out = job.model_success.held_out_cases
@@ -198,14 +205,6 @@ defmodule UpliftFactory.Factory.ModelJobTest do
              "run_name" => project.name <> "-sft"
            }
 
-    for step <- [package, plan] do
-      args = Kind.runner(step.kind).args(step.inputs, project.workspace, project.workspace)
-      given = Map.values(step.inputs) ++ args
-
-      refute Enum.any?(given, &(to_string(&1) =~ "held-out"))
-      refute Enum.any?(given, fn value -> Enum.any?(held_out, &(to_string(value) =~ &1)) end)
-    end
-
     training = Path.join([project.workspace, "jobs", job.id, "intake", "training"])
     assert MapSet.disjoint?(MapSet.new(ids(project, Path.relative_to(training, project.workspace) <> "/cases")), MapSet.new(held_out))
     assert File.ls!(training) |> Enum.sort() == ["cases", "description.md"]
@@ -213,10 +212,108 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert {:ok, %Job{state: :awaiting_training_approval} = job} =
              Factory.finish_training_plan(job, actor: @actor)
 
+    job = approved(job)
+    training = step(job, :training)
+    assert Kind.runner(:training).reads(training.inputs) == [training.inputs["plan"]]
+
+    for step <- [package, plan, training] do
+      args = Kind.runner(step.kind).args(step.inputs, project.workspace, project.workspace)
+      given = Map.values(step.inputs) ++ args ++ Kind.runner(step.kind).reads(step.inputs)
+
+      refute Enum.any?(given, &(to_string(&1) =~ "held-out"))
+      refute Enum.any?(given, fn value -> Enum.any?(held_out, &(to_string(value) =~ &1)) end)
+    end
+
     assert Enum.map(steps(job), & &1.kind) ==
-             [:model_intake, :qualify, :model_baseline, :training_package, :training_plan]
+             [:model_intake, :qualify, :model_baseline, :training_package, :training_plan, :training]
 
     refute Enum.any?(steps(job), & &1.costs_money)
+  end
+
+  test "a person approves training once, while the job waits for it, and it runs on to its report",
+       %{project: project} do
+    job = project |> qualified(true) |> Factory.agree_model!(@terms, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, @approval, actor: @actor)
+
+    job = waiting_for_approval(project)
+
+    for refused <- [%{@approval | learning_rate: 0.0}, %{@approval | learning_rate: -1.0e-4}, %{@approval | approved_by: nil}],
+        do: assert({:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, refused, actor: @actor))
+
+    assert %Job{state: :awaiting_training_approval, training_approval: nil} = Factory.get_job!(job.id, actor: @actor)
+
+    job = approved(job)
+    assert %Job{state: :training, training_approval: %{learning_rate: 1.0e-4, approved_by: "Grace"} = approval} = job
+    assert %DateTime{} = approval.approved_at
+    training = step(job, :training)
+
+    assert training.inputs == %{
+             "plan" => Path.join(Step.Run.folder(step(job, :training_plan)), "plan"),
+             "learning_rate" => 1.0e-4,
+             "model" => "uplift/#{project.name}:#{job.id}",
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert {training.tool, training.tool_version, training.costs_money} == {"trl", "1.18.1", false}
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => training.id}})
+
+    # Given once: a second approval is refused and the first stays.
+    assert {:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, %{@approval | approved_by: "Ada"}, actor: @actor)
+    assert Factory.get_job!(job.id, actor: @actor).training_approval == approval
+
+    # The command following the job hears of each move on.
+    :ok = Oban.Notifier.listen([:factory_jobs])
+    job_id = job.id
+
+    summarise(training, %{"served" => %{"model" => training.inputs["model"]}})
+    assert {:ok, %Job{state: :model_final_test} = job} = Factory.finish_training(job, actor: @actor)
+    assert_receive {:notification, :factory_jobs, %{"job" => ^job_id, "state" => "model_final_test"}}
+
+    assert step(job, :model_final_test).inputs == %{
+             "held_out" => "jobs/#{job.id}/intake/held-out/cases",
+             "trained" => "uplift/#{project.name}:#{job.id}",
+             "candidate" => "nemotron-3-nano:4b",
+             "repeats" => 3,
+             "ollama" => "http://127.0.0.1:11434"
+           }
+
+    assert {:ok, %Job{state: :reported}} = Factory.finish_model_final_test(job, actor: @actor)
+    assert_receive {:notification, :factory_jobs, %{"job" => ^job_id, "state" => "reported"}}
+  end
+
+  test "the trained model is measured on every held-out case and repeat, priced as its candidate",
+       %{project: project} do
+    prices = Application.fetch_env!(:uplift_factory, :factory_prices)
+    on_exit(fn -> Application.put_env(:uplift_factory, :factory_prices, prices) end)
+    Application.put_env(:uplift_factory, :factory_prices, %{"nemotron-3-nano:4b" => %{prompt: "1", completion: "2"}})
+
+    job = waiting_for_approval(project) |> approved()
+    trained = "uplift/#{project.name}:#{job.id}"
+    summarise(step(job, :training), %{"served" => %{"model" => trained}})
+    job = Factory.finish_training!(job, actor: @actor)
+
+    design = ModelFinalTest.design(step(job, :model_final_test).inputs)
+
+    assert {:ok, plan, attempts} =
+             Measurement.plan(design, %{trained => "sha256:trained"}, project.workspace)
+
+    assert [%{"name" => "trained", "model" => ^trained, "priced_as" => "nemotron-3-nano:4b"}] = plan["arms"]
+    assert length(attempts) == 11 * 3
+
+    assert attempts |> Enum.map(& &1.case_id) |> Enum.uniq() |> Enum.sort() ==
+             job.model_success.held_out_cases
+
+    assert Enum.all?(attempts, &(&1.model == trained and &1.config["price"] == %{"prompt" => "1", "completion" => "2"}))
+  end
+
+  test "the training verdict is inconclusive within chance, and improved only by the agreed bar" do
+    beyond = %{"within_chance" => false}
+
+    assert ModelFinalTest.verdict(%{"within_chance" => true}, 0.3, 0.1) == "inconclusive"
+    assert ModelFinalTest.verdict(beyond, 0.1, 0.1) == "improved"
+    assert ModelFinalTest.verdict(beyond, 0.3, 0.1) == "improved"
+    assert ModelFinalTest.verdict(beyond, 0.05, 0.1) == "not_improved"
+    assert ModelFinalTest.verdict(beyond, -0.2, 0.1) == "not_improved"
   end
 
   test "a costly step on a model job waiting for training approval is refused by the spend cap",
@@ -243,6 +340,10 @@ defmodule UpliftFactory.Factory.ModelJobTest do
              )
 
     assert length(steps(job)) == 5
+
+    # The training costs nothing, so the cap of nothing lets it through.
+    job = approved(job)
+    assert %Step{kind: :training, costs_money: false} = step(job, :training)
     assert {:ok, %Job{state: :cancelled}} = Factory.cancel_job(job, actor: @actor)
   end
 
@@ -262,6 +363,14 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     assert %Job{state: :awaiting_success, model_success: nil} = Factory.get_job!(job.id, actor: @actor)
 
+    waiting = waiting_for_approval(project)
+
+    for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.approve_training(waiting, @approval, actor: actor)
+    end
+
+    assert %Job{state: :awaiting_training_approval} = Factory.get_job!(waiting.id, actor: @actor)
+
     # Only a step's own job moves a model job on.
     planning =
       project
@@ -270,8 +379,14 @@ defmodule UpliftFactory.Factory.ModelJobTest do
       |> Factory.finish_model_baseline!(actor: @actor)
       |> Factory.finish_training_package!(actor: @actor)
 
+    training = approved(waiting)
+    summarise(step(training, :training), %{"served" => %{"model" => "uplift/#{project.name}:#{training.id}"}})
+    testing = Factory.finish_training!(training, actor: @actor)
+
     for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_training_plan(planning, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_training(training, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_model_final_test(testing, actor: actor)
     end
   end
 
@@ -300,6 +415,13 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     summarise(step(job, :qualify), %{"fit" => fit, "facts" => %{"cases" => 36}})
     Factory.finish_qualify!(job, actor: @actor)
+  end
+
+  # Approved by Grace at a learning rate of 1e-4, once its plan's summary names
+  # its settings, as the plan's run would.
+  defp approved(job) do
+    summarise(step(job, :training_plan), %{"plan" => %{"settings" => "plan/sft.toml"}})
+    Factory.approve_training!(job, @approval, actor: @actor)
   end
 
   defp waiting_for_approval(project) do

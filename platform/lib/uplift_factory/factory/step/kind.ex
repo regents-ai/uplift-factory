@@ -48,7 +48,12 @@ defmodule UpliftFactory.Factory.Step.Kind do
   - `:training_package`, `UpliftFactory.Factory.TrainingPackage`: the training
     cases alone, packaged as a Verifiers environment.
   - `:training_plan`, `UpliftFactory.Factory.TrainingPlan`: the prime-rl
-    settings and training data, checked but not run, and the job's report.
+    settings and training data, checked but not run, and the report that
+    waits for a person to approve training.
+  - `:training`, `UpliftFactory.Factory.Training`: a LoRA adapter trained on
+    this Mac on the plan, and the trained model served by Ollama.
+  - `:model_final_test`, `UpliftFactory.Factory.ModelFinalTest`: the trained
+    model on the held-out cases, beside the baseline, and the job's report.
   """
 
   alias UpliftFactory.Actors.System
@@ -66,6 +71,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     Improver,
     Job,
     ModelBaseline,
+    ModelFinalTest,
     ModelIntake,
     Qualify,
     Rewrite,
@@ -76,6 +82,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     Soundness,
     SourceCheck,
     TaskCheck,
+    Training,
     TrainingPackage,
     TrainingPlan
   }
@@ -97,7 +104,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     model_intake: ModelIntake,
     qualify: Qualify,
     training_package: TrainingPackage,
-    training_plan: TrainingPlan
+    training_plan: TrainingPlan,
+    training: Training
   }
 
   @measures %{
@@ -107,7 +115,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     skill_rerun: SkillRerun,
     eval_baseline: EvalBaseline,
     eval_rerun: EvalRerun,
-    model_baseline: ModelBaseline
+    model_baseline: ModelBaseline,
+    model_final_test: ModelFinalTest
   }
 
   @doc "The pinned tool the step runs."

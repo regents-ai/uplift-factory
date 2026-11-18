@@ -1,40 +1,50 @@
 defmodule UpliftFactory.Factory.ModelChainTest do
-  # Invariant: a model job runs end to end through the job queue, from its
-  # intake to the stop where training waits for a person's approval, against
-  # the model Ollama serves on this machine, and nothing trains.
+  # Invariant: a model job runs end to end, step by step as its background jobs
+  # would, from its intake through the stop where training waits for a
+  # person's approval, then its training on this Mac and the trained model's
+  # final test, to its report, against the models Ollama serves on this machine.
   # - Its cases are checked and found fit, then split once into training and
   #   held-out cases.
-  # - The baseline asks the candidate each held-out case the agreed number of
-  #   times; a reference Ollama does not serve is recorded as not measured, and
-  #   no comparison is made.
+  # - The baseline asks the candidate, Nemotron 3 Nano 4B's own BF16 weights,
+  #   each held-out case the agreed number of times; a reference Ollama does not
+  #   serve is recorded as not measured, and no comparison is made.
   # - The training environment and the training plan hold the training cases
-  #   and no held-out case; prime-rl's own loader accepts the plan.
-  # - The report says that no training has run and names the reference as not
-  #   measured; every file a step left is kept as an artifact with its sha256,
-  #   and none names a folder of this machine.
-  # - The report command serves the job at its stop.
+  #   and no held-out case; prime-rl's own loader accepts the plan. At the stop,
+  #   the report says that no training has run, and the report command serves
+  #   the job.
+  # - Training reads the plan alone and trains its LoRA adapter for the plan's
+  #   steps; the trained model, served under the job's name, is measured on
+  #   every held-out case, compared with the candidate before training, and
+  #   given the verdict the agreed bar and the chance test give.
+  # - Every file a step left is kept as an artifact with its sha256, none names
+  #   a folder of this machine, and the report command serves the reported job
+  #   with its adapter.
   #
-  # Runs the real, pinned check, qualification, Verifiers, Hatchling and
-  # prime-rl's loader against local Ollama, so only when asked for: with the
-  # wheels in this machine's uv cache (`uv sync --frozen` in `runners/eval_build`,
-  # `runners/measure` and `runners/training_plan`), Ollama running and
-  # `nemotron-3-nano:4b` pulled, `mix test --include ollama`.
+  # Runs the real, pinned check, qualification, Verifiers, Hatchling, prime-rl's
+  # loader and TRL with PEFT on Apple's GPU against local Ollama, so only when
+  # asked for, with the README's Toys set-up done (`uv sync --frozen` in
+  # `runners/eval_build`, `runners/measure`, `runners/training_plan` and
+  # `runners/model_training`, the weights fetched once and their BF16 base
+  # served): `mix test --include model_training`. The trained model is removed
+  # from Ollama afterwards.
   use ExUnit.Case, async: false
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.Step
+  alias UpliftFactory.Factory.{Measurement, ModelFinalTest, Step}
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Owner
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.StepJobs
 
-  @moduletag :ollama
+  @moduletag :model_training
   @moduletag timeout: :timer.minutes(90)
 
   @sample Path.expand("../../../../samples/models/expense-categories", __DIR__)
   @repeats 1
-  # Only nemotron-3-nano:4b is served here; this one is not, and is not pulled.
+  @candidate "uplift/nemotron-3-nano-4b:bf16"
+  @weights "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16"
+  # Not served here, and not pulled.
   @reference "model-chain-test-absent:1b"
   @actor %System{}
 
@@ -50,7 +60,7 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     %{project: project, job: Factory.open_model!(project.id, @sample, actor: @actor)}
   end
 
-  test "a model job runs from its intake to the training approval stop",
+  test "a model job runs from its intake through its training approval and training to its report",
        %{project: project, job: job} do
     intake = run(job, :model_intake)
     assert intake.summary["usable"]
@@ -59,8 +69,8 @@ defmodule UpliftFactory.Factory.ModelChainTest do
 
     terms = %{
       statement: "The small model files each expense line as the finance team does.",
-      candidate_model: "nemotron-3-nano:4b",
-      candidate_weights: "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      candidate_model: @candidate,
+      candidate_weights: @weights,
       reference_model: @reference,
       training_bar: 0.1,
       replacement_bar: 0.9,
@@ -81,7 +91,7 @@ defmodule UpliftFactory.Factory.ModelChainTest do
              "arms" => %{"candidate" => %{"held_out" => score}} = arms,
              "comparisons" => [],
              "models" => %{
-               "candidate" => %{"model" => "nemotron-3-nano:4b", "weights" => "sha256:" <> _digest},
+               "candidate" => %{"model" => @candidate, "weights" => "sha256:" <> _digest},
                "reference" => %{
                  "model" => @reference,
                  "weights" => nil,
@@ -122,17 +132,97 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     assert markdown =~ "#{@reference} (reference) | not measured: no reference model on this machine"
     refute markdown =~ "$"
 
-    for step <- [intake, qualify, baseline, package, plan], artifact <- step.artifacts do
+    assert ReportCommand.paths(job.id, ["Report", "Environment", "Settings"]) == %{
+             "Report" => Path.join(project.workspace, report.path),
+             "Environment" => Path.join(folder, "environment"),
+             "Settings" => Path.join([project.workspace, Step.Run.folder(plan), "plan/sft.toml"])
+           }
+
+    trained_model = "uplift/#{project.name}:#{job.id}"
+    on_exit(fn -> Req.request!(method: :delete, url: "http://127.0.0.1:11434/api/delete", json: %{model: trained_model}) end)
+
+    job.id
+    |> Factory.get_job!(actor: @actor)
+    |> Factory.approve_training!(%{learning_rate: 1.0e-4, approved_by: "Grace"}, actor: @actor)
+
+    training = run(job, :training)
+    assert Kind.runner(:training).reads(training.inputs) == [Path.join(Step.Run.folder(plan), "plan")]
+
+    assert %{
+             "steps" => 10,
+             "batch_size" => 8,
+             "cases" => 25,
+             "rows" => 80,
+             "lora" => %{"rank" => 16, "alpha" => 32.0, "dropout" => dropout},
+             "weights" => %{"repository" => @weights},
+             "optimizer" => %{"learning_rate" => 1.0e-4},
+             "losses" => losses,
+             "served" => %{"model" => ^trained_model, "weights" => "sha256:" <> _trained_digest},
+             "adapter" => %{"folder" => "adapter", "files" => adapter_files}
+           } = training.summary
+
+    assert {dropout, length(losses)} == {0.0, 10}
+
+    for {name, file} <- adapter_files do
+      artifact = Enum.find(training.artifacts, &(&1.path == Path.join([Step.Run.folder(training), "adapter", name])))
+      assert {artifact.sha256, artifact.size_bytes} == {file["sha256"], file["size_bytes"]}
+    end
+
+    assert Map.keys(adapter_files) |> Enum.sort() == ["adapter_config.json", "adapter_model.safetensors"]
+
+    # The adapter names the weights it goes on, never a folder of this machine.
+    adapter_config =
+      [project.workspace, Step.Run.folder(training), "adapter", "adapter_config.json"]
+      |> Path.join()
+      |> File.read!()
+      |> Jason.decode!()
+
+    assert {adapter_config["base_model_name_or_path"], adapter_config["revision"]} ==
+             {@weights, training.summary["weights"]["revision"]}
+
+    final = run(job, :model_final_test)
+    assert Factory.get_job!(job.id, actor: @actor).state == :reported
+
+    assert %{
+             "tasks" => %{"held_out" => 11},
+             "arms" => %{"trained" => %{"held_out" => trained}},
+             "before" => before,
+             "comparisons" => [comparison],
+             "model" => ^trained_model
+           } = final.summary
+
+    assert trained["attempts"] == 11 * @repeats
+    assert before == score
+    assert final.summary["results"] |> Enum.map(& &1["task"]) |> Enum.sort() == held_out
+
+    counts = fn arm, results -> Map.new(results, &{&1["task"], {&1[arm], @repeats}}) end
+
+    assert comparison ==
+             Measurement.compare(
+               "held_out",
+               {"candidate", counts.("candidate", baseline.summary["results"])},
+               {"trained", counts.("trained", final.summary["results"])}
+             )
+
+    gain = trained["score"] - before["score"]
+    assert final.summary["verdict"] == ModelFinalTest.verdict(comparison, gain, 0.1)
+    assert final.summary["replacement_met"] == trained["score"] >= 0.9
+
+    final_report = Enum.find(final.artifacts, &(&1.kind == :report))
+    markdown = File.read!(Path.join(project.workspace, final_report.path))
+    assert markdown =~ adapter_files["adapter_model.safetensors"]["sha256"]
+    refute markdown =~ "$"
+
+    for step <- [intake, qualify, baseline, package, plan, training, final], artifact <- step.artifacts do
       file = File.read!(Path.join(project.workspace, artifact.path))
       assert artifact.sha256 == Base.encode16(:crypto.hash(:sha256, file), case: :lower)
       assert artifact.size_bytes == byte_size(file)
       refute file =~ project.workspace
     end
 
-    assert ReportCommand.paths(job.id, ["Report", "Environment", "Settings"]) == %{
-             "Report" => Path.join(project.workspace, report.path),
-             "Environment" => Path.join(folder, "environment"),
-             "Settings" => Path.join([project.workspace, Step.Run.folder(plan), "plan/sft.toml"])
+    assert ReportCommand.paths(job.id, ["Report", "Adapter"]) == %{
+             "Report" => Path.join(project.workspace, final_report.path),
+             "Adapter" => Path.join([project.workspace, Step.Run.folder(training), "adapter"])
            }
   end
 

@@ -67,6 +67,9 @@ defmodule UpliftFactory.Factory do
       define :finish_model_baseline, action: :finish_model_baseline
       define :finish_training_package, action: :finish_training_package
       define :finish_training_plan, action: :finish_training_plan
+      define :approve_training, action: :approve_training
+      define :finish_training, action: :finish_training
+      define :finish_model_final_test, action: :finish_model_final_test
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
       define :pause_job, action: :pause

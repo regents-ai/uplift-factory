@@ -96,11 +96,15 @@ config :uplift_factory, :factory_improvers, %{
 # UpliftFactory.Factory.Improver). An attempt's or an improving step's cost is its
 # recorded tokens at this price; a measurement asks only models priced here, and an
 # improver without a price is refused. A model served by Ollama on this machine
-# costs nothing. Claude Opus 5.5 costs 4 dollars per million input tokens and 20
-# per million output tokens, its thinking among them; the factory never asks it to
-# cache a prompt, so no cache price applies.
+# costs nothing; a model job's trained model is priced as the model it was trained
+# from (UpliftFactory.Factory.ModelFinalTest). uplift/nemotron-3-nano-4b:bf16 is
+# Nemotron 3 Nano 4B's own BF16 weights, served here by the Models toy's set-up
+# (runners/model_training/serve.py). Claude Opus 5.5 costs 4 dollars per million
+# input tokens and 20 per million output tokens, its thinking among them; the
+# factory never asks it to cache a prompt, so no cache price applies.
 config :uplift_factory, :factory_prices, %{
   "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"},
+  "uplift/nemotron-3-nano-4b:bf16" => %{prompt: "0", completion: "0"},
   "claude-opus-5-5" => %{prompt: "400", completion: "2000"}
 }
 

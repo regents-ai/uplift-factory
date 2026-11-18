@@ -15,10 +15,10 @@ defmodule UpliftFactory.Factory.Job do
   tasks it is `reported` from `soundness`, and tasks its soundness check
   refuses leave it waiting for tasks again. A model job is qualified in
   `qualify` after its intake, waits in `awaiting_success`, then goes through
-  `model_baseline`, `training_package` and `training_plan`, and stops in
-  `awaiting_training_approval`: training needs a person's approval, and
-  nothing after it is built. A job still under way can end as `failed` or
-  `cancelled`.
+  `model_baseline`, `training_package` and `training_plan`, waits in
+  `awaiting_training_approval` for a person to approve training, then goes
+  through `training` and `model_final_test` to `reported`. A job still under
+  way can end as `failed` or `cancelled`.
 
   A job under way, or rerunning, can be paused (`:pause`, `paused_at`): its
   queued steps and attempts wait, and the one running finishes
@@ -69,7 +69,11 @@ defmodule UpliftFactory.Factory.Job do
   qualification found fit, records both questions with their bars, the models
   and the split of its cases into training and held-out cases
   (`model_success`, `UpliftFactory.Factory.ModelSuccess`), and queues its
-  baseline (`UpliftFactory.Factory.ModelBaseline`). From there the job moves
+  baseline (`UpliftFactory.Factory.ModelBaseline`). Approving its training
+  (`:approve_training`), once its plan is written, records the learning rate
+  and who approved (`training_approval`,
+  `UpliftFactory.Factory.TrainingApproval`) and queues its training
+  (`UpliftFactory.Factory.Training`). From there the job moves
   itself on: each step, once it has run, moves the job to the next state and
   queues that state's step in the same transaction. For a Skill, once its
   scoring check passes: the baseline (`UpliftFactory.Factory.Baseline`), the
@@ -82,9 +86,11 @@ defmodule UpliftFactory.Factory.Job do
   enough sound tasks, their baseline
   (`UpliftFactory.Factory.EnvironmentBaseline`); for a model, its training
   environment (`UpliftFactory.Factory.TrainingPackage`), then its training
-  plan and report (`UpliftFactory.Factory.TrainingPlan`). The last step's
-  report leaves the job `reported`, or a model job
-  `awaiting_training_approval`. A step costs money when its model is priced:
+  plan and report (`UpliftFactory.Factory.TrainingPlan`), which leaves it
+  waiting for approval, and once approved, its training, then the trained
+  model's measurement and the job's report
+  (`UpliftFactory.Factory.ModelFinalTest`). The last step's report leaves the
+  job `reported`. A step costs money when its model is priced:
   an attempt at its model's price, a Skill's rewrite and improvement at their
   improver's (`UpliftFactory.Factory.Improver`). A step that costs money is
   queued only within its project's spend cap.
@@ -106,6 +112,7 @@ defmodule UpliftFactory.Factory.Job do
     AgreeCoverage,
     AgreeModel,
     AgreeSuccess,
+    ApproveTraining,
     Cancel,
     CaseFiles,
     EvalSource,
@@ -149,7 +156,9 @@ defmodule UpliftFactory.Factory.Job do
     :model_baseline,
     :training_package,
     :training_plan,
-    :awaiting_training_approval
+    :awaiting_training_approval,
+    :training,
+    :model_final_test
   ]
 
   # A rerun is not under way, since it leaves its job reported, but can be paused.
@@ -204,6 +213,10 @@ defmodule UpliftFactory.Factory.Job do
         from: :training_plan,
         to: :awaiting_training_approval
 
+      transition :approve_training, from: :awaiting_training_approval, to: :training
+      transition :finish_training, from: :training, to: :model_final_test
+      transition :finish_model_final_test, from: :model_final_test, to: :reported
+
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
     end
@@ -231,6 +244,8 @@ defmodule UpliftFactory.Factory.Job do
     attribute :tasks, :string, public?: true
     # What a model job must show and the split of its cases, agreed after its qualification.
     attribute :model_success, UpliftFactory.Factory.ModelSuccess, public?: true
+    # A person's approval of a model job's training, given once its plan is written.
+    attribute :training_approval, UpliftFactory.Factory.TrainingApproval, public?: true
     # Set while the job is paused.
     attribute :paused_at, :utc_datetime_usec, public?: true
     timestamps(public?: true)
@@ -612,6 +627,31 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:awaiting_training_approval)
     end
 
+    # `learning_rate` is the rate training runs at; `approved_by` who approved.
+    update :approve_training do
+      require_atomic? false
+      argument :learning_rate, :float, allow_nil?: false, constraints: [greater_than: 0.0]
+      argument :approved_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_training_approval),
+        message: "This job is not waiting for its training to be approved"
+
+      validate {Line, kind: :model}, only_when_valid?: true
+      change transition_state(:training), only_when_valid?: true
+      change ApproveTraining, only_when_valid?: true
+      change {QueueStep, kind: :training}, only_when_valid?: true
+    end
+
+    update :finish_training do
+      require_atomic? false
+      change transition_state(:model_final_test)
+      change {QueueStep, kind: :model_final_test}
+    end
+
+    update :finish_model_final_test do
+      change transition_state(:reported)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -659,6 +699,7 @@ defmodule UpliftFactory.Factory.Job do
              :agree_environment,
              :supply_tasks,
              :agree_model,
+             :approve_training,
              :rerun,
              :rerun_skill,
              :cancel,
@@ -693,6 +734,8 @@ defmodule UpliftFactory.Factory.Job do
              :finish_model_baseline,
              :finish_training_package,
              :finish_training_plan,
+             :finish_training,
+             :finish_model_final_test,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)

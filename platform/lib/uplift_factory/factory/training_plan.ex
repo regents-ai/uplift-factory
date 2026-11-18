@@ -15,10 +15,11 @@ defmodule UpliftFactory.Factory.TrainingPlan do
 
   Then it writes the job's report for the customer, `report.md`: the
   qualification, what was agreed, the baseline, the training environment and
-  plan, what must be decided before training (with no price, which nobody has
-  found out) and what is still to do. It says that no training has run. Once
-  it has run, the job waits for a person to approve training; nothing after it
-  is built yet.
+  plan, what must be decided before training (with no price for a GPU run,
+  which nobody has found out) and what is still to do. It says that no
+  training has run. Once it has run, the job waits for a person to approve
+  training (`UpliftFactory.Factory.TrainingApproval`), which then runs on this
+  machine (`UpliftFactory.Factory.Training`).
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
@@ -162,22 +163,21 @@ defmodule UpliftFactory.Factory.TrainingPlan do
 
     ## To decide
 
-    Training has not been priced, and this report gives no price. Before it can run, someone must decide:
+    Before training runs, a person approves it and sets its learning rate, which the plan leaves to prime-rl's default. Here, training is a small run on our own machine's GPU, with Hugging Face's TRL and PEFT on the plan above, for its #{plan["plan"]["max_steps"]} steps (#{plan["plan"]["epochs"]} passes over #{length(plan["cases"])} cases, #{plan["plan"]["batch_size"]} per step).
+
+    A full GPU run with prime-rl has not been priced, and this report gives no price. Before one can run, someone must decide:
 
     - the GPU type and how many, and where the run happens;
-    - how many hours to allow; the plan asks for #{plan["plan"]["max_steps"]} steps (#{plan["plan"]["epochs"]} passes over #{length(plan["cases"])} cases, #{plan["plan"]["batch_size"]} per step), and nobody has timed a step on any GPU;
-    - the learning rate, left at prime-rl's default;
+    - how many hours to allow; nobody has timed a step on any GPU;
     - whether the trained model should answer with its thinking on, as it was measured, while the training answers hold the answer alone;
     - who approves the spend.
 
     ## Still to do
 
-    1. A person approves training, with its price.
-    2. Training runs on the plan above.
+    1. A person approves training, with its learning rate.
+    2. Training runs on the plan above, on our own machine.
     3. The trained #{success.candidate_model} is measured on the same held-out cases, asked #{times(success.repeats)} each, beside this baseline.
-    4. Both questions are answered from that measurement.
-
-    None of these steps exists in the factory yet.
+    4. Both questions are answered from that measurement, in the job's final report.
 
     ## Versions
 

@@ -37,6 +37,8 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_model_baseline,
     :finish_training_package,
     :finish_training_plan,
+    :finish_training,
+    :finish_model_final_test,
     :fail,
     :cancel,
     :pause

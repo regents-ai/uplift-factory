@@ -84,7 +84,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   3. the training plan: prime-rl's settings and the training data, checked
      with prime-rl's own loader but not run, and the job's report.
 
-  The job then waits for a person to approve training. Nothing trains.
+  The job then waits for a person to approve training
+  (`mix uplift_factory.approve_training`), which runs it on to its report.
 
   Only a Skill job's requests to its improver may leave the machine, when the
   improver is elsewhere, and only they and the attempts at a priced model cost
@@ -345,7 +346,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("Loader", loader(summary["settings"])),
       line("Steps", "#{summary["plan"]["max_steps"]} planned; nothing has trained"),
       line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path),
-      line("Job", "#{job.id}, awaiting training approval")
+      line("Job", "#{job.id}, awaiting training approval"),
+      line(
+        "Next",
+        ~s(A person approves training: mix uplift_factory.approve_training #{job.id} --learning-rate <above 0> --approved-by "<who approved>")
+      )
     ]
   end
 

@@ -14,10 +14,14 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   cases; for an eval job, where the environment package and its wheel are.
   For an environment job, what it must cover, the sound bar,
   how many tasks are sound and how many attempts at them passed in the
-  baseline, or that no baseline ran. For a model job, which stops waiting for
-  a person to approve training, what was agreed, the split, the baseline on the
-  held-out cases, where the training environment and plan are, and whether
-  prime-rl's own loader accepts the plan; nothing has trained. For every job,
+  baseline, or that no baseline ran. For a model job waiting for a person to
+  approve training, what was agreed, the split, the baseline on the held-out
+  cases, where the training environment and plan are, and whether prime-rl's
+  own loader accepts the plan; for a reported model job, what was agreed, the
+  candidate on the held-out cases before and after training, the difference,
+  the verdict on the training bar, whether the replacement bar was met, how and
+  where it trained, and where the report and the adapter are, with each
+  adapter file's size and sha256. For every job,
   how many attempts its measurements made, how many of them were retries, and
   what the job cost, from its attempts' and steps' own records. It only reads
   the job's records; it runs nothing.
@@ -40,6 +44,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     Job,
     Measurement,
     ModelBaseline,
+    ModelFinalTest,
     Soundness
   }
 
@@ -204,6 +209,52 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       ),
       line("Loader", loader(plan.summary["settings"]))
     ] ++ spend(job)
+  end
+
+  defp lines(
+         %Job{state: :reported, project: %{kind: :model} = project, model_success: success} =
+           job
+       ) do
+    %{summary: summary} = final = step(job, :model_final_test)
+    %{summary: training} = trained = step(job, :training)
+    adapter = Path.join(Run.folder(trained), training["adapter"]["folder"])
+
+    [
+      line("Job", "#{job.id}, reported"),
+      line("Success", success.statement),
+      line(
+        "Candidate",
+        "#{success.candidate_model}, from the weights #{success.candidate_weights}"
+      ),
+      line(
+        "Split",
+        "#{length(success.training_cases)} training cases, #{length(success.held_out_cases)} held out"
+      ),
+      line("Before", ModelFinalTest.before(summary) <> " at the held-out cases"),
+      line("After", ModelFinalTest.solved(summary) <> " at the held-out cases"),
+      line("Difference", summary |> ModelFinalTest.comparison() |> Measurement.difference()),
+      line("Training bar", Measurement.percent(success.training_bar) <> " more"),
+      line("Verdict", FinalTest.verdict_words(summary["verdict"])),
+      line(
+        "Replace bar",
+        "#{Measurement.percent(success.replacement_bar)}, #{met(summary["replacement_met"])}"
+      ),
+      line(
+        "Training",
+        "#{training["steps"]} steps on #{training["machine"]["chip"]}, #{training["seconds"]["total"]} s; a local toy run, not a GPU run with prime-rl"
+      ),
+      line("Report", Path.join(project.workspace, report_path(final))),
+      line("Adapter", Path.join(project.workspace, adapter))
+    ] ++
+      for(
+        artifact <- trained.artifacts,
+        Path.dirname(artifact.path) == adapter,
+        do:
+          line(
+            "File",
+            "#{Path.basename(artifact.path)}, #{artifact.size_bytes} bytes, sha256 #{artifact.sha256}"
+          )
+      ) ++ spend(job)
   end
 
   defp lines(%Job{id: id, state: state}),

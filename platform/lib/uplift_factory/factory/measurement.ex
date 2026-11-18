@@ -103,12 +103,16 @@ defmodule UpliftFactory.Factory.Measurement do
   An arm: `model`, with the Skill folder `skill` (relative to the workspace)
   sent first when given. With `unserved`, the arm is measured only when Ollama
   serves its model, and is otherwise recorded as not measured for that reason.
+  Its attempts cost what `model` costs (`:factory_prices`), or, with
+  `priced_as`, what that model costs: a trained model is priced as the model
+  it was trained from.
   """
   @spec arm(String.t(), String.t(), keyword()) :: map()
   def arm(name, model, options \\ []),
     do: %{
       "name" => name,
       "model" => model,
+      "priced_as" => Keyword.get(options, :priced_as, model),
       "skill" => options[:skill],
       "unserved" => options[:unserved]
     }
@@ -179,7 +183,7 @@ defmodule UpliftFactory.Factory.Measurement do
             id <- set["cases"],
             %{"not_measured" => nil} = arm <- arms,
             repeat <- 1..design["repeats"] do
-          attempt(plan, set, id, arm, repeat, prices[arm["model"]], workspace)
+          attempt(plan, set, id, arm, repeat, prices[arm["priced_as"]], workspace)
         end
 
       {:ok, plan, attempts}
@@ -206,16 +210,16 @@ defmodule UpliftFactory.Factory.Measurement do
   defp planned(arm, weights, not_measured),
     do:
       arm
-      |> Map.take(["name", "model", "skill"])
+      |> Map.take(["name", "model", "priced_as", "skill"])
       |> Map.merge(%{"weights" => weights, "not_measured" => not_measured})
 
-  # Each measured model's price, in cents per million tokens.
+  # Each measured arm's price, by the model it is priced as, in cents per million tokens.
   defp prices(arms) do
     configured = Application.fetch_env!(:uplift_factory, :factory_prices)
 
     arms
     |> Enum.filter(&is_nil(&1["not_measured"]))
-    |> Enum.map(& &1["model"])
+    |> Enum.map(& &1["priced_as"])
     |> Enum.uniq()
     |> Enum.reduce_while({:ok, %{}}, fn model, {:ok, prices} ->
       case configured[model] do

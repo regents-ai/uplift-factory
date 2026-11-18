@@ -82,7 +82,9 @@ defmodule UpliftFactory.Factory.Step do
           :qualify,
           :model_baseline,
           :training_package,
-          :training_plan
+          :training_plan,
+          :training,
+          :model_final_test
         ]
       ]
 
