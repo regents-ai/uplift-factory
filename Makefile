@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help check check-style check-platform check-browser check-required-fixes check-cli check-siwa-latest check-contracts check-dependency-parity release live-check readiness
+.PHONY: help check check-style check-platform check-browser check-required-fixes check-cli check-siwa-latest check-contracts check-dependency-parity toys toy-skills toy-evals toy-environments toy-models release live-check readiness
 help:
 	@echo "Run make check for every gate, or check-style, check-platform, check-browser, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
+	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
 	@echo "Run make release to run every gate, then build the committed tree into an image and start it against a throwaway database."
 	@echo "Run SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make live-check to check template.regents.sh the way a paired agent does: the CLI, then WebMCP and every public page in headless Chromium."
 	@echo "Run make readiness to start the local server and check what the agent-readiness scorer looks for."
@@ -48,6 +49,20 @@ check-contracts:
 check-dependency-parity:
 	@test -n "$(SITES)" || { echo 'Set SITES to the site repository paths to compare.' >&2; exit 2; }
 	python3 scripts/check-dependency-parity.py . $(SITES)
+# Each line's public sample from its intake to its report, through the operator
+# commands, with the real, pinned tools and the sample's documented answers
+# (mix uplift_factory.toy). One at a time: the Environments toy's tasks run in
+# Docker, and nothing else may start a container meanwhile. What each needs on
+# this machine is in the README's Toys section.
+toys: toy-skills toy-evals toy-environments toy-models
+toy-skills:
+	cd platform && mix uplift_factory.toy skills
+toy-evals:
+	cd platform && mix uplift_factory.toy evals
+toy-environments:
+	cd platform && mix uplift_factory.toy environments
+toy-models:
+	cd platform && mix uplift_factory.toy models
 # The release checks and builds exactly the committed tree, so every change must
 # be committed first. A failing gate stops it before anything is built.
 release:

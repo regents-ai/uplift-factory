@@ -19,10 +19,12 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
      the chance test, and the job's report
      (`UpliftFactory.Factory.ModelFinalTest`).
 
-  It prints each step's results as the step finishes, then the verdict on the
-  training bar, whether the replacement bar was met, where the report is and
-  the adapter with its sha256. The weights must be in this machine's Hugging
-  Face cache, fetched once beforehand (the README's Toys section); nothing is
+  It prints each step's results as the step finishes: the training's losses,
+  times and adapter folder, then the verdict on the training bar, whether the
+  replacement bar was met and where the report is (`mix uplift_factory.report`
+  prints each adapter file's sha256). The weights must be in this machine's
+  Hugging Face cache, fetched once beforehand (the README's Model training
+  section); nothing is
   downloaded, nothing leaves the machine and nothing costs money. It is a
   small local run, not a GPU run with prime-rl.
 
