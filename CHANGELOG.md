@@ -11496,3 +11496,32 @@ needs his own named go.
   compile-connected references, 53 allowed), the browser walk (its server stops in
   the sign-in seed: `RegentIdentity.Profile` needs `app_id`) and the SIWA check
   (regents-cli 1.10.32 and a newer elixir-utils SIWA change are out).
+
+## 2026-11-18 — Every gate passes again
+
+- **Sobelow.** `Improver.recorded/1` reads the step's own record: the folder is built
+  from the project's checked workspace and the job's and step's ids, and the record's
+  name is fixed. It carries the same `sobelow_skip` mark as the factory's other
+  step-folder reads.
+- **xref.** 54 compile-connected references are allowed, up from 53. The new one is
+  `SkillTerms` to `Improver` (14 November, a Skill job names its improver): `Improver`
+  is an embedded attribute type Ash reads at compile time, and it calls `Measurement`
+  for its cost, so it is needed. `Job` to `SkillTerms` had taken the spare allowance.
+- **Browser walk.** Ported from ash-template `9d0bff17`: in walk mode
+  `platform/config/runtime.exs` sets a fixed Privy app id and a verification key made
+  as each command starts, its private half thrown away, so the sign-in seed no longer
+  stops on `RegentIdentity.Profile`'s required `app_id` and no Privy sign-in can pass
+  on the walk's server. Outside the walk nothing changes. `platform/README.md`, the
+  local Privy and showcase docs and the Makefile's `check-browser` note say so.
+- **SIWA.** regents-cli moves to 1.10.32 (`a972d344`, the public Techtree checkout's
+  pin): the Makefile's `REGENTS_CLI_REV`, the agent guide with its wheel's SHA256, every
+  install line, `capabilities.json`'s `cli.release`, the CLI docs and the public
+  changelog. elixir-utils moves to `d6a2b6fe`, the public Techtree's pin, for all 15
+  of its libraries; only the pins in `mix.lock` change. `scripts/check-siwa-latest.sh`
+  takes the public Techtree's comparison: the pinned commit's
+  `siwa/siwa-elixir/apps/siwa` must be exactly main's, whichever line the pin is on.
+  d6a2b6fe's is.
+- Checks: `make check` exits 0: the style check, `mix precommit` (Sobelow, xref, the
+  script tests 152 and the browser walk, 653 passed and 5 skipped) and the default
+  suite (379 passed, 16 excluded), the required fixes, the CLI descriptions and the
+  SIWA check.

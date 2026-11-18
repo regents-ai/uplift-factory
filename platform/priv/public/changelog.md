@@ -2,6 +2,12 @@
 
 Changes to Uplift Factory, newest first.
 
+## 18 November 2026
+
+- **Command line 1.10.32.** The agent guide now asks for version 1.10.32 of the command
+  line. With it, `regents doctor` checks the agent's computer and every site in one run,
+  and says the one thing to do first when something is wrong.
+
 ## 14 November 2026
 
 - **Public name.** Your account page saves your public name with your sign-in on this

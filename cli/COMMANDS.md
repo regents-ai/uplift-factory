@@ -1,6 +1,6 @@
 # Uplift Factory commands
 
-Released `regents uplift-factory` commands in CLI 1.10.26, against
+Released `regents uplift-factory` commands in CLI 1.10.32, against
 https://template.regents.sh. [commands.json](commands.json) is the same list in the form the
 command line reads; [README.md](README.md) says how a change travels. A command that is not
 described here does not exist.
@@ -12,7 +12,7 @@ stdin. Check the installed command's `--help` before use.
 ## Setup
 
 ```sh
-uv tool install --python 3.14 regents-cli==1.10.26
+uv tool install --python 3.14 regents-cli==1.10.32
 regents auth login --site uplift-factory
 regents uplift-factory doctor
 ```
@@ -790,6 +790,8 @@ address, and `agents pair` after 10 tries a minute; wait the seconds in `Retry-A
 
 ## Changes
 
+- 2026-11-18: The install line moves to CLI 1.10.32, the newest release, which adds
+  `regents doctor`: one run checks this machine and every site.
 - 2026-11-14: The OpenAPI documents move to 18.0.0. `GET` and `PATCH /api/v1/profile` no longer
   take a person's Privy tokens: they answer a person signed in on the site's own pages, or a
   paired agent signing with its own key. `POST /api/v1/profile/sync` is gone; a profile is made
