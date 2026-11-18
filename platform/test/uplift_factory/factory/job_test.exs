@@ -41,7 +41,7 @@ defmodule UpliftFactory.Factory.JobTest do
     assert File.read!(copy) == File.read!(Path.join(@sample, "SKILL.md"))
 
     assert [%Step{kind: :skill_check, costs_money: false, finished_at: nil} = step] = steps(job)
-    assert {step.tool, step.tool_version} == {"skillevaluator", "0.9.0"}
+    assert {step.tool, step.tool_version} == {"skillevaluator", "1.0.1"}
     assert step.inputs == %{"skill" => "jobs/#{job.id}/intake/skill", "min_score" => 70}
 
     assert_enqueued(

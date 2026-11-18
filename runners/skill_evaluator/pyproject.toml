@@ -6,7 +6,7 @@
 name = "uplift-factory-skill-evaluator"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
-dependencies = ["skillevaluator==0.9.0"]
+dependencies = ["skillevaluator==1.0.1"]
 
 [tool.uv]
 package = false

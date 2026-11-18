@@ -26,7 +26,7 @@ defmodule UpliftFactory.Factory.SkillCheck do
 
   @tool %Tool{
     name: "skillevaluator",
-    version: "0.9.0",
+    version: "1.0.1",
     command: "skillevaluator",
     environment: "skill_evaluator",
     runner: UpliftFactory.Runner.Uv,
