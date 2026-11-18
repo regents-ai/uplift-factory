@@ -238,7 +238,7 @@ defmodule UpliftFactory.Factory.AgreementTest do
     PlannedBaseline.ran!(rewrite, %{"copied" => []})
     assert {:ok, %Job{state: :improvement} = job} = Factory.finish_rewrite(job, actor: @actor)
     improvement = PlannedBaseline.step(job, :improvement)
-    assert {improvement.tool, improvement.tool_version} == {"skillopt", "0.2.0+45f65ca"}
+    assert {improvement.tool, improvement.tool_version} == {"skillopt", "0.2.0+22c1ed8"}
 
     # Twelve working cases make two groups of up to eight: six requests a round,
     # each with the Skill and eight cases, each case its Skill, file and reply twice.

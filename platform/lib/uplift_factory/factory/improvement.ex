@@ -90,7 +90,7 @@ defmodule UpliftFactory.Factory.Improvement do
   def tool do
     %Tool{
       name: "skillopt",
-      version: "0.2.0+45f65ca",
+      version: "0.2.0+22c1ed8",
       command: "python",
       environment: "skill_improvement",
       runner: Uv,
