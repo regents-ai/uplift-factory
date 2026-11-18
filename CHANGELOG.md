@@ -11444,3 +11444,55 @@ needs his own named go.
   clean. The default suite passed 379; `--only docker` passed 2. The Skills chain
   (`--only ollama`, its runner's arguments having changed) passed 3 with the local
   improver, and its fresh package checks valid.
+
+## 2026-11-18 — Tools at their latest releases
+
+- **Moved.** Harbor 0.24.0 to 0.26.0 (`runners/environment_check`); NVIDIA
+  SkillEvaluator 0.9.0 to 1.0.1 (`runners/skill_evaluator`); Microsoft SkillOpt
+  from main at 45f65ca to main at 22c1ed8 (17 November), still by its source
+  archive's sha256, as its 0.2.0 release, still its latest, leaves out its prompt
+  files (label `0.2.0+22c1ed8`); Anthropic's Python SDK 2.8.0 to 2.10.0. In the
+  training plan (`runners/training_plan`): renderers 0.1.13.dev5 to 0.2.0, pydantic
+  2.13.4 to 2.14.3 and Hugging Face datasets 4.6.1 to 5.2.0, each its latest;
+  prime-pydantic-config stays at 0.4.3, its latest. Every runner's `uv.lock` was
+  relocked with `uv lock --upgrade`, so the wheels under each tool are their newest
+  releases the pins allow.
+- **Held.** Verifiers stays at 0.4.1 (its latest) and prime-rl at v0.10.0 (its
+  latest). In the training plan Verifiers stays at 0.4.1.dev12, the commit prime-rl
+  v0.10.0 builds against: with 0.4.1, prime-rl's loader fails on import
+  (`verifiers.v1` has no `ServeConfig`). transformers stays at 5.6.2, which prime-rl
+  v0.10.0 requires exactly; its latest is 5.23.0. Rich 15.0.0, Hatchling 1.33.0,
+  Ollama 0.40.16, `nemotron-3-nano:4b` and the `python:3.13-slim` digest were
+  already the latest.
+- **Harbor 0.26.0.** The four internals the factory's no-network environment
+  replaces keep their kind and signature (`internals.py`), and the task schema is
+  still 1.4, so no code changed. Its Docker environment now downloads a trial's
+  outputs instead of mounting them by default, reads its options from the trial's
+  settings (the factory passes none) and passes `DOCKER_CONFIG` to compose; the
+  Docker chain shows every container still runs with no network, one per trial,
+  none left behind. Its own local Docker runner still starts a probe and a helper
+  container with a network for a `no-network` task (its main branch's `docker.py`
+  on 18 November is the same file), so the factory keeps its own environment; the
+  README's paragraph is rewritten from 0.26.0's source.
+- **SkillEvaluator 1.0.1.** The quality report keeps its shape, so its reading is
+  unchanged. It no longer asks for a `version` field in a Skill's front matter:
+  `samples/skills/release-slug` still scores 82.0, grade B, with nine findings;
+  `samples/skills/unfinished-note` scores 69.2, grade D, with 12 findings, up from
+  67.5 and 13.
+- **SkillOpt 22c1ed8.** The optimiser function the factory replaces at run time has
+  the same signature and callers (`skillopt_pin_test.exs`).
+- **docs/tools.md.** A new table of every third-party open tool and library the
+  factory runs or names: its maker, source, license, the version pinned, where the
+  pin lives, the service it serves and whether it runs here. The README's
+  Libraries section links it, and every version in the README follows the pins.
+- Checks: every runner's `uv lock --check` and `uv sync --frozen` pass. The tagged
+  tests on the real tools, the local model and Docker (Skill check, package, model
+  tools, SkillOpt pin, the environment chain and its Docker run, and the eval, model
+  and Skills chains) passed 18. The default suite passed 379 and the script tests
+  152; the style check, compile with warnings as errors, format, credo strict,
+  `ash.codegen --check`, the API contract, the CLI descriptions and the required
+  fixes are clean. Four gates fail on code this change leaves alone: Sobelow
+  (`File.read` in `Improver.recorded/1`, from 14 November, unmarked), xref (54
+  compile-connected references, 53 allowed), the browser walk (its server stops in
+  the sign-in seed: `RegentIdentity.Profile` needs `app_id`) and the SIWA check
+  (regents-cli 1.10.32 and a newer elixir-utils SIWA change are out).

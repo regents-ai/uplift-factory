@@ -137,7 +137,7 @@ Title         Release slugs
 Customer      Sample Co; Sam Sample, sam@example.com
 Workspace     /Users/sean/uplift-factory-workspaces/release-slug
 Job           73a9f619-b8ca-450d-9867-b432c7461fa4, awaiting_success
-Check         skillevaluator 0.9.0, exit status 0
+Check         skillevaluator 1.0.1, exit status 0
 Score         82.0, grade B, passed
 Findings      9
   low     No examples provided
@@ -557,7 +557,7 @@ Failures      7 working cases failed with the Skill, in view
 Changed       yes
 Rewritten     jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/00ca0456-5aa0-40f3-86b8-cf94a743fbfb/rewrite/SKILL.md
 
-Improvement   skillopt 0.2.0+45f65ca, exit status 0
+Improvement   skillopt 0.2.0+22c1ed8, exit status 0
 Rounds        1 run, no edit kept: the revision is the original
 Working       original 41.7%, revision 41.7%
 Revision      jobs/736232cb-3403-40a5-b12f-7df75d138596/steps/40e753dc-96a5-4d86-ab6f-77639e05546a/candidate/SKILL.md
@@ -717,7 +717,7 @@ local server on the same database first.
 The measurements use Verifiers 0.4.1, with the cases, a scorer and a harness
 that asks the model once (`runners/measure/`); the scoring check uses the same
 scorer (`score_check.py`), with no network. NVIDIA SkillEvaluator
-0.9.0 also compares an agent without a Skill and with it (`evaluate`), but runs
+1.0.1 also compares an agent without a Skill and with it (`evaluate`), but runs
 a coding agent (Codex, Claude Code or OpenCode) installed at run time in Docker
 containers through Harbor, and asks for a model provider's key even for a
 server on the same machine. Verifiers runs the same comparison from one pinned,
@@ -726,17 +726,17 @@ offline environment and keeps every message.
 The improvement uses SkillOpt as a library (`runners/skill_improvement/`): its
 trainer, reflection, edit merging, selection and gate unchanged, with the
 working cases plugged in through its documented environment adapter. It is
-pinned to a commit of its main branch (45f65ca, 10 November 2026), which still
-calls itself 0.2.0: the 0.2.0 release on PyPI leaves out the prompt files its
-optimiser reads (fixed on main in July 2026), and its backend for a local,
-OpenAI-compatible server such as Ollama came after that release too. SkillOpt's
-end-of-round "slow update" and its meta-Skill are off, as they change the Skill
-outside the gate. The plain rewrite is the factory's own small runner in the
+pinned to a commit of its main branch (22c1ed8, 17 November 2026), which still
+calls itself 0.2.0: the 0.2.0 release on PyPI, still its latest, leaves out the
+prompt files its optimiser reads (fixed on main in July 2026), and its backend
+for a local, OpenAI-compatible server such as Ollama came after that release
+too. SkillOpt's end-of-round "slow update" and its meta-Skill are off, as they
+change the Skill outside the gate. The plain rewrite is the factory's own small runner in the
 same environment (`rewrite.py`): one request to the improver (`improver.py`,
 its key read from the variable it names), a chat completion with the
 improver's sampling (the local one's: temperature 1, top p 0.95 and a fixed
 seed) or, for an Anthropic improver, one streamed message through Anthropic's
-own SDK (`anthropic` 2.8.0, pinned in `uv.lock`) with its effort, its
+own SDK (`anthropic` 2.10.0, pinned in `uv.lock`) with its effort, its
 instruction's sha256 recorded. The reply may use the improver's room for
 thinking (6,144 tokens for the local one, 64,000 for Claude Opus 5.5 at
 extra-high effort) and two tokens for each byte of the original `SKILL.md` (a
@@ -997,7 +997,7 @@ Next          An operator supplies the tasks in Harbor's format: mix uplift_fact
 
 No task maker runs free and offline here, so the job waits for an operator to
 supply its tasks, one folder per task in [Harbor's task
-format](https://harborframework.com) (Harbor 0.24.0, task schema 1.4), each one
+format](https://harborframework.com) (Harbor 0.26.0, task schema 1.4), each one
 step, checked in its own container: `instruction.md`; `task.toml`, with every
 network mode `"no-network"` and, under `[environment]`, `docker_image` naming
 an image by digest alone, with no tag (`"name@sha256:..."`); `environment/`,
@@ -1033,17 +1033,17 @@ minutes for the sample on this Mac).
 ```text
 Project       csv-dedupe (environment)
 Job           bab54756-d5c3-484c-b255-fd0a1adda598
-Check         harbor 0.24.0, exit status 0
+Check         harbor 0.26.0, exit status 0
 Tasks         3 supplied, 3 agreed
 Usable        dedupe-by-key, dedupe-exact, dedupe-trimmed
 Findings      0
 Copied to     jobs/bab54756-d5c3-484c-b255-fd0a1adda598/intake/tasks-1
 Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/e19a65df-bcb1-45b7-ab2f-4a9820ae4cb6/tasks.json
-Soundness     harbor 0.24.0, exit status 0
+Soundness     harbor 0.26.0, exit status 0
 Containers    6 started, every one with network none, 0 left
 Sound         3 of 3 tasks sound, 3 agreed: dedupe-by-key, dedupe-exact, dedupe-trimmed
 Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/b231a3c1-da3e-4074-979f-d2e626137b82/soundness.json
-Baseline      harbor 0.24.0, exit status 0
+Baseline      harbor 0.26.0, exit status 0
 Model         nemotron-3-nano:4b (sha256:af872b2f353c6aee1bf9fd15e7dca62a3e23f9df17907f4c803129729f02b754)
 Attempts      one reply each, not an agent run; each sound task 3 times
 Containers    9 started, every one with network none, 0 left
@@ -1263,15 +1263,18 @@ prime-rl v0.10.0 (release commit `9e15490dcab1d506ce3462e69b8aa5dde45c6b3a`,
 Apache-2.0) is not on PyPI. Its slim package `packages/prime-rl-configs` holds
 the settings classes and the `cli` loader its `sft` command parses settings
 with; it needs no GPU. `runners/training_plan` takes it from GitHub's archive of
-that commit, pinned by sha256 in `uv.lock`, with the companions pinned to the
-releases of the commits prime-rl builds against (Verifiers 0.4.1.dev12,
-renderers 0.1.13.dev5, prime-pydantic-config 0.4.3) and pydantic, transformers
-and datasets at the versions its own `uv.lock` pins. The full `sft` command,
+that commit, pinned by sha256 in `uv.lock`, with each companion at the newest
+release prime-rl v0.10.0's own requirements allow and its loader still accepts
+the plan with: renderers 0.2.0, prime-pydantic-config 0.4.3, pydantic 2.14.3
+and datasets 5.2.0, each its latest. Two stay behind: Verifiers at 0.4.1.dev12,
+the commit prime-rl builds against, as Verifiers 0.4.1 drops the `ServeConfig`
+that prime-rl's configuration package reads; and transformers at 5.6.2, which
+prime-rl v0.10.0 requires exactly. The full `sft` command,
 whose `dry_run` would check more, needs torch and the Linux GPU packages, so the
 plan is checked with the loader and schema, not a dry run.
 
 prime-rl refuses a model without a renderer matching its chat template.
-renderers registers `nemotron-3` for Nemotron 3 Nano 30B-A3B, not the 4B; the
+renderers 0.2.0 registers `nemotron-3` for Nemotron 3 Nano 30B-A3B, not the 4B; the
 4B's `chat_template.jinja` on Hugging Face is the same file (sha256
 `ab7813c3abdd9cb655905a410728b26c7884eca45ddfab8d9f931553485a7862`), so the plan names that renderer and the report says why.
 Weights with no match are recorded as refused by the loader, with its message.
@@ -1300,22 +1303,25 @@ do not, for these reasons, each checked against the tool's own source:
   attempt (see [Environment soundness and
   baseline](#environment-soundness-and-baseline)); the report calls it that,
   never an agent run.
-- **Harbor's own local Docker runner, as it is** (Harbor 0.24.0,
-  `harbor/environments/docker/docker.py`; 0.25.0 and its main branch do the
-  same): for a task whose network mode is `no-network` it first runs a probe
-  container (`alpine:3.23.4`) on Docker's default network, then builds a helper
-  image on `gogost/gost` and starts the helper on the run's own Docker network,
-  with the task's container sharing the helper's network; either image is
-  pulled from Docker Hub during the run when it is not on the machine. "No
-  network" is then firewall rules inside the helper, which refuse outgoing TCP
-  but let DNS queries (which Docker's resolver passes on off the machine) and
-  ICMP through. A task that names no prebuilt image has its image built with
-  `docker compose build`, its network on. Harbor's own setting that turns a
-  container's network off (`docker-compose-no-network.yaml`, `network_mode:
-  none`) is used only on its hosted providers. The factory therefore runs
-  Harbor's trials in an environment of its own, through Harbor's plug-in point
-  for environments, which never starts the probe or the helper and uses that
-  setting for every container.
+- **Harbor's own local Docker runner, as it is** (Harbor 0.26.0,
+  `harbor/environments/docker/docker.py`; its main branch's `docker.py` on 18
+  November 2026 is the same file): for a task whose network mode is
+  `no-network`, as it builds the trial's environment, it runs a probe
+  container (`alpine:3.23.4`, by digest) on Docker's default network, then, as
+  the trial starts, builds a helper image on `gogost/gost` (a 3.2.7 nightly,
+  by digest) and starts the helper on the run's own Docker network, with the
+  task's container sharing the helper's network; either image is pulled from
+  Docker Hub during the run when it is not on the machine. "No network" is then
+  firewall rules inside the helper, which refuse outgoing TCP but let DNS
+  queries to its name servers (which Docker's resolver passes on off the
+  machine) and ICMP through. A task that names no prebuilt image has its image
+  built with `docker compose build`, its network on. Harbor's own setting that
+  turns a container's network off (`docker-compose-no-network.yaml`,
+  `network_mode: none`) is used only by its remote and hosted providers
+  (Daytona, Vercel, EC2, GKE and others), never by its local Docker runner.
+  The factory therefore runs Harbor's trials in an environment of its own,
+  through Harbor's plug-in point for environments, which never starts the
+  probe or the helper and uses that setting for every container.
 
 ## Known limits
 
@@ -1723,11 +1729,11 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.cancel.ex
   lib/mix/tasks/uplift_factory.retry.ex
 runners/       One pinned uv environment for each tool
-  skill_evaluator/                              SkillEvaluator 0.9.0
+  skill_evaluator/                              SkillEvaluator 1.0.1
   measure/                                      Verifiers 0.4.1, with the cases, scorer and harness every measurement shares: which models Ollama serves, a Skill job's scoring check, one attempt at one case, one attempt of an eval's rerun through Verifiers' own run command, and the final test a Skills package's customer repeats (`final_test.py`, with Rich)
-  skill_improvement/                            SkillOpt (main, 45f65ca), with the working cases as its environment, and the plain rewrite
+  skill_improvement/                            SkillOpt (main, 22c1ed8), with the working cases as its environment, and the plain rewrite
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
-  environment_check/                            Harbor 0.24.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
+  environment_check/                            Harbor 0.26.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
   training_plan/                                prime-rl v0.10.0's configuration package (prime-rl-configs, commit 9e15490), renderers and Hugging Face datasets: a model job's training plan, checked with prime-rl's own loader, never run
 samples/       Public sample material the tests run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
@@ -1747,6 +1753,10 @@ Off the shelf wherever one exists. This repository never rebuilds an
 evaluator, a trainer, a task format, an agent runtime, a job queue or a
 process supervisor.
 
+[docs/tools.md](docs/tools.md) lists every third-party open tool and library
+the factory runs or names, with its maker, license, the version pinned, where
+the pin lives, the service it serves and whether it runs here.
+
 | Library | Maker | Job here | In use |
 | --- | --- | --- | --- |
 | [Ash](https://hexdocs.pm/ash) and [AshPostgres](https://hexdocs.pm/ash_postgres) | Ash Framework | Projects, jobs, steps, attempts and artifacts, who may change them, a job's totals and the spend cap check under a row lock | Yes |
@@ -1755,17 +1765,17 @@ process supervisor.
 | [MuonTrap](https://hexdocs.pm/muontrap) | Frank Hunleth | Runs each tool with a time limit and stops it when the job running it stops | Yes |
 | `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only, and inside the workspaces to its own folder and the files its step names | Yes |
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
-| [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 0.9.0 |
-| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 45f65ca (MIT) |
+| [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 1.0.1 (Apache-2.0) |
+| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 22c1ed8 (MIT) |
 | [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's scoring check, baseline, selection, final test and rerun; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
 | [Rich](https://github.com/Textualize/rich) | Textualize | Prints the progress, the table and the verdict of the final test a Skills package's customer repeats | Yes, 15.0.0 (MIT) |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too, and the sample model job's candidate (NVIDIA Open Model License); its weights' digest is kept with each step. Its Hugging Face weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`, are what a training plan names; they are not downloaded | Yes |
 | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Its configuration package (`prime-rl-configs`, from the v0.10.0 release commit 9e15490, Apache-2.0) and the loader its `sft` command reads its settings with: writes and checks a model job's fine-tuning plan. Training itself needs an NVIDIA GPU and does not run | Yes, configuration only |
-| [renderers](https://pypi.org/project/renderers/) | Prime Intellect | The chat formats prime-rl's settings name; pinned to the release prime-rl v0.10.0 builds against | Yes, 0.1.13.dev5 (Apache-2.0) |
-| [Hugging Face datasets](https://github.com/huggingface/datasets) | Hugging Face | Reads a training plan's rows back as prime-rl's trainer does | Yes, 4.6.1 (Apache-2.0) |
-| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.24.0 |
+| [renderers](https://pypi.org/project/renderers/) | Prime Intellect | The chat formats prime-rl's settings name; its newest release, which prime-rl v0.10.0's loader accepts | Yes, 0.2.0 (Apache-2.0) |
+| [Hugging Face datasets](https://github.com/huggingface/datasets) | Hugging Face | Reads a training plan's rows back as prime-rl's trainer does | Yes, 5.2.0 (Apache-2.0) |
+| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.26.0 |
 | [Docker Desktop](https://docs.docker.com/desktop/) | Docker | Runs each task's container, with no network, from an image already on the machine | Yes, Engine 29.9.2 |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | No: its containers run on Docker's default network ([why](#what-does-not-run)) |
