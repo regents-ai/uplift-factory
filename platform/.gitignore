@@ -82,6 +82,3 @@ Thumbs.db
 /priv/static/images/regent-ui/
 
 /assets/vendor/regent_agent_access/
-
-# The live check's failure output.
-/test-results/

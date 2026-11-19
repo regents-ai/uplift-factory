@@ -384,7 +384,6 @@ lib/uplift_factory_web/   Endpoint, router, live pages, controllers, components
 lib/mix/tasks/          Local setup, contract sync and route-handoff checks, and
                         the factory's operator commands (uplift_factory.*;
                         the root README)
-test/live/              The live check of the released site (see Checks)
 contracts/              The OpenAPI contract
 config/                 Compile-time and runtime configuration
 assets/                 TypeScript and CSS, built with esbuild; the hashed
@@ -411,7 +410,7 @@ locks, reports packages with security advisories, checks formatting, runs Credo 
 strict mode and Sobelow, holds the compile-connected `xref` graph under its limit,
 verifies the Ash codegen and route handoff are current, copies the shared
 libraries' assets and ends with `npm run typecheck`, which type-checks the
-TypeScript assets and the live check. It needs none of the site's Privy settings.
+TypeScript assets. It needs none of the site's Privy settings.
 
 `make check` also runs the design system's style check first (`make check-style`:
 each break of a STYLE.md rule in this site's CSS, scripts and templates, by file and
@@ -419,20 +418,20 @@ line), the required-fixes check (see
 [Shared dependencies](#shared-dependencies)) and the command description check
 (see [cli/README.md](../cli/README.md)).
 
-`SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make
-live-check`, from the monorepo root, checks the live site the way a paired agent does
-and writes only the agent's own row there (when it was last seen, added the first
-time): `regents uplift-factory doctor` and `agents whoami` as
-the agent whose key is in `SIWA_AGENT_HOME`, then, in headless Chromium at both widths,
-the health page, the live commit from `/capabilities.json`, every public page and
-document in `test/live/pages.json` (except `local_only` labs), and every read-only
-WebMCP tool that takes no input, the signed ones signed with the agent's own key through
-`SIWA_CLIENT` (`../scripts/live-check.sh`, `test/live`). The signer signs only the one
-request this checkout's manifest names for the tool being called. Set both, as full
-paths, in the session's environment (`env` in `.claude/settings.local.json`) so `make
-live-check` runs without a prompt. Run it after every release, from a checkout of the
-live commit: it checks the site against this checkout's page map and manifest, and
-fails first when the live commit is another.
+`SIWA_AGENT_HOME=<the agent's key folder> make live-check`, from the monorepo root,
+checks the live site after a release (`../scripts/live-check.sh`) and writes only the
+agent's own row there (when it was last seen, added the first time). First
+`regents uplift-factory doctor` and `agents whoami` as the agent whose key is in
+`SIWA_AGENT_HOME`; the agent must be paired. Then plain requests, signed out, with no
+cookie and with Global Privacy Control, so none starts a visit: `/capabilities.json`
+must name this checkout's commit, every public page in the script's list must answer
+200 with an HTML page, and every public document in its list must answer 200. Each
+address prints one pass or fail line, and all are read before a failure stops the
+check. Nothing is rendered: a page's scripts and errors, its layout at either width,
+the WebMCP tools the home page offers and a document's type are not looked at. Set
+`SIWA_AGENT_HOME`, as a full path, in the session's environment (`env` in
+`.claude/settings.local.json`) so `make live-check` runs without a prompt. Run it
+after every release, from a checkout of the live commit.
 
 ## Deployment
 

@@ -4,7 +4,7 @@ help:
 	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
 	@echo "Run make release to run every gate, then build the committed tree into an image and start it against a throwaway database."
-	@echo "Run SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make live-check to check template.regents.sh the way a paired agent does: the CLI, then WebMCP and every public page in headless Chromium."
+	@echo "Run SIWA_AGENT_HOME=<the agent's key folder> make live-check to check template.regents.sh after a release: the CLI as the paired agent, then plain requests for the live commit and every public page and document."
 	@echo "Run make readiness to start the local server and check what the agent-readiness scorer looks for."
 check: check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts
 # The design system's style check (STYLE.md): every break of a style rule in the
@@ -63,10 +63,11 @@ release:
 	@test -z "$$(git status --porcelain)" || { echo "Commit every change first: the release checks and builds the committed tree." >&2; exit 1; }
 	$(MAKE) check
 	scripts/release.sh
-# The live site, checked the way an agent checks it (skills/regent-workflow, "Live
-# checks"): the CLI as the paired agent whose key is in SIWA_AGENT_HOME, then WebMCP
-# and every public page in headless Chromium (scripts/live-check.sh). It writes only
-# the agent's own row on the site: when the agent was last seen.
+# The live site after a release (skills/regent-workflow, "Live checks"): the CLI as
+# the paired agent whose key is in SIWA_AGENT_HOME, then plain signed-out requests:
+# the commit the site runs, and that every public page answers with an HTML page and
+# every public document answers; nothing is rendered (scripts/live-check.sh). It
+# writes only the agent's own row on the site: when the agent was last seen.
 live-check:
 	scripts/live-check.sh
 # Starts the local server on a free port, checks what the agent-readiness scorer

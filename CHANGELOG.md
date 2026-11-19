@@ -11642,3 +11642,17 @@ needs his own named go.
 - The three start-rule sources name `existing/2`'s time `at`, and their notes, the
   two account reads' notes, the hourly line's note and `docs/points-foundation.md`
   (the template's words) say what the run now does.
+
+## 2026-11-19 — Live check in plain requests
+
+- `make live-check` no longer opens the live site in a browser (Sean, 19 Nov 2026:
+  "delete all tests" includes it). After the two CLI reads as the paired agent,
+  unchanged, it makes plain signed-out requests: `/capabilities.json` must name this
+  checkout's commit, the 59 public pages must answer 200 with an HTML page and the
+  25 public documents must answer 200, one line each, all read before it fails.
+  Nothing is rendered: page scripts and errors, the layout at 1280 and 390 wide, the
+  home page's WebMCP tools and document types are not looked at, and `SIWA_CLIENT`
+  is no longer needed.
+- Gone: the live spec, its page map and config, the `test-results/` ignore rule and
+  `@playwright/test`. `playwright` 1.64.1 stays as a direct dev package for the value
+  card stills (`npm run stills:value-cards`); the lock loses only `@playwright/test`.

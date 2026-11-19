@@ -15,14 +15,14 @@ The factory runs on the operator's machine.
 
 ## Live site
 
-`SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make live-check`
-checks template.regents.sh the way a paired agent does (skills/regent-workflow, "Live
-checks"): through the CLI, then in headless Chromium at 1280 and 390 wide. It writes only
-the agent's own row on the site: when the agent was last seen, added the first time.
+`SIWA_AGENT_HOME=<the agent's key folder> make live-check` checks template.regents.sh
+after a release (skills/regent-workflow, "Live checks"): through the CLI as the paired
+agent, then in plain signed-out requests. Nothing is rendered, so no page's scripts,
+errors, layout or WebMCP tools are looked at. It writes only the agent's own row on the
+site: when the agent was last seen, added the first time.
 
 | What | Check |
 | --- | --- |
 | The live site and its public reads answer, the agent's sign-in holds and the agent is paired | `scripts/live-check.sh`: `regents uplift-factory doctor`, then `agents whoami` |
-| The live site answers its health page and runs this checkout's commit | `platform/test/live/live.spec.ts` |
-| Every public page opens on the live site with no error, no failing request to the site and nothing wider than the screen, and every document answers with its type; the labs that answer only on a developer's machine are left out | same, over `platform/test/live/pages.json` |
-| Every read-only WebMCP tool that takes no input answers on the live site, the signed ones signed with the agent's own key, and the agent reads as paired | same |
+| The live site runs this checkout's commit | same: `/capabilities.json` |
+| Every public page answers 200 with an HTML page, and every public document answers 200 | same, over its page and document lists |

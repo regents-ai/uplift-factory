@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "assets:build": "mix assets.build",
-    "typecheck": "tsc --project assets/tsconfig.json --noEmit && tsc --project test/live/tsconfig.json --noEmit",
+    "typecheck": "tsc --project assets/tsconfig.json --noEmit",
     "stills:value-cards": "node assets/js/value_cards/stills.mjs"
   },
   "dependencies": {
@@ -20,11 +20,11 @@
     "viem": "2.57.16"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@webgpu/types": "0.1.74",
+    "playwright": "1.64.1",
     "typescript": "7.0.2"
   },
   "overrides": {
