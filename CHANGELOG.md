@@ -11624,3 +11624,21 @@ needs his own named go.
 - The live check after a release stays, its page list now beside it in
   `platform/test/live/pages.json`. `make toys` stays.
 - The feature map lists only the standing checks: the toys and the live check.
+
+## 2026-11-19 — Shared library pin f42fc4fc and idna 8
+
+- idna 8.0.0, which fixes EEF-CVE-2026-117678 (an overlong `xn--` label is refused
+  at once instead of decoded first). ens_elixir needs 8; ethers and jsv still ask
+  for 7, so `platform/mix.exs` names it with an override. An account's ENS name with
+  emoji or a symbol is now kept; one with an empty or invalid label is refused.
+- The shared libraries move from elixir-utils `d6a2b6fe` to `f42fc4fc` (branch
+  `eu/siwa-tests-out-on-techtree-pin-1119`), whose SIWA library is exactly main's,
+  so `make check-siwa-latest` passes. SIWA changes only by its removed tests and one
+  doc line. Points: an award is checked again just before it is written and paid
+  only to the account the offer named; an offer never fails the action it rides in;
+  the start run asks each source for what is there at the run's own time, runs at
+  most once a day and offers again what has not earned. Points has no start time
+  here, so nothing earns either way. No migration.
+- The three start-rule sources name `existing/2`'s time `at`, and their notes, the
+  two account reads' notes, the hourly line's note and `docs/points-foundation.md`
+  (the template's words) say what the run now does.

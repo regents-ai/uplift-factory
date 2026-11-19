@@ -177,7 +177,8 @@ config :uplift_factory, Oban,
       # job only queues the sending, which runs in `outside_calls`, so it is
       # database work.
       {"@hourly", UpliftFactory.IndexNow, queue: :default},
-      # From the Points start, the one-time points for what accounts already had.
+      # From the Points start, the one-time points for what accounts have that has not
+      # earned; once a run succeeds, no other runs that day.
       {"@hourly", RegentPoints.StartAwards},
       # One line for each kind of shared reading a producer rereads on notice.
       {"* * * * *", UpliftFactory.SharedReading.Heal, args: %{kind: "room_activity"}},

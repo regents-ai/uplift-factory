@@ -4,7 +4,7 @@ defmodule UpliftFactory.MixProject do
   # Shared Regent libraries, each pinned to one published commit. To move a pin,
   # change its ref and run `mix deps.update <name>`.
   @elixir_utils "https://github.com/regents-ai/elixir-utils.git"
-  @elixir_utils_ref "d6a2b6fe9d30d3426a7e0f072ec266c7cf8abd5e"
+  @elixir_utils_ref "f42fc4fcc13e5c167b8776aaea01d0305a8be5f8"
   @design_system "https://github.com/regents-ai/design-system.git"
   @design_system_ref "9f20103e257e84e1bc9ff94380e6485d7fa81082"
 
@@ -86,6 +86,8 @@ defmodule UpliftFactory.MixProject do
       {:regent_payments,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "ash_components/payments"},
       {:ens_elixir, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "ens"},
+      # ethers and jsv still ask for idna 7; ens_elixir needs 8 (EEF-CVE-2026-117678).
+      {:idna, "~> 8.0", override: true},
       # ens_elixir names siwa by a sibling path; this pin replaces it.
       {:siwa,
        git: @elixir_utils,
