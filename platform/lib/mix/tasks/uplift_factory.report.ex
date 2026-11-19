@@ -141,7 +141,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       line("Report", Path.join(project.workspace, report_path(baseline))),
       line("Environment", Path.join(folder, build.summary["environment"])),
       line("Wheel", Path.join(folder, build.summary["wheel"]))
-    ] ++ spend(job)
+    ] ++ package(job, baseline) ++ spend(job)
   end
 
   defp lines(
@@ -162,7 +162,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       line("Repeats", "each sound task attempted #{coverage.repeats} times in its baseline"),
       line("Baseline", attempted(baseline)),
       line("Report", Path.join(project.workspace, report_path(baseline || soundness)))
-    ] ++ spend(job)
+    ] ++ package(job, baseline || soundness) ++ spend(job)
   end
 
   defp lines(
@@ -254,7 +254,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
             "File",
             "#{Path.basename(artifact.path)}, #{artifact.size_bytes} bytes, sha256 #{artifact.sha256}"
           )
-      ) ++ spend(job)
+      ) ++ package(job, final) ++ spend(job)
   end
 
   defp lines(%Job{id: id, state: state}),
@@ -310,7 +310,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   defp attempted(nil), do: "none: too few tasks are sound"
 
   defp attempted(%{summary: summary}),
-    do: "#{EnvironmentBaseline.passed(summary)} passed, one reply each, not an agent run"
+    do: "#{EnvironmentBaseline.passed(summary)} passed, with #{EnvironmentBaseline.mode(summary)}"
 
   defp report_path(step), do: Enum.find(step.artifacts, &(&1.kind == :report)).path
 

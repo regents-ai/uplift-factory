@@ -1,17 +1,17 @@
 defmodule Mix.Tasks.UpliftFactory.Package do
-  @shortdoc "Builds a reported Skills job's package for its customer"
+  @shortdoc "Builds a reported job's package for its customer"
 
   @moduledoc """
-  Builds the package of the reported Skills job `<job>` for its customer
+  Builds the package of the reported job `<job>` for its customer
   (`UpliftFactory.Factory.Package`): one folder and one `.tar.gz` of it, in the
   job's own `package/` folder of the project's workspace, recorded on the job
   with the archive's sha256 and size and who it is for. It prints where both
   are, the archive's sha256 and size, and how many files it holds.
 
-  The package holds the report, the original and the selected Skill, the final
-  cases, a manifest and what the customer needs to repeat the final test on
-  their own computer (`rerun/README.md`). A job has one package. A package
-  whose files come to more than 5 MB, or name a folder of this machine, is
+  The package holds the report, its line's deliverables, a manifest and
+  instructions for using the deliverables (`rerun/README.md`). A job has one
+  package. A package over the line's limit (5 MB, or 64 MiB for Models), or
+  one whose files name a folder of this machine, is
   refused with the reason. It runs no model and nothing leaves the machine.
 
       mix uplift_factory.package <job>

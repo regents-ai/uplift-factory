@@ -7,22 +7,20 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   no network, from the task's image already on this machine and named by
   digest.
 
-  Each attempt is one reply, not an agent run
-  (`runners/environment_check/one_reply.py`): the model is asked once, from the
-  tool over this machine's own address, for one bash script; the script runs
-  once in the container; and the task's own check scores the container as the
-  script left it. The model never sees the container. An attempt passes when it
-  reaches the sound bar, the reward the task's known-good solution reached. It
-  needs no key and costs nothing.
+  Each attempt uses the agreed baseline mode. The one-reply mode runs one
+  script without returning its output to the model. Multi-turn mode returns
+  command results to the model before its next reply in the same container.
+  Harbor's task verifier scores the resulting state in both modes. The
+  candidate and verifier share the container, so scores assume the candidate
+  leaves grading intact.
 
   The tool reaches only this machine's own addresses and Docker's socket
   (`network: :containers`), and fails the step unless each attempt had one
   container, with no network, and none was left, as the soundness check does
   (`UpliftFactory.Factory.Soundness`). The step's summary keeps each task's
   rewards and passed attempts, the totals, the model, its weights and its
-  settings; `baseline.json` also lists every container, and `trials/` keeps
-  Harbor's own records of each attempt, with the message, the reply and the
-  script in `agent/reply.json`.
+  settings. `baseline.json` also lists every container. One-reply diagnostics
+  are kept separately in `one-reply/`; multi-turn conversations stay in memory.
 
   Then it writes the job's report (`UpliftFactory.Factory.EnvironmentReport`),
   and the job is `reported`.
@@ -33,7 +31,7 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{EnvironmentReport, Measurement, Soundness}
-  alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Factory.Step.{Kind, Run}
   alias UpliftFactory.Runner.{Tool, Uv}
 
   @tool %Tool{
@@ -57,11 +55,14 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   @impl true
   def inputs(job) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+    soundness = Soundness.latest(job)
 
     %{
       "tasks" => job.tasks,
-      "sound_tasks" => Soundness.latest(job).summary["sound_tasks"],
+      "sound_tasks" => soundness.summary["sound_tasks"],
+      "soundness" => Path.join(Run.folder(soundness), "soundness.json"),
       "repeats" => job.coverage.repeats,
+      "mode" => to_string(job.coverage.baseline_mode || :one_reply),
       "pass_bar" => job.coverage.sound_bar,
       "model" => ollama[:model],
       "ollama" => ollama[:address]
@@ -76,11 +77,14 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
       Path.join(workspace, inputs["tasks"])
     ] ++
       Enum.flat_map(inputs["sound_tasks"], &["--task", &1]) ++
+      soundness_arg(inputs["soundness"], workspace) ++
       [
         "--pass-bar",
         to_string(inputs["pass_bar"]),
         "--repeats",
         Integer.to_string(inputs["repeats"]),
+        "--mode",
+        inputs["mode"] || "one_reply",
         "--model",
         inputs["model"],
         "--ollama",
@@ -91,7 +95,10 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   end
 
   @impl true
-  def reads(inputs), do: [inputs["tasks"]]
+  def reads(inputs), do: Enum.reject([inputs["tasks"], inputs["soundness"]], &is_nil/1)
+
+  defp soundness_arg(nil, _workspace), do: []
+  defp soundness_arg(path, workspace), do: ["--soundness", Path.join(workspace, path)]
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
@@ -120,4 +127,12 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   def passed(summary),
     do:
       "#{summary["passed"]} of #{summary["attempts"]} attempts (#{Measurement.percent(summary["score"])})"
+
+  @doc "How an attempt in the recorded baseline ran."
+  @spec mode(map()) :: String.t()
+  def mode(%{"mode" => "multi_turn", "settings" => %{"max_turns" => turns}}),
+    do: "up to #{turns} replies with container command results between replies"
+
+  def mode(_summary),
+    do: "one reply and one script, with no command results returned to the model"
 end

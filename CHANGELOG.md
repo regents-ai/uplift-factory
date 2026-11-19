@@ -11593,3 +11593,19 @@ needs his own named go.
 - Models keeps a failed job with the reason when the final test's attempts did
   not observe the model name and weight digest recorded by training. It writes
   no before-and-after report for that test.
+
+## 2026-11-18 — Service packages and stronger environment and model tests
+
+- Build customer packages from reported Evals, Environments and Models jobs.
+  Include the report, checksummed deliverables and instructions for repeating
+  the recorded evaluation.
+- Generate Harbor tasks from explicit CSV deduplication examples. Use the
+  existing task checks and soundness evaluation before the baseline. An operator
+  can choose a bounded multi-turn baseline with feedback from each isolated trial.
+- Build the starting model from the exact pinned training snapshot. Record the
+  source hashes and served digest, check them again at training and withhold a
+  verdict when the weight evidence differs.
+
+## 2026-11-19 — Regents CLI 1.10.33
+
+- Point the command checks, setup guides and capabilities to Regents CLI 1.10.33.

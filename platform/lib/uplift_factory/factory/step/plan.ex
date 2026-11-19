@@ -19,7 +19,7 @@ defmodule UpliftFactory.Factory.Step.Plan do
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Attempt, Measurement}
+  alias UpliftFactory.Factory.{Attempt, Measurement, ModelBaseline}
   alias UpliftFactory.Factory.Step.{Kind, Run}
 
   @impl true
@@ -42,8 +42,12 @@ defmodule UpliftFactory.Factory.Step.Plan do
     started_at = DateTime.utc_now()
     design = Kind.measurer(step.kind).design(step.inputs)
 
-    with {:ok, served} <- Measurement.served(design, workspace, dir),
+    with {:ok, source} <- prepare(step, dir),
+         {:ok, served} <- Measurement.served(design, workspace, dir),
+         :ok <- check_source(step, source, served),
          {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
+      plan = if source, do: Map.put(plan, "model_source", source), else: plan
+
       changeset
       |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
       |> Ash.Changeset.put_context(:attempts, attempts)
@@ -52,6 +56,16 @@ defmodule UpliftFactory.Factory.Step.Plan do
         Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
     end
   end
+
+  defp prepare(%{kind: :model_baseline, inputs: inputs}, dir),
+    do: ModelBaseline.prepare(inputs, dir)
+
+  defp prepare(_step, _dir), do: {:ok, nil}
+
+  defp check_source(%{kind: :model_baseline}, source, served),
+    do: ModelBaseline.check_source(source, served)
+
+  defp check_source(_step, _source, _served), do: :ok
 
   defp queue(%{context: %{attempts: attempts}}, step) do
     attempts

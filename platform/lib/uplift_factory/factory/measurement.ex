@@ -315,6 +315,37 @@ defmodule UpliftFactory.Factory.Measurement do
   def attempt_reads(inputs, workspace),
     do: for(path <- [inputs["set"], inputs["skill"]], path, do: Path.join(workspace, path))
 
+  @doc "Does the case still have the bytes this attempt was planned with?"
+  @spec case_unchanged?(map(), Path.t()) :: boolean()
+  # The case path is recorded by the planner, relative to the project workspace.
+  # sobelow_skip ["Traversal.FileModule"]
+  def case_unchanged?(%{"case" => id, "case_file" => file, "case_sha256" => digest}, workspace)
+      when is_binary(id) and is_binary(file) and is_binary(digest) do
+    with true <- Path.type(file) == :relative and Path.basename(file) == id <> ".json",
+         {:ok, path} <- case_path(workspace, Path.split(file)),
+         {:ok, data} <- File.read(path) do
+      sha256(data) == digest
+    else
+      _ -> false
+    end
+  end
+
+  def case_unchanged?(_inputs, _workspace), do: false
+
+  # A replaced directory or file must not redirect the read outside the workspace.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp case_path(parent, [part | rest]) when part not in [".", ".."] do
+    path = Path.join(parent, part)
+
+    case File.lstat(path) do
+      {:ok, %{type: :regular}} when rest == [] -> {:ok, path}
+      {:ok, %{type: :directory}} when rest != [] -> case_path(path, rest)
+      _ -> :error
+    end
+  end
+
+  defp case_path(_parent, _parts), do: :error
+
   @doc "The file each attempt's tool writes its result to, in the attempt's folder."
   @spec attempt_report() :: String.t()
   def attempt_report, do: @attempt

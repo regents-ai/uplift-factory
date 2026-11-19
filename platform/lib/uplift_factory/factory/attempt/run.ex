@@ -12,6 +12,8 @@ defmodule UpliftFactory.Factory.Attempt.Run do
   (`UpliftFactory.Factory.Measurement.attempt_reads/2`). What it printed is kept there,
   with every path inside the workspace made relative to it, in `output.log`,
   beside its result (`attempt.json`) and every message (`traces.jsonl`).
+  The case file must match its planned fingerprint before the tool starts
+  and before its result is accepted.
 
   Each try runs only while the project's spend cap covers it
   (`UpliftFactory.Factory.Attempt.Reserve.covers_try?/1`). Then, in one
@@ -58,12 +60,18 @@ defmodule UpliftFactory.Factory.Attempt.Run do
     end
   end
 
-  # The attempt's folder is built from the project's checked name and ids.
-  # sobelow_skip ["Traversal.FileModule"]
   defp ask(%{data: attempt} = changeset) do
     %{job: %{project: %{workspace: workspace}}} =
       Ash.load!(attempt, [job: :project], actor: %System{})
 
+    if Measurement.case_unchanged?(attempt.inputs, workspace),
+      do: ask_case(changeset, workspace),
+      else: changed_case(changeset)
+  end
+
+  # The attempt's folder is built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp ask_case(%{data: attempt} = changeset, workspace) do
     tool = Measurement.tool()
     dir = Path.join(workspace, folder(attempt))
     File.rm_rf!(dir)
@@ -77,12 +85,7 @@ defmodule UpliftFactory.Factory.Attempt.Run do
 
     case {result.exit_status, File.read(Path.join(dir, Measurement.attempt_report()))} do
       {0, {:ok, json}} ->
-        attributes = json |> Jason.decode!() |> attributes(attempt)
-
-        Ash.Changeset.force_change_attributes(
-          changeset,
-          Map.put(attributes, :finished_at, DateTime.utc_now())
-        )
+        record(changeset, Jason.decode!(json), workspace)
 
       {:timeout, _result} ->
         Ash.Changeset.add_error(changeset, UnknownError.exception(error: Kind.timed_out(tool)))
@@ -95,6 +98,26 @@ defmodule UpliftFactory.Factory.Attempt.Run do
       {_status, _result} ->
         failed(changeset, output, tool)
     end
+  end
+
+  defp record(%{data: attempt} = changeset, result, workspace) do
+    if Measurement.case_unchanged?(attempt.inputs, workspace) do
+      attributes = Map.put(attributes(result, attempt), :finished_at, DateTime.utc_now())
+      Ash.Changeset.force_change_attributes(changeset, attributes)
+    else
+      Factory.spend_attempt!(attempt, result["prompt_tokens"], result["completion_tokens"],
+        actor: %System{}
+      )
+
+      changed_case(changeset)
+    end
+  end
+
+  defp changed_case(changeset) do
+    Ash.Changeset.add_error(
+      changeset,
+      UnknownError.exception(error: "The case file no longer matches the planned fingerprint")
+    )
   end
 
   defp failed(changeset, output, tool),

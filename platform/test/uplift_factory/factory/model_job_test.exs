@@ -23,7 +23,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Job, Measurement, ModelFinalTest, Qualify, Step}
+  alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, ModelFinalTest, Qualify, Step}
   alias UpliftFactory.Factory.Step.{Kind, Workers.Run}
   alias UpliftFactory.Owner
   alias UpliftFactory.PlannedBaseline
@@ -42,6 +42,11 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     agreed_by: "Ada"
   }
   @approval %{learning_rate: 1.0e-4, approved_by: "Grace"}
+  @source %{
+    "repository" => @terms.candidate_weights,
+    "revision" => String.duplicate("a", 40),
+    "files" => %{"model.safetensors" => "sha256:" <> String.duplicate("2", 64)}
+  }
 
   setup do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
@@ -53,7 +58,9 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert {:ok, %Job{state: :intake, eval_job_id: nil} = job} =
              Factory.open_model(project.id, @sample, actor: @actor)
 
-    assert cases(project, "jobs/#{job.id}/intake/eval") == File.ls!(Path.join(@sample, "cases")) |> Enum.sort()
+    assert cases(project, "jobs/#{job.id}/intake/eval") ==
+             File.ls!(Path.join(@sample, "cases")) |> Enum.sort()
+
     assert [%Step{kind: :model_intake, costs_money: false} = step] = steps(job)
     assert step.inputs == %{"material" => "jobs/#{job.id}/intake/eval", "min_cases" => 10}
     assert {step.tool, step.tool_version} == {"uplift-factory-eval-build", "0.1.0"}
@@ -61,7 +68,10 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     eval = project("model-job-test-eval", :eval)
     assert {:error, %Ash.Error.Invalid{}} = Factory.open_model(eval.id, @sample, actor: @actor)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_model(project.id, project.workspace, actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.open_model(project.id, project.workspace, actor: @actor)
+
     refute File.exists?(Path.join(eval.workspace, "jobs"))
   end
 
@@ -76,8 +86,12 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     eval_job = reported(eval_job)
 
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_model_from_eval(eval.id, eval_job.id, actor: @actor)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_model_from_eval(project.id, Ecto.UUID.generate(), actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.open_model_from_eval(eval.id, eval_job.id, actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.open_model_from_eval(project.id, Ecto.UUID.generate(), actor: @actor)
+
     refute File.exists?(Path.join(project.workspace, "jobs"))
 
     assert {:ok, %Job{state: :intake, eval_job_id: eval_job_id} = job} =
@@ -85,13 +99,17 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     assert eval_job_id == eval_job.id
     copy = "jobs/#{job.id}/intake/eval"
-    assert cases(project, copy) == (File.ls!(Path.join(@eval, "cases")) -- ["dark-mode.json"]) |> Enum.sort()
+
+    assert cases(project, copy) ==
+             (File.ls!(Path.join(@eval, "cases")) -- ["dark-mode.json"]) |> Enum.sort()
 
     assert File.read!(Path.join([project.workspace, copy, "description.md"])) ==
              File.read!(Path.join(@eval, "description.md"))
 
     assert [%Step{kind: :model_intake}] = steps(job)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_model_from_eval(project.id, job.id, actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.open_model_from_eval(project.id, job.id, actor: @actor)
   end
 
   test "the intake moves a model job to its qualification, against the thresholds",
@@ -132,13 +150,19 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     ]
 
     for terms <- refusals,
-        do: assert({:error, %Ash.Error.Invalid{}} = Factory.agree_model(job, terms, actor: @actor))
+        do:
+          assert({:error, %Ash.Error.Invalid{}} = Factory.agree_model(job, terms, actor: @actor))
 
-    assert %Job{state: :awaiting_success, model_success: nil} = Factory.get_job!(job.id, actor: @actor)
+    assert %Job{state: :awaiting_success, model_success: nil} =
+             Factory.get_job!(job.id, actor: @actor)
+
     refute File.exists?(Path.join([project.workspace, "jobs", job.id, "intake", "training"]))
 
     eval = project("model-job-test-eval", :eval)
-    eval_job = eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
+    eval_job =
+      eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
     assert {:error, %Ash.Error.Invalid{}} = Factory.agree_model(eval_job, @terms, actor: @actor)
   end
 
@@ -149,12 +173,27 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert {:ok, %Job{state: :model_baseline, model_success: success} = job} =
              Factory.agree_model(job, @terms, actor: @actor)
 
-    all = @sample |> Path.join("cases") |> File.ls!() |> Enum.map(&Path.basename(&1, ".json")) |> Enum.sort()
+    all =
+      @sample
+      |> Path.join("cases")
+      |> File.ls!()
+      |> Enum.map(&Path.basename(&1, ".json"))
+      |> Enum.sort()
+
     assert length(success.held_out_cases) == 11
     assert length(success.training_cases) == 25
     assert Enum.sort(success.training_cases ++ success.held_out_cases) == all
-    assert MapSet.disjoint?(MapSet.new(success.training_cases), MapSet.new(success.held_out_cases))
-    assert %{repeats: 3, candidate_weights: "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", agreed_by: "Ada"} = success
+
+    assert MapSet.disjoint?(
+             MapSet.new(success.training_cases),
+             MapSet.new(success.held_out_cases)
+           )
+
+    assert %{
+             repeats: 3,
+             candidate_weights: "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+             agreed_by: "Ada"
+           } = success
 
     assert ids(project, "jobs/#{job.id}/intake/training/cases") == success.training_cases
     assert ids(project, "jobs/#{job.id}/intake/held-out/cases") == success.held_out_cases
@@ -164,6 +203,8 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert baseline.inputs == %{
              "held_out" => "jobs/#{job.id}/intake/held-out/cases",
              "candidate" => "nemotron-3-nano:4b",
+             "candidate_weights" => @terms.candidate_weights,
+             "baseline_model" => "uplift/baseline:#{job.id}",
              "reference" => "gpt-oss:120b",
              "repeats" => 3,
              "ollama" => "http://127.0.0.1:11434"
@@ -173,7 +214,9 @@ defmodule UpliftFactory.Factory.ModelJobTest do
 
     # Made once: a second agreement is refused and the split stays.
     assert {:error, %Ash.Error.Invalid{}} = Factory.agree_model(job, @terms, actor: @actor)
-    assert Factory.get_job!(job.id, actor: @actor).model_success.held_out_cases == success.held_out_cases
+
+    assert Factory.get_job!(job.id, actor: @actor).model_success.held_out_cases ==
+             success.held_out_cases
 
     # The same job and cases split the same way, whoever agrees.
     other = qualified(project, true)
@@ -187,7 +230,9 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     job = project |> qualified(true) |> Factory.agree_model!(@terms, actor: @actor)
     held_out = job.model_success.held_out_cases
 
-    assert {:ok, %Job{state: :training_package} = job} = Factory.finish_model_baseline(job, actor: @actor)
+    assert {:ok, %Job{state: :training_package} = job} =
+             Factory.finish_model_baseline(job, actor: @actor)
+
     package = step(job, :training_package)
 
     assert package.inputs == %{
@@ -197,7 +242,9 @@ defmodule UpliftFactory.Factory.ModelJobTest do
              "statement" => @terms.statement
            }
 
-    assert {:ok, %Job{state: :training_plan} = job} = Factory.finish_training_package(job, actor: @actor)
+    assert {:ok, %Job{state: :training_plan} = job} =
+             Factory.finish_training_package(job, actor: @actor)
+
     plan = step(job, :training_plan)
 
     assert plan.inputs == %{
@@ -207,7 +254,12 @@ defmodule UpliftFactory.Factory.ModelJobTest do
            }
 
     training = Path.join([project.workspace, "jobs", job.id, "intake", "training"])
-    assert MapSet.disjoint?(MapSet.new(ids(project, Path.relative_to(training, project.workspace) <> "/cases")), MapSet.new(held_out))
+
+    assert MapSet.disjoint?(
+             MapSet.new(ids(project, Path.relative_to(training, project.workspace) <> "/cases")),
+             MapSet.new(held_out)
+           )
+
     assert File.ls!(training) |> Enum.sort() == ["cases", "description.md"]
 
     assert {:ok, %Job{state: :awaiting_training_approval} = job} =
@@ -226,7 +278,14 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     end
 
     assert Enum.map(steps(job), & &1.kind) ==
-             [:model_intake, :qualify, :model_baseline, :training_package, :training_plan, :training]
+             [
+               :model_intake,
+               :qualify,
+               :model_baseline,
+               :training_package,
+               :training_plan,
+               :training
+             ]
 
     refute Enum.any?(steps(job), & &1.costs_money)
   end
@@ -234,32 +293,52 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   test "a person approves training once, while the job waits for it, and it runs on to its report",
        %{project: project} do
     job = project |> qualified(true) |> Factory.agree_model!(@terms, actor: @actor)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, @approval, actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.approve_training(job, @approval, actor: @actor)
 
     job = waiting_for_approval(project)
 
-    for refused <- [%{@approval | learning_rate: 0.0}, %{@approval | learning_rate: -1.0e-4}, %{@approval | approved_by: nil}],
-        do: assert({:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, refused, actor: @actor))
+    for refused <- [
+          %{@approval | learning_rate: 0.0},
+          %{@approval | learning_rate: -1.0e-4},
+          %{@approval | approved_by: nil}
+        ],
+        do:
+          assert(
+            {:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, refused, actor: @actor)
+          )
 
-    assert %Job{state: :awaiting_training_approval, training_approval: nil} = Factory.get_job!(job.id, actor: @actor)
+    assert %Job{state: :awaiting_training_approval, training_approval: nil} =
+             Factory.get_job!(job.id, actor: @actor)
 
     job = approved(job)
-    assert %Job{state: :training, training_approval: %{learning_rate: 1.0e-4, approved_by: "Grace"} = approval} = job
+
+    assert %Job{
+             state: :training,
+             training_approval: %{learning_rate: 1.0e-4, approved_by: "Grace"} = approval
+           } = job
+
     assert %DateTime{} = approval.approved_at
     training = step(job, :training)
 
     assert training.inputs == %{
              "plan" => Path.join(Step.Run.folder(step(job, :training_plan)), "plan"),
+             "source" => @source,
              "learning_rate" => 1.0e-4,
              "model" => "uplift/#{project.name}:#{job.id}",
              "ollama" => "http://127.0.0.1:11434"
            }
 
-    assert {training.tool, training.tool_version, training.costs_money} == {"trl", "1.18.1", false}
+    assert {training.tool, training.tool_version, training.costs_money} ==
+             {"trl", "1.18.1", false}
+
     assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => training.id}})
 
     # Given once: a second approval is refused and the first stays.
-    assert {:error, %Ash.Error.Invalid{}} = Factory.approve_training(job, %{@approval | approved_by: "Ada"}, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.approve_training(job, %{@approval | approved_by: "Ada"}, actor: @actor)
+
     assert Factory.get_job!(job.id, actor: @actor).training_approval == approval
 
     # The command following the job hears of each move on.
@@ -267,8 +346,12 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     job_id = job.id
 
     summarise(training, %{"served" => %{"model" => training.inputs["model"]}})
-    assert {:ok, %Job{state: :model_final_test} = job} = Factory.finish_training(job, actor: @actor)
-    assert_receive {:notification, :factory_jobs, %{"job" => ^job_id, "state" => "model_final_test"}}
+
+    assert {:ok, %Job{state: :model_final_test} = job} =
+             Factory.finish_training(job, actor: @actor)
+
+    assert_receive {:notification, :factory_jobs,
+                    %{"job" => ^job_id, "state" => "model_final_test"}}
 
     assert step(job, :model_final_test).inputs == %{
              "held_out" => "jobs/#{job.id}/intake/held-out/cases",
@@ -286,7 +369,10 @@ defmodule UpliftFactory.Factory.ModelJobTest do
        %{project: project} do
     prices = Application.fetch_env!(:uplift_factory, :factory_prices)
     on_exit(fn -> Application.put_env(:uplift_factory, :factory_prices, prices) end)
-    Application.put_env(:uplift_factory, :factory_prices, %{"nemotron-3-nano:4b" => %{prompt: "1", completion: "2"}})
+
+    Application.put_env(:uplift_factory, :factory_prices, %{
+      "nemotron-3-nano:4b" => %{prompt: "1", completion: "2"}
+    })
 
     job = waiting_for_approval(project) |> approved()
     trained = "uplift/#{project.name}:#{job.id}"
@@ -298,13 +384,19 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert {:ok, plan, attempts} =
              Measurement.plan(design, %{trained => "sha256:trained"}, project.workspace)
 
-    assert [%{"name" => "trained", "model" => ^trained, "priced_as" => "nemotron-3-nano:4b"}] = plan["arms"]
+    assert [%{"name" => "trained", "model" => ^trained, "priced_as" => "nemotron-3-nano:4b"}] =
+             plan["arms"]
+
     assert length(attempts) == 11 * 3
 
     assert attempts |> Enum.map(& &1.case_id) |> Enum.uniq() |> Enum.sort() ==
              job.model_success.held_out_cases
 
-    assert Enum.all?(attempts, &(&1.model == trained and &1.config["price"] == %{"prompt" => "1", "completion" => "2"}))
+    assert Enum.all?(
+             attempts,
+             &(&1.model == trained and
+                 &1.config["price"] == %{"prompt" => "1", "completion" => "2"})
+           )
   end
 
   test "the training verdict is inconclusive within chance, and improved only by the agreed bar" do
@@ -323,6 +415,7 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     training = step(job, :training)
 
     summarise(training, %{
+      "weights" => @source,
       "served" => %{
         "model" => training.inputs["model"],
         "weights" => "sha256:" <> String.duplicate("1", 64)
@@ -335,6 +428,16 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     assert final.summary["error"] =~ "model weights recorded by training"
     assert Factory.get_job!(job.id, actor: @actor).state == :failed
     refute File.exists?(Path.join([project.workspace, Step.Run.folder(final), "report.md"]))
+  end
+
+  test "a baseline does not accept another model's weights under the imported name" do
+    model = "uplift/baseline:job"
+    digest = PlannedBaseline.weights()
+    source = %{"served" => %{"model" => model, "weights" => digest}}
+
+    assert :ok = ModelBaseline.check_source(source, %{model => digest})
+    assert {:error, _reason} = ModelBaseline.check_source(source, %{model => "sha256:changed"})
+    assert {:error, _reason} = ModelBaseline.check_source(nil, %{model => digest})
   end
 
   test "a costly step on a model job waiting for training approval is refused by the spend cap",
@@ -374,7 +477,8 @@ defmodule UpliftFactory.Factory.ModelJobTest do
     eval_job = "model-job-test-eval" |> project(:eval) |> reviewed_eval() |> reported()
 
     for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
-      assert {:error, %Ash.Error.Forbidden{}} = Factory.open_model(project.id, @sample, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.open_model(project.id, @sample, actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} =
                Factory.open_model_from_eval(project.id, eval_job.id, actor: actor)
@@ -382,12 +486,14 @@ defmodule UpliftFactory.Factory.ModelJobTest do
       assert {:error, %Ash.Error.Forbidden{}} = Factory.agree_model(job, @terms, actor: actor)
     end
 
-    assert %Job{state: :awaiting_success, model_success: nil} = Factory.get_job!(job.id, actor: @actor)
+    assert %Job{state: :awaiting_success, model_success: nil} =
+             Factory.get_job!(job.id, actor: @actor)
 
     waiting = waiting_for_approval(project)
 
     for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
-      assert {:error, %Ash.Error.Forbidden{}} = Factory.approve_training(waiting, @approval, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.approve_training(waiting, @approval, actor: actor)
     end
 
     assert %Job{state: :awaiting_training_approval} = Factory.get_job!(waiting.id, actor: @actor)
@@ -401,29 +507,47 @@ defmodule UpliftFactory.Factory.ModelJobTest do
       |> Factory.finish_training_package!(actor: @actor)
 
     training = approved(waiting)
-    summarise(step(training, :training), %{"served" => %{"model" => "uplift/#{project.name}:#{training.id}"}})
+
+    summarise(step(training, :training), %{
+      "served" => %{"model" => "uplift/#{project.name}:#{training.id}"}
+    })
+
     testing = Factory.finish_training!(training, actor: @actor)
 
     for actor <- [nil, %UpliftFactory.Actors.Human{human_account_id: 1}] do
-      assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_training_plan(planning, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.finish_training_plan(planning, actor: actor)
+
       assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_training(training, actor: actor)
-      assert {:error, %Ash.Error.Forbidden{}} = Factory.finish_model_final_test(testing, actor: actor)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Factory.finish_model_final_test(testing, actor: actor)
     end
   end
 
   # An eval job with its case check's summary, agreed and reviewed, one case rejected.
   defp reviewed_eval(eval) do
-    job = eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    job =
+      eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
     summarise(step(job, :case_check), %{"usable" => true})
 
     job
-    |> Factory.agree_eval!(%{statement: "The label.", pass_bar: 0.9, agreed_by: "Ada"}, actor: @actor)
+    |> Factory.agree_eval!(%{statement: "The label.", pass_bar: 0.9, agreed_by: "Ada"},
+      actor: @actor
+    )
     |> Factory.review_cases!(%{reviewed_by: "Grace", rejected: ["dark-mode"]}, actor: @actor)
   end
 
   defp reported(eval_job) do
-    summarise(step(eval_job, :eval_build), %{"environment" => "environment", "module" => "eval_module"})
-    eval_job |> Factory.finish_build!(actor: @actor) |> Factory.finish_eval_baseline!(actor: @actor)
+    summarise(step(eval_job, :eval_build), %{
+      "environment" => "environment",
+      "module" => "eval_module"
+    })
+
+    eval_job
+    |> Factory.finish_build!(actor: @actor)
+    |> Factory.finish_eval_baseline!(actor: @actor)
   end
 
   # A model job through its intake and qualification, its qualification's
@@ -446,9 +570,10 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   end
 
   defp waiting_for_approval(project) do
-    project
-    |> qualified(true)
-    |> Factory.agree_model!(@terms, actor: @actor)
+    job = project |> qualified(true) |> Factory.agree_model!(@terms, actor: @actor)
+    summarise(step(job, :model_baseline), %{"model_source" => %{"source" => @source}})
+
+    job
     |> Factory.finish_model_baseline!(actor: @actor)
     |> Factory.finish_training_package!(actor: @actor)
     |> Factory.finish_training_plan!(actor: @actor)
@@ -457,7 +582,10 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   # The split as the agreement documents it: cases ordered by the sha256 of the
   # job's id and theirs, the first 11 held out.
   defp split_again(job_id, ids) do
-    ids |> Enum.sort_by(&:crypto.hash(:sha256, job_id <> ":" <> &1)) |> Enum.take(11) |> Enum.sort()
+    ids
+    |> Enum.sort_by(&:crypto.hash(:sha256, job_id <> ":" <> &1))
+    |> Enum.take(11)
+    |> Enum.sort()
   end
 
   # Only a step's run records its summary, and running the real tools is the
@@ -466,13 +594,23 @@ defmodule UpliftFactory.Factory.ModelJobTest do
   defp summarise(step, summary),
     do: UpliftFactory.Repo.update!(Ecto.Changeset.change(step, summary: summary))
 
-  defp cases(project, folder), do: project.workspace |> Path.join(folder) |> Path.join("cases") |> File.ls!() |> Enum.sort()
+  defp cases(project, folder),
+    do: project.workspace |> Path.join(folder) |> Path.join("cases") |> File.ls!() |> Enum.sort()
 
   defp ids(project, folder),
-    do: project.workspace |> Path.join(folder) |> File.ls!() |> Enum.map(&Path.basename(&1, ".json")) |> Enum.sort()
+    do:
+      project.workspace
+      |> Path.join(folder)
+      |> File.ls!()
+      |> Enum.map(&Path.basename(&1, ".json"))
+      |> Enum.sort()
 
   defp project(prefix, kind) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
+    project =
+      Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(),
+        actor: @actor
+      )
+
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

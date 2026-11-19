@@ -79,14 +79,20 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
   @impl true
   def report(dir, job, measurement) do
     training = step(job, :training)
+    source = step(job, :model_baseline).summary["model_source"]["source"]
+    trained_from = training.summary["weights"]
     observed = Measurement.model(measurement)
 
-    with %{"model" => model, "weights" => "sha256:" <> hex = digest} when byte_size(hex) == 64 <-
-           observed,
-         %{"model" => ^model, "weights" => ^digest} <- training.summary["served"] do
-      write_report(dir, job, measurement, observed, training)
+    if is_map(source) and source == trained_from do
+      with %{"model" => model, "weights" => "sha256:" <> hex = digest} when byte_size(hex) == 64 <-
+             observed,
+           %{"model" => ^model, "weights" => ^digest} <- training.summary["served"] do
+        write_report(dir, job, measurement, observed, training)
+      else
+        _ -> {:error, "The final test did not observe the model weights recorded by training"}
+      end
     else
-      _ -> {:error, "The final test did not observe the model weights recorded by training"}
+      {:error, "Training did not use the model source recorded by the baseline"}
     end
   end
 
@@ -190,8 +196,8 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
     ## What ran
 
     1. Checks. Your cases were checked, then found fit to train and measure a small model on.
-    2. Starting point. Before training, #{success.candidate_model} solved #{ModelBaseline.measured(baseline, "candidate")} at the held-out cases.
-    3. Training. #{trained(run, success, approval)}
+    2. Starting point. The original model was loaded from the pinned weights and solved #{ModelBaseline.measured(baseline, "candidate")} at the held-out cases.
+    3. Training. #{trained(run, approval)}
     4. Final test. The trained model on the #{held_out} held-out cases, which training never saw.
 
     Every test ran on our own machine, through Prime Intellect's Verifiers #{Measurement.tool().version}, with the same settings before and after training. No hosted model was asked.
@@ -233,15 +239,16 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
     - Trained with #{versions(run["versions"])}, on #{run["machine"]["chip"]} with #{run["machine"]["memory_gib"]} GB of memory.
     - Measured with Verifiers #{Measurement.tool().version}: the model's own sampling (temperature #{final["settings"]["temperature"]}, top p #{final["settings"]["top_p"]}), at most #{final["settings"]["max_tokens"]} tokens per reply, the model's thinking on.
-    - The trained model's weights: #{final["weights"]}; the candidate's before training: #{baseline["models"]["candidate"]["weights"]}.
+    - Baseline and training used the same source tensor file, #{run["weights"]["files"]["model.safetensors"]}.
+    - Ollama's manifest digests for the original model and the trained model are #{baseline["models"]["candidate"]["weights"]} and #{final["weights"]}.
     """
   end
 
-  defp trained(run, success, approval) do
+  defp trained(run, approval) do
     %{"lora" => lora, "seconds" => seconds, "losses" => losses} = run
 
     "Approved by #{approval.approved_by} on #{Calendar.strftime(approval.approved_at, "%Y-%m-%d")}. " <>
-      "A LoRA adapter (rank #{lora["rank"]}, alpha #{trim(lora["alpha"])}) was trained on #{success.candidate_model}'s own weights, `#{run["weights"]["repository"]}`, " <>
+      "A LoRA adapter (rank #{lora["rank"]}, alpha #{trim(lora["alpha"])}) was trained on the same source weights as the baseline, `#{run["weights"]["repository"]}`, " <>
       "with the #{run["cases"]} training cases: #{run["steps"]} steps of #{run["batch_size"]} cases each, #{run["rows"]} in all, about #{trim(Float.round(run["passes"], 1))} passes over the cases, " <>
       "at a learning rate of #{rate(run["optimizer"]["learning_rate"])}. Training took #{seconds(seconds["train"])}, and #{seconds(seconds["total"])} with loading the model and serving the trained one. " <>
       "Its training loss went from #{loss(hd(losses))} at the first step to #{loss(List.last(losses))} at the last."

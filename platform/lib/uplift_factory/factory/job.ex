@@ -10,7 +10,7 @@ defmodule UpliftFactory.Factory.Job do
   (`:rerun`, `:rerun_skill`): it is in `rerun` while its rerun step
   (`UpliftFactory.Factory.EvalRerun`, `UpliftFactory.Factory.SkillRerun`)
   runs, and `reported` again once it has run or failed. An environment job waits in `awaiting_tasks` for an operator
-  to supply its tasks, has them checked in `task_check`, then goes through
+  to supply Harbor tasks or generate them from CSV cases, has them checked in `task_check`, then goes through
   `soundness` and `environment_baseline` to `reported`; with too few sound
   tasks it is `reported` from `soundness`, and tasks its soundness check
   refuses leave it waiting for tasks again. A model job is qualified in
@@ -149,6 +149,7 @@ defmodule UpliftFactory.Factory.Job do
     :build,
     :eval_baseline,
     :awaiting_tasks,
+    :task_generation,
     :task_check,
     :soundness,
     :environment_baseline,
@@ -198,8 +199,14 @@ defmodule UpliftFactory.Factory.Job do
       transition :fail_rerun, from: :rerun, to: :reported
       transition :agree_environment, from: :awaiting_success, to: :awaiting_tasks
       transition :supply_tasks, from: :awaiting_tasks, to: :task_check
+      transition :generate_tasks, from: :awaiting_tasks, to: :task_generation
+      transition :check_generated_tasks, from: :task_generation, to: :task_check
       transition :accept_tasks, from: :task_check, to: :soundness
-      transition :refuse_tasks, from: [:task_check, :soundness], to: :awaiting_tasks
+
+      transition :refuse_tasks,
+        from: [:task_generation, :task_check, :soundness],
+        to: :awaiting_tasks
+
       transition :finish_soundness, from: :soundness, to: :environment_baseline
       transition :stop_soundness, from: :soundness, to: :reported
       transition :finish_environment_baseline, from: :environment_baseline, to: :reported
@@ -512,6 +519,12 @@ defmodule UpliftFactory.Factory.Job do
       argument :tasks, :integer, allow_nil?: false, constraints: [min: 1]
       argument :sound_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
       argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+
+      argument :baseline_mode, :atom,
+        allow_nil?: false,
+        default: :one_reply,
+        constraints: [one_of: [:one_reply, :multi_turn]]
+
       argument :agreed_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_success),
@@ -536,6 +549,27 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:task_check), only_when_valid?: true
       change TakeTasks, only_when_valid?: true
       change {QueueStep, kind: :task_check}, only_when_valid?: true
+    end
+
+    update :generate_tasks do
+      require_atomic? false
+      argument :image, :string, allow_nil?: false, constraints: [max_length: 255]
+
+      validate attribute_equals(:state, :awaiting_tasks),
+        message: "This job is not waiting for its tasks"
+
+      validate {Line, kind: :environment}, only_when_valid?: true
+      change transition_state(:task_generation), only_when_valid?: true
+      change {QueueStep, kind: :task_generation, arguments: [:image]}, only_when_valid?: true
+    end
+
+    update :check_generated_tasks do
+      require_atomic? false
+      argument :tasks, :string, allow_nil?: false
+
+      change transition_state(:task_check)
+      change set_attribute(:tasks, arg(:tasks))
+      change {QueueStep, kind: :task_check}
     end
 
     update :accept_tasks do
@@ -698,6 +732,7 @@ defmodule UpliftFactory.Factory.Job do
              :review_cases,
              :agree_environment,
              :supply_tasks,
+             :generate_tasks,
              :agree_model,
              :approve_training,
              :rerun,
@@ -725,6 +760,7 @@ defmodule UpliftFactory.Factory.Job do
              :finish_rerun,
              :fail_rerun,
              :accept_tasks,
+             :check_generated_tasks,
              :refuse_tasks,
              :finish_soundness,
              :stop_soundness,

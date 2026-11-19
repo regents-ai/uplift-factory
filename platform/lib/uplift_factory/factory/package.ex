@@ -1,13 +1,14 @@
 defmodule UpliftFactory.Factory.Package do
   @moduledoc """
-  A reported Skills job's package for its customer: what was tested, the
-  result, and what they need to repeat the final test on their own computer.
+  A reported job's package for its customer: what was tested, the
+  result, and what they need to repeat it on their own computer.
   One folder and one `.tar.gz` of it, written under the job's own folder of
   the workspace, `jobs/<job>/package/<name>/` and
   `jobs/<job>/package/<name>.tar.gz`, named by the project and the start of the
   job's id (`name/1`). Every entry of the archive is under one folder of that
-  name, so it unpacks into that folder alone. The layout inside it is fixed by
-  the manifest's schema:
+  name, so it unpacks into that folder alone. The Skills layout inside it is
+  fixed by the manifest's schema. The other lines use `uplift-package/2`
+  (`UpliftFactory.Factory.CustomerPackage`):
 
       manifest.json      what the package holds and the result (`uplift-package/1`)
       report.md          the customer's before-and-after report (`UpliftFactory.Factory.FinalTest`)
@@ -32,7 +33,7 @@ defmodule UpliftFactory.Factory.Package do
   files name the workspaces, the runners or this user's home folder is
   refused, as is one whose files name this service (`uplift-factory`,
   `uplift_factory`, `UpliftFactory` or `Uplift Factory`, in any case), and one
-  whose files come to more than 5 MB. The archive is the same, byte for byte,
+  whose files come to more than its line's limit. The archive is the same, byte for byte,
   each time it is built from the same job: its entries in order, each dated at
   the final test's finish, owned by no one, with the same permissions.
   """
@@ -40,7 +41,17 @@ defmodule UpliftFactory.Factory.Package do
   require Ash.Query
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Attempt, FinalTest, Job, Measurement, SkillTerms, Workspace}
+
+  alias UpliftFactory.Factory.{
+    Attempt,
+    CustomerPackage,
+    FinalTest,
+    Job,
+    Measurement,
+    SkillTerms,
+    Workspace
+  }
+
   alias UpliftFactory.Runner.Uv
 
   @schema "uplift-package/1"
@@ -73,7 +84,37 @@ defmodule UpliftFactory.Factory.Package do
   @spec files(Job.t()) :: {:ok, [{Path.t(), binary()}]} | {:error, String.t()}
   def files(%Job{state: :reported, project: %{kind: :skill}} = job) do
     contents = job |> contents() |> Enum.sort()
-    files = Enum.sort([{"manifest.json", manifest(job, contents)} | contents])
+    checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
+  end
+
+  def files(%Job{state: :reported} = job) do
+    limit = limit(job)
+
+    with {:ok, files} <- CustomerPackage.files(job, limit), do: checked(files, limit)
+  end
+
+  def files(%Job{id: id, state: state}),
+    do: {:error, "Job #{id} is #{state}: only a reported job has a package"}
+
+  @doc "The step that wrote the report and keeps the package's record."
+  def final_step(%Job{project: %{kind: :skill}} = job), do: step(job, :final_test)
+  def final_step(%Job{project: %{kind: :eval}} = job), do: step(job, :eval_baseline)
+  def final_step(%Job{project: %{kind: :model}} = job), do: step(job, :model_final_test)
+
+  def final_step(%Job{project: %{kind: :environment}, steps: steps}) do
+    steps
+    |> Enum.filter(fn step ->
+      step.kind in [:environment_baseline, :soundness] and
+        Enum.any?(step.artifacts, &String.ends_with?(&1.path, "/report.md"))
+    end)
+    |> Enum.max_by(& &1.finished_at, DateTime, fn -> nil end)
+  end
+
+  defp limit(%Job{project: %{kind: :model}}), do: 64 * 1024 * 1024
+  defp limit(_job), do: @most_bytes
+
+  defp checked(files, limit) do
+    files = Enum.sort(files)
     size = files |> Enum.map(&byte_size(elem(&1, 1))) |> Enum.sum()
 
     cond do
@@ -83,17 +124,14 @@ defmodule UpliftFactory.Factory.Package do
       named = Enum.find(files, &names_this_service?/1) ->
         {:error, "#{elem(named, 0)} in the package names this service"}
 
-      size > @most_bytes ->
+      size > limit ->
         {:error,
-         "The package's files come to #{megabytes(size)} MB, over the 5 MB a package may hold"}
+         "The package's files come to #{megabytes(size)} MB, over the #{limit_label(limit)} a package may hold"}
 
       true ->
         {:ok, files}
     end
   end
-
-  def files(%Job{id: id, state: state}),
-    do: {:error, "Job #{id} is #{state}: only a reported Skills job has a package"}
 
   @doc """
   Writes `files` as the folder `dir` and as the archive `archive`, whose
@@ -327,4 +365,6 @@ defmodule UpliftFactory.Factory.Package do
   defp sha256(data), do: :sha256 |> :crypto.hash(data) |> Base.encode16(case: :lower)
 
   defp megabytes(bytes), do: :erlang.float_to_binary(bytes / 1_000_000, decimals: 1)
+  defp limit_label(@most_bytes), do: "5 MB"
+  defp limit_label(_limit), do: "64 MiB"
 end

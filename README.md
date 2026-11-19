@@ -24,13 +24,15 @@ public sample material and its test is in this repository.
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
 | Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs (`platform/test/uplift_factory/factory/environment_chain_test.exs`) |
-| Environments | **Task generation** with NVIDIA's Skill2Env or Hugging Face's Repo2RLEnv, which the public Environments page promises | **Does not run**: neither runs free, local and offline (see [What does not run](#what-does-not-run)); the job waits for supplied tasks instead |
+| Environments | Generate Harbor tasks from explicit CSV deduplication examples, then run the same task and soundness checks as for supplied tasks | Implemented. Generation exercised through the pinned Harbor task loader. Skill2Env and Repo2RLEnv remain planned. |
 | Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (`platform/test/uplift_factory/factory/environment_docker_test.exs`) |
-| Environments | **An agent baseline**: the model working in the task's container over several turns, as Harbor's Terminus-2 agent does | **Does not run**: Terminus-2 needs tmux in the container and installs it over the network (see [What does not run](#what-does-not-run)); the baseline is one reply per attempt instead, and the report says so |
+| Environments | A multi-turn baseline with up to six model replies and feedback from the same isolated trial container | Implemented. The conversation and tool loop were tested with stand-ins. A real Docker and Ollama run is pending. |
 | Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs (`platform/test/uplift_factory/factory/model_tools_test.exs`) |
 | Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a prime-rl fine-tuning plan, which prime-rl's own loader accepts; the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs (`platform/test/uplift_factory/factory/model_chain_test.exs`) |
 | Models | Approval, local training, final test and report: a person approves training with its learning rate; Hugging Face's TRL trains a LoRA adapter with PEFT on the plan's settings and training rows alone, on the plan's weights, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. A small toy run, not a GPU run with prime-rl. Free and with no key | Runs (`platform/test/uplift_factory/factory/model_chain_test.exs`) |
-| Models | **Training** with prime-rl on NVIDIA GPUs, and a handover package for the customer | **Does not run**: prime-rl's training needs an NVIDIA GPU and a price nobody has found out yet; the local training above stands in for it as a toy |
+| Models | Verify the weights before measuring the starting model and again before training | Implemented. Local provenance checks cover matching, changed and missing inputs. A real training run with the new check is pending. |
+| Models | Training with prime-rl on NVIDIA GPUs | Planned. |
+| Evals, Environments and Models | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Implemented. See [Package](#package). |
 
 The website, sign-in and API this repository started with (from ash-template)
 are unchanged. The factory has no pages yet; an operator runs it from the
@@ -93,8 +95,8 @@ Once per machine, before the first run:
 - Docker running, with the sample tasks' image pulled by digest
   ([Environment agreement and tasks](#environment-agreement-and-tasks));
   nothing else may start a container while `toy-environments` runs;
-- for the Models toy, its weights fetched and served as they are
-  ([Model training](#model-training)).
+- for the Models toy, its pinned weights in the local cache. The job imports
+  them into Ollama before measuring the baseline ([Model training](#model-training)).
 
 On this machine (an Apple M4 Max with 48 GB), `make toys` took 1378 s and
 exited 0 on 18 November 2026:
@@ -1057,8 +1059,8 @@ Agreed        Uplift Factory sample, 2026-11-13 22:31 UTC
 Next          An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks bab54756-d5c3-484c-b255-fd0a1adda598 <tasks folder>
 ```
 
-No task maker runs free and offline here, so the job waits for an operator to
-supply its tasks, one folder per task in [Harbor's task
+The operator can generate tasks from supported inputs or supply existing tasks,
+one folder per task in [Harbor's task
 format](https://harborframework.com) (Harbor 0.26.0, task schema 1.4), each one
 step, checked in its own container: `instruction.md`; `task.toml`, with every
 network mode `"no-network"` and, under `[environment]`, `docker_image` naming
@@ -1117,6 +1119,22 @@ Report        jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d
 Job           bab54756-d5c3-484c-b255-fd0a1adda598, reported
 ```
 
+To generate tasks, take in [the generated CSV example](samples/environments/generated-csv/)
+or a source with an `environment-cases.json` manifest of format `csv-dedupe/1`
+and CSV files in its `examples/` folder. List the agreed number of cases, each
+with a unique `id`, the CSV `file` and an `operation` of `exact`, `trimmed` or
+`by-column`. The last also needs a `column`. Then use:
+
+```sh
+mix uplift_factory.supply_tasks <job> --generate-csv <image@sha256:digest>
+```
+
+The generator computes the expected rows, writes Harbor tasks and queues their
+normal checks. Its input is data. Other workflows use the supplied-task path.
+To have the local model act on feedback from its trial container, agree the
+job with `--baseline-mode multi-turn`. Without that option the default is
+`one-reply`, including existing jobs.
+
 ## Environment soundness and baseline
 
 Both steps run Harbor's own trials (`runners/environment_check/soundness.py`
@@ -1129,16 +1147,16 @@ check, each trial in a fresh container of the task.
   doing nothing does not; any other task is dropped, with the reason. With at
   least as many sound tasks as were agreed, the job goes on to the baseline;
   with fewer, it ends `reported`, with a report and no baseline.
-- **Baseline.** Each sound task is attempted the agreed number of times by the
-  small open model Ollama serves on the same machine, one reply per attempt
-  (`one_reply.py`): the model is asked once, from the tool over this machine's
-  own address, with the task's instruction and a request for one bash script;
-  the script runs once in the task's container, as root; and the task's own
-  check scores the container as the script left it. The model never sees the
-  container, what its script printed or its score. It is not an agent run, and
-  the report says so. An attempt passes when it reaches the sound bar.
-- **Report.** `report.md`, for the customer: the agreement, the tasks
-  supplied (task generation was not part of the job), the soundness table and
+- **Baseline.** The model Ollama serves here attempts each sound task the
+  agreed number of times. In one-reply mode it provides one script per attempt.
+  In multi-turn mode it can request up to six actions, with the exit status and
+  bounded output passed back after each script. Each attempt keeps one
+  networkless container throughout. The task's own verifier scores its final
+  state. An attempt passes when it reaches the sound bar. The candidate and
+  verifier share a container, so use these scores for supervised evaluation.
+  Run only operator-reviewed tasks and images.
+- **Report.** `report.md`, for the customer: the agreement, whether the tasks
+  came from a supplied folder or the CSV generator, the soundness table and
   each dropped task's reason, the baseline with its repeats and each task's
   scores, the containers, and the versions of Harbor, Docker, the image, the
   model and its weights, with the settings.
@@ -1347,24 +1365,23 @@ Weights with no match are recorded as refused by the loader, with its message.
 ## Model training
 
 Once per machine, fetch the pinned training tools (about 1 GB) and the
-weights (7.4 GiB, into Hugging Face's cache in your home folder), then serve
-the weights as they are through Ollama, so a baseline can measure the very
-model training starts from (7.4 GiB more in Ollama's folder, and see [Known
-limits](#known-limits)):
+weights (7.4 GiB in the local Hugging Face cache). Start Ollama on the same
+machine before agreeing a Models job. The baseline imports the pinned files
+for that job. See [Known limits](#known-limits) for disk use.
 
 ```sh
 cd runners/model_training
 uv sync --frozen
 uv run --frozen hf download nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 --revision dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f
-uv run --frozen --offline python serve.py --weights nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 \
-  --name uplift/nemotron-3-nano-4b:bf16 --ollama http://127.0.0.1:11434
 ```
 
-Ollama's own `nemotron-3-nano:4b` is a 4-bit build (NVFP4) of the same model,
-so a job that trains these weights agrees `uplift/nemotron-3-nano-4b:bf16` as
-its candidate. The factory does not check that the candidate and the weights
-match: the agreement records both. `runners/model_training/weights.py` pins
-the weights' revision, and nothing else can be trained.
+The agreed candidate name labels and prices the run. The baseline imports
+its exact pinned Hugging Face snapshot into `uplift/baseline:<job>` and records
+the source hashes and the digest Ollama reports. The measured digest must
+match that import. Training checks the source files again before loading them
+for GPU work and refuses a changed snapshot or a baseline with no recorded
+provenance. Start a new job to test and train an older agreement with no
+provenance record.
 
 A person then approves the training of a job waiting in
 `awaiting_training_approval`, from `platform/`, with its learning rate (above
@@ -1439,15 +1456,14 @@ Job           3bcf2ffa-5841-459d-9217-b48590b74723, reported
 Took          283 s
 ```
 
-Each trained model stays in Ollama until it is removed with `ollama rm
-uplift/<project>:<job>`; [Known limits](#known-limits) says how much room it
-takes.
+The baseline and trained model stay in Ollama under `uplift/baseline:<job>`
+and `uplift/<project>:<job>`. Each can be removed by name with `ollama rm`.
+[Known limits](#known-limits) describes their disk use.
 
 ## What does not run
 
-The public Environments page promises generated tasks, checks that tell good
-work from bad, and a baseline. The checks and a one-reply baseline run; these
-do not, for these reasons, each checked against the tool's own source:
+The factory supports CSV generation and multi-turn evaluation through the
+bounded local paths above. The following upstream execution paths remain open.
 
 - **NVIDIA Skill2Env** (0.3.0, Apache-2.0, main at 78a8d25) needs a Linux host
   with Docker, a Codex login (`~/.codex/auth.json`; it stops without one), its
@@ -1460,13 +1476,9 @@ do not, for these reasons, each checked against the tool's own source:
   on Docker's default network, pulling their base images. The factory's network
   rule cannot hold for the containers it starts. Its pull-request grading also
   needs a paid judge model.
-- **An agent baseline**: Harbor's Terminus-2 agent works in the task's
-  container through tmux and installs tmux with the container's package manager
-  when the image has none, over the network. The sample image has no tmux, and
-  the factory's containers have no network, so the baseline is one reply per
-  attempt (see [Environment soundness and
-  baseline](#environment-soundness-and-baseline)); the report calls it that,
-  never an agent run.
+- **Harbor Terminus-2** installs tmux over the network when the task image lacks
+  it. The local multi-turn path uses Harbor's agent interface with a bounded
+  Ollama conversation and requires no package install in the container.
 - **Harbor's own local Docker runner, as it is** (Harbor 0.26.0,
   `harbor/environments/docker/docker.py`; its main branch's `docker.py` on 18
   November 2026 is the same file): for a task whose network mode is
@@ -1648,7 +1660,7 @@ controls](#attempts-and-controls)), so it counts none.
 
 ## Package
 
-Once a Skills job is reported, from `platform/`:
+Once a job in any of the four lines is reported, from `platform/`:
 
 ```sh
 mix uplift_factory.package 0cac79eb-fa62-41b4-8d93-85b1b9c93e0e
@@ -1656,7 +1668,7 @@ mix uplift_factory.package 0cac79eb-fa62-41b4-8d93-85b1b9c93e0e
 
 It builds the job's package for its customer: one folder, and one `.tar.gz` of
 it, in the job's own `package/` folder of the project's workspace, and records
-the archive on the job's final test with its sha256, its size and the
+the archive on the job's reporting step with its sha256, its size and the
 project's customer as they are then. It needs neither the job queue nor
 Ollama, runs no model, and sends nothing anywhere: handing the archive over is
 a person's job. It prints where both are, the archive's sha256 and size, and
@@ -1711,20 +1723,34 @@ the factory's measurements and the customer's rerun: its project is
 its modules. A package is refused, with the reason and leaving nothing
 behind, when:
 
-- the job is not a reported Skills job;
+- the job has not reached its report;
 - its package is already built: a job has one;
 - any of its files names the workspaces folder, the runners folder or this
   user's home folder, as a Skill that quotes a path would;
 - any of its files names this service: `uplift-factory`, `uplift_factory`,
   `UpliftFactory` or `Uplift Factory`, in any case;
-- its files come to more than 5 MB.
+- its files exceed the package limit. The Models limit is 64 MiB. Other lines use 5 MB.
 
 The archive is the same, byte for byte, each time it is built from the same
 job: its entries in order of path, each dated at the final test's finish,
 owned by no one, with the same permissions, and the gzip header carries no
 time. Its sha256 names the package.
 
-### What the customer needs
+Evals, Environments and Models use `uplift-package/2`. Each package carries
+`report.md`, `rerun/README.md`, `rerun/test.json` and a manifest listing the
+relative paths, sizes and hashes. The Evals package includes the reviewed
+Verifiers source and wheel. The Environments package includes the sound
+Harbor tasks and the pinned rerun for its recorded mode. If too few tasks
+were sound, it explains the result and carries any tasks that passed.
+The package checks the task files against the recorded soundness and
+baseline fingerprints. Jobs without that proof need a new soundness check.
+The Models package includes the trained adapter, training recipe and rows,
+the held-out cases, and the scripts and settings for preparing both versions
+and rerunning the test. Follow the package's rerun README for the required
+local model files and tools. Models archives above the site's 5 MiB limit
+need direct handover to the customer.
+
+### What the Skills customer needs
 
 The customer repeats the final test on their own computer with two programs
 and nothing of ours but the package:

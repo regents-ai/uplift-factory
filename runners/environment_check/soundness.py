@@ -35,7 +35,7 @@ from harbor.models.trial.config import AgentConfig
 from harbor.models.trial.result import TrialResult
 
 from no_network_docker import Refused
-from trials import Containers, failure, reward, run, started, trial, versions
+from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
 
 TRIALS = Path("trials")
 
@@ -62,11 +62,13 @@ async def soundness(tasks: Path, bar: float) -> dict[str, Any]:
     planned, refused = [], []
     for folder in folders:
         try:
+            hashes = task_files(folder)
             planned.append(
                 (
                     folder.name,
                     await trial(folder, AgentConfig(name="oracle"), f"{folder.name}__oracle", TRIALS),
                     await trial(folder, AgentConfig(name="nop"), f"{folder.name}__nop", TRIALS),
+                    hashes,
                 )
             )
         except Refused as refusal:
@@ -75,16 +77,25 @@ async def soundness(tasks: Path, bar: float) -> dict[str, Any]:
         return {**report, "refused": refused, "tasks": [], "containers": None}
 
     async with Containers() as containers:
-        results = [(name, await oracle.run(), await nop.run(), oracle.task) for name, oracle, nop in planned]
+        results = [
+            (name, await oracle.run(), await nop.run(), oracle.task, hashes)
+            for name, oracle, nop, hashes in planned
+        ]
     report["containers"] = containers.check(trials=2 * len(planned))
 
-    for _name, oracle, nop, _task in results:
+    for name, oracle, nop, _task, hashes in results:
+        if task_files(tasks / name) != hashes:
+            raise Broken(f"task {name} changed during the soundness check")
         started(oracle)
         started(nop)
     report["refused"] = []
     report["tasks"] = [
-        {**verdict(name, oracle, nop, bar), "image": task.config.environment.docker_image}
-        for name, oracle, nop, task in results
+        {
+            **verdict(name, oracle, nop, bar),
+            "image": task.config.environment.docker_image,
+            "file_hashes": hashes,
+        }
+        for name, oracle, nop, task, hashes in results
     ]
     return report
 

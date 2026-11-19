@@ -61,7 +61,9 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   For an environment job, the statement says what the environment must cover;
   `--task-count` how many tasks it holds; `--sound-bar` the reward (0 to 1) a
   task's known-good solution must reach and an empty or wrong attempt must
-  not; `--repeats` how many times each task is asked in its baseline. The job's
+  not; `--repeats` how many times each task is asked in its baseline.
+  `--baseline-mode` is `one-reply` by default or `multi-turn` for an agent
+  that sees command results while working in the same container. The job's
   material must have passed its intake check. The job then waits for its tasks
   (`mix uplift_factory.supply_tasks`).
 
@@ -112,7 +114,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   alias UpliftFactory.Factory.{Job, Measurement, ModelBaseline, Sizing, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1> [--improver <name>]] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
+  @usage ~s{Usage: mix uplift_factory.agree <job> [--cases <folder> --selection <0 to 1> --final <0 to 1> [--improver <name>]] --statement "<what success means>" (--pass-bar <0 to 1> | --task-count <count> --sound-bar <0 to 1> [--baseline-mode <one-reply or multi-turn>] | --candidate-model <name> --candidate-weights <org/name> --reference-model <name> --training-bar <0 to 1> --replacement-bar <0 to 1> --held-out <0 to 1>) [--repeats <count>] --agreed-by "<who agreed>"}
   @switches [
     cases: :string,
     selection: :float,
@@ -122,6 +124,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     pass_bar: :float,
     task_count: :integer,
     sound_bar: :float,
+    baseline_mode: :string,
     candidate_model: :string,
     candidate_weights: :string,
     reference_model: :string,
@@ -172,7 +175,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         print([
           line(
             "Next",
-            "An operator supplies the tasks in Harbor's format: mix uplift_factory.supply_tasks #{job.id} <tasks folder>"
+            "Supply Harbor tasks with mix uplift_factory.supply_tasks #{job.id} <tasks folder>, or generate CSV tasks with --generate-csv <image@sha256:digest>."
           )
         ])
     end
@@ -187,6 +190,14 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp agree(job, :environment, options, actor) do
     {count, options} = Map.pop(options, :task_count)
+
+    options =
+      case Map.pop(options, :baseline_mode, "one-reply") do
+        {"one-reply", options} -> Map.put(options, :baseline_mode, :one_reply)
+        {"multi-turn", options} -> Map.put(options, :baseline_mode, :multi_turn)
+        _ -> Mix.raise("--baseline-mode must be one-reply or multi-turn")
+      end
+
     Factory.agree_environment(job, Map.put(options, :tasks, count), actor: actor)
   end
 
@@ -247,7 +258,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         "Sound bar",
         "a known-good solution scores at least #{coverage.sound_bar}, an empty or wrong attempt less"
       ),
-      line("Repeats", "each task asked #{coverage.repeats} times in its baseline")
+      line("Repeats", "each task asked #{coverage.repeats} times in its baseline"),
+      line(
+        "Baseline",
+        if(coverage.baseline_mode == :multi_turn, do: "multi-turn", else: "one reply")
+      )
     ]
   end
 

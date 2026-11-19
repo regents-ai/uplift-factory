@@ -22,6 +22,8 @@ checks that the tests and the solution stay inside the task's folder. Then:
   built (`environment/Dockerfile`) or run beside services of its own
   (`environment/docker-compose.yaml`), as nothing is built or pulled during a job
   (`no_network_docker.definition_problem`);
+- `host_settings`: the task asks for environment variables, MCP servers or custom
+  artifact collection;
 - `too_few`: fewer usable tasks than the N agreed.
 
 Whether the image is on this machine is known only to Docker, which this check does not
@@ -46,6 +48,7 @@ from harbor.models.task.task import Task
 from harbor.models.task.verifier_mode import task_has_any_separate_verifier
 
 from no_network_docker import definition_problem
+from trials import host_settings_problem
 
 CHECKS = {
     "harbor": "Harbor cannot load the task",
@@ -54,6 +57,7 @@ CHECKS = {
     "shape": "The task must be one step, checked in its own container",
     "network": "The task may reach the network; set network_mode = \"no-network\"",
     "image": "The task's container must be an image already built, named by digest alone",
+    "host_settings": "The task asks for unsupported host settings",
 }
 
 
@@ -81,6 +85,8 @@ def problems(folder: Path) -> list[tuple[str, str]]:
     image = definition_problem(task.paths.environment_dir, config.environment.docker_image)
     if image is not None:
         found.append(("image", image))
+    if problem := host_settings_problem(config):
+        found.append(("host_settings", problem))
     return found
 
 

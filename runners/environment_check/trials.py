@@ -14,8 +14,10 @@ container another program starts while the trials run fails the step too.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import signal
+import stat
 import subprocess
 import time
 from collections.abc import Awaitable
@@ -25,17 +27,63 @@ from typing import Any
 
 from harbor.models.trial.config import AgentConfig, EnvironmentConfig, TaskConfig, TrialConfig
 from harbor.models.trial.result import TrialResult
+from harbor.models.task.config import TaskConfig as TaskDefinition
+from harbor.models.task.task import Task
+from harbor.models.task.verifier_mode import task_has_any_separate_verifier
 from harbor.trial.trial import Trial
 
-from no_network_docker import IMPORT_PATH
+from no_network_docker import IMPORT_PATH, Refused
 
 
 class Broken(Exception):
     """The step has no honest result, and why."""
 
 
+def host_settings_problem(config: TaskDefinition) -> str | None:
+    """Refuse task settings that request host-side setup or collection."""
+    if config.environment.env or config.verifier.env or config.solution.env:
+        return "task-defined environment variables are not supported"
+    if config.environment.mcp_servers:
+        return "task-defined MCP servers are not supported"
+    if config.artifacts or config.verifier.collect:
+        return "task-defined artifact collection is not supported"
+    return None
+
+
+def task_files(task: Path) -> dict[str, str]:
+    """Fingerprint the exact task files a report can hand over."""
+    if task.is_symlink() or not task.is_dir():
+        raise Refused("the task must be a regular directory")
+
+    hashes = {}
+    try:
+        for directory, folders, files in task.walk(on_error=_raise):
+            for name in folders + files:
+                path = directory / name
+                kind = path.lstat().st_mode
+                if stat.S_ISDIR(kind):
+                    continue
+                if not stat.S_ISREG(kind) or name in {".env", ".env.local", ".envrc"}:
+                    raise Refused("task files must be regular files without local environment settings")
+                with path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                hashes[path.relative_to(task).as_posix()] = digest
+    except OSError as error:
+        raise Refused("the task files could not be read") from error
+    return dict(sorted(hashes.items()))
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
 async def trial(task: Path, agent: AgentConfig, name: str, trials: Path) -> Trial:
     """Harbor's trial of the task in `task` with `agent`, built and checked; nothing has started."""
+    definition = Task(task)
+    if definition.has_steps or task_has_any_separate_verifier(definition.config):
+        raise Refused("each task must have one step and use a shared verifier container")
+    if problem := host_settings_problem(definition.config):
+        raise Refused(problem)
     return await Trial.create(
         TrialConfig(
             task=TaskConfig(path=task),

@@ -2,6 +2,10 @@
 
 Changes to Uplift Factory, newest first.
 
+## 19 November 2026
+
+- **Command line 1.10.33.** The agent guide now asks for the latest Regents command line.
+
 ## 18 November 2026
 
 - **Command line 1.10.32.** The agent guide now asks for version 1.10.32 of the command

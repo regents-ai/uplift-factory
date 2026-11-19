@@ -5,7 +5,8 @@ defmodule UpliftFactory.Factory.Coverage do
   it holds (`tasks`), the bar for a sound task (`sound_bar`: its known-good
   solution scores at least this reward, from 0 to 1, and an empty or wrong
   attempt scores below it), how many times each task is asked in its baseline
-  (`repeats`), and who agreed and when.
+  (`repeats`), whether the baseline uses one reply or multi-turn command
+  feedback, and who agreed and when.
 
   Kept on its job (`UpliftFactory.Factory.Job`), all of it or none of it. Once
   recorded it never changes: a changed agreement is a new job.
@@ -23,6 +24,13 @@ defmodule UpliftFactory.Factory.Coverage do
       constraints: [min: 0.0, max: 1.0]
 
     attribute :repeats, :integer, allow_nil?: false, public?: true, constraints: [min: 1]
+
+    attribute :baseline_mode, :atom,
+      allow_nil?: false,
+      public?: true,
+      default: :one_reply,
+      constraints: [one_of: [:one_reply, :multi_turn]]
+
     attribute :agreed_by, :string, allow_nil?: false, public?: true
     attribute :agreed_at, :utc_datetime_usec, allow_nil?: false, public?: true
   end

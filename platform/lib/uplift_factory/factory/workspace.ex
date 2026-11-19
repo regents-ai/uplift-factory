@@ -51,14 +51,27 @@ defmodule UpliftFactory.Factory.Workspace do
     end
   end
 
-  @doc "Every regular file under `dir`, at any depth, relative to it, in order."
+  @doc "Every regular file under `dir`, without following links, relative to it, in order."
   @spec files(Path.t()) :: [Path.t()]
   def files(dir) do
-    dir
-    |> Path.join("**")
-    |> Path.wildcard(match_dot: true)
-    |> Enum.filter(&File.regular?/1)
-    |> Enum.map(&Path.relative_to(&1, dir))
-    |> Enum.sort()
+    case File.lstat(dir) do
+      {:ok, %{type: :directory}} -> dir |> entries("") |> Enum.sort()
+      _ -> []
+    end
+  end
+
+  defp entries(root, relative) do
+    case File.ls(Path.join(root, relative)) do
+      {:ok, names} -> Enum.flat_map(names, &entry(root, Path.join(relative, &1)))
+      {:error, _} -> []
+    end
+  end
+
+  defp entry(root, relative) do
+    case File.lstat(Path.join(root, relative)) do
+      {:ok, %{type: :regular}} -> [relative]
+      {:ok, %{type: :directory}} -> entries(root, relative)
+      _ -> []
+    end
   end
 end

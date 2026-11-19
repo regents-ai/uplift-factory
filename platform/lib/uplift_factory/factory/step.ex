@@ -76,6 +76,7 @@ defmodule UpliftFactory.Factory.Step do
           :eval_rerun,
           :source_check,
           :task_check,
+          :task_generation,
           :soundness,
           :environment_baseline,
           :model_intake,

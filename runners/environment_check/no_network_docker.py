@@ -4,7 +4,7 @@ pulled or built.
 The factory's soundness check and baseline (`soundness.py`, `baseline.py`) run each task
 with Harbor's own trial runner, agents and checks, in this environment, which Harbor's
 trial configuration names by its import path (`no_network_docker:NoNetworkDockerEnvironment`).
-It is Harbor 0.26.0's `DockerEnvironment` with four of its internals replaced:
+It is Harbor 0.26.0's `DockerEnvironment` with these internals replaced:
 
 - `_requires_egress_control`: always false, so Harbor never starts its network-control
   helper container, nor the container it runs first to probe Docker's kernel for it;
@@ -15,6 +15,7 @@ It is Harbor 0.26.0's `DockerEnvironment` with four of its internals replaced:
 - `validate_network_policy_support`: every network policy but Harbor's `no-network` is
   refused, so a task whose environment, agent or check asks for another network mode is
   refused, never run with less than it asked for;
+- `_compose_env_vars`: disable Compose's automatic loading of project environment files;
 - `_validate_definition`: the task's container must come from an image already on this
   machine, named by digest alone (`docker_image = "name@sha256:..."` in the task's
   `[environment]`, with no tag), with no `environment/Dockerfile` to build and no
@@ -102,7 +103,15 @@ class NoNetworkDockerEnvironment(DockerEnvironment):
         if mode != NetworkMode.NO_NETWORK:
             raise Refused(f'the task asks for network mode "{mode.value}"; every task runs with "no-network"')
 
+    def _compose_env_vars(self, include_os_env: bool = True) -> dict[str, str]:
+        env = super()._compose_env_vars(include_os_env=include_os_env)
+        env.pop("COMPOSE_ENV_FILES", None)
+        env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+        return env
+
     def _validate_definition(self):
+        if self.task_env_config.env:
+            raise Refused("task-defined environment variables are not supported")
         image = self.task_env_config.docker_image
         problem = definition_problem(self.environment_dir, image)
         if problem is not None:

@@ -1,0 +1,8 @@
+{
+  "format": "csv-dedupe/1",
+  "cases": [
+    {"id": "dedupe-exact", "file": "orders.csv", "operation": "exact"},
+    {"id": "dedupe-trimmed", "file": "stock.csv", "operation": "trimmed"},
+    {"id": "dedupe-by-key", "file": "signups.csv", "operation": "by-column", "column": "handle"}
+  ]
+}

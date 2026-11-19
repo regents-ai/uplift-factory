@@ -1,17 +1,18 @@
-"""Measures the model Ollama serves on this machine at the sound tasks, with one reply
-per attempt, in Harbor's own trials.
+"""Measures the model Ollama serves on this machine at the sound tasks, in Harbor's own trials.
 
     python baseline.py --tasks DIR --task NAME [--task NAME ...] --repeats N
-        --pass-bar BAR --model NAME --ollama ADDRESS --report FILE
+        --pass-bar BAR --model NAME --ollama ADDRESS --report FILE [--mode MODE]
 
 Each task NAME in DIR is attempted N times, each time in a fresh container with no
 network (`no_network_docker.NoNetworkDockerEnvironment`), by Harbor's trial runner with
 `one_reply.OneReply` in place of an agent: the model is asked once, from this process
 over this machine's own address, for a bash script; the script runs once in the
-container; and the task's own check (`tests/test.sh`) gives the reward. This is one reply
-per attempt, not an agent run: the model never sees the container or what its script
-did. An attempt passes when its reward reaches BAR, the reward the task's known-good
-solution reached in the soundness check.
+container. The optional multi_turn mode uses `multi_turn.MultiTurn`, which returns
+the command's output to the model before its next reply in the same container.
+Either way the task's own check (`tests/test.sh`) gives the reward. An attempt
+passes when its reward reaches BAR, as in the soundness check.
+The candidate and check share the trial container. Scores assume the candidate
+leaves grading intact.
 
 Harbor builds every trial before any runs; a refused task stops the step before anything
 starts.
@@ -19,8 +20,9 @@ starts.
 Writes FILE: Harbor's and Docker's versions, the model and its weights' digest, the
 settings, the pass bar, each task's rewards and passed attempts, the totals, and every
 container Docker started, with its network mode as Docker reported it while it ran. Each
-trial's own files are under `trials/`; its `agent/reply.json` keeps the message, the
-reply and the script. When Ollama is not running or does not have the model, an attempt
+trial's records are under `trials/`. One-reply diagnostics are kept separately
+under `one-reply/`; multi-turn conversations are held in memory. When Ollama is
+not running or does not have the model, an attempt
 was not scored, or Docker started anything but one container with no network for each
 attempt, or left one, it says which on its last line and exits with status 1, writing no
 FILE.
@@ -38,17 +40,19 @@ from typing import Any
 
 from harbor.models.trial.config import AgentConfig
 
+import multi_turn
 import one_reply
 from no_network_docker import Refused
-from trials import Broken, Containers, failure, reward, run, started, trial, versions
+from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
 
 TRIALS = Path("trials")
 
 
-def weights(ollama: str, model: str) -> str:
+def weights(ollama: str, model: str, *, local_only: bool = False) -> str:
     """The `sha256:` digest Ollama reports for `model`'s weights."""
     try:
-        with urllib.request.urlopen(f"{ollama}/api/tags", timeout=10) as response:
+        open_url = multi_turn.local_opener().open if local_only else urllib.request.urlopen
+        with open_url(f"{ollama.rstrip('/')}/api/tags", timeout=10) as response:
             models = json.load(response)["models"]
     except (urllib.error.URLError, OSError) as error:
         raise Broken(f"Ollama is not running at {ollama}") from error
@@ -59,23 +63,48 @@ def weights(ollama: str, model: str) -> str:
 
 
 async def baseline(
-    tasks: Path, names: list[str], repeats: int, bar: float, model: str, ollama: str
+    tasks: Path, names: list[str], repeats: int, bar: float, model: str, ollama: str,
+    mode: str = "one_reply", soundness: Path | None = None,
 ) -> dict[str, Any]:
+    if mode == "multi_turn":
+        if not multi_turn.is_loopback(ollama):
+            raise Broken("Multi-turn evaluation requires a local Ollama address")
+        import_path, ask = "multi_turn:MultiTurn", multi_turn.ASK
+        limits = {"max_turns": multi_turn.MAX_TURNS}
+    elif mode == "one_reply":
+        import_path, ask = "one_reply:OneReply", one_reply.ASK
+        limits = {}
+    else:
+        raise Broken("Choose one_reply or multi_turn for the baseline")
+
     report: dict[str, Any] = {
         **versions(),
         "model": model,
-        "weights": weights(ollama, model),
+        "weights": weights(ollama, model, local_only=mode == "multi_turn"),
+        "mode": mode,
         "settings": {
             "temperature": one_reply.TEMPERATURE,
             "top_p": one_reply.TOP_P,
             "max_tokens": one_reply.MAX_TOKENS,
+            **limits,
         },
-        "ask": one_reply.ASK,
+        "ask": ask,
         "pass_bar": bar,
         "repeats": repeats,
     }
-    agent = AgentConfig(import_path="one_reply:OneReply", model_name=model, kwargs={"ollama": ollama})
+    agent = AgentConfig(import_path=import_path, model_name=model, kwargs={"ollama": ollama})
     try:
+        if any(name in {"", ".", ".."} or Path(name).name != name for name in names):
+            raise Refused("use a task folder name, without a path")
+        hashes = {name: task_files(tasks / name) for name in names}
+        if soundness:
+            checked = {
+                row["task"]: row.get("file_hashes")
+                for row in json.loads(soundness.read_bytes())["tasks"]
+                if row["sound"]
+            }
+            if any(checked.get(name) != hashes[name] for name in names):
+                raise Refused("tasks differ from the soundness check or lack file proof; run soundness again")
         planned = [
             (name, await trial(tasks / name, agent, f"{name}__{attempt}", TRIALS))
             for name in names
@@ -90,13 +119,20 @@ async def baseline(
 
     for _name, result in results:
         started(result)
+        if mode == "multi_turn" and result.exception_info is not None:
+            raise Broken(f"{result.trial_name} did not finish: {failure(result)}")
         if reward(result) is None:
             raise Broken(f"{result.trial_name} was not scored: {failure(result)}")
 
     report["tasks"] = []
     for name in names:
+        if task_files(tasks / name) != hashes[name]:
+            raise Broken(f"task {name} changed during the baseline")
         rewards = [reward(result) for task, result in results if task == name]
-        report["tasks"].append({"task": name, "rewards": rewards, "passed": sum(r >= bar for r in rewards)})
+        report["tasks"].append({
+            "task": name, "rewards": rewards, "passed": sum(r >= bar for r in rewards),
+            "file_hashes": hashes[name],
+        })
     report["attempts"] = len(results)
     report["passed"] = sum(task["passed"] for task in report["tasks"])
     report["score"] = report["passed"] / report["attempts"]
@@ -112,9 +148,14 @@ async def main() -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--ollama", required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--soundness", type=Path)
+    parser.add_argument("--mode", choices=("one_reply", "multi_turn"), default="one_reply")
     args = parser.parse_args()
 
-    report = await baseline(args.tasks, args.task, args.repeats, args.pass_bar, args.model, args.ollama)
+    report = await baseline(
+        args.tasks, args.task, args.repeats, args.pass_bar, args.model, args.ollama,
+        args.mode, args.soundness,
+    )
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0
 

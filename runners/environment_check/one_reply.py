@@ -10,7 +10,8 @@ container as `/tmp/reply.sh` and run there once with bash, as root; then Harbor'
 check of the task scores the container as the script left it. The model never sees the
 container, the script's output or the score, and is asked nothing more.
 
-Keeps, in the trial's `agent/` folder: `reply.json`, the message, the reply and the
+Keeps, under `one-reply/<trial>/` outside the container's mounts: `reply.json`,
+the message, the reply and the
 script; `ran.json`, the script's exit status and what it printed.
 """
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -83,14 +85,17 @@ class OneReply(BaseAgent):
         message = f"{instruction.rstrip()}\n\n{ASK}"
         reply = await asyncio.to_thread(ask, self.ollama, self.model_name, message)
         script = script_of(reply)
-        (self.logs_dir / "reply.json").write_text(
+        diagnostics = Path("one-reply", self.logs_dir.parent.name)
+        diagnostics.mkdir(parents=True, exist_ok=True)
+        (diagnostics / "reply.json").write_text(
             json.dumps({"message": message, "reply": reply, "script": script}, indent=2) + "\n"
         )
-        written = self.logs_dir / "reply.sh"
-        written.write_text(script)
-        await environment.upload_file(written, SCRIPT)
+        with tempfile.TemporaryDirectory(prefix="techtree-reply-", dir="/tmp") as scratch:
+            written = Path(scratch) / "reply.sh"
+            written.write_text(script)
+            await environment.upload_file(written, SCRIPT)
         ran = await environment.exec(f"bash {SCRIPT}", user="root")
-        (self.logs_dir / "ran.json").write_text(
+        (diagnostics / "ran.json").write_text(
             json.dumps(
                 {"exit_status": ran.return_code, "stdout": ran.stdout, "stderr": ran.stderr}, indent=2
             )

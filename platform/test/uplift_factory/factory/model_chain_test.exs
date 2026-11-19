@@ -24,9 +24,8 @@ defmodule UpliftFactory.Factory.ModelChainTest do
   # loader and TRL with PEFT on Apple's GPU against local Ollama, so only when
   # asked for, with the README's Toys set-up done (`uv sync --frozen` in
   # `runners/eval_build`, `runners/measure`, `runners/training_plan` and
-  # `runners/model_training`, the weights fetched once and their BF16 base
-  # served): `mix test --include model_training`. The trained model is removed
-  # from Ollama afterwards.
+  # `runners/model_training`, the weights fetched once): `mix test --include
+  # model_training`. Both models made by the test are removed afterwards.
   use ExUnit.Case, async: false
 
   alias UpliftFactory.Actors.System
@@ -55,7 +54,11 @@ defmodule UpliftFactory.Factory.ModelChainTest do
         ownership_timeout: :timer.minutes(90)
       )
 
-    project = Factory.open_project!("model-chain-test-#{Ecto.UUID.generate()}", :model, Owner.params(), actor: @actor)
+    project =
+      Factory.open_project!("model-chain-test-#{Ecto.UUID.generate()}", :model, Owner.params(),
+        actor: @actor
+      )
+
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project, job: Factory.open_model!(project.id, @sample, actor: @actor)}
   end
@@ -84,6 +87,16 @@ defmodule UpliftFactory.Factory.ModelChainTest do
 
     held_out = success.held_out_cases
 
+    original_model = "uplift/baseline:#{job.id}"
+
+    on_exit(fn ->
+      Req.request!(
+        method: :delete,
+        url: "http://127.0.0.1:11434/api/delete",
+        json: %{model: original_model}
+      )
+    end)
+
     baseline = run(job, :model_baseline)
 
     assert %{
@@ -91,14 +104,23 @@ defmodule UpliftFactory.Factory.ModelChainTest do
              "arms" => %{"candidate" => %{"held_out" => score}} = arms,
              "comparisons" => [],
              "models" => %{
-               "candidate" => %{"model" => @candidate, "weights" => "sha256:" <> _digest},
+               "candidate" => %{
+                 "model" => ^original_model,
+                 "weights" => "sha256:" <> _ = original_digest
+               },
                "reference" => %{
                  "model" => @reference,
                  "weights" => nil,
                  "not_measured" => "no reference model on this machine"
                }
+             },
+             "model_source" => %{
+               "source" => %{"repository" => @weights} = source,
+               "served" => %{"model" => ^original_model, "weights" => source_digest}
              }
            } = baseline.summary
+
+    assert source_digest == original_digest
 
     refute Map.has_key?(arms, "reference")
     assert score["attempts"] == 11 * @repeats
@@ -110,7 +132,9 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     folder = Path.join(project.workspace, Step.Run.folder(package))
     module = String.replace(package_name, "-", "_")
     packaged = folder |> Path.join("environment/src/#{module}/cases") |> File.ls!()
-    assert packaged |> Enum.map(&Path.basename(&1, ".json")) |> Enum.sort() == success.training_cases
+
+    assert packaged |> Enum.map(&Path.basename(&1, ".json")) |> Enum.sort() ==
+             success.training_cases
 
     plan = run(job, :training_plan)
     assert Factory.get_job!(job.id, actor: @actor).state == :awaiting_training_approval
@@ -118,10 +142,18 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     assert plan.summary["cases"] == success.training_cases
     assert plan.summary["dataset"]["rows"] == 25
 
-    rows = File.read!(Path.join([project.workspace, Step.Run.folder(plan), "plan/dataset/train.jsonl"]))
+    rows =
+      File.read!(
+        Path.join([project.workspace, Step.Run.folder(plan), "plan/dataset/train.jsonl"])
+      )
 
     for id <- held_out do
-      prompt = Path.join([@sample, "cases", id <> ".json"]) |> File.read!() |> Jason.decode!() |> Map.fetch!("prompt")
+      prompt =
+        Path.join([@sample, "cases", id <> ".json"])
+        |> File.read!()
+        |> Jason.decode!()
+        |> Map.fetch!("prompt")
+
       refute rows =~ Jason.encode!(prompt)
     end
 
@@ -129,7 +161,10 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     assert Path.basename(report.path) == "report.md"
     markdown = File.read!(Path.join(project.workspace, report.path))
     assert markdown =~ "No training has run"
-    assert markdown =~ "#{@reference} (reference) | not measured: no reference model on this machine"
+
+    assert markdown =~
+             "#{@reference} (reference) | not measured: no reference model on this machine"
+
     refute markdown =~ "$"
 
     assert ReportCommand.paths(job.id, ["Report", "Environment", "Settings"]) == %{
@@ -139,14 +174,24 @@ defmodule UpliftFactory.Factory.ModelChainTest do
            }
 
     trained_model = "uplift/#{project.name}:#{job.id}"
-    on_exit(fn -> Req.request!(method: :delete, url: "http://127.0.0.1:11434/api/delete", json: %{model: trained_model}) end)
+
+    on_exit(fn ->
+      Req.request!(
+        method: :delete,
+        url: "http://127.0.0.1:11434/api/delete",
+        json: %{model: trained_model}
+      )
+    end)
 
     job.id
     |> Factory.get_job!(actor: @actor)
     |> Factory.approve_training!(%{learning_rate: 1.0e-4, approved_by: "Grace"}, actor: @actor)
 
     training = run(job, :training)
-    assert Kind.runner(:training).reads(training.inputs) == [Path.join(Step.Run.folder(plan), "plan")]
+
+    assert Kind.runner(:training).reads(training.inputs) == [
+             Path.join(Step.Run.folder(plan), "plan")
+           ]
 
     assert %{
              "steps" => 10,
@@ -154,21 +199,32 @@ defmodule UpliftFactory.Factory.ModelChainTest do
              "cases" => 25,
              "rows" => 80,
              "lora" => %{"rank" => 16, "alpha" => 32.0, "dropout" => dropout},
-             "weights" => %{"repository" => @weights},
+             "weights" => ^source,
              "optimizer" => %{"learning_rate" => 1.0e-4},
              "losses" => losses,
-             "served" => %{"model" => ^trained_model, "weights" => "sha256:" <> _ = trained_digest},
+             "served" => %{
+               "model" => ^trained_model,
+               "weights" => "sha256:" <> _ = trained_digest
+             },
              "adapter" => %{"folder" => "adapter", "files" => adapter_files}
            } = training.summary
 
     assert {dropout, length(losses)} == {0.0, 10}
 
     for {name, file} <- adapter_files do
-      artifact = Enum.find(training.artifacts, &(&1.path == Path.join([Step.Run.folder(training), "adapter", name])))
+      artifact =
+        Enum.find(
+          training.artifacts,
+          &(&1.path == Path.join([Step.Run.folder(training), "adapter", name]))
+        )
+
       assert {artifact.sha256, artifact.size_bytes} == {file["sha256"], file["size_bytes"]}
     end
 
-    assert Map.keys(adapter_files) |> Enum.sort() == ["adapter_config.json", "adapter_model.safetensors"]
+    assert Map.keys(adapter_files) |> Enum.sort() == [
+             "adapter_config.json",
+             "adapter_model.safetensors"
+           ]
 
     # The adapter names the weights it goes on, never a folder of this machine.
     adapter_config =
@@ -214,7 +270,8 @@ defmodule UpliftFactory.Factory.ModelChainTest do
     assert markdown =~ adapter_files["adapter_model.safetensors"]["sha256"]
     refute markdown =~ "$"
 
-    for step <- [intake, qualify, baseline, package, plan, training, final], artifact <- step.artifacts do
+    for step <- [intake, qualify, baseline, package, plan, training, final],
+        artifact <- step.artifacts do
       file = File.read!(Path.join(project.workspace, artifact.path))
       assert artifact.sha256 == Base.encode16(:crypto.hash(:sha256, file), case: :lower)
       assert artifact.size_bytes == byte_size(file)

@@ -26,7 +26,9 @@ defmodule UpliftFactory.Factory.PackageTest do
     :ok = Ecto.Adapters.SQL.Sandbox.checkout(UpliftFactory.Repo)
 
     project =
-      Factory.open_project!("package-test-#{Ecto.UUID.generate()}", :skill, Owner.params(), actor: @actor)
+      Factory.open_project!("package-test-#{Ecto.UUID.generate()}", :skill, Owner.params(),
+        actor: @actor
+      )
 
     on_exit(fn -> File.rm_rf!(project.workspace) end)
 
@@ -35,20 +37,36 @@ defmodule UpliftFactory.Factory.PackageTest do
       |> PlannedBaseline.agreed!(%{PlannedBaseline.terms() | repeats: @repeats})
       |> PlannedBaseline.checked!()
 
-    PlannedBaseline.measure!(project, PlannedBaseline.step(job, :baseline), &(&1.arm == "with_skill" and &1.repeat == 1))
-    %{project: project, job: PlannedBaseline.revised!(project, Factory.get_job!(job.id, actor: @actor))}
+    PlannedBaseline.measure!(
+      project,
+      PlannedBaseline.step(job, :baseline),
+      &(&1.arm == "with_skill" and &1.repeat == 1)
+    )
+
+    %{
+      project: project,
+      job: PlannedBaseline.revised!(project, Factory.get_job!(job.id, actor: @actor))
+    }
   end
 
   test "the package holds the agreed layout and nothing of this machine, the same bytes each time",
        %{project: project, job: job} do
-    measure!(project, job, :selection, %{"original" => [0, 0, 0, 0], "rewrite" => [3, 3, 3, 3], "skillopt" => [0, 0, 0, 0]})
-    final = measure!(project, job, :final_test, %{"original" => [0, 0, 1, 0], "rewrite" => [3, 3, 3, 2]})
+    measure!(project, job, :selection, %{
+      "original" => [0, 0, 0, 0],
+      "rewrite" => [3, 3, 3, 3],
+      "skillopt" => [0, 0, 0, 0]
+    })
+
+    final =
+      measure!(project, job, :final_test, %{"original" => [0, 0, 1, 0], "rewrite" => [3, 3, 3, 2]})
 
     assert {:ok, package} = Factory.build_package(job.id, actor: @actor)
     archive_path = Path.join(project.workspace, package.path)
     archive = File.read!(archive_path)
 
-    assert {package.kind, package.step_id, package.size_bytes} == {:package, final.id, byte_size(archive)}
+    assert {package.kind, package.step_id, package.size_bytes} ==
+             {:package, final.id, byte_size(archive)}
+
     assert package.sha256 == sha256(archive)
     assert package.customer.contact_email == "ada@example.com"
 
@@ -58,7 +76,11 @@ defmodule UpliftFactory.Factory.PackageTest do
     final_cases = Enum.map(job.skill_terms.final, &"cases/final/#{&1}.json")
     rerun = Enum.map(@rerun, &"rerun/#{&1}")
 
-    assert names == Enum.sort(["manifest.json", "report.md", "original/SKILL.md", "selected/SKILL.md"] ++ final_cases ++ rerun)
+    assert names ==
+             Enum.sort(
+               ["manifest.json", "report.md", "original/SKILL.md", "selected/SKILL.md"] ++
+                 final_cases ++ rerun
+             )
 
     # The folder beside the archive, named as its one folder, holds the same files.
     folder = Path.join([project.workspace, Package.folder(job.id), name])
@@ -67,12 +89,18 @@ defmodule UpliftFactory.Factory.PackageTest do
     files = Map.new(files)
     manifest = Jason.decode!(files["manifest.json"], objects: :ordered_objects)
 
-    assert keys(manifest) == ~w(schema line title job_id created_at success verdict summary selection cases setup files)
+    assert keys(manifest) ==
+             ~w(schema line title job_id created_at success verdict summary selection cases setup files)
 
     assert keys(manifest["summary"]) ==
              ~w(repeats final_cases original selected difference p_value pass_bar pass_bar_met regressions cost_cents attempts retries)
 
-    assert %{"schema" => "uplift-package/1", "line" => "skills", "title" => "Release slugs", "verdict" => "improved"} =
+    assert %{
+             "schema" => "uplift-package/1",
+             "line" => "skills",
+             "title" => "Release slugs",
+             "verdict" => "improved"
+           } =
              plain(manifest)
 
     assert %{
@@ -85,13 +113,32 @@ defmodule UpliftFactory.Factory.PackageTest do
            } = plain(manifest["summary"])
 
     assert manifest["summary"]["p_value"] < 0.05
-    assert Enum.map(manifest["selection"], &{&1["candidate"], &1["selected"]}) == [{"original", false}, {"rewrite", true}, {"skillopt", false}]
+
+    assert Enum.map(manifest["selection"], &{&1["candidate"], &1["selected"]}) == [
+             {"original", false},
+             {"rewrite", true},
+             {"skillopt", false}
+           ]
+
     assert Enum.map(manifest["cases"], & &1["id"]) == job.skill_terms.final
     assert keys(manifest["setup"]) == ~w(model tools limits split)
-    assert plain(manifest["setup"]["split"]) == %{"working" => 12, "selection" => 4, "final" => 4, "digest" => job.skill_terms.split_sha256}
+
+    assert plain(manifest["setup"]["split"]) == %{
+             "working" => 12,
+             "selection" => 4,
+             "final" => 4,
+             "digest" => job.skill_terms.split_sha256
+           }
 
     assert manifest["files"] |> Enum.map(&plain/1) ==
-             for(path <- names -- ["manifest.json"], do: %{"path" => path, "sha256" => sha256(files[path]), "size_bytes" => byte_size(files[path])})
+             for(
+               path <- names -- ["manifest.json"],
+               do: %{
+                 "path" => path,
+                 "sha256" => sha256(files[path]),
+                 "size_bytes" => byte_size(files[path])
+               }
+             )
 
     # Nothing of this machine or this service, of the other cases or of the customer but the title.
     tar = :zlib.gunzip(archive)
@@ -104,8 +151,17 @@ defmodule UpliftFactory.Factory.PackageTest do
 
     # Built again from the same job, the archive is the same; a second package is refused.
     again = Path.join(project.workspace, "again")
-    {:ok, rebuilt} = Package.files(Factory.get_job!(job.id, load: [:project, steps: :artifacts], actor: @actor))
-    Package.write!(rebuilt, Path.join(again, name), Path.join(again, "package.tar.gz"), DateTime.to_unix(final.finished_at))
+
+    {:ok, rebuilt} =
+      Package.files(Factory.get_job!(job.id, load: [:project, steps: :artifacts], actor: @actor))
+
+    Package.write!(
+      rebuilt,
+      Path.join(again, name),
+      Path.join(again, "package.tar.gz"),
+      DateTime.to_unix(final.finished_at)
+    )
+
     assert File.read!(Path.join(again, "package.tar.gz")) == archive
 
     assert {:error, error} = Factory.build_package(job.id, actor: @actor)
@@ -122,23 +178,43 @@ defmodule UpliftFactory.Factory.PackageTest do
 
   test "when the original was kept, it is the selected Skill and there is no difference to weigh",
        %{project: project, job: job} do
-    measure!(project, job, :selection, %{"original" => [2, 2, 2, 2], "rewrite" => [2, 2, 2, 2], "skillopt" => [1, 1, 1, 1]})
+    measure!(project, job, :selection, %{
+      "original" => [2, 2, 2, 2],
+      "rewrite" => [2, 2, 2, 2],
+      "skillopt" => [1, 1, 1, 1]
+    })
+
     measure!(project, job, :final_test, %{"original" => [3, 3, 3, 0]})
 
     assert {:ok, package} = Factory.build_package(job.id, actor: @actor)
     name = Package.name(Factory.get_job!(job.id, load: :project, actor: @actor))
-    files = project.workspace |> Path.join(package.path) |> File.read!() |> unpack(name) |> Map.new()
+
+    files =
+      project.workspace |> Path.join(package.path) |> File.read!() |> unpack(name) |> Map.new()
+
     manifest = Jason.decode!(files["manifest.json"])
 
-    assert %{"verdict" => "not_improved", "summary" => %{"p_value" => nil, "difference" => 0}} = manifest
-    assert manifest["summary"]["selected"] == %{"candidate" => "original", "solved" => 9, "attempts" => 12}
+    assert %{"verdict" => "not_improved", "summary" => %{"p_value" => nil, "difference" => 0}} =
+             manifest
+
+    assert manifest["summary"]["selected"] == %{
+             "candidate" => "original",
+             "solved" => 9,
+             "attempts" => 12
+           }
+
     assert files["selected/SKILL.md"] == files["original/SKILL.md"]
   end
 
   test "a job that is not reported, a package over 5 MB and one naming a folder of this machine or this service are refused, leaving nothing",
        %{project: project, job: job} do
-    measure!(project, job, :selection, %{"original" => [0, 0, 0, 0], "rewrite" => [3, 3, 3, 3], "skillopt" => [0, 0, 0, 0]})
-    assert refused(job) =~ "only a reported Skills job has a package"
+    measure!(project, job, :selection, %{
+      "original" => [0, 0, 0, 0],
+      "rewrite" => [3, 3, 3, 3],
+      "skillopt" => [0, 0, 0, 0]
+    })
+
+    assert refused(job) =~ "only a reported job has a package"
 
     measure!(project, job, :final_test, %{"original" => [0, 0, 0, 0], "rewrite" => [3, 3, 3, 3]})
     skill = Path.join(project.workspace, Workspace.intake(job.id, "skill"))
@@ -170,7 +246,8 @@ defmodule UpliftFactory.Factory.PackageTest do
     ids = if kind == :selection, do: job.skill_terms.selection, else: job.skill_terms.final
 
     PlannedBaseline.measure!(project, PlannedBaseline.step(job, kind), fn attempt ->
-      attempt.repeat <= Enum.at(Map.fetch!(counts, attempt.arm), Enum.find_index(ids, &(&1 == attempt.case_id)))
+      attempt.repeat <=
+        Enum.at(Map.fetch!(counts, attempt.arm), Enum.find_index(ids, &(&1 == attempt.case_id)))
     end)
   end
 
@@ -191,7 +268,9 @@ defmodule UpliftFactory.Factory.PackageTest do
 
   defp keys(%Jason.OrderedObject{values: values}), do: Enum.map(values, &elem(&1, 0))
 
-  defp plain(%Jason.OrderedObject{values: values}), do: Map.new(values, fn {key, value} -> {key, plain(value)} end)
+  defp plain(%Jason.OrderedObject{values: values}),
+    do: Map.new(values, fn {key, value} -> {key, plain(value)} end)
+
   defp plain(values) when is_list(values), do: Enum.map(values, &plain/1)
   defp plain(value), do: value
 

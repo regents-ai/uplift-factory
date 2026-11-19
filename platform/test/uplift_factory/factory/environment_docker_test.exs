@@ -33,6 +33,7 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Soundness, Step}
   alias UpliftFactory.Factory.Step.Workers.Run
+  alias UpliftFactory.OllamaStub
   alias UpliftFactory.Owner
   alias UpliftFactory.ReportCommand
   alias UpliftFactory.Runner.Uv
@@ -41,6 +42,7 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
   @moduletag timeout: :timer.minutes(60)
 
   @sample Path.expand("../../../../samples/environments/csv-dedupe", __DIR__)
+  @generated Path.expand("../../../../samples/environments/generated-csv", __DIR__)
   @image "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90"
   @missing "python@sha256:" <> String.duplicate("0", 64)
   @sound ["dedupe-by-key", "dedupe-exact", "dedupe-trimmed"]
@@ -62,7 +64,9 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
       )
 
     project =
-      Factory.open_project!("environment-docker-test-#{Ecto.UUID.generate()}", :environment,
+      Factory.open_project!(
+        "environment-docker-test-#{Ecto.UUID.generate()}",
+        :environment,
         Owner.params(),
         actor: @actor
       )
@@ -70,6 +74,71 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     %{project: project}
   end
+
+  @tag :generated_csv_multi_turn
+  test "generated CSV tasks are sound and the multi-turn agent uses output from its own container",
+       %{project: project} do
+    model = "environment-fixture"
+    address = OllamaStub.start!(model: model, reply: &csv_reply/1)
+    current = Application.fetch_env!(:uplift_factory, :factory_ollama)
+
+    Application.put_env(
+      :uplift_factory,
+      :factory_ollama,
+      Keyword.merge(current, model: model, address: address)
+    )
+
+    on_exit(fn -> Application.put_env(:uplift_factory, :factory_ollama, current) end)
+
+    job = Factory.open_environment!(project.id, @generated, actor: @actor)
+    run(job, :source_check)
+
+    terms = Map.merge(@terms, %{repeats: 1, baseline_mode: :multi_turn})
+
+    job.id
+    |> Factory.get_job!(actor: @actor)
+    |> Factory.agree_environment!(terms, actor: @actor)
+    |> Factory.generate_tasks!(@image, actor: @actor)
+
+    assert %{"usable" => true, "tasks" => @sound} = run(job, :task_generation).summary
+    assert %{"usable" => true} = run(job, :task_check).summary
+    assert %{"sound_tasks" => @sound} = run(job, :soundness).summary
+    {baseline, started} = watching(fn -> run(job, :environment_baseline) end)
+
+    assert %{"mode" => "multi_turn", "passed" => 3, "attempts" => 3} = baseline.summary
+    assert state(job) == :reported
+    no_network(project, baseline, "baseline.json", started, 3)
+
+    for _turn <- 1..9, do: assert_receive({:ollama_stub, ^model})
+    refute_receive {:ollama_stub, ^model}
+  end
+
+  # The frozen local fixture needs the actual first command's output to decide
+  # what to write. Harbor's real verifier, not this fixture, assigns the score.
+  defp csv_reply(%{"messages" => [_instruction]}),
+    do: Jason.encode!(%{script: "cat /app/input.csv"})
+
+  defp csv_reply(%{
+         "messages" => [_instruction, _script, %{"content" => "Container result: " <> result}]
+       }) do
+    %{"stdout" => contents, "exit_status" => 0} = Jason.decode!(result)
+
+    answer =
+      case String.split(contents, "\n", parts: 2) do
+        ["order_id,total", _rows] ->
+          "order_id,total\no-1,4\no-2,9\no-1,8\n"
+
+        ["sku,description", _rows] ->
+          "sku,description\np-1,Widget\np-2,\"Gasket, large\"\np-3,Spring\n"
+
+        ["handle,plan", _rows] ->
+          "handle,plan\norchard,monthly\nwoodland,annual\ncoast,monthly\n"
+      end
+
+    Jason.encode!(%{script: "printf '%s' '#{answer}' > /app/result.csv"})
+  end
+
+  defp csv_reply(%{"messages" => _messages}), do: Jason.encode!(%{done: true})
 
   test "the soundness check refuses a task asking for a network or naming an image not on this machine, before anything starts",
        %{project: project} do
@@ -83,7 +152,9 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
 
     {result, started} =
       watching(fn ->
-        Uv.run(Soundness.tool(), Soundness.args(inputs, project.workspace, dir), dir, reads: [tasks])
+        Uv.run(Soundness.tool(), Soundness.args(inputs, project.workspace, dir), dir,
+          reads: [tasks]
+        )
       end)
 
     assert result.exit_status == 0, result.output
@@ -147,8 +218,10 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
     folder = Path.join(project.workspace, Step.Run.folder(baseline))
 
     for task <- @sound, attempt <- 1..@repeats do
-      reply = Path.join([folder, "trials", "#{task}__#{attempt}", "agent", "reply.json"])
-      assert %{"message" => _, "reply" => _, "script" => _} = reply |> File.read!() |> Jason.decode!()
+      reply = Path.join([folder, "one-reply", "#{task}__#{attempt}", "reply.json"])
+
+      assert %{"message" => _, "reply" => _, "script" => _} =
+               reply |> File.read!() |> Jason.decode!()
     end
 
     report = Enum.find(baseline.artifacts, &(&1.kind == :report))
@@ -218,7 +291,17 @@ defmodule UpliftFactory.Factory.EnvironmentDockerTest do
         mode = if network == :shared, do: "container:#{id}", else: "none"
 
         {_output, 0} =
-          System.cmd("docker", ["run", "--rm", "--network", mode, "--pull", "never", @image, "sleep", "2"])
+          System.cmd("docker", [
+            "run",
+            "--rm",
+            "--network",
+            mode,
+            "--pull",
+            "never",
+            @image,
+            "sleep",
+            "2"
+          ])
 
         stop(starts)
       end)

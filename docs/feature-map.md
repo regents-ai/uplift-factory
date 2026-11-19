@@ -35,9 +35,10 @@ pinned tools locally and are separate from `make check`.
 | --- | --- |
 | Improve a Skill, select a revision on separate cases, and test it once on cases neither revision saw. Build a reproducible handover package. | `factory/job_test.exs`, `factory/unseen_cases_test.exs`, `factory/package_test.exs`; opt-in `factory/chain_test.exs` |
 | Agree what passes an eval, reject cases in review, build a Verifiers package, measure a baseline, and rerun it. | `factory/eval_job_test.exs`; opt-in `factory/eval_chain_test.exs` |
-| Supply Harbor tasks and check that their solutions pass and that doing nothing fails. Report a one-reply baseline for the sound tasks. | `factory/environment_job_test.exs`; opt-in `factory/environment_docker_test.exs`. **Gap:** automated task generation and a multi-turn baseline. |
-| Qualify model cases, prepare a training plan, approve local training, and evaluate the trained model on held-out cases. A mismatch with the digest recorded by training prevents a verdict. | `factory/model_job_test.exs`; opt-in `factory/model_chain_test.exs`. **Gap:** the candidate's served weights are not cross-checked against the training weights. |
-| Run each line on its public sample and get a report. | The dated `make toys` run in [README.md](../README.md#toys). **Gap:** customer handover packages for Evals, Environments and Models, and remote ordering and delivery. |
+| Generate Harbor tasks from explicit CSV deduplication examples or supply existing tasks. Check the worked solutions and empty attempts. Choose a one-reply or multi-turn baseline in networkless trials. | `runners/environment_check/test_environments.py`, `factory/environment_job_test.exs`; opt-in `factory/environment_docker_test.exs`. **Gaps:** generation for other workflows, independent grading, and fresh real Docker and Ollama acceptance of the combined path. |
+| Measure the candidate from the pinned local snapshot, then train from the same verified source and measure the trained adapter on held-out cases. A mismatch prevents a verdict. | `runners/model_training/weights_test.py`, `factory/model_job_test.exs`; opt-in `factory/model_chain_test.exs`. **Gap:** a fresh real training run with the source check. |
+| Package a reported Evals, Environments or Models job with the report, checksums, deliverables and rerun instructions. | `factory/customer_package_test.exs`. **Gap:** remote ordering and delivery of large model archives. |
+| Run each line on its public sample and get a report. | The dated `make toys` run in [README.md](../README.md#toys). |
 
 ## Every page and document
 

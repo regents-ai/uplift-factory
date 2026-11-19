@@ -8,7 +8,7 @@ defmodule UpliftFactory.Factory do
   measures a model runs one attempt for each case, arm and repeat instead, each
   its own background job, and sums them into its report. A job can be paused,
   resumed and cancelled, and an attempt that ended in an error retried. A
-  reported Skills job's package for its customer (`build_package`) is its
+  reported job's package for its customer (`build_package`) is its
   last artifact.
 
   Only the site's operators (`RegentAgents.Checks.Admin`) and the machine itself
@@ -50,6 +50,8 @@ defmodule UpliftFactory.Factory do
       define :fail_rerun, action: :fail_rerun
       define :agree_environment, action: :agree_environment
       define :supply_tasks, action: :supply_tasks, args: [:tasks]
+      define :generate_tasks, action: :generate_tasks, args: [:image]
+      define :check_generated_tasks, action: :check_generated_tasks, args: [:tasks]
       define :accept_tasks, action: :accept_tasks
       define :refuse_tasks, action: :refuse_tasks
       define :finish_soundness, action: :finish_soundness

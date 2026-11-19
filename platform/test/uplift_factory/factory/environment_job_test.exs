@@ -25,6 +25,8 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
   @sample Path.expand("../../../../samples/environments/csv-dedupe", __DIR__)
   @skill Path.join(@sample, "skill")
   @tasks Path.join(@sample, "tasks")
+  @generated Path.expand("../../../../samples/environments/generated-csv", __DIR__)
+  @image "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90"
   @eval Path.expand("../../../../samples/evals/support-triage", __DIR__)
   @actor %System{}
   @terms %{
@@ -67,7 +69,8 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     File.write!(Path.join(repository, ".env.example"), "TOKEN=\n")
     File.write!(Path.join([repository, "config", ".env.local"]), "")
 
-    assert {:error, %Ash.Error.Invalid{}} = Factory.open_environment(eval.id, @skill, actor: @actor)
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.open_environment(eval.id, @skill, actor: @actor)
 
     for folder <- [repository, Path.join(project.workspace, "missing")] do
       assert {:error, %Ash.Error.Invalid{}} =
@@ -94,9 +97,14 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     assert {:error, %Ash.Error.Invalid{}} = Factory.agree_environment(job, @terms, actor: @actor)
 
     eval = project("environment-job-test-eval", :eval)
-    eval_job = eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
+    eval_job =
+      eval.id |> Factory.open_eval!(@eval, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+
     found(eval_job, :case_check, true)
-    assert {:error, %Ash.Error.Invalid{}} = Factory.agree_environment(eval_job, @terms, actor: @actor)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             Factory.agree_environment(eval_job, @terms, actor: @actor)
 
     found(job, :source_check, true)
     eval_terms = %{statement: "A pass.", pass_bar: 0.5, agreed_by: "Ada"}
@@ -120,7 +128,9 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
              Factory.supply_tasks(job, @tasks, actor: @actor)
 
     assert tasks == "jobs/#{job.id}/intake/tasks-1"
-    assert project.workspace |> Path.join(tasks) |> File.ls!() |> Enum.sort() == Enum.sort(File.ls!(@tasks))
+
+    assert project.workspace |> Path.join(tasks) |> File.ls!() |> Enum.sort() ==
+             Enum.sort(File.ls!(@tasks))
 
     assert [_source, %Step{kind: :task_check} = check] = steps(job)
     assert {check.tool, check.tool_version} == {"harbor", "0.26.0"}
@@ -174,7 +184,9 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
     assert baseline.inputs == %{
              "tasks" => job.tasks,
              "sound_tasks" => sound,
+             "soundness" => Path.join(Step.Run.folder(step), "soundness.json"),
              "repeats" => 3,
+             "mode" => "one_reply",
              "pass_bar" => 1.0,
              "model" => ollama[:model],
              "ollama" => ollama[:address]
@@ -186,6 +198,38 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
              by_the_machine(job, &Factory.finish_environment_baseline/2)
   end
 
+  test "generation queues the common Harbor checks and freezes the agreed baseline mode",
+       %{project: project} do
+    job =
+      project.id
+      |> Factory.open_environment!(@generated, actor: @actor)
+      |> Factory.finish_intake!(actor: @actor)
+
+    found(job, :source_check, true)
+
+    job =
+      Factory.agree_environment!(job, Map.put(@terms, :baseline_mode, :multi_turn), actor: @actor)
+
+    assert job.coverage.baseline_mode == :multi_turn
+
+    assert {:ok, %Job{state: :task_generation} = job} =
+             Factory.generate_tasks(job, @image, actor: @actor)
+
+    generation = List.last(steps(job))
+    assert generation.inputs["image"] == @image
+    assert generation.inputs["wanted"] == 3
+    assert_enqueued(worker: Run, args: %{"primary_key" => %{"id" => generation.id}})
+    assert {:error, %Ash.Error.Invalid{}} = Factory.supply_tasks(job, @tasks, actor: @actor)
+
+    found(job, :task_generation, true)
+    UpliftFactory.Factory.TaskGeneration.finish(job)
+    job = Factory.get_job!(job.id, actor: @actor)
+    assert job.state == :task_check
+    assert job.tasks == "#{Step.Run.folder(generation)}/tasks"
+    assert %Step{kind: :task_check, inputs: %{"tasks" => tasks}} = List.last(steps(job))
+    assert tasks == job.tasks
+  end
+
   test "only an operator or the machine opens an environment job, agrees it or supplies tasks",
        %{project: project} do
     job = agreed(project)
@@ -195,13 +239,18 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
                Factory.open_environment(project.id, @skill, actor: actor)
 
       assert {:error, %Ash.Error.Forbidden{}} = Factory.supply_tasks(job, @tasks, actor: actor)
+      assert {:error, %Ash.Error.Forbidden{}} = Factory.generate_tasks(job, @image, actor: actor)
     end
 
     assert [%Job{state: :awaiting_tasks, tasks: nil}] = Ash.read!(Job, actor: @actor)
   end
 
   defp agreed(project) do
-    job = project.id |> Factory.open_environment!(@skill, actor: @actor) |> Factory.finish_intake!(actor: @actor)
+    job =
+      project.id
+      |> Factory.open_environment!(@skill, actor: @actor)
+      |> Factory.finish_intake!(actor: @actor)
+
     found(job, :source_check, true)
     Factory.agree_environment!(job, @terms, actor: @actor)
   end
@@ -232,7 +281,11 @@ defmodule UpliftFactory.Factory.EnvironmentJobTest do
   end
 
   defp project(prefix, kind) do
-    project = Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(), actor: @actor)
+    project =
+      Factory.open_project!("#{prefix}-#{Ecto.UUID.generate()}", kind, Owner.params(),
+        actor: @actor
+      )
+
     on_exit(fn -> File.rm_rf!(project.workspace) end)
     project
   end

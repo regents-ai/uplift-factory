@@ -1,6 +1,6 @@
 """Trains a model on its job's training plan on this Mac with a LoRA adapter, and serves the trained model.
 
-    python train.py --plan DIR --learning-rate LR --name NAME --ollama ADDRESS --report FILE
+    python train.py --plan DIR --source PROOF --learning-rate LR --name NAME --ollama ADDRESS --report FILE
 
 DIR is the plan a job's training plan step wrote for Prime Intellect's prime-rl
 (`runners/training_plan/plan.py`): `sft.toml` and the training rows in the dataset
@@ -50,6 +50,7 @@ import time
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 # The weights and rows are read from this machine alone: Hugging Face's libraries must
 # not try the network for them.
@@ -64,7 +65,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
 import serve
-from weights import NotHere, pinned, snapshot
+from weights import NotHere, digest_of, pinned, verified_source
 
 # prime-rl v0.10.0's defaults for what the plan leaves unset.
 TARGET_MODULES = [
@@ -128,9 +129,31 @@ def files(folder: Path) -> dict:
     }
 
 
+def load(paths: dict[str, Path], proof: dict):
+    # Expose only the checked files to Transformers, so it cannot select a
+    # different checkpoint or local Python module from the cache.
+    with TemporaryDirectory(dir=".") as local:
+        for name, path in paths.items():
+            (Path(local) / name).symlink_to(path)
+
+        tokenizer = AutoTokenizer.from_pretrained(local, local_files_only=True, trust_remote_code=False)
+        model = AutoModelForCausalLM.from_pretrained(
+            local, local_files_only=True, trust_remote_code=False, use_safetensors=True, dtype=torch.bfloat16
+        )
+        if any(digest_of(path) != proof["files"][name] for name, path in paths.items()):
+            raise NotHere("The source files changed while loading weights")
+
+    # The adapter names the exact revision and public repository, never a
+    # temporary directory on this machine.
+    model.name_or_path = proof["repository"]
+    model.config.name_or_path = proof["repository"]
+    return tokenizer, model.to("mps")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--source", type=json.loads, required=True)
     parser.add_argument("--learning-rate", type=float, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--ollama", required=True)
@@ -140,20 +163,16 @@ def main() -> int:
     settings = plan(args.plan)
     try:
         model_settings = pinned(settings["weights"])
-        snapshot(settings["weights"])
+        paths, proof = verified_source(settings["weights"], args.source)
         if not torch.backends.mps.is_available():
             raise NotHere("Apple's GPU (MPS) is not available on this machine")
         serve.request(args.ollama, "/api/tags").close()
+        started = time.monotonic()
+        tokenizer, model = load(paths, proof)
     except (NotHere, serve.NotRunning) as missing:
         print(missing, file=sys.stderr)
         return 2
 
-    # Loaded by name and revision, from the cache alone, so the adapter names the
-    # weights it goes on rather than a folder of this machine.
-    weights = {"pretrained_model_name_or_path": settings["weights"], "revision": model_settings["revision"]}
-    started = time.monotonic()
-    tokenizer = AutoTokenizer.from_pretrained(**weights)
-    model = AutoModelForCausalLM.from_pretrained(**weights, dtype=torch.bfloat16).to("mps")
     loaded = time.monotonic()
 
     rows = [json.loads(line) for line in settings["dataset"].read_text().splitlines()]
@@ -211,7 +230,8 @@ def main() -> int:
     merged_at = time.monotonic()
 
     try:
-        digest = serve.serve(args.ollama, args.name, settings["weights"], tensors=SCRATCH / "merged" / serve.TENSORS)
+        paths, proof = verified_source(settings["weights"], proof)
+        digest = serve.serve(args.ollama, args.name, paths, proof, tensors=SCRATCH / "merged" / serve.TENSORS)
     finally:
         shutil.rmtree(SCRATCH)
     served = time.monotonic()
@@ -219,7 +239,7 @@ def main() -> int:
     report = {
         "versions": {package: version(package) for package in ["torch", "transformers", "peft", "trl", "accelerate", "datasets"]},
         "machine": machine(),
-        "weights": {"repository": settings["weights"], "revision": model_settings["revision"]},
+        "weights": proof,
         "lora": {"rank": settings["rank"], "alpha": settings["alpha"], "dropout": DROPOUT, "modules": adapted},
         "optimizer": {"name": "adamw", "learning_rate": args.learning_rate, "schedule": "constant", "weight_decay": WEIGHT_DECAY, "betas": list(BETAS), "max_norm": MAX_NORM},
         "steps": settings["max_steps"],

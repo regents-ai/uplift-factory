@@ -136,7 +136,7 @@ defmodule UpliftFactory.Factory.TrainingPlan do
     - Training: after training, #{success.candidate_model} solves at least #{Measurement.percent(success.training_bar)} more of the held-out attempts than it did before, by more than chance.
     - Replacement: the trained #{success.candidate_model} solves at least #{Measurement.percent(success.replacement_bar)} of the held-out attempts, enough to replace #{success.reference_model}.
 
-    The model to train is #{success.candidate_model} on this machine, from the weights `#{success.candidate_weights}`; the model it would replace is #{success.reference_model}. Each case is asked #{times(success.repeats)} in every measurement.
+    The baseline imported `#{success.candidate_weights}` at the pinned revision #{baseline["model_source"]["source"]["revision"]} on this machine. Training must use the same source files. The model it would replace is #{success.reference_model}. Each case is asked #{times(success.repeats)} in every measurement.
 
     The cases were split once, when this was agreed: #{length(success.training_cases)} for training and #{length(success.held_out_cases)} held out to measure it. The held-out cases are #{Enum.join(success.held_out_cases, ", ")}; none of them is in the training environment or the training plan.
 
@@ -148,7 +148,7 @@ defmodule UpliftFactory.Factory.TrainingPlan do
 
     | | Held-out cases |
     | --- | --- |
-    | #{success.candidate_model} (candidate) | #{ModelBaseline.measured(baseline, "candidate")} |
+    | Original model | #{ModelBaseline.measured(baseline, "candidate")} |
     | #{success.reference_model} (reference) | #{ModelBaseline.measured(baseline, "reference")} |
 
     #{comparison(baseline)}
@@ -219,7 +219,7 @@ defmodule UpliftFactory.Factory.TrainingPlan do
   defp answered(success, baseline) do
     candidate = baseline["arms"]["candidate"][ModelBaseline.set()]["score"]
 
-    "Before training, #{success.candidate_model} solves #{Measurement.percent(candidate)} of the held-out attempts; " <>
+    "Before training, the original model solves #{Measurement.percent(candidate)} of the held-out attempts; " <>
       "the replacement bar is #{Measurement.percent(success.replacement_bar)}. " <>
       "Whether training improves it, and whether the trained model meets either bar, is not known until a trained model is measured."
   end

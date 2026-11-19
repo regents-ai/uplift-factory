@@ -262,14 +262,16 @@ follows, what runs and what is planned. Read it first.
   operator pulls a task's image by digest beforehand. Keep images named by
   digest alone: while Docker Desktop rests its engine, its stand-in answers
   that an image named by tag and digest is not there.
-- The environment baseline is one reply per attempt
-  (`runners/environment_check/one_reply.py`): the model, asked once from the
-  tool on loopback, writes one bash script that runs once in the task's
-  container, and the task's own check scores it. Call it that, never an agent
-  run. Harbor's Terminus-2 agent installs tmux over the network and is not
-  used. Neither Skill2Env (Codex login, internet, Linux) nor Repo2RLEnv
-  (containers on Docker's default network) can run under the factory's rules;
-  an operator supplies the tasks (`supply_tasks`) instead.
+- The default environment baseline runs one script per attempt. The optional
+  multi-turn baseline feeds command results back to the local model within
+  the same trial. The task's own check grades both modes in the same
+  container, so neither mode provides independent verification. Keep model
+  script uploads and host logs outside any path mounted in that container.
+  Use operator-reviewed task sets and preloaded images. Refuse task-provided
+  environment variables, MCP servers and artifact collection. Harbor's
+  Terminus-2, Skill2Env and Repo2RLEnv require setup outside these rules.
+  The local generator supports CSV deduplication cases; an operator supplies
+  tasks for other workflows.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

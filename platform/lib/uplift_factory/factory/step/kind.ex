@@ -35,6 +35,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     intake.
   - `:task_check`, `UpliftFactory.Factory.TaskCheck`: the tasks supplied for an
     environment, checked in Harbor's format.
+  - `:task_generation`, `UpliftFactory.Factory.TaskGeneration`: Harbor tasks
+    built from an explicit list of CSV examples.
   - `:soundness`, `UpliftFactory.Factory.Soundness`: each task run with its
     known-good solution and with nothing, in Harbor's own trials.
   - `:environment_baseline`, `UpliftFactory.Factory.EnvironmentBaseline`: the
@@ -82,6 +84,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     Soundness,
     SourceCheck,
     TaskCheck,
+    TaskGeneration,
     Training,
     TrainingPackage,
     TrainingPlan
@@ -99,6 +102,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     eval_build: EvalBuild,
     source_check: SourceCheck,
     task_check: TaskCheck,
+    task_generation: TaskGeneration,
     soundness: Soundness,
     environment_baseline: EnvironmentBaseline,
     model_intake: ModelIntake,

@@ -2,8 +2,8 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   @shortdoc "Supplies an environment job's tasks in Harbor's format and runs them to its report"
 
   @moduledoc """
-  Takes the tasks folder in for the environment job `<job>`, which waits for
-  its tasks once its coverage is agreed, and runs them through the factory's
+  Takes the tasks folder in or generates tasks from the agreed environment's
+  CSV cases, then runs them through the factory's
   job queue on this machine, one step after another:
 
   1. the task check: each task loaded with Harbor's own task loader;
@@ -13,13 +13,21 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
      bar and doing nothing does not;
   3. with at least as many sound tasks as were agreed, the baseline: each sound
      task attempted `repeats` times by the small open model Ollama serves here,
-     one reply per attempt, not an agent run; and the job's report.
+     in the agreed one-reply or multi-turn mode; and the job's report.
 
   It prints each step's results as the step finishes, then where the report is.
   Nothing leaves the machine, nothing is pulled or built, and nothing costs
-  money.
+  money. Both modes are compatibility tests: the candidate and the verifier
+  use the same trial container, so grading assumes no tampering.
 
       mix uplift_factory.supply_tasks <job> <tasks folder>
+      mix uplift_factory.supply_tasks <job> --generate-csv <image@sha256:digest>
+
+  For generation, the input folder to the job contains `environment-cases.json`
+  naming format `csv-dedupe/1` and exactly the agreed number of cases. Each has
+  `id`, `file` (a CSV directly inside `examples/`) and one `operation`:
+  `exact`, `trimmed` or `by-column` (also give its `column`). The image
+  must already be on this machine and contain Bash, head and Python 3.
 
   The folder holds one folder per task in Harbor's task format (Harbor 0.26.0,
   task schema 1.4): `instruction.md`; `task.toml`, with every network mode
@@ -49,14 +57,26 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   @wait :timer.hours(7)
 
   @impl Mix.Task
-  def run([job_id, folder]) do
+  def run([job_id, "--generate-csv", image]),
+    do: start(job_id, &Factory.generate_tasks(&1, image, actor: &2))
+
+  def run([job_id, folder]),
+    do: start(job_id, &Factory.supply_tasks(&1, Path.expand(folder), actor: &2))
+
+  def run(_args),
+    do:
+      Mix.raise(
+        "Usage: mix uplift_factory.supply_tasks <job> (<tasks folder> | --generate-csv <image@sha256:digest>)"
+      )
+
+  defp start(job_id, supply) do
     Command.start!()
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
     Command.listen()
 
-    job |> Factory.supply_tasks(Path.expand(folder), actor: actor) |> or_stop()
+    supply.(job, actor) |> or_stop()
 
     print([
       line("Project", "#{job.project.name} (#{job.project.kind})"),
@@ -66,24 +86,35 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
     follow(job.id, actor)
   end
 
-  def run(_args), do: Mix.raise("Usage: mix uplift_factory.supply_tasks <job> <tasks folder>")
-
   # Prints each step's results as its job moves on, until the job stops.
   defp follow(job_id, actor) do
     state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
     print(["" | moved(state, job)])
-    if state in [:soundness, :environment_baseline], do: follow(job_id, actor)
+    if state in [:task_check, :soundness, :environment_baseline], do: follow(job_id, actor)
   end
 
   # The job has just moved to `state`: the step before it has run.
+  defp moved(:task_check, job), do: generated(latest(job, :task_generation))
   defp moved(:soundness, job), do: checked(job, latest(job, :task_check))
   defp moved(:environment_baseline, job), do: sound(latest(job, :soundness))
 
   defp moved(:awaiting_tasks, job) do
     step = job.steps |> Enum.filter(& &1.finished_at) |> Enum.max_by(& &1.finished_at, DateTime)
-    ran = if step.kind == :task_check, do: checked(job, step), else: sound(step)
-    ran ++ [line("Next", "Fix the tasks and supply the folder again.")]
+
+    ran =
+      case step.kind do
+        :task_generation -> generated(step)
+        :task_check -> checked(job, step)
+        :soundness -> sound(step)
+      end
+
+    next =
+      if step.kind == :task_generation,
+        do: "Fix the generation input in a new job or supply Harbor tasks for this job.",
+        else: "Fix the tasks and supply the folder again."
+
+    ran ++ [line("Next", next)]
   end
 
   defp moved(:reported, job) do
@@ -100,6 +131,16 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   end
 
   defp moved(_stopped, job), do: Command.stopped(job)
+
+  defp generated(%{summary: %{"usable" => false, "reason" => reason}} = step),
+    do: [ran("Generate", step), line("Finding", reason), line("Report", report(step))]
+
+  defp generated(%{summary: %{"tasks" => tasks}} = step),
+    do: [
+      ran("Generate", step),
+      line("Tasks", Enum.join(tasks, ", ")),
+      line("Report", report(step))
+    ]
 
   defp checked(job, %{summary: summary} = step) do
     [
@@ -144,7 +185,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
       line("Model", "#{summary["model"]} (#{summary["weights"]})"),
       line(
         "Attempts",
-        "one reply each, not an agent run; each sound task #{summary["repeats"]} times"
+        "each sound task #{summary["repeats"]} times, with #{EnvironmentBaseline.mode(summary)}"
       ),
       line("Containers", containers(summary["containers"])),
       line("Passed", EnvironmentBaseline.passed(summary))

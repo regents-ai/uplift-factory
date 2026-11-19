@@ -10,8 +10,9 @@ defmodule UpliftFactory.Factory.Training do
   one approved; what else the plan leaves to prime-rl's defaults, the run
   takes from them. It is a small local run, not a GPU run with prime-rl.
 
-  The weights are read from this machine's Hugging Face cache, fetched once
-  beforehand; nothing is downloaded during the job. The trained adapter,
+  The weights are read from this machine's Hugging Face cache and checked
+  against the exact files recorded by the baseline. Nothing is downloaded
+  during the job. The trained adapter,
   merged into the weights, is served by Ollama on this machine under the job's
   own name (`uplift/<project>:<job>`), the only address the tool reaches. It
   needs no key and costs nothing.
@@ -52,9 +53,11 @@ defmodule UpliftFactory.Factory.Training do
   def inputs(job) do
     %{project: project, steps: steps} = Ash.load!(job, [:project, :steps], actor: %System{})
     plan = Enum.find(steps, &(&1.kind == :training_plan))
+    baseline = Enum.find(steps, &(&1.kind == :model_baseline))
 
     %{
       "plan" => Path.join(Run.folder(plan), Path.dirname(plan.summary["plan"]["settings"])),
+      "source" => baseline.summary["model_source"]["source"],
       "learning_rate" => job.training_approval.learning_rate,
       "model" => "uplift/#{project.name}:#{job.id}",
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
@@ -67,6 +70,8 @@ defmodule UpliftFactory.Factory.Training do
       @tool |> Uv.environment() |> Path.join("train.py"),
       "--plan",
       Path.join(workspace, inputs["plan"]),
+      "--source",
+      Jason.encode!(inputs["source"]),
       "--learning-rate",
       Float.to_string(inputs["learning_rate"]),
       "--name",
@@ -84,10 +89,20 @@ defmodule UpliftFactory.Factory.Training do
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, _job, output) do
+  def report(dir, job, output) do
     case File.read(Path.join(dir, @report)) do
-      {:ok, json} -> {:ok, Jason.decode!(json), @report}
+      {:ok, json} -> verified_report(job, Jason.decode!(json))
       {:error, :enoent} -> {:error, Kind.last_line(output, @tool)}
+    end
+  end
+
+  defp verified_report(job, summary) do
+    baseline = Enum.find(job.steps, &(&1.kind == :model_baseline))
+    weights = summary["weights"]
+
+    case baseline.summary["model_source"]["source"] do
+      %{} = source when source == weights -> {:ok, summary, @report}
+      _ -> {:error, "Training did not report the source weights recorded by the baseline"}
     end
   end
 

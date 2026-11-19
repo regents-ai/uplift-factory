@@ -4,8 +4,8 @@ defmodule UpliftFactory.Factory.Artifact do
   tool's `:output`, or another `:file`), its path relative to the workspace, its
   sha256 and its size. The file stays on disk; the database keeps only this.
 
-  A reported Skills job's package for its customer (`:package`,
-  `UpliftFactory.Factory.Package`) is one too, on its final test's step: the
+  A reported job's package for its customer (`:package`,
+  `UpliftFactory.Factory.Package`) is one too, on the step that wrote the report: the
   archive's path, sha256 and size, with who the package was built for
   (`customer`, `UpliftFactory.Factory.Customer`) as the project named them
   then. A job has one package.
@@ -52,7 +52,7 @@ defmodule UpliftFactory.Factory.Artifact do
       accept [:step_id, :kind, :path, :sha256, :size_bytes]
     end
 
-    # Builds the reported Skills job `job_id`'s package and records it.
+    # Builds the reported job `job_id`'s package and records it.
     create :package do
       argument :job_id, :uuid, allow_nil?: false
       change UpliftFactory.Factory.Artifact.BuildPackage

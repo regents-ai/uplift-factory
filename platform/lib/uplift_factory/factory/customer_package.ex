@@ -1,0 +1,514 @@
+defmodule UpliftFactory.Factory.CustomerPackage do
+  @moduledoc """
+  The Evals, Environments and Models handover files. These use a smaller
+  manifest than Skills: the report explains the result, the test settings
+  sit beside the rerun, and the manifest identifies every file by its bytes.
+  Only the job's recorded deliverables and the inputs needed to use them
+  are copied. Recorded artifacts must still match their original hashes.
+  Eval and held-out cases must also match the measurement's recorded inputs.
+  """
+
+  alias UpliftFactory.Factory.{EnvironmentBaseline, Job, Measurement, Package, Workspace}
+  alias UpliftFactory.Factory.Step.Run
+  alias UpliftFactory.Runner.Uv
+
+  @measure ~w(.python-version pyproject.toml uv.lock measure.py one_reply.py skill_tasks.py customer_test.py)
+  @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
+  @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)
+  @adapter ~w(adapter_config.json adapter_model.safetensors)
+  @plan ~w(sft.toml dataset/train.jsonl)
+  @task_paths ~w(task.toml instruction.md environment solution tests)
+  @private ~r/\A(?:\.git|\.venv|\.netrc|\.env(?:rc|\..*)?|__pycache__|id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:pem|key|p12|pfx))\z/i
+
+  @spec files(Job.t(), pos_integer()) :: {:ok, [{Path.t(), binary()}]} | {:error, String.t()}
+  def files(job, limit) do
+    with %{finished_at: %DateTime{}} = final <- Package.final_step(job),
+         {:ok, report} <- report(final),
+         {:ok, line, success, verdict, sources, config, instructions} <- contents(job, final),
+         {:ok, loaded} <-
+           read([{"report.md", job.project.workspace, report.path, report} | sources], limit) do
+      files =
+        [
+          {"rerun/README.md", instructions},
+          {"rerun/test.json", Jason.encode!(config, pretty: true) <> "\n"} | loaded
+        ]
+        |> Enum.sort()
+
+      manifest = %{
+        "schema" => "uplift-package/2",
+        "line" => line,
+        "title" => job.project.title,
+        "job_id" => job.id,
+        "created_at" => final.finished_at |> DateTime.truncate(:second) |> DateTime.to_iso8601(),
+        "success" => success,
+        "verdict" => verdict,
+        "files" =>
+          for {path, bytes} <- files do
+            %{"path" => path, "sha256" => sha256(bytes), "size_bytes" => byte_size(bytes)}
+          end
+      }
+
+      {:ok, [{"manifest.json", Jason.encode!(manifest, pretty: true) <> "\n"} | files]}
+    else
+      nil -> {:error, "This job has no finished report to package"}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp contents(%{project: %{kind: :eval}} = job, final) do
+    build = step(job, :eval_build)
+    summary = final.summary
+    module = build.summary["module"]
+    source = build.summary["environment"]
+    wheel = build.summary["wheel"]
+    cases = Enum.map(summary["results"], & &1["task"])
+
+    paths =
+      ["README.md", "pyproject.toml", "src/#{module}/__init__.py", "src/#{module}/taskset.py"] ++
+        Enum.map(cases, &"src/#{module}/cases/#{&1}.json")
+
+    case_folder = Path.join(Run.folder(build), "#{source}/src/#{module}/cases")
+
+    with {:ok, proof} <- case_proof(final, cases, "cases", case_folder),
+         {:ok, built} <-
+           outputs(job, build, Enum.map(paths, &{"eval/source/#{&1}", Path.join(source, &1)})),
+         :ok <- check_eval_cases(proof, built),
+         {:ok, zipped} <- outputs(job, build, [{"eval/#{Path.basename(wheel)}", wheel}]) do
+      config = %{
+        "kind" => "eval",
+        "cases" => cases,
+        "repeats" => job.success.repeats,
+        "pass_bar" => summary["pass_bar"],
+        "settings" => measurement_settings(summary),
+        "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
+      }
+
+      verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
+      files = built ++ zipped ++ runner(Measurement.tool(), @measure)
+      {:ok, "evals", job.success.statement, verdict, files, config, eval_readme()}
+    end
+  end
+
+  defp contents(%{project: %{kind: :environment}} = job, final) do
+    soundness = if final.kind == :soundness, do: final, else: latest(job, :soundness)
+    sound = soundness.summary["sound_tasks"]
+    workspace = job.project.workspace
+    task_root = soundness.inputs["tasks"]
+    baseline = if final.kind == :environment_baseline, do: final.summary
+
+    with {:ok, files} <- task_files(workspace, task_root, sound, soundness.summary, baseline) do
+      config = %{
+        "kind" => "environment",
+        "tasks" => sound,
+        "sound_bar" => job.coverage.sound_bar,
+        "images" =>
+          soundness.summary["tasks"]
+          |> Enum.filter(&(&1["task"] in sound))
+          |> Enum.map(& &1["image"])
+          |> Enum.uniq()
+          |> Enum.sort(),
+        "baseline" =>
+          if baseline do
+            baseline
+            |> Map.take(~w(model weights repeats pass_bar))
+            |> Map.put("mode", baseline["mode"] || "one_reply")
+          end
+      }
+
+      verdict = if baseline, do: "completed", else: "insufficient_tasks"
+
+      sources = files ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
+
+      {:ok, "environments", job.coverage.statement, verdict, sources, config,
+       environment_readme(sound)}
+    end
+  end
+
+  defp contents(%{project: %{kind: :model}} = job, final) do
+    training = step(job, :training)
+    plan = step(job, :training_plan)
+    baseline = step(job, :model_baseline)
+    cases = job.model_success.held_out_cases
+    held_out_folder = Path.join(Workspace.intake(job.id, "held-out"), "cases")
+    training_config = training.summary
+
+    with {:ok, proof} <- case_proof(baseline, cases, "held_out", held_out_folder),
+         {:ok, final_proof} <- case_proof(final, cases, "held_out", held_out_folder),
+         :ok <- same_cases(proof, final_proof),
+         {:ok, adapter} <-
+           outputs(job, training, Enum.map(@adapter, &{"adapter/#{&1}", "adapter/#{&1}"})),
+         {:ok, recipe} <- outputs(job, plan, Enum.map(@plan, &{"plan/#{&1}", "plan/#{&1}"})) do
+      held_out =
+        for id <- cases do
+          path = case_path(held_out_folder, id)
+
+          {"cases/held-out/#{id}.json", job.project.workspace, path,
+           %{sha256: Map.fetch!(proof, path)}}
+        end
+
+      config = %{
+        "kind" => "model",
+        "cases" => cases,
+        "repeats" => job.model_success.repeats,
+        "settings" => measurement_settings(final.summary),
+        "models" => [
+          %{
+            "name" => baseline.summary["models"]["candidate"]["model"],
+            "weights" => baseline.summary["models"]["candidate"]["weights"]
+          },
+          %{"name" => final.summary["model"], "weights" => final.summary["weights"]}
+        ],
+        "source_weights" => training_config["weights"],
+        "source_verified" => is_map(get_in(training_config, ["weights", "files"])),
+        "training" =>
+          Map.take(training_config, ~w(versions lora optimizer steps batch_size seq_len thinking))
+      }
+
+      helpers =
+        for {dest, root, path, expected} <-
+              runner(UpliftFactory.Factory.Training.tool(), @local_training),
+            do: {String.replace_prefix(dest, "rerun/", "rerun/adapter/"), root, path, expected}
+
+      files = adapter ++ recipe ++ held_out ++ helpers ++ runner(Measurement.tool(), @measure)
+
+      {:ok, "models", job.model_success.statement, final.summary["verdict"], files, config,
+       model_readme()}
+    end
+  end
+
+  # The package action loads the same latest attempts used for the report.
+  # An input must have the expected path and one agreed digest across all
+  # completed attempts. A missing digest cannot prove the bytes on disk.
+  defp case_proof(%{attempts: attempts}, ids, set, folder) when is_list(attempts) do
+    attempts = Enum.group_by(attempts, & &1.case_id)
+
+    Enum.reduce_while(ids, {:ok, %{}}, fn id, {:ok, proof} ->
+      path = case_path(folder, id)
+
+      observed =
+        attempts
+        |> Map.get(id, [])
+        |> Enum.map(&{&1.case_set, &1.inputs["case_file"], &1.inputs["case_sha256"]})
+        |> Enum.uniq()
+
+      case observed do
+        [{^set, ^path, digest}] when is_binary(digest) and byte_size(digest) == 64 ->
+          {:cont, {:ok, Map.put(proof, path, digest)}}
+
+        _ ->
+          {:halt, {:error, "Case #{id} has missing or conflicting input fingerprints"}}
+      end
+    end)
+  end
+
+  defp case_proof(_step, _ids, _set, _folder),
+    do: {:error, "This measurement has no recorded attempt inputs to verify"}
+
+  defp case_path(folder, id), do: Path.join(folder, id <> ".json")
+
+  defp same_cases(before, after_training) when before == after_training, do: :ok
+
+  defp same_cases(_before, _after_training),
+    do: {:error, "The recorded held-out cases changed between baseline and final test"}
+
+  defp check_eval_cases(proof, built) do
+    checks = Map.new(built, fn {_dest, _root, path, artifact} -> {path, artifact.sha256} end)
+
+    if Enum.all?(proof, fn {path, digest} -> checks[path] == digest end),
+      do: :ok,
+      else: {:error, "The eval's measured cases do not match the built package"}
+  end
+
+  defp outputs(job, step, files) do
+    Enum.reduce_while(files, {:ok, []}, fn {dest, leaf}, {:ok, found} ->
+      path = Path.join(Run.folder(step), leaf)
+
+      case Enum.find(step.artifacts, &(&1.path == path and &1.kind != :package)) do
+        nil -> {:halt, {:error, "The job has no recorded #{dest} to package"}}
+        artifact -> {:cont, {:ok, [{dest, job.project.workspace, path, artifact} | found]}}
+      end
+    end)
+  end
+
+  defp report(step) do
+    case Enum.find(
+           step.artifacts,
+           &(&1.kind == :report and &1.path == Path.join(Run.folder(step), "report.md"))
+         ) do
+      nil -> {:error, "This job has no recorded report to package"}
+      report -> {:ok, report}
+    end
+  end
+
+  defp runner(tool, files) do
+    dir = Uv.environment(tool)
+    Enum.map(files, &{"rerun/#{&1}", dir, &1, nil})
+  end
+
+  defp customer_script do
+    runner(Measurement.tool(), ["customer_test.py"])
+  end
+
+  # Roots come from the job or pinned runner. The checked relative path cannot
+  # leave its root or pass through a symbolic link.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp read(sources, limit) do
+    Enum.reduce_while(sources, {:ok, [], limit}, fn {dest, root, path, expected},
+                                                    {:ok, loaded, left} ->
+      with :ok <- safe(dest),
+           :ok <- safe_path(root, path),
+           {:ok, %{type: :regular, size: size}} when size <= left <-
+             File.lstat(Path.join(root, path)),
+           {:ok, bytes} when byte_size(bytes) == size <- File.read(Path.join(root, path)),
+           :ok <- fingerprint(bytes, expected) do
+        {:cont, {:ok, [{dest, bytes} | loaded], left - size}}
+      else
+        _ ->
+          {:halt,
+           {:error, "Cannot package #{dest}: missing, unsafe, changed, or over the package limit"}}
+      end
+    end)
+    |> case do
+      {:ok, loaded, _left} ->
+        {:ok, loaded |> normalize_report(sources) |> Enum.map(&runner_metadata/1)}
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  # Keep the lock's exact dependency versions and hashes. Only the runner's
+  # own local project name and identifying pyproject comments change.
+  defp runner_metadata({path, bytes})
+       when path in [
+              "rerun/pyproject.toml",
+              "rerun/uv.lock",
+              "rerun/adapter/pyproject.toml",
+              "rerun/adapter/uv.lock"
+            ] do
+    bytes =
+      bytes
+      |> String.replace("uplift-factory-environment-check", "techtree-harbor-rerun")
+      |> String.replace("uplift-factory-model-training", "techtree-model-rerun")
+
+    if String.ends_with?(path, "pyproject.toml") do
+      {path,
+       bytes
+       |> String.split("\n")
+       |> Enum.drop_while(&String.starts_with?(&1, "#"))
+       |> Enum.join("\n")}
+    else
+      {path, bytes}
+    end
+  end
+
+  defp runner_metadata(file), do: file
+
+  # Reported Eval locations are relative to the original workspace. Point
+  # these links at the packaged source and wheel instead.
+  defp normalize_report(loaded, sources) do
+    wheel = Enum.find(sources, &String.ends_with?(elem(&1, 0), ".whl"))
+    source = Enum.find(sources, &(elem(&1, 0) == "eval/source/pyproject.toml"))
+
+    case {wheel, source} do
+      {{wheel_dest, _, wheel_path, _}, {_, _, source_path, _}} ->
+        Enum.map(loaded, fn
+          {"report.md", bytes} ->
+            {"report.md",
+             bytes
+             |> String.replace(wheel_path, wheel_dest)
+             |> String.replace(Path.dirname(source_path), "eval/source")}
+
+          file ->
+            file
+        end)
+
+      _ ->
+        loaded
+    end
+  end
+
+  defp fingerprint(_bytes, nil), do: :ok
+
+  defp fingerprint(bytes, %{size_bytes: size, sha256: sha}) do
+    if size == byte_size(bytes) and sha == sha256(bytes), do: :ok, else: :error
+  end
+
+  defp fingerprint(bytes, %{sha256: sha}) do
+    if sha == sha256(bytes), do: :ok, else: :error
+  end
+
+  defp measurement_settings(summary) do
+    Map.put(summary["settings"], "time_limit_seconds", div(Measurement.tool().time_limit, 1000))
+  end
+
+  defp safe(path) when is_binary(path) do
+    if Path.type(path) == :relative and path != "" and
+         Enum.all?(
+           String.split(path, "/"),
+           &(&1 not in ["", ".", ".."] and
+               not String.contains?(&1, ["\\", <<0>>]) and not Regex.match?(@private, &1))
+         ) do
+      :ok
+    else
+      :error
+    end
+  end
+
+  defp safe_path(root, path) do
+    with :ok <- safe(path), do: safe_parts(root, Path.split(path))
+  end
+
+  defp safe_parts(_parent, []), do: :ok
+
+  defp safe_parts(parent, [part | rest]) do
+    full = Path.join(parent, part)
+
+    case File.lstat(full) do
+      {:ok, %{type: type}} when type in [:directory, :regular] -> safe_parts(full, rest)
+      _ -> :error
+    end
+  end
+
+  defp task_files(root, path, tasks, soundness, baseline) do
+    checked = task_hashes(soundness)
+    measured = if baseline, do: task_hashes(baseline), else: checked
+
+    Enum.reduce_while(tasks, {:ok, []}, fn task, {:ok, files} ->
+      case checked_task_files(root, Path.join(path, task), task, checked[task], measured[task]) do
+        {:ok, found} -> {:cont, {:ok, found ++ files}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp checked_task_files(root, folder, task, hashes, measured) do
+    with true <- is_map(hashes) and hashes === measured,
+         :ok <- safe_path(root, folder),
+         {:ok, names} <- File.ls(Path.join(root, folder)),
+         true <- Enum.all?(names, &(&1 in @task_paths)),
+         {:ok, found} <- tree(root, folder, "tasks/#{task}"),
+         true <- Enum.sort(Map.keys(hashes)) == Enum.sort(task_relatives(found, folder)) do
+      checked =
+        for {dest, root, path, _} <- found do
+          {dest, root, path, %{sha256: Map.fetch!(hashes, Path.relative_to(path, folder))}}
+        end
+
+      {:ok, checked}
+    else
+      _ ->
+        {:error,
+         "Cannot package task #{task}: its files are unsafe, changed, or lack recorded proof"}
+    end
+  end
+
+  defp task_hashes(summary) do
+    Map.new(summary["tasks"], &{&1["task"], &1["file_hashes"]})
+  end
+
+  defp task_relatives(files, folder) do
+    Enum.map(files, fn {_, _, path, _} -> Path.relative_to(path, folder) end)
+  end
+
+  defp tree(root, path, dest) do
+    with :ok <- safe(dest),
+         :ok <- safe_path(root, path),
+         {:ok, stat} <- File.lstat(Path.join(root, path)) do
+      case stat.type do
+        :regular -> {:ok, [{dest, root, path, nil}]}
+        :directory -> tree_children(File.ls(Path.join(root, path)), root, path, dest)
+      end
+    else
+      _ -> :error
+    end
+  end
+
+  defp tree_children({:ok, names}, root, path, dest) do
+    Enum.reduce_while(names, {:ok, []}, fn name, {:ok, found} ->
+      case tree(root, Path.join(path, name), Path.join(dest, name)) do
+        {:ok, nested} -> {:cont, {:ok, nested ++ found}}
+        :error -> {:halt, :error}
+      end
+    end)
+  end
+
+  defp tree_children({:error, _reason}, _root, _path, _dest), do: :error
+
+  defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  defp latest(job, kind) do
+    job.steps |> Enum.filter(&(&1.kind == kind)) |> Enum.max_by(& &1.inserted_at, DateTime)
+  end
+
+  defp sha256(data), do: :sha256 |> :crypto.hash(data) |> Base.encode16(case: :lower)
+
+  defp eval_readme do
+    """
+    # Rerun the eval
+
+    The wheel in `eval/` installs the reviewed Verifiers task set. The same
+    task set is in `eval/source/`. Cases rejected in review are absent.
+
+    Start Ollama on your computer and serve the recorded model in `test.json`.
+    In this folder, run `uv run --frozen python customer_test.py`. It asks
+    each case the recorded number of times with the saved sampling settings,
+    checks the model digest, and writes the new result to `result.json`.
+    uv fetches the pinned libraries on first use.
+    """
+  end
+
+  defp environment_readme([]) do
+    """
+    # Environment report
+
+    The job found no sound tasks to deliver. See the report for the decisions
+    and scores, and `test.json` for the recorded soundness threshold.
+    """
+  end
+
+  defp environment_readme(_sound) do
+    """
+    # Rerun the environment
+
+    Review the task files before running them. Start Docker and make the
+    images listed by digest in `test.json` available to Docker. Keep other
+    container jobs stopped during the rerun. The bundled Harbor runner
+    refuses tasks that require a network or a fresh image build.
+
+    In this folder, run `uv run --frozen python customer_test.py` to check the
+    delivered tasks again, and, if the job measured a baseline, to rerun it.
+    For a baseline, start Ollama and serve the recorded model first. The
+    command checks its digest and uses the recorded mode and repeats.
+    It writes `soundness.json` and, when applicable, `baseline.json`.
+    """
+  end
+
+  defp model_readme do
+    """
+    # Use the adapter and repeat the final evaluation
+
+    The package holds a PEFT LoRA adapter, the training plan and rows, the
+    held-out cases, and the report. The base weights are separate. The source
+    repository and revision appear in `test.json`, together with the local
+    training settings. For the evaluation, the report names the before and
+    after models and their recorded digests.
+
+    If `test.json` marks the source unverified, the older run recorded the
+    model's name and revision without file hashes. The adapter remains
+    available for inspection and use. Run a new verified job to use the
+    bundled loader for a before-and-after reproduction.
+
+    Cache the exact source revision from Hugging Face before running the local
+    tools. With Ollama running, run this from the `rerun/` folder to load the
+    base model and merge and serve the included adapter:
+
+        uv run --project adapter --frozen python adapter/customer_adapter.py
+
+    Then run `uv run --frozen python customer_test.py` in this folder. It checks
+    both model digests before using the saved settings and writes the new
+    scores to `result.json`. Merging requires enough memory to load the
+    unquantized source weights. If the served bytes differ from the recorded
+    ones, the evaluation refuses to present the run as a reproduction.
+    """
+  end
+end

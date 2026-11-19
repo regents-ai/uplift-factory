@@ -1,7 +1,7 @@
 defmodule UpliftFactory.Factory.EnvironmentReport do
   @moduledoc """
   An environment job's report for the customer, `report.md`: what was agreed,
-  the tasks supplied (task generation was not part of the job), which tasks are
+  the source of the tasks, which tasks are
   sound and why any was dropped, the baseline with its repeats, how every
   container ran, the tools', images' and model's versions, and that it is a
   Techtree-run evaluation, not an independent audit.
@@ -11,7 +11,7 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
   (`UpliftFactory.Factory.EnvironmentBaseline`) does.
   """
 
-  alias UpliftFactory.Factory.{EnvironmentBaseline, Job}
+  alias UpliftFactory.Factory.{EnvironmentBaseline, Job, TaskGeneration}
 
   @doc """
   The report of `job`, which has its project, from its soundness check's
@@ -35,7 +35,7 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
 
     ## Tasks
 
-    #{length(tasks)} tasks were supplied in Harbor's task format: #{Enum.map_join(tasks, ", ", & &1["task"])}. Task generation was not part of this job: the tasks were written outside it and supplied to it.
+    #{length(tasks)} tasks in Harbor's format: #{Enum.map_join(tasks, ", ", & &1["task"])}. #{origin(job)}
 
     ## Soundness
 
@@ -61,6 +61,8 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
 
     Docker counted every container started on this machine while each step ran. A container with a network, any count but one container for each run, or a container left behind fails the step, and its result is not reported.
 
+    The agent and the verifier share the trial container. These scores assume the agent leaves grading intact and are for compatibility evaluation.
+
     ## Versions
 
     - Harbor #{soundness["harbor"]}: its trial runner, its oracle and no-op agents, and each task's own check. Docker Engine #{soundness["docker"]}.
@@ -68,6 +70,16 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
 
     This is a Techtree-run evaluation, not an independent audit.
     """
+  end
+
+  defp origin(job) do
+    if Enum.any?(
+         job.steps,
+         &(&1.kind == :task_generation and TaskGeneration.tasks(&1) == job.tasks)
+       ),
+       do: "Generated from the agreed list of CSV examples by the factory's fixed rules.",
+       else:
+         "Task generation was not part of this job: the tasks were written outside it and supplied to it."
   end
 
   defp dropped(tasks) do
@@ -102,11 +114,11 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
       end)
 
     """
-    Each sound task was attempted #{times(baseline["repeats"])} by #{baseline["model"]}. Each attempt asks the model once for one bash script, with the task's instruction followed by:
+    Each sound task was attempted #{times(baseline["repeats"])} by #{baseline["model"]}, with #{EnvironmentBaseline.mode(baseline)}. The task's instruction was followed by:
 
     > #{baseline["ask"]}
 
-    The script runs once in a fresh container of the task, and the task's own check scores the container as the script left it. This is one reply per attempt, not an agent run: the model never sees the container, what its script printed or its score, and is asked nothing more. An attempt passes when it scores at least #{score(baseline["pass_bar"])}, the sound bar.
+    Harbor scores the container's final state with the task's own check. An attempt passes when it scores at least #{score(baseline["pass_bar"])}, the sound bar.
 
     | Task | Passed | Scores |
     | --- | --- | --- |

@@ -1,7 +1,7 @@
 defmodule UpliftFactory.Factory.Artifact.BuildPackage do
   @moduledoc """
-  Builds a reported Skills job's package for its customer
-  (`UpliftFactory.Factory.Package`) and records it on the job's final test:
+  Builds a reported job's package for its customer
+  (`UpliftFactory.Factory.Package`) and records it on the step that wrote the report:
   the archive's path, sha256 and size, and the project's customer as they are
   now. The package's files are worked out first, and refused with the reason
   when they cannot be a package. Its folder and archive are written before the
@@ -12,18 +12,32 @@ defmodule UpliftFactory.Factory.Artifact.BuildPackage do
 
   use Ash.Resource.Change
 
+  require Ash.Query
+
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.Package
+  alias UpliftFactory.Factory.{Attempt, Package}
 
   @impl true
   def change(changeset, _opts, _context) do
     job_id = Ash.Changeset.get_argument(changeset, :job_id)
 
+    # The same latest attempts used in the measurements' reports, and only
+    # on the steps whose customer packages need those input fingerprints.
+    attempts =
+      Ash.Query.filter(
+        Attempt,
+        latest and state == :finished and outcome in [:passed, :failed] and
+          step.kind in [:eval_baseline, :model_baseline, :model_final_test]
+      )
+
     with {:ok, job} <-
-           Factory.get_job(job_id, load: [:project, steps: :artifacts], actor: %System{}),
+           Factory.get_job(job_id,
+             load: [:project, steps: [:artifacts, attempts: attempts]],
+             actor: %System{}
+           ),
          {:ok, files} <- Package.files(job) do
-      final = Enum.find(job.steps, &(&1.kind == :final_test))
+      final = Package.final_step(job)
       archive = Path.join(Package.folder(job.id), Package.name(job) <> ".tar.gz")
 
       changeset

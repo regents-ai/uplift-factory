@@ -20,6 +20,7 @@ defmodule UpliftFactory.Factory.Job.AgreeCoverage do
       tasks: Ash.Changeset.get_argument(changeset, :tasks),
       sound_bar: Ash.Changeset.get_argument(changeset, :sound_bar),
       repeats: Ash.Changeset.get_argument(changeset, :repeats),
+      baseline_mode: Ash.Changeset.get_argument(changeset, :baseline_mode),
       agreed_by: Ash.Changeset.get_argument(changeset, :agreed_by),
       agreed_at: DateTime.utc_now()
     })
