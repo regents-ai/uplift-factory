@@ -6,8 +6,7 @@ live pages. `contracts/` holds the OpenAPI contract, synced to `priv/static/`
 with `mix uplift_factory.sync_api_contract`.
 
 Follow the root instructions and the workspace's `regent-workflow`. Use the
-assignment's acceptance and applicable focused checks. Browser fixtures belong to
-the prepared local database. Shared dependencies (`design-system/regent_ui`,
+assignment's acceptance and applicable focused checks. Shared dependencies (`design-system/regent_ui`,
 `elixir-utils` privy, agent_access, format and credo_ash, `regents/identity`) are
 git dependencies pinned to one commit each in `mix.exs`.
 

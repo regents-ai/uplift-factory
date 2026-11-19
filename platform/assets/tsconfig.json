@@ -10,5 +10,5 @@
     "types": ["@webgpu/types"],
     "noEmit": true
   },
-  "include": ["js/**/*.ts", "js/**/*.tsx", "test/**/*.ts"]
+  "include": ["js/**/*.ts", "js/**/*.tsx"]
 }

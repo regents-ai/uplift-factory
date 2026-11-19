@@ -188,16 +188,6 @@ All standard tools; nothing is queued or stored by the site.
 - **CLI:** sends `x-regent-client: regents-cli/<version> <command>`. The CLI lane
   adds it; the site never waits for it.
 
-## Proof
-
-- `platform/test/uplift_factory_web/visit_log_test.exs`: property tests that throw
-  random headers, events and browser reports at the writer and check that only
-  fitting values reach a line.
-- `platform/test/browser/visits.spec.ts` (browser walk): the walk's person opens
-  Notes and saves a note; the server's lines for that visit, in production's
-  shape, replay it in order (request, page, `note.create`, the press), with one
-  person code and nothing they wrote.
-
 ## Sentinel's part
 
 - Keep the event lines in their own events table, indexed by app, visit and

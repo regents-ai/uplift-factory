@@ -4,9 +4,7 @@
   "type": "module",
   "scripts": {
     "assets:build": "mix assets.build",
-    "test": "vitest run",
-    "typecheck": "tsc --project assets/tsconfig.json --noEmit && tsc --project test/browser/tsconfig.json --noEmit && tsc --project test/live/tsconfig.json --noEmit",
-    "test:browser": "sh test/browser/walk.sh",
+    "typecheck": "tsc --project assets/tsconfig.json --noEmit && tsc --project test/live/tsconfig.json --noEmit",
     "stills:value-cards": "node assets/js/value_cards/stills.mjs"
   },
   "dependencies": {
@@ -27,8 +25,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@webgpu/types": "0.1.74",
-    "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "typescript": "7.0.2"
   },
   "overrides": {
     "ws@^8.0.0": "8.22.1",

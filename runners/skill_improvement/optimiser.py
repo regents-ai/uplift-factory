@@ -9,8 +9,8 @@ backend named `openai_compatible`, as the factory configures it, that function c
 `chat_optimizer` of skillopt/model/openai_compatible_backend.py, looked up as it is
 called. `install` replaces that one function, at run time, with an `Optimiser`, and
 changes nothing else: SkillOpt's target, which answers the tasks, is asked through its
-own `chat_target`, untouched. The factory's test of the pinned SkillOpt
-(`skillopt_pin_test.exs`) fails if that function, its signature or its callers change.
+own `chat_target`, untouched. Moving the SkillOpt pin means reading that function, its
+signature and its callers again in the new commit.
 
 With the factory's settings, SkillOpt asks its optimiser in five places, each for a
 reply of at most 16,384 tokens:

@@ -13,9 +13,7 @@ defmodule UpliftFactory.MixProject do
       app: :uplift_factory,
       version: "0.1.0",
       elixir: "~> 1.20",
-      elixirc_paths: elixirc_paths(Mix.env()),
-      # The browser walk's files under test/browser are run by Playwright, not ExUnit.
-      test_ignore_filters: [&String.starts_with?(&1, "test/browser/")],
+      elixirc_paths: ["lib"],
       start_permanent: false,
       aliases: aliases(),
       deps: deps(),
@@ -24,13 +22,6 @@ defmodule UpliftFactory.MixProject do
       usage_rules: usage_rules()
     ]
   end
-
-  # The browser walk's server runs in development, with its guard against the
-  # outside world (`UpliftFactory.WalkOffline`).
-  defp elixirc_paths(:dev), do: ["lib", "test/browser/support/server"]
-  # Resources only tests use, compiled before the protocols are consolidated.
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
-  defp elixirc_paths(_env), do: ["lib"]
 
   def application do
     [
@@ -53,13 +44,10 @@ defmodule UpliftFactory.MixProject do
       {:phoenix, "~> 1.8.9"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
       {:phoenix_live_view, "~> 1.2.6", override: true},
-      # Reads whole pages in LiveView tests.
-      {:lazy_html, "~> 0.1", only: :test},
       {:ash, "~> 3.37"},
       # ash_postgres main with #910 until a Hex release carries it: upserts use the
       # repo's prefix, which picks each site's schema on the shared database. It
       # stands in for the Hex release that ash_money and ash_double_entry ask for.
-      # Before moving this pin, run test/uplift_factory/schema_prefix_test.exs.
       {:ash_postgres,
        git: "https://github.com/ash-project/ash_postgres.git",
        ref: "55db7d449aad351d200c5f300fca2a83e0a8734c",
@@ -128,9 +116,7 @@ defmodule UpliftFactory.MixProject do
       {:ex_slop, "~> 0.4", only: :dev, runtime: false},
       {:credo_ash,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "credo_ash", only: :dev, runtime: false},
-      {:sobelow, "~> 0.18", only: :dev, runtime: false},
-      # Property tests. Ash already ships it in every environment, so it cannot be test-only.
-      {:stream_data, "~> 1.4"}
+      {:sobelow, "~> 0.18", only: :dev, runtime: false}
     ]
     |> local_shared_dependencies()
   end
@@ -195,7 +181,6 @@ defmodule UpliftFactory.MixProject do
     [
       # Packages install without running their own install scripts, as the image does.
       setup: ["deps.get", "cmd npm ci --ignore-scripts", "assets.setup", "assets.build"],
-      test: ["ecto.create --quiet", "uplift_factory.setup_local_auth", "test"],
       # The record of run migrations lives in the product's schema, where the
       # release and the local setup keep it (UpliftFactory.Repo.migrate!/1); Ecto
       # would otherwise read and write one in `public`, which knows none of them.
@@ -248,11 +233,7 @@ defmodule UpliftFactory.MixProject do
         "regent_identity.assets",
         "regent_privy.assets",
         "regent_agent_access.assets",
-        "cmd npm run typecheck",
-        "cmd npm test",
-        # The browser walk (test/browser): every page at phone and desktop width,
-        # and the paths a person takes, on its own server and database.
-        "cmd npm run test:browser"
+        "cmd npm run typecheck"
       ]
     ]
   end

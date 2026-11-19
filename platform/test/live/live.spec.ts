@@ -9,12 +9,11 @@ import {type Page, expect, test} from "@playwright/test"
 // agent's own: the site records when the agent was last seen, adding the row the
 // first time.
 //
-// A stand-in document.modelContext holds what the page registers, as
-// test/browser/page_tools.spec.ts does locally, so the check reads exactly the page's
-// own tools. window.regentsSign plays the agent's browser host: from the page's own
-// frame, it signs with the agent's key (SIWA_AGENT_HOME, through the SIWA client
-// SIWA_CLIENT) only the one request this checkout's manifest says the tool being
-// called makes.
+// A stand-in document.modelContext holds what the page registers, so the check reads
+// exactly the page's own tools. window.regentsSign plays the agent's browser host:
+// from the page's own frame, it signs with the agent's key (SIWA_AGENT_HOME, through
+// the SIWA client SIWA_CLIENT) only the one request this checkout's manifest says the
+// tool being called makes.
 const client = process.env.SIWA_CLIENT
 const checkout = process.env.CHECKOUT_COMMIT
 if (!process.env.SIWA_AGENT_HOME || !client || !checkout)
@@ -25,7 +24,7 @@ const run = promisify(execFile)
 type Page_ = {route: string; paths?: string[]; check: string; status?: number; signed_in?: boolean; local_only?: boolean}
 type Document_ = {route: string; paths?: string[]; type: string}
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"))
-const map: {pages: Page_[]; documents: Document_[]} = read("../browser/pages.json")
+const map: {pages: Page_[]; documents: Document_[]} = read("./pages.json")
 type Entry = {
   name: string
   route: string

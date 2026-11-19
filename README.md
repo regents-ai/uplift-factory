@@ -12,25 +12,25 @@ Nothing here is published, and no customer material is ever committed (see
 ## Status
 
 Each line moves from "Planned" to "Runs" only when it has run end to end on
-public sample material and its test is in this repository.
+public sample material ([Toys](#toys)).
 
 | Line | Step | Status |
 | --- | --- | --- |
-| Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs (`platform/test/uplift_factory/factory/skill_check_test.exs`) |
-| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the job's improver rewrites the Skill once, plainly, and proposes the edits of one round of Microsoft's SkillOpt, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. Measured on a small open model served on the same machine, free and with no key; the improver is that model too unless the job names a hosted one (see [Improver](#improver)) | Runs (`platform/test/uplift_factory/factory/chain_test.exs`) |
-| Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs (`platform/test/uplift_factory/factory/selection_test.exs`) |
-| Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs (`platform/test/uplift_factory/factory/package_test.exs`; the handover rehearsed in `chain_test.exs`) |
-| Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
-| Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs (`platform/test/uplift_factory/factory/eval_chain_test.exs`) |
+| Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs |
+| Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the job's improver rewrites the Skill once, plainly, and proposes the edits of one round of Microsoft's SkillOpt, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. Measured on a small open model served on the same machine, free and with no key; the improver is that model too unless the job names a hosted one (see [Improver](#improver)) | Runs |
+| Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs |
+| Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs |
+| Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs |
+| Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs |
 | Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
-| Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs (`platform/test/uplift_factory/factory/environment_chain_test.exs`) |
-| Environments | Generate Harbor tasks from explicit CSV deduplication examples, then run the same task and soundness checks as for supplied tasks | Implemented. Generation exercised through the pinned Harbor task loader. Skill2Env and Repo2RLEnv remain planned. |
-| Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (`platform/test/uplift_factory/factory/environment_docker_test.exs`) |
-| Environments | A multi-turn baseline with up to six model replies and feedback from the same isolated trial container | Implemented. The conversation and tool loop were tested with stand-ins. A real Docker and Ollama run is pending. |
-| Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs (`platform/test/uplift_factory/factory/model_tools_test.exs`) |
-| Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a prime-rl fine-tuning plan, which prime-rl's own loader accepts; the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs (`platform/test/uplift_factory/factory/model_chain_test.exs`) |
-| Models | Approval, local training, final test and report: a person approves training with its learning rate; Hugging Face's TRL trains a LoRA adapter with PEFT on the plan's settings and training rows alone, on the plan's weights, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. A small toy run, not a GPU run with prime-rl. Free and with no key | Runs (`platform/test/uplift_factory/factory/model_chain_test.exs`) |
-| Models | Verify the weights before measuring the starting model and again before training | Implemented. Local provenance checks cover matching, changed and missing inputs. A real training run with the new check is pending. |
+| Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs |
+| Environments | Generate Harbor tasks from explicit CSV deduplication examples, then run the same task and soundness checks as for supplied tasks | Implemented. Skill2Env and Repo2RLEnv remain planned. |
+| Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs |
+| Environments | A multi-turn baseline with up to six model replies and feedback from the same isolated trial container | Implemented. A real Docker and Ollama run is pending. |
+| Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs |
+| Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a prime-rl fine-tuning plan, which prime-rl's own loader accepts; the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs |
+| Models | Approval, local training, final test and report: a person approves training with its learning rate; Hugging Face's TRL trains a LoRA adapter with PEFT on the plan's settings and training rows alone, on the plan's weights, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. A small toy run, not a GPU run with prime-rl. Free and with no key | Runs |
+| Models | Verify the weights before measuring the starting model and again before training | Implemented. A real training run with the new check is pending. |
 | Models | Training with prime-rl on NVIDIA GPUs | Planned. |
 | Evals, Environments and Models | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Implemented. See [Package](#package). |
 
@@ -560,9 +560,7 @@ limits. When the sure difference is more than a quarter of the selected
 Skill's final attempts, or there is none, it also warns that a real
 improvement smaller than that may read as inconclusive, and says how many
 final cases at the same repeats would not be warned of. A small job still
-runs; nothing is refused. `platform/test/uplift_factory/factory/sizing_test.exs`
-checks both numbers against every way the attempts can fall, for small
-numbers of cases and repeats.
+runs; nothing is refused.
 
 How many cases to ask a customer for: a Skill job's final cases are a fifth
 of its cases at the sample's split (`--final 0.2`), and these are the fewest
@@ -813,9 +811,9 @@ backend, so the factory replaces, at run time and in one place
 optimiser with; every one of SkillOpt's optimiser requests (its reflection on
 the failed and the solved cases, its merges of their proposals and its choice
 among the edits) goes through it, and through the step's allowance
-(`allowance.py`). SkillOpt's target, which answers the cases, is untouched. A
-test of the pinned SkillOpt (`skillopt_pin_test.exs`) fails if that function,
-its signature or its callers change. An OpenAI-compatible improver is then
+(`allowance.py`). SkillOpt's target, which answers the cases, is untouched.
+Moving the SkillOpt pin means reading that function, its signature and its
+callers again in the new commit. An OpenAI-compatible improver is then
 asked by SkillOpt's own backend, with its own optimiser settings (its address,
 model and key, apart from its target's), the improver's temperature and the
 same limit sized to the Skill (`Improver.reply_tokens/2`), never above
@@ -1178,9 +1176,9 @@ How the network stays off:
   `pull_policy: never` file over Harbor's compose files; it refuses any network
   mode but `no-network`; and it accepts only an image already on this machine,
   named by digest alone, with nothing to build. Each Harbor version must be read
-  again before it is used: `runners/environment_check/internals.py` fails when
-  the installed Harbor is not the one that file was read against, or a member
-  it replaces has changed.
+  again before it is used: `uv run --frozen --offline python internals.py` in
+  `runners/environment_check` fails when the installed Harbor is not the one
+  that file was read against, or a member it replaces has changed.
 - **Refusals, before anything starts.** Harbor builds every trial before any
   runs. A task asking for another network mode, or whose image is not on this
   machine by digest, is refused then, with its reason, and the job waits for
@@ -1196,11 +1194,7 @@ How the network stays off:
   `soundness.json` or `baseline.json` lists each container with its id, name,
   image and network mode; its summary and the report give the counts. Docker
   counts every container started on the machine, so a container another program
-  starts while a step runs fails the step. The Docker test also reads Docker's
-  own events during each step and checks the containers they show starting
-  against that list, and that a container started alongside fails the step,
-  both one with no network and one sharing a trial's container's network
-  (network mode `container:<id>`, not `none`).
+  starts while a step runs fails the step.
 - A step stopped at its time limit, or whose job is cancelled, is asked to stop;
   Harbor then stops and removes the trial's container, and the tool is killed
   only if it has not finished within 30 seconds.
@@ -1336,9 +1330,8 @@ Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting training approval
 ```
 
 The held-out cases reach only the baseline and the final test: the training
-environment and the plan are given the training folder alone, the training
-the plan alone, and a test checks their inputs, arguments and reads for every
-held-out case.
+environment and the plan are given the training folder alone, and the training
+the plan alone.
 
 ### prime-rl
 
@@ -1772,10 +1765,7 @@ and writes every reply to `rerun/result.json`. It exits with 2 when Ollama is
 not running or does not have the model, and with 1 when an attempt has no
 result after three tries.
 
-The handover is rehearsed twice. `chain_test.exs` (`ollama`) builds the
-package of the job it runs, unpacks it in an empty folder of its own, runs
-that command there with uv and Ollama alone, and checks the result's chance
-test against the factory's. By hand, the sample's package was unpacked into an
+The handover was rehearsed by hand: the sample's package was unpacked into an
 empty folder under `/tmp`, outside this repository and the workspaces, where it
 made one folder, `release-slug-0cac79eb`, and nothing else; the command was run
 in its `rerun/` with nothing of this machine's settings but a `PATH` holding uv
@@ -1965,7 +1955,7 @@ runners/       One pinned uv environment for each tool
   environment_check/                            Harbor 0.26.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
   training_plan/                                prime-rl v0.10.0's configuration package (prime-rl-configs, commit 9e15490), renderers and Hugging Face datasets: a model job's training plan, checked with prime-rl's own loader, never run
   model_training/                               TRL 1.18.1, PEFT 0.21.3 and PyTorch 2.15.0: a model job's local training on this Mac's GPU, and serving its weights and trained model through Ollama, with the weights' pinned revision
-samples/       Public sample material the tests run on (samples/README.md)
+samples/       Public sample material the toys run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
 plugins/       Standalone runtime plugin packages, none yet
@@ -2018,7 +2008,7 @@ the pin lives, the service it serves and whether it runs here.
   `UPLIFT_FACTORY_WORKSPACES/<project>`, which is `~/uplift-factory-workspaces`
   when the setting is unset. `.gitignore` also leaves out `projects/`, `runs/`
   and `uplift-factory-workspaces/`, should one be made in here.
-- Tests run only on the public material under `samples/`.
+- The toys run only on the public material under `samples/`.
 - A tool sees `PATH`, `HOME` and the settings its step names, nothing else of
   the server's environment. No step names a key yet.
 - A tool runs inside macOS's sandbox, which refuses it the network. A step that
@@ -2079,28 +2069,8 @@ the pin lives, the service it serves and whether it runs here.
 [platform README](platform/README.md#checks) explains the platform's. It needs
 `gh auth login` once, `uv` and ripgrep (`rg`).
 
-`mix test` leaves out the end-to-end tests that run real tools. After
-`uv sync --frozen` in `runners/skill_evaluator`, run the Skill check's from
-`platform/` with `mix test --include skill_evaluator`; after it in
-`runners/eval_build`, the eval case check's with `mix test --include
-eval_build`; after it in `runners/environment_check`, the Environments line's
-with `mix test --include environment_check`; after it in
-`runners/training_plan`, the training plan's, with prime-rl's own loader, with
-`mix test --include training_plan` (the Models line's qualification runs with
-`eval_build`). After `uv sync --frozen` in `runners/measure`,
-`runners/skill_improvement` and `runners/eval_build`, with Ollama running and
-its model pulled, run the Skills and Evals chains' (the eval's review and
-rerun included) with `mix test --include ollama`. After it in
-`runners/training_plan` and `runners/model_training` too, with the weights
-fetched and served as [Model training](#model-training) says, run the Models
-chain from its agreement through its local training to its report with `mix
-test --include model_training`; it removes the model it trained from Ollama
-when it ends, though not the uploaded file [Known limits](#known-limits)
-describes. With
-Docker running, the sample tasks' image pulled by digest and Ollama running
-with its model, run the Environments chain on Docker, to its report, with
-`mix test --include docker`; no other program may start a container
-meanwhile.
+`make toys` runs each line's public sample from its intake to its report with
+the real tools ([Toys](#toys)).
 
 `make release` runs the checks on the committed tree, then builds and starts
 the release image; see [Release](platform/README.md#release). Nothing of the

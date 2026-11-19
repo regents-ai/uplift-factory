@@ -161,17 +161,14 @@ they come from. Put real values only in the ignored `.env.local`, never in
 
 Without `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` the site refuses to start. A
 worktree has no settings files of its own, so start it from the worktree's
-`platform` folder with `direnv exec <main checkout>/platform mix phx.server`. The
-browser walk's server is the exception: it makes its own Privy settings, whatever
-the shell sets, and nobody can sign in to it through Privy.
+`platform` folder with `direnv exec <main checkout>/platform mix phx.server`.
 
 The local server keeps its data in one loopback PostgreSQL database,
 `uplift_factory_dev`, on `127.0.0.1`. It leaves the machine to verify sign-in with
 Privy, to read wallets and names through the chain nodes
 (`UPLIFT_FACTORY_CHAIN_NODE_URL`), to check agents' signed requests with the agent
 sign-in service (`UPLIFT_FACTORY_SIWA_BROKER_URL`), and for each optional service in
-[Configuration](#configuration) whose setting is set. The browser walk runs with
-all of them off and fails if anything leaves the machine.
+[Configuration](#configuration) whose setting is set.
 
 ## Configuration
 
@@ -189,7 +186,7 @@ production.
 | `UPLIFT_FACTORY_NOTES_WEBHOOK_URL` | No | An `http` or `https` address each saved note is posted to, as `{"event": "note.saved", "note_id": …, "revision": …}` without the note's text. A failed post is retried four more times and then recorded on the note. A 429 pauses the post for the seconds `Retry-After` names, an hour at most; asking for longer fails that try. Unset means saving a note posts nothing. Any other kind of address stops the boot. |
 | `UPLIFT_FACTORY_INDEXNOW_KEY` | No | This site's IndexNow key, 8 to 128 letters, digits or dashes; make one with `openssl rand -hex 16`, one per site. Set it only where the site serves its public address. It is public: `/indexnow-key.txt` serves it. Each release's public pages are then sent once to IndexNow (Bing, which ChatGPT search reads, and others), and the site can queue `UpliftFactory.IndexNow.submit/1` for a page it adds or changes. Unset means nothing is sent and `/indexnow-key.txt` is not found. Any other value stops the boot. |
 | `UPLIFT_FACTORY_SIWA_BROKER_URL` | No | The sign-in service that checks agents' signed requests, such as one running on this machine. Unset means `https://siwa.regents.sh` (`config/config.exs`, `config :regent_agents, siwa: [url: ..., audience: "uplift-factory"]`). |
-| `UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED` | No | `true` switches the Claude connector on, all of it at once: the sign-in routes under `/oauth` and `/.well-known/oauth-*`, its identity tools at `/mcp`, Claude in the pairing box and the signed pair request, and the Claude guide at `/agents/claude` with its `skill.md`, which `/agents`, the sitemap, `/llms.txt` and `/agents.md` then name. Anything else leaves it all off: the guide is not found, `/mcp` refuses a Bearer token and a request with no signature, and `/llms.txt` names no connector. It needs `SIWA_HOSTED_SIGNING_KEY`, and the migration `20261028120000_oauth_connector_tokens` must have run first. That migration runs with the release that carries it, switch on or off, and rewrites the stored tokens in place, keeping only their hashes: on the shared production database that release waits for Sean's letter naming it. [docs/oauth-reference.md](../docs/oauth-reference.md) has the rest. Before the first release that switches it on, confirm the staged key has the right shape without printing it (its length and characters only), or the boot stops. The browser walk's development server (`UPLIFT_FACTORY_WALK=true`) has it on, with a key it makes each time it starts; no other environment can turn it on that way. |
+| `UPLIFT_FACTORY_CLAUDE_CONNECTOR_ENABLED` | No | `true` switches the Claude connector on, all of it at once: the sign-in routes under `/oauth` and `/.well-known/oauth-*`, its identity tools at `/mcp`, Claude in the pairing box and the signed pair request, and the Claude guide at `/agents/claude` with its `skill.md`, which `/agents`, the sitemap, `/llms.txt` and `/agents.md` then name. Anything else leaves it all off: the guide is not found, `/mcp` refuses a Bearer token and a request with no signature, and `/llms.txt` names no connector. It needs `SIWA_HOSTED_SIGNING_KEY`, and the migration `20261028120000_oauth_connector_tokens` must have run first. That migration runs with the release that carries it, switch on or off, and rewrites the stored tokens in place, keeping only their hashes: on the shared production database that release waits for Sean's letter naming it. [docs/oauth-reference.md](../docs/oauth-reference.md) has the rest. Before the first release that switches it on, confirm the staged key has the right shape without printing it (its length and characters only), or the boot stops. |
 | `SIWA_HOSTED_SIGNING_KEY` | With the connector | This site's own key at the sign-in service, which holds the connector's identities for the `uplift-factory` audience: 32 or more letters, digits, `-` or `_`. With the connector on and no such key, the boot stops with a message naming this setting. Never shown to a client. The service is the one `UPLIFT_FACTORY_SIWA_BROKER_URL` names. |
 | `SIWA_ACTIVITY_READ_TOKEN` | No | The reader key for the sign-in service's agent activity, which gives the account menu each agent's last active site and the Agents page each agent's sites by day. `UpliftFactory.Agents.ActivityReading` keeps each agent's reading for five minutes. Unset means neither shows activity. |
 | `PHX_HOST` | Yes in production | Public hostname the endpoint builds URLs from. The Claude connector's sign-in (its issuer) is `https://PHX_HOST` and its resource is `https://PHX_HOST/mcp`; each code and token records them as it is issued, so moving the site to a new address means its connected apps connect again. |
@@ -203,7 +200,7 @@ production.
 | `UPLIFT_FACTORY_DATABASE_CLUSTER_ID` | For a remote target | Must match the approved cluster. Set neither this nor the name to stay on the loopback database. On the remote database a development server runs no job queue and no Oban plugin, so the serving machines alone run the site's jobs, and starts only while it listens on 127.0.0.1 alone. |
 | `UPLIFT_FACTORY_DATABASE_CLUSTER_NAME` | For a remote target | Must match the approved cluster name. |
 | `UPLIFT_FACTORY_RELEASE_COMMAND` | Set by the release | `migrate` switches the boot into migration mode. |
-| `UPLIFT_FACTORY_WORKSPACES` | No | The folder each factory project keeps its customer material and results in, one folder per project, outside git (the root README's Customer material). Unset means `~/uplift-factory-workspaces`. Tests use a folder of their own under the system's temporary folder. |
+| `UPLIFT_FACTORY_WORKSPACES` | No | The folder each factory project keeps its customer material and results in, one folder per project, outside git (the root README's Customer material). Unset means `~/uplift-factory-workspaces`. |
 
 ### Two database logins
 
@@ -387,7 +384,7 @@ lib/uplift_factory_web/   Endpoint, router, live pages, controllers, components
 lib/mix/tasks/          Local setup, contract sync and route-handoff checks, and
                         the factory's operator commands (uplift_factory.*;
                         the root README)
-test/                   The sign-in, agent, Points and factory tests (see Checks)
+test/live/              The live check of the released site (see Checks)
 contracts/              The OpenAPI contract
 config/                 Compile-time and runtime configuration
 assets/                 TypeScript and CSS, built with esbuild; the hashed
@@ -407,14 +404,14 @@ From the monorepo root, `make check-platform` runs this component's gate and
 
 ```sh
 mix precommit
-mix test
 ```
 
-`mix precommit` ends by copying the shared libraries' assets, then runs `npm run
-typecheck`, `npm test` and the browser walk (`npm run test:browser`). `make
-check-browser` runs the walk alone. Neither needs the site's Privy settings: the
-walk's server makes its own (`config/runtime.exs`), since the walk signs its person
-in on its own and never talks to Privy.
+`mix precommit` compiles with warnings as errors, checks unused dependency
+locks, reports packages with security advisories, checks formatting, runs Credo in
+strict mode and Sobelow, holds the compile-connected `xref` graph under its limit,
+verifies the Ash codegen and route handoff are current, copies the shared
+libraries' assets and ends with `npm run typecheck`, which type-checks the
+TypeScript assets and the live check. It needs none of the site's Privy settings.
 
 `make check` also runs the design system's style check first (`make check-style`:
 each break of a STYLE.md rule in this site's CSS, scripts and templates, by file and
@@ -422,51 +419,13 @@ line), the required-fixes check (see
 [Shared dependencies](#shared-dependencies)) and the command description check
 (see [cli/README.md](../cli/README.md)).
 
-`mix precommit` compiles with warnings as errors, checks unused dependency
-locks, reports packages with security advisories, checks formatting, runs Credo in strict mode and Sobelow, holds the
-compile-connected `xref` graph under its limit, and verifies the Ash codegen
-and route handoff are current. `npm run typecheck` type-checks the TypeScript
-assets, the browser walk's included. Every change proves itself (Sean, 18 Oct
-2026); [docs/feature-map.md](../docs/feature-map.md) lists what a person or agent
-can do and the check that proves it. Among them:
-
-- `mix test` signs a person in and back in, because sign-in once failed for three
-  days unnoticed, and walks a new person from an email sign-in without a wallet,
-  through the wallet Privy gives them, to the same account at every sign-in.
-- It checks that a paired agent's tools accept only signed proof, never a cookie.
-- It writes through a resource that names no schema while `public` holds a table of
-  the same name, and checks that a create, update, destroy, upsert, bulk upsert and
-  `Ash.update_many` change only the site's schema, because ash_postgres 2.10.0 through
-  2.15.2 sent `Ash.update_many` and upserts to `public`. Run it before moving the
-  ash_postgres pin.
-- `npm test` checks that after Disconnect, a Privy session the browser still
-  remembers never signs the previous person back in.
-- A property test checks that each account shows the name its person set for this
-  site, never one set on another site.
-- It saves a Public Display Name with Privy-signed test proof, the way the Account
-  page does, and checks the name then shows on that page; a forged proof changes
-  nothing.
-- The browser walk (`test/browser`) opens every page and document in headless
-  Chromium as a desktop 1280 wide and as a touch phone 390 wide, signed out and signed
-  in, opens every page again 320 wide to check it fits the narrowest phones, checks every address on each page shows its copy icon, gets a pairing code the
-  way a person does, opens a paired agent's window and renames the agent, opens and
-  copies the wallets a wallet note names, and opens the agent harbour's cards from its
-  list and from its ships on the sea, with WebGPU turned on for that check alone.
-  It builds the pages' scripts and styles, starts its own server on a free port and a
-  database made for the run, `uplift_factory_browser_<port>_dev`, which it drops at the
-  end whatever happens, even when its server never starts (`test/browser/walk.sh`),
-  and signs in a local person with three agents first. Its server runs without the
-  code reloader, built into `_build/walk`. Every page it opens
-  is listed in `test/browser/pages.json`; `mix test` fails when the router serves one
-  that is not.
-
 `SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make
 live-check`, from the monorepo root, checks the live site the way a paired agent does
 and writes only the agent's own row there (when it was last seen, added the first
 time): `regents uplift-factory doctor` and `agents whoami` as
 the agent whose key is in `SIWA_AGENT_HOME`, then, in headless Chromium at both widths,
 the health page, the live commit from `/capabilities.json`, every public page and
-document in `test/browser/pages.json` (except `local_only` labs), and every read-only
+document in `test/live/pages.json` (except `local_only` labs), and every read-only
 WebMCP tool that takes no input, the signed ones signed with the agent's own key through
 `SIWA_CLIENT` (`../scripts/live-check.sh`, `test/live`). The signer signs only the one
 request this checkout's manifest names for the tool being called. Set both, as full
@@ -474,9 +433,6 @@ paths, in the session's environment (`env` in `.claude/settings.local.json`) so 
 live-check` runs without a prompt. Run it after every release, from a checkout of the
 live commit: it checks the site against this checkout's page map and manifest, and
 fails first when the live commit is another.
-
-`mix test` first creates the local `uplift_factory_test` database when it is missing
-and brings it up to date, so a fresh copy needs only `mix setup` before `make check`.
 
 ## Deployment
 

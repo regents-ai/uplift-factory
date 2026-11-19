@@ -11609,3 +11609,18 @@ needs his own named go.
 ## 2026-11-19 — Regents CLI 1.10.33
 
 - Point the command checks, setup guides and capabilities to Regents CLI 1.10.33.
+
+## 2026-11-19 — No tests
+
+- Delete every test and what only served them (Sean, 19 Nov 2026: "Delete all
+  tests from all repos, the code works now and it will work in the future."): the
+  ExUnit suite, the browser walk and its walk server, the Vitest script tests, the
+  two runner unit tests, the test environment's settings, the Ollama, Anthropic and
+  improver stand-ins, and the `lazy_html` and `vitest` packages.
+- `make check` keeps every static gate: the style check, `mix precommit` (compile
+  with warnings as errors, unused locks, advisories, format, Credo, Sobelow, xref,
+  codegen, route handoff, API contract and the TypeScript typecheck), the
+  required-fixes check, and the command and SIWA checks.
+- The live check after a release stays, its page list now beside it in
+  `platform/test/live/pages.json`. `make toys` stays.
+- The feature map lists only the standing checks: the toys and the live check.

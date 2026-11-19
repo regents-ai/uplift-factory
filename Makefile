@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help check check-style check-platform check-browser check-required-fixes check-cli check-siwa-latest check-contracts check-dependency-parity toys toy-skills toy-evals toy-environments toy-models release live-check readiness
+.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-dependency-parity toys toy-skills toy-evals toy-environments toy-models release live-check readiness
 help:
-	@echo "Run make check for every gate, or check-style, check-platform, check-browser, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
+	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
 	@echo "Run make release to run every gate, then build the committed tree into an image and start it against a throwaway database."
 	@echo "Run SIWA_AGENT_HOME=<the agent's key folder> SIWA_CLIENT=<its siwa_agent.py> make live-check to check template.regents.sh the way a paired agent does: the CLI, then WebMCP and every public page in headless Chromium."
@@ -14,15 +14,9 @@ check: check-style check-platform check-required-fixes check-cli check-siwa-late
 # and names it, never passing.
 check-style:
 	cd platform && mix regent_ui.assets && bash assets/vendor/regent_ui/style-check.sh
-# mix precommit ends with the TypeScript typecheck, the script tests and the
-# browser walk.
+# mix precommit ends with the TypeScript typecheck.
 check-platform:
-	cd platform && mix precommit && mix test
-# The browser walk alone (platform/test/browser): every page at phone and desktop
-# width, and the paths a person takes. It starts its own server on its own database,
-# with Privy settings the server makes for itself, so it needs none of the site's.
-check-browser:
-	cd platform && npm run test:browser
+	cd platform && mix precommit
 # Every site runs the same check against ash-template's current main branch, so a
 # newly published required fix reaches every site's next gate. Needs `gh auth login`.
 TEMPLATE := repos/regents-ai/ash-template

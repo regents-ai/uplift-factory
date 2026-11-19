@@ -1,6 +1,6 @@
 # Samples
 
-Public material the factory's tests and examples run on. Nothing here comes
+Public material the factory's toys and examples run on. Nothing here comes
 from a customer, and customer material never comes here: it lives in each
 project's workspace, outside git (see the root README, "Customer material").
 

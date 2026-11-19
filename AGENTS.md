@@ -70,15 +70,14 @@ follows, what runs and what is planned. Read it first.
   working cases alone, the selection the selection cases alone, and only the
   one final test reads the final cases; a Skills rerun measures the selection
   cases again, never the final ones. Each step's `reads/1` names what its tool
-  may read, and the sandbox refuses it the rest
-  (`unseen_cases_test.exs`). Keep it so: never pass a selection or final case
-  to an improvement tool, nor a final case to the selection. A case revision
+  may read, and the sandbox refuses it the rest. Keep it so: never pass a
+  selection or final case to an improvement tool, nor a final case to the
+  selection. A case revision
   (`CaseRevision`) fixes or drops a case where the split put it; it never moves
   a case between sets. A revision whose SKILL.md holds a working case's prompt
   or right answer, normalised, that the original did not is refused as a
   candidate (`CopiedCases`, the step's `copied`) and the selection never
-  measures it (`copied_cases_test.exs`); with both refused the original is
-  kept. Keep the check verbatim and in code, not a model's judgement.
+  measures it; with both refused the original is kept. Keep the check verbatim and in code, not a model's judgement.
   A model job's agreement (`ModelSuccess`: two questions with their own bars,
   the candidate model and its Hugging Face weights, the reference model,
   repeats, who agreed) is made only on cases its qualification found fit and
@@ -95,8 +94,8 @@ follows, what runs and what is planned. Read it first.
   reaches a customer's report or package; the rest stays in the database.
 - A Skill job's agreement records how large a difference its final test can
   tell from chance (`Sizing`, on `SkillTerms`), worked out exactly with the
-  final test's own chance test; `sizing_test.exs` checks it against every way
-  the attempts can fall. Keep it exact: never replace it with a rule of thumb.
+  final test's own chance test. Keep it exact: never replace it with a rule of
+  thumb.
   A small job is warned of, never refused.
 - A reported Skills job's package for its customer (`Package`, built and
   recorded by the `Artifact` action `package`, `mix uplift_factory.package`)
@@ -113,7 +112,7 @@ follows, what runs and what is planned. Read it first.
   measurements and the customer, so never name this service, its folders or
   its modules there. `final_test.py` runs on the customer's computer with uv
   and Ollama alone, and its chance test and verdict stay the factory's, line
-  for line; `chain_test.exs` rehearses the handover.
+  for line.
 - The Models line's qualification thresholds are written once, in
   `Qualify.thresholds/0`, and passed to `runners/eval_build/qualify.py`; the
   split's minimums are the same numbers. Its intake and training environment
@@ -172,7 +171,7 @@ follows, what runs and what is planned. Read it first.
   A stopped tool is asked to stop (SIGTERM) and killed 30 seconds later, time
   for Harbor to remove a trial's container.
 - Customer material never enters git; it stays in the project's workspace
-  (`UPLIFT_FACTORY_WORKSPACES`). Tests run only on `samples/`, and reach the
+  (`UPLIFT_FACTORY_WORKSPACES`). The toys run only on `samples/`, and reach the
   network for nothing but `uv` fetching a pinned wheel, the local Ollama and
   this machine's Docker.
   Nothing that spends money, calls a model provider or needs a key runs until
@@ -187,36 +186,10 @@ follows, what runs and what is planned. Read it first.
   operator sets (`mix uplift_factory.spend_cap`, never below what is
   committed). Never put a key in config, the database, arguments, logs,
   reports or the package; only the two revision steps' tools are given its
-  variable and its port (`Improver.runs_with/1`). Tests never call a hosted
-  service: a hosted improver is the local stub `UpliftFactory.ImproverStub`,
-  or for Anthropic's Messages API `UpliftFactory.AnthropicStub`, with a
-  made-up key in a variable of the test's own, never `ANTHROPIC_API_KEY`.
+  variable and its port (`Improver.runs_with/1`).
 - A line moves to "Runs" in the README's status table only when it has run end
-  to end on public sample material and its test is committed. Lines not built
-  have no code, stubs or switches, only their "Planned" row.
-- `mix test --include skill_evaluator` runs the real SkillEvaluator, after
-  `uv sync --frozen` in `runners/skill_evaluator`; `mix test --include
-  eval_build` the real eval case check, after it in `runners/eval_build`.
-  `mix test --include ollama` runs the real Skill and eval chains, to their
-  reports, after `uv sync --frozen` in `runners/measure`,
-  `runners/skill_improvement` and `runners/eval_build` and
-  `ollama pull nemotron-3-nano:4b`, with Ollama running; the Skill chain
-  includes a case its scoring check holds until it is fixed, and the eval
-  chain includes its review and its rerun. `mix test --include
-  model_training` runs the model chain from its agreement through its local
-  training and final test to its report, after `uv sync --frozen` in
-  `runners/training_plan` and `runners/model_training` too, with the weights
-  fetched and served as the README's Model training section says; it removes
-  the model it trained from Ollama. `mix test --include training_plan` runs prime-rl's own loader on a
-  written plan, after `uv sync --frozen` in `runners/training_plan`. `mix test --include environment_check`
-  runs the Environments line's real source and task checks and the check of
-  the Harbor internals below, after `uv sync --frozen` in
-  `runners/environment_check`. `mix test --include docker` runs the
-  Environments chain to its report on Docker and Ollama: with Docker running,
-  the sample tasks' image already pulled by digest, Ollama and its model, and
-  no other program starting containers meanwhile. A test that holds its
-  sandbox connection while a real tool runs checks it out with an
-  `ownership_timeout` that covers the run.
+  to end on public sample material (`make toys`). Lines not built have no code,
+  stubs or switches, only their "Planned" row.
 - An eval's package is built and checked, never published: `prime env push`
   needs a Prime Intellect account. Score by exact match; a judge model may be
   added only on the same local model and recorded as such in the report.
@@ -248,9 +221,9 @@ follows, what runs and what is planned. Read it first.
   already on this machine, named by digest with no tag, with no Dockerfile or
   compose file of its own). Every Harbor version bump must read each one again
   in the new Harbor and then set `HARBOR` in that file;
-  `runners/environment_check/internals.py` (run by the `environment_check`
-  tests) fails until the version matches and each replaced member keeps its
-  kind and signature. Never take
+  `runners/environment_check/internals.py` (`uv run --frozen --offline python
+  internals.py` in that folder) fails until the version matches and each
+  replaced member keeps its kind and signature. Never take
   Harbor's own Docker runner as it is: for `no-network` it starts a probe
   container on Docker's default network and a firewalling helper that still
   lets DNS and ICMP out, pulling both images when missing.
@@ -295,9 +268,9 @@ follows, what runs and what is planned. Read it first.
   SkillOpt offers no way to add an optimiser backend (its `claude_chat` drives
   the Claude Code CLI with no reply limit, and its `openai_compatible` drops
   the effort), so `optimiser.py` replaces, at run time, `chat_optimizer` of its
-  `openai_compatible_backend` and nothing else; `skillopt_pin_test.exs` fails
-  if the pinned SkillOpt moves that function, its signature or its callers.
-  Never patch SkillOpt's files or route Anthropic through an OpenAI-compatible
+  `openai_compatible_backend` and nothing else; moving the SkillOpt pin means
+  reading that function, its signature and its callers again in the new
+  commit. Never patch SkillOpt's files or route Anthropic through an OpenAI-compatible
   shim. Every improver request, the rewrite's and each of SkillOpt's, goes
   through `allowance.Allowance.send`, which refuses before sending one whose
   most could take the step past its allowance and records what each used,
@@ -375,8 +348,7 @@ follows, what runs and what is planned. Read it first.
   site's `make check-required-fixes` reads `main` and fails until the site takes
   it. A new shared library must be listed before any site can use it.
 - `make check` runs every gate: the design system's style check (`make check-style`),
-  the platform's `mix precommit` (which ends with the
-  TypeScript typecheck, the script tests and the browser walk) and `mix test`, the
+  the platform's `mix precommit` (which ends with the TypeScript typecheck), the
   required-fixes check, then the command description check against the
   site's OpenAPI documents (regents-cli's checker at the commit the `Makefile` pins).
   `make check-style`, `check-platform`, `check-required-fixes`, `check-cli` and
@@ -385,8 +357,9 @@ follows, what runs and what is planned. Read it first.
   `make check`, builds HEAD's `platform/` into an image and starts it against a
   throwaway database (`scripts/release.sh`). It never deploys.
 - Follow the workspace's `regent-workflow`; use one integrating owner for this
-  repository. Scope verification to observable acceptance and preserve useful
-  regression coverage.
+  repository. Scope verification to observable acceptance. Write no tests
+  (Sean, 19 Nov 2026: "Delete all tests from all repos, the code works now and
+  it will work in the future.").
 - Preserve uncommitted work and public command/API shapes. Every distinct wallet
   press reaches the wallet. No signing, production access, deployment or
   publishing without applicable founder authority. Never read `.env`,
