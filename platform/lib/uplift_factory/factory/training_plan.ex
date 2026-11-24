@@ -7,7 +7,7 @@ defmodule UpliftFactory.Factory.TrainingPlan do
   nothing and needs no network.
 
   Into its folder it writes `plan/sft.toml`, the settings for prime-rl's `sft`
-  command at v0.10.0 (LoRA on the agreed candidate weights, no validation or
+  command at v0.11.0 (LoRA on the agreed candidate weights, no validation or
   evaluation section), and `plan/dataset/train.jsonl`, the training cases as
   the prompt and completion rows prime-rl's trainer reads. The settings are
   parsed by prime-rl's own loader, which its `sft` command runs first, and the
@@ -32,7 +32,7 @@ defmodule UpliftFactory.Factory.TrainingPlan do
 
   @tool %Tool{
     name: "prime-rl",
-    version: "0.10.0",
+    version: "0.11.0",
     command: "python",
     environment: "training_plan",
     runner: Uv,

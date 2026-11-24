@@ -53,7 +53,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
   @impl true
   def inputs(job) do
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
-    training = Enum.find(steps, &(&1.kind == :training))
+    training = Enum.find(steps, &(&1.kind in [:training, :training_gpu]))
     success = job.model_success
 
     %{
@@ -78,7 +78,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
   @impl true
   def report(dir, job, measurement) do
-    training = step(job, :training)
+    training = training_step(job)
     source = step(job, :model_baseline).summary["model_source"]["source"]
     trained_from = training.summary["weights"]
     observed = Measurement.model(measurement)
@@ -166,6 +166,8 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 
+  defp training_step(job), do: Enum.find(job.steps, &(&1.kind in [:training, :training_gpu]))
+
   defp solved_by_case(results, arm), do: Map.new(results, &{&1["task"], &1[arm]})
 
   defp counts(solved, repeats), do: Map.new(solved, fn {id, count} -> {id, {count, repeats}} end)
@@ -224,7 +226,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
     ## Limits
 
-    - This was a small local training run on a Mac's own GPU, with Hugging Face's TRL and PEFT, to show the whole line working. It was not a GPU run with Prime Intellect's prime-rl, which a full training run uses; a longer run on other hardware can give a different result.
+    - #{training_limit(run)}
     - #{headroom(final["before"])}
     - The training answers hold the answer alone, with the model's thinking off; the model was measured, before and after, with its thinking on.
     - These results speak to these #{held_out} held-out cases and this model only; other work can differ.
@@ -247,12 +249,38 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
   defp trained(run, approval) do
     %{"lora" => lora, "seconds" => seconds, "losses" => losses} = run
 
+    loss_sentence =
+      case losses do
+        [first | _rest] ->
+          " Its training loss went from #{loss(first)} at the first step to #{loss(List.last(losses))} at the last."
+
+        [] ->
+          ""
+      end
+
+    colab_sentence =
+      case run do
+        %{"backend" => "colab", "colab" => %{"gpu" => gpu, "compute_units_used" => cu}} ->
+          " Run via prime-rl #{run["prime_rl"]["release"]} (#{run["mode"]}) on Colab #{gpu} (#{if cu, do: "#{cu} CU", else: "unmeasured CU"})."
+
+        _local ->
+          ""
+      end
+
     "Approved by #{approval.approved_by} on #{Calendar.strftime(approval.approved_at, "%Y-%m-%d")}. " <>
       "A LoRA adapter (rank #{lora["rank"]}, alpha #{trim(lora["alpha"])}) was trained on the same source weights as the baseline, `#{run["weights"]["repository"]}`, " <>
       "with the #{run["cases"]} training cases: #{run["steps"]} steps of #{run["batch_size"]} cases each, #{run["rows"]} in all, about #{trim(Float.round(run["passes"], 1))} passes over the cases, " <>
-      "at a learning rate of #{rate(run["optimizer"]["learning_rate"])}. Training took #{seconds(seconds["train"])}, and #{seconds(seconds["total"])} with loading the model and serving the trained one. " <>
-      "Its training loss went from #{loss(hd(losses))} at the first step to #{loss(List.last(losses))} at the last."
+      "at a learning rate of #{rate(run["optimizer"]["learning_rate"])}. Training took #{seconds(seconds["train"])}, and #{seconds(seconds["total"])} with loading the model and serving the trained one." <>
+      loss_sentence <> colab_sentence
   end
+
+  defp training_limit(%{"backend" => "colab", "machine" => %{"chip" => chip}}),
+    do:
+      "This run trained with Prime Intellect's prime-rl on an ephemeral Colab #{chip} GPU; longer schedules or different hyperparameters can give a different result."
+
+  defp training_limit(_run),
+    do:
+      "This was a small local training run on a Mac's own GPU, with Hugging Face's TRL and PEFT, to show the whole line working. It was not a GPU run with Prime Intellect's prime-rl, which a full training run uses; a longer run on other hardware can give a different result."
 
   # Each held-out case, solved before and after training, with the totals.
   defp results(final, repeats) do
@@ -387,6 +415,8 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
     do: "solved #{count(difference, "attempt", "attempts")} more"
 
   defp moved(difference), do: "solved #{count(-difference, "attempt", "attempts")} fewer"
+
+  defp versions(%{"prime-rl" => release}), do: "Prime Intellect prime-rl #{release}"
 
   defp versions(versions) do
     [

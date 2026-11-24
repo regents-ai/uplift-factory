@@ -1,0 +1,138 @@
+defmodule UpliftFactory.Factory.EvalPrimeRl do
+  @moduledoc """
+  A reported eval job's full prime-rl evaluation step:
+
+  - With `backend: "plan_only"`, writes `plan/eval.toml` for prime-rl v0.11.0
+    and validates it offline against the job's built Verifiers environment with
+    prime-rl's own `EvalConfig` loader (`runners/training_plan/eval_plan.py`),
+    costing zero compute units.
+  - With `backend: "colab"`, dispatches the job's built Verifiers wheel to an
+    ephemeral Google Colab NVIDIA GPU runtime (`L4`, `G4`, `A100`, or `H100`)
+    via `UpliftFactory.Runner.Colab` (`runners/colab_gpu/run_prime_rl_eval.py`),
+    serves the target model via co-located vLLM, runs `prime-rl`'s `eval`
+    entrypoint, records measured GPU specs and Compute Units used, and tears
+    down the VM on exit or cancellation.
+
+  Runs in the `:factory_gpu` Oban queue so GPU evals never block local Ollama
+  or Docker work. Leaves the job `reported` once it finishes or fails.
+  """
+
+  @behaviour UpliftFactory.Factory.Step.Kind
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.Step.{Kind, Run}
+  alias UpliftFactory.Runner.{Colab, Tool, Uv}
+
+  @plan_tool %Tool{
+    name: "prime-rl",
+    version: "0.11.0",
+    command: "python",
+    environment: "training_plan",
+    runner: Uv,
+    time_limit: :timer.minutes(5),
+    network: :none
+  }
+
+  @colab_tool %Tool{
+    name: "prime-rl",
+    version: "0.11.0",
+    command: "python",
+    environment: "colab_gpu",
+    runner: Colab,
+    time_limit: :timer.hours(2),
+    network: :loopback
+  }
+
+  @report "prime-rl-eval.json"
+
+  @impl true
+  def tool, do: @colab_tool
+
+  @doc "Chooses the offline plan validator or the Colab GPU runner from step inputs."
+  @spec tool(map()) :: Tool.t()
+  def tool(%{"backend" => backend}) when backend in ["plan_only", :plan_only], do: @plan_tool
+  def tool(_inputs), do: @colab_tool
+
+  @impl true
+  def inputs(job) do
+    %{project: project, steps: steps} = Ash.load!(job, [:project, :steps], actor: %System{})
+    build = Enum.find(steps, &(&1.kind == :eval_build))
+
+    %{
+      "environment" => Path.join(Run.folder(build), build.summary["environment"]),
+      "wheel" => Path.join(Run.folder(build), build.summary["wheel"]),
+      "package" => build.summary["package"],
+      "repeats" => job.success.repeats,
+      "run_name" => project.name <> "-eval"
+    }
+  end
+
+  @impl true
+  def args(%{"backend" => backend} = inputs, workspace, _dir)
+      when backend in ["plan_only", :plan_only] do
+    [
+      @plan_tool |> Uv.environment() |> Path.join("eval_plan.py"),
+      "--environment",
+      Path.join(workspace, inputs["environment"]),
+      "--model",
+      inputs["model"],
+      "--repeats",
+      Integer.to_string(inputs["repeats"]),
+      "--run-name",
+      inputs["run_name"],
+      "--report",
+      @report
+    ]
+  end
+
+  def args(inputs, workspace, _dir) do
+    [
+      @colab_tool |> Uv.environment() |> Path.join("run_prime_rl_eval.py"),
+      "--wheel",
+      Path.join(workspace, inputs["wheel"]),
+      "--package",
+      inputs["package"],
+      "--model",
+      inputs["model"],
+      "--repeats",
+      Integer.to_string(inputs["repeats"]),
+      "--run-name",
+      inputs["run_name"],
+      "--gpu",
+      to_string(inputs["gpu"]),
+      "--report",
+      @report
+    ]
+  end
+
+  @impl true
+  def reads(%{"backend" => backend} = inputs) when backend in ["plan_only", :plan_only],
+    do: [inputs["environment"]]
+
+  def reads(inputs), do: [inputs["wheel"]]
+
+  # `dir` is the step's own folder, built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  @impl true
+  def report(dir, _job, output) do
+    case File.read(Path.join(dir, @report)) do
+      {:ok, json} ->
+        summary = Jason.decode!(json)
+
+        case summary do
+          %{"backend" => "plan_only", "settings" => %{"valid" => false, "message" => message}} ->
+            {:error, message}
+
+          _valid ->
+            {:ok, summary, @report}
+        end
+
+      {:error, :enoent} ->
+        {:error, Kind.last_line(output, @colab_tool)}
+    end
+  end
+
+  @impl true
+  def finish(job), do: Factory.finish_prime_rl_eval!(job, actor: %System{})
+end

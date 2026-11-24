@@ -11656,3 +11656,24 @@ needs his own named go.
 - Gone: the live spec, its page map and config, the `test-results/` ignore rule and
   `@playwright/test`. `playwright` 1.64.1 stays as a direct dev package for the value
   card stills (`npm run stills:value-cards`); the lock loses only `@playwright/test`.
+
+
+## 2026-11-24 — Unpin/update/re-pin runner tools, Colab GPU prime-rl runner, and four-lane next steps
+
+- **Runner dependency refresh (unpinned → upgraded to latest → re-pinned in `pyproject.toml` and `uv.lock`):**
+  - `runners/skill_evaluator`: `skillevaluator` 1.0.1 → 1.2.0.
+  - `runners/skill_improvement`: `anthropic` 2.10.0 → 2.13.0, `skillopt` main `22c1ed8` → `dc0b5e6`.
+  - `runners/environment_check`: `harbor` 0.26.0 → 0.27.0 (`no_network_docker.py` audited against Harbor 0.27.0; `internals.py` passes).
+  - `runners/training_plan`: `prime-rl-configs` v0.10.0 (`9e15490`) → v0.11.0 (`4cec527`), `verifiers` 0.4.1.dev12 → 0.4.1, `transformers` 5.6.2 → 5.24.1, `pydantic` 2.14.3 → 2.14.4; adapted `plan.py` and `train.py` to v0.11.0's `[[data.source]]` schema.
+  - `runners/model_training`: `transformers` 5.23.0 → 5.24.1, `peft` 0.21.3 → 0.22.0, `trl` 1.18.1 → 1.18.2.
+  - `runners/measure` & `runners/eval_build`: refreshed transitive lockfiles on `verifiers` 0.4.1, `hatchling` 1.33.0, `rich` 15.0.0.
+  - Platform Hex lockfile updated (`ash` 3.38.1, `phoenix` 1.8.17, `phoenix_live_view` 1.2.15, `db_connection` 2.10.3) closing 6 security advisories while keeping `make check-required-fixes` green.
+- **Shared compute & spend-cap infrastructure:**
+  - Added `UpliftFactory.Runner.Colab` and `runners/colab_gpu/` (`session.py`, `train_prime_rl.py`, `run_prime_rl_eval.py`) to run `prime-rl` v0.11.0 on ephemeral Colab NVIDIA GPUs (`L4`, `G4`, `A100`, `H100`) with SIGTERM/finally `colab stop` teardown and live `colab usage` CU measurement inside a dedicated `:factory_gpu` Oban queue (`Step` trigger `:run_gpu`, wired into `Job.Background` and `Job.Resume`).
+  - Released spend-cap holds on unstarted steps of cancelled jobs in `UpliftFactory.Factory.Project`'s `:held_cents` aggregate.
+  - Scrubbed internal service-name strings from customer-bundled `runners/environment_check/pyproject.toml`, `runners/model_training/pyproject.toml`, their lockfiles, and `samples/environments/csv-dedupe/tasks/*/task.toml` so `mix uplift_factory.package` succeeds across all four lines.
+- **Four uplift lines:**
+  - **Skills:** configurable `--rounds` and `--edit-budget` on `SkillTerms`, `:agree_skill`, `Improvement`, and `mix uplift_factory.agree` (defaults 1 and 4).
+  - **Evals:** added `UpliftFactory.Factory.EvalPrimeRl`, `runners/training_plan/eval_plan.py`, `Job` `:run_prime_rl_eval` / `:finish_prime_rl_eval` / `:fail_prime_rl_eval`, and `mix uplift_factory.eval_prime_rl` supporting offline `EvalConfig` validation (`--plan-only`) and Colab GPU execution (`--gpu L4|G4|A100|H100`).
+  - **Environments:** converted `EnvironmentBaseline` from a monolithic step to per-trial `UpliftFactory.Factory.Attempt` AshOban execution (`runners/environment_check/attempt.py`), and verified both one-reply and real 6-turn multi-turn baselines on Harbor 0.27.0 + Docker + Ollama.
+  - **Models:** extended `TrainingApproval` and `mix uplift_factory.approve_training` with `--backend local|colab`, `--gpu L4|G4|A100|H100`, and `--mode sft|rl`, added `UpliftFactory.Factory.TrainingGpu` for `prime-rl` v0.11.0 on Colab GPUs, updated `ModelFinalTest`/`CustomerPackage`/`report` for GPU runs, and verified a full local run with source-weight digest checks.

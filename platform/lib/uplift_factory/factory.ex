@@ -48,6 +48,9 @@ defmodule UpliftFactory.Factory do
       define :rerun_eval, action: :rerun, args: [:model]
       define :finish_rerun, action: :finish_rerun
       define :fail_rerun, action: :fail_rerun
+      define :run_prime_rl_eval, action: :run_prime_rl_eval
+      define :finish_prime_rl_eval, action: :finish_prime_rl_eval
+      define :fail_prime_rl_eval, action: :fail_prime_rl_eval
       define :agree_environment, action: :agree_environment
       define :supply_tasks, action: :supply_tasks, args: [:tasks]
       define :generate_tasks, action: :generate_tasks, args: [:image]

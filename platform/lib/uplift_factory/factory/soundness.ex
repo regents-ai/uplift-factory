@@ -2,7 +2,7 @@ defmodule UpliftFactory.Factory.Soundness do
   @moduledoc """
   An environment's soundness check (`runners/environment_check/soundness.py`):
   each task the task check accepted, run twice with Harbor's own trial runner
-  (Harbor 0.26.0), each time in a fresh container with no network, from the
+  (Harbor 0.27.0), each time in a fresh container with no network, from the
   task's image already on this machine and named by digest: once with Harbor's
   oracle agent, which runs the task's known-good solution, and once with its
   no-op agent, which does nothing. The task's own check gives each run its
@@ -38,7 +38,7 @@ defmodule UpliftFactory.Factory.Soundness do
 
   @tool %Tool{
     name: "harbor",
-    version: "0.26.0",
+    version: "0.27.0",
     command: "python",
     environment: "environment_check",
     runner: Uv,

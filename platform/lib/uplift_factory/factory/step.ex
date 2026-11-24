@@ -45,6 +45,37 @@ defmodule UpliftFactory.Factory.Step do
 
   alias UpliftFactory.Factory.Step.{Complete, Fail, Reserve, Start}
 
+  @gpu_kinds [:eval_prime_rl, :training_gpu]
+  @all_kinds [
+    :skill_check,
+    :scoring_check,
+    :baseline,
+    :rewrite,
+    :improvement,
+    :selection,
+    :final_test,
+    :skill_rerun,
+    :case_check,
+    :eval_build,
+    :eval_baseline,
+    :eval_rerun,
+    :eval_prime_rl,
+    :source_check,
+    :task_check,
+    :task_generation,
+    :soundness,
+    :environment_baseline,
+    :model_intake,
+    :qualify,
+    :model_baseline,
+    :training_package,
+    :training_plan,
+    :training,
+    :training_gpu,
+    :model_final_test
+  ]
+  @local_kinds @all_kinds -- @gpu_kinds
+
   postgres do
     table "factory_steps"
     repo(UpliftFactory.Repo)
@@ -60,34 +91,7 @@ defmodule UpliftFactory.Factory.Step do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [
-        one_of: [
-          :skill_check,
-          :scoring_check,
-          :baseline,
-          :rewrite,
-          :improvement,
-          :selection,
-          :final_test,
-          :skill_rerun,
-          :case_check,
-          :eval_build,
-          :eval_baseline,
-          :eval_rerun,
-          :source_check,
-          :task_check,
-          :task_generation,
-          :soundness,
-          :environment_baseline,
-          :model_intake,
-          :qualify,
-          :model_baseline,
-          :training_package,
-          :training_plan,
-          :training,
-          :model_final_test
-        ]
-      ]
+      constraints: [one_of: @all_kinds]
 
     attribute :tool, :string, allow_nil?: false, public?: true
     attribute :tool_version, :string, allow_nil?: false, public?: true
@@ -140,7 +144,8 @@ defmodule UpliftFactory.Factory.Step do
         message: "A step that costs money needs an estimate"
 
       change Reserve, where: [attribute_equals(:costs_money, true)]
-      change run_oban_trigger(:run)
+      change run_oban_trigger(:run), where: [attribute_in(:kind, @local_kinds)]
+      change run_oban_trigger(:run_gpu), where: [attribute_in(:kind, @gpu_kinds)]
     end
 
     update :run do
@@ -168,7 +173,7 @@ defmodule UpliftFactory.Factory.Step do
 
         where expr(
                 is_nil(started_at) and is_nil(finished_at) and is_nil(job.paused_at) and
-                  job.state not in [:cancelled, :failed]
+                  job.state not in [:cancelled, :failed] and kind not in ^@gpu_kinds
               )
 
         # Lets a paused or cancelled job find its steps' jobs (`UpliftFactory.Factory.Job.Pause`).
@@ -181,6 +186,25 @@ defmodule UpliftFactory.Factory.Step do
         scheduler_cron false
         default_actor %UpliftFactory.Actors.System{}
         worker_module_name UpliftFactory.Factory.Step.Workers.Run
+      end
+
+      trigger :run_gpu do
+        action :run
+
+        where expr(
+                is_nil(started_at) and is_nil(finished_at) and is_nil(job.paused_at) and
+                  job.state not in [:cancelled, :failed] and kind in ^@gpu_kinds
+              )
+
+        extra_args &%{job_id: &1.job_id}
+        queue :factory_gpu
+        max_attempts 1
+        on_error :fail
+        on_error_fails_job? true
+        lock_for_update? false
+        scheduler_cron false
+        default_actor %UpliftFactory.Actors.System{}
+        worker_module_name UpliftFactory.Factory.Step.Workers.RunGpu
       end
 
       trigger :complete do

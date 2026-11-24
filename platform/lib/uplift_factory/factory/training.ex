@@ -34,7 +34,7 @@ defmodule UpliftFactory.Factory.Training do
 
   @tool %Tool{
     name: "trl",
-    version: "1.18.1",
+    version: "1.18.2",
     command: "python",
     environment: "model_training",
     runner: Uv,

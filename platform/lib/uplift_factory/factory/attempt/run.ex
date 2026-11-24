@@ -32,8 +32,9 @@ defmodule UpliftFactory.Factory.Attempt.Run do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Attempt.{Reserve, Spend}
-  alias UpliftFactory.Factory.{Measurement, Workspace}
+  alias UpliftFactory.Factory.{EnvironmentBaseline, Measurement, Workspace}
   alias UpliftFactory.Factory.Step.Kind
+  alias UpliftFactory.Runner.Uv
 
   @output "output.log"
 
@@ -60,6 +61,13 @@ defmodule UpliftFactory.Factory.Attempt.Run do
     end
   end
 
+  defp ask(%{data: %{inputs: %{"harbor" => true}} = attempt} = changeset) do
+    %{job: %{project: %{workspace: workspace}}} =
+      Ash.load!(attempt, [job: :project], actor: %System{})
+
+    ask_harbor(changeset, workspace)
+  end
+
   defp ask(%{data: attempt} = changeset) do
     %{job: %{project: %{workspace: workspace}}} =
       Ash.load!(attempt, [job: :project], actor: %System{})
@@ -67,6 +75,78 @@ defmodule UpliftFactory.Factory.Attempt.Run do
     if Measurement.case_unchanged?(attempt.inputs, workspace),
       do: ask_case(changeset, workspace),
       else: changed_case(changeset)
+  end
+
+  # The attempt's folder is built from the project's checked name and ids.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp ask_harbor(%{data: attempt} = changeset, workspace) do
+    tool = EnvironmentBaseline.tool()
+    dir = Path.join(workspace, folder(attempt))
+    File.rm_rf!(dir)
+    File.mkdir_p!(dir)
+
+    inputs = attempt.inputs
+    config = attempt.config
+
+    soundness =
+      if inputs["soundness"],
+        do: ["--soundness", Path.join(workspace, inputs["soundness"])],
+        else: []
+
+    args =
+      [
+        tool |> Uv.environment() |> Path.join(config["runner"]),
+        "--tasks",
+        Path.join(workspace, inputs["tasks"]),
+        "--task",
+        inputs["task"],
+        "--repeat",
+        Integer.to_string(attempt.repeat),
+        "--pass-bar",
+        to_string(inputs["pass_bar"]),
+        "--mode",
+        inputs["mode"],
+        "--model",
+        config["model"],
+        "--ollama",
+        config["ollama"],
+        "--report",
+        Measurement.attempt_report()
+      ] ++ soundness
+
+    reads =
+      [inputs["tasks"], inputs["soundness"]]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&Path.join(workspace, &1))
+
+    result = tool.runner.run(tool, args, dir, reads: reads)
+    output = Workspace.relative(result.output, workspace)
+    File.write!(Path.join(dir, @output), output)
+
+    case {result.exit_status, File.read(Path.join(dir, Measurement.attempt_report()))} do
+      {0, {:ok, json}} ->
+        decoded = Jason.decode!(json)
+        meta = Map.take(decoded, ~w(harbor docker containers file_hashes settings ask))
+
+        attributes =
+          attempt
+          |> Spend.spent(decoded["prompt_tokens"] || 0, decoded["completion_tokens"] || 0)
+          |> Map.merge(%{
+            outcome: if(decoded["solved"], do: :passed, else: :failed),
+            score: decoded["reward"],
+            reply: Jason.encode!(meta),
+            weights: decoded["weights"],
+            finished_at: DateTime.utc_now()
+          })
+
+        Ash.Changeset.force_change_attributes(changeset, attributes)
+
+      {:timeout, _result} ->
+        Ash.Changeset.add_error(changeset, UnknownError.exception(error: Kind.timed_out(tool)))
+
+      {_status, _result} ->
+        failed(changeset, output, tool)
+    end
   end
 
   # The attempt's folder is built from the project's checked name and ids.

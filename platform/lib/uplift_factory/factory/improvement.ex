@@ -90,7 +90,7 @@ defmodule UpliftFactory.Factory.Improvement do
   def tool do
     %Tool{
       name: "skillopt",
-      version: "0.2.0+22c1ed8",
+      version: "0.2.0+dc0b5e6",
       command: "python",
       environment: "skill_improvement",
       runner: Uv,
@@ -112,6 +112,8 @@ defmodule UpliftFactory.Factory.Improvement do
 
     skill = Workspace.intake(job.id, "skill")
     tasks = SkillTerms.folder(job.id, :working)
+    rounds = terms.rounds || @rounds
+    edit_budget = terms.edit_budget || @edit_budget
     skill_bytes = File.stat!(Path.join([workspace, skill, "SKILL.md"])).size
     folder = Path.join(workspace, tasks)
     case_bytes = folder |> File.ls!() |> Enum.map(&File.stat!(Path.join(folder, &1)).size)
@@ -123,7 +125,7 @@ defmodule UpliftFactory.Factory.Improvement do
     terms.improver
     |> Improver.inputs(
       :improvement,
-      @rounds * 2 * (groups + 1),
+      rounds * 2 * (groups + 1),
       skill_bytes + min(@minibatch, length(case_bytes)) * each,
       reply
     )
@@ -132,8 +134,8 @@ defmodule UpliftFactory.Factory.Improvement do
       "tasks" => tasks,
       "model" => ollama[:model],
       "ollama" => ollama[:address],
-      "rounds" => @rounds,
-      "edit_budget" => @edit_budget
+      "rounds" => rounds,
+      "edit_budget" => edit_budget
     })
   end
 

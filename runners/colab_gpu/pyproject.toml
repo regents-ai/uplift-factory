@@ -1,0 +1,13 @@
+# The pinned local driver environment Uplift Factory uses to run prime-rl training
+# and evaluation on ephemeral Google Colab NVIDIA GPU runtimes (L4, G4, A100, H100)
+# through the local `colab` CLI (`UpliftFactory.Runner.Colab`).
+# Heavy GPU dependencies (prime-rl, vllm, torch+cuda) install inside the ephemeral
+# remote Colab Linux VM; this local environment stays small and runs offline.
+[project]
+name = "uplift-factory-colab-gpu"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[tool.uv]
+package = false

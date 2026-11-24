@@ -18,6 +18,22 @@ defmodule UpliftFactory.Factory.TrainingApproval do
       public?: true,
       constraints: [greater_than: 0.0]
 
+    attribute :backend, :atom,
+      allow_nil?: false,
+      default: :local,
+      public?: true,
+      constraints: [one_of: [:local, :colab]]
+
+    attribute :gpu, :atom,
+      public?: true,
+      constraints: [one_of: [:L4, :G4, :A100, :H100]]
+
+    attribute :mode, :atom,
+      allow_nil?: false,
+      default: :sft,
+      public?: true,
+      constraints: [one_of: [:sft, :rl]]
+
     attribute :approved_by, :string, allow_nil?: false, public?: true
     attribute :approved_at, :utc_datetime_usec, allow_nil?: false, public?: true
   end

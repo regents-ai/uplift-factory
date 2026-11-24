@@ -63,8 +63,12 @@ defmodule UpliftFactory.Factory.Step.Fail do
     end)
   end
 
-  @doc "Fails `job` once one of its steps has failed; a rerun's job is `reported` again."
+  @doc "Fails `job` once one of its steps has failed; a rerun or prime-rl eval job is `reported` again."
   @spec fail_job(Job.t()) :: Job.t()
   def fail_job(%Job{state: :rerun} = job), do: Factory.fail_rerun!(job, actor: %System{})
+
+  def fail_job(%Job{state: :eval_prime_rl} = job),
+    do: Factory.fail_prime_rl_eval!(job, actor: %System{})
+
   def fail_job(job), do: Factory.fail_job!(job, actor: %System{})
 end

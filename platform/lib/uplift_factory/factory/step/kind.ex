@@ -67,6 +67,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     EnvironmentBaseline,
     EvalBaseline,
     EvalBuild,
+    EvalPrimeRl,
     EvalRerun,
     FinalTest,
     Improvement,
@@ -86,6 +87,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     TaskCheck,
     TaskGeneration,
     Training,
+    TrainingGpu,
     TrainingPackage,
     TrainingPlan
   }
@@ -100,16 +102,17 @@ defmodule UpliftFactory.Factory.Step.Kind do
     improvement: Improvement,
     case_check: CaseCheck,
     eval_build: EvalBuild,
+    eval_prime_rl: EvalPrimeRl,
     source_check: SourceCheck,
     task_check: TaskCheck,
     task_generation: TaskGeneration,
     soundness: Soundness,
-    environment_baseline: EnvironmentBaseline,
     model_intake: ModelIntake,
     qualify: Qualify,
     training_package: TrainingPackage,
     training_plan: TrainingPlan,
-    training: Training
+    training: Training,
+    training_gpu: TrainingGpu
   }
 
   @measures %{
@@ -119,6 +122,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     skill_rerun: SkillRerun,
     eval_baseline: EvalBaseline,
     eval_rerun: EvalRerun,
+    environment_baseline: EnvironmentBaseline,
     model_baseline: ModelBaseline,
     model_final_test: ModelFinalTest
   }

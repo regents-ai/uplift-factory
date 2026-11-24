@@ -3,7 +3,7 @@
 # Skill from scored attempts on the tasks it may learn from, against a model Ollama
 # serves on this machine.
 #
-# SkillOpt is pinned to commit 22c1ed8 of its main branch (17 Nov 2026) by the
+# SkillOpt is pinned to commit dc0b5e6 of its main branch (23 Nov 2026) by the
 # sha256 of that commit's source archive, not to the 0.2.0 release, still its
 # latest: the 0.2.0 wheel and source archive leave out the prompt files its
 # optimiser reads (fixed on main in df5bf20, "include .md prompt files in wheel",
@@ -16,7 +16,7 @@ name = "uplift-factory-skill-improvement"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "anthropic==2.10.0",
+    "anthropic==2.13.0",
     "skillopt",
 ]
 
@@ -24,4 +24,4 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-skillopt = { url = "https://github.com/microsoft/SkillOpt/archive/22c1ed85d20bf09476373c4a1b10965284873e3d.tar.gz" }
+skillopt = { url = "https://github.com/microsoft/SkillOpt/archive/dc0b5e654cafa1073a2819086151c1e0d13012f0.tar.gz" }

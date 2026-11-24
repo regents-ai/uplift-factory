@@ -1,0 +1,137 @@
+"""Runs one environment baseline attempt (one sound Harbor task, one repeat) inside a
+networkless container and writes its single-attempt report (`attempt.json`).
+
+    python attempt.py --tasks DIR --task NAME --repeat N --pass-bar BAR
+        --mode one_reply|multi_turn --model NAME --ollama ADDRESS
+        [--soundness FILE] --report FILE
+
+Runs each Harbor trial as an isolated single-attempt job so a failed container
+can be retried on its own without re-running every other sound task.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from harbor.models.trial.config import AgentConfig
+
+import multi_turn
+import one_reply
+from baseline import weights
+from no_network_docker import Refused
+from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
+
+TRIALS = Path("trials")
+
+
+async def run_attempt(
+    tasks: Path,
+    name: str,
+    repeat: int,
+    bar: float,
+    model: str,
+    ollama: str,
+    mode: str,
+    soundness: Path | None,
+) -> dict[str, Any]:
+    if mode == "multi_turn":
+        if not multi_turn.is_loopback(ollama):
+            raise Broken("Multi-turn evaluation requires a local Ollama address")
+        import_path, ask = "multi_turn:MultiTurn", multi_turn.ASK
+        limits = {"max_turns": multi_turn.MAX_TURNS}
+    elif mode == "one_reply":
+        import_path, ask = "one_reply:OneReply", one_reply.ASK
+        limits = {}
+    else:
+        raise Broken("Choose one_reply or multi_turn for the baseline")
+
+    if name in {"", ".", ".."} or Path(name).name != name:
+        raise Broken("a task was refused: use a task folder name, without a path")
+
+    digest = weights(ollama, model, local_only=mode == "multi_turn")
+    hashes = task_files(tasks / name)
+    if soundness:
+        checked = {
+            row["task"]: row.get("file_hashes")
+            for row in json.loads(soundness.read_bytes())["tasks"]
+            if row["sound"]
+        }
+        if checked.get(name) != hashes:
+            raise Broken("a task was refused: tasks differ from the soundness check or lack file proof; run soundness again")
+
+    agent = AgentConfig(import_path=import_path, model_name=model, kwargs={"ollama": ollama})
+    try:
+        planned = await trial(tasks / name, agent, f"{name}__{repeat}", TRIALS)
+    except Refused as refusal:
+        raise Broken(f"a task was refused: {refusal}") from refusal
+
+    async with Containers() as containers:
+        result = await planned.run()
+    container_report = containers.check(trials=1)
+
+    started(result)
+    if mode == "multi_turn" and result.exception_info is not None:
+        raise Broken(f"{result.trial_name} did not finish: {failure(result)}")
+    score = reward(result)
+    if score is None:
+        raise Broken(f"{result.trial_name} was not scored: {failure(result)}")
+    if task_files(tasks / name) != hashes:
+        raise Broken(f"task {name} changed during the baseline")
+
+    return {
+        **versions(),
+        "task": name,
+        "repeat": repeat,
+        "mode": mode,
+        "model": model,
+        "weights": digest,
+        "reward": score,
+        "solved": score >= bar,
+        "pass_bar": bar,
+        "settings": {
+            "temperature": one_reply.TEMPERATURE,
+            "top_p": one_reply.TOP_P,
+            "max_tokens": one_reply.MAX_TOKENS,
+            **limits,
+        },
+        "ask": ask,
+        "containers": container_report,
+        "file_hashes": hashes,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+    }
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--tasks", type=Path, required=True)
+    parser.add_argument("--task", required=True)
+    parser.add_argument("--repeat", type=int, required=True)
+    parser.add_argument("--pass-bar", type=float, required=True)
+    parser.add_argument("--mode", choices=("one_reply", "multi_turn"), default="one_reply")
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--ollama", required=True)
+    parser.add_argument("--soundness", type=Path)
+    parser.add_argument("--report", required=True)
+    args = parser.parse_args()
+
+    report = await run_attempt(
+        args.tasks,
+        args.task,
+        args.repeat,
+        args.pass_bar,
+        args.model,
+        args.ollama,
+        args.mode,
+        args.soundness,
+    )
+    Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(main()))

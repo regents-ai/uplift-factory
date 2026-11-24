@@ -39,7 +39,9 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
         Ash.Changeset.get_argument(changeset, :selection),
         Ash.Changeset.get_argument(changeset, :final),
         Ash.Changeset.get_argument(changeset, :repeats),
-        improver
+        improver,
+        rounds: Ash.Changeset.get_argument(changeset, :rounds),
+        edit_budget: Ash.Changeset.get_argument(changeset, :edit_budget)
       )
 
     changeset

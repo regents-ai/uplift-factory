@@ -3,7 +3,7 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   An environment's baseline (`runners/environment_check/baseline.py`): each
   task its soundness check found sound, attempted the agreed number of times
   (`repeats`) by the small open model Ollama serves on this machine, in
-  Harbor's own trials (Harbor 0.26.0), each attempt in a fresh container with
+  Harbor's own trials (Harbor 0.27.0), each attempt in a fresh container with
   no network, from the task's image already on this machine and named by
   digest.
 
@@ -26,21 +26,21 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   and the job is `reported`.
   """
 
-  @behaviour UpliftFactory.Factory.Step.Kind
+  @behaviour UpliftFactory.Factory.Measuring
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{EnvironmentReport, Measurement, Soundness}
-  alias UpliftFactory.Factory.Step.{Kind, Run}
+  alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.{Tool, Uv}
 
   @tool %Tool{
     name: "harbor",
-    version: "0.26.0",
+    version: "0.27.0",
     command: "python",
     environment: "environment_check",
     runner: Uv,
-    time_limit: :timer.minutes(120),
+    time_limit: :timer.minutes(20),
     network: :containers
   }
 
@@ -70,52 +70,87 @@ defmodule UpliftFactory.Factory.EnvironmentBaseline do
   end
 
   @impl true
-  def args(inputs, workspace, _dir) do
-    [
-      @tool |> Uv.environment() |> Path.join("baseline.py"),
-      "--tasks",
-      Path.join(workspace, inputs["tasks"])
-    ] ++
-      Enum.flat_map(inputs["sound_tasks"], &["--task", &1]) ++
-      soundness_arg(inputs["soundness"], workspace) ++
-      [
-        "--pass-bar",
-        to_string(inputs["pass_bar"]),
-        "--repeats",
-        Integer.to_string(inputs["repeats"]),
-        "--mode",
-        inputs["mode"] || "one_reply",
-        "--model",
-        inputs["model"],
-        "--ollama",
-        inputs["ollama"],
-        "--report",
-        @measured
-      ]
+  def design(inputs) do
+    mode = inputs["mode"] || "one_reply"
+
+    %{
+      "runner" => "attempt.py",
+      "harbor" => true,
+      "tasks" => inputs["tasks"],
+      "sound_tasks" => inputs["sound_tasks"],
+      "soundness" => inputs["soundness"],
+      "repeats" => inputs["repeats"],
+      "mode" => mode,
+      "pass_bar" => inputs["pass_bar"],
+      "ollama" => inputs["ollama"],
+      "arms" => [Measurement.arm(mode, inputs["model"])]
+    }
   end
-
-  @impl true
-  def reads(inputs), do: Enum.reject([inputs["tasks"], inputs["soundness"]], &is_nil/1)
-
-  defp soundness_arg(nil, _workspace), do: []
-  defp soundness_arg(path, workspace), do: ["--soundness", Path.join(workspace, path)]
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, job, output) do
-    case File.read(Path.join(dir, @measured)) do
-      {:ok, json} ->
-        # Every container stays listed in the report file; the summary keeps their count.
-        summary =
-          json |> Jason.decode!() |> Map.update!("containers", &Map.delete(&1, "containers"))
+  def report(dir, job, %Measurement{plan: plan, attempts: attempts, weights: weights}) do
+    by_task =
+      attempts
+      |> Enum.sort_by(& &1.repeat)
+      |> Enum.group_by(& &1.case_id)
 
-        markdown = EnvironmentReport.markdown(job, Soundness.latest(job).summary, summary)
-        File.write!(Path.join(dir, @report), markdown)
-        {:ok, summary, @report}
+    decoded = Enum.map(attempts, &Jason.decode!(&1.reply))
+    first = hd(decoded)
+    model = hd(plan["arms"])["model"]
+    all_containers = Enum.flat_map(decoded, &(&1["containers"]["containers"] || []))
+    started = Enum.sum(Enum.map(decoded, & &1["containers"]["started"]))
+    left = Enum.sum(Enum.map(decoded, & &1["containers"]["left"]))
+    networks = decoded |> Enum.map(& &1["containers"]["network"]) |> Enum.uniq()
 
-      {:error, :enoent} ->
-        {:error, Kind.last_line(output, @tool)}
+    if networks != ["none"] or left != 0 or started != length(attempts) do
+      {:error, "Harbor container isolation proof failed across environment attempts"}
+    else
+      tasks =
+        Enum.map(plan["sound_tasks"], fn task ->
+          tried = Map.fetch!(by_task, task)
+          rewards = Enum.map(tried, & &1.score)
+          meta = tried |> hd() |> Map.fetch!(:reply) |> Jason.decode!()
+
+          %{
+            "task" => task,
+            "rewards" => rewards,
+            "passed" => Enum.count(tried, &(&1.outcome == :passed)),
+            "file_hashes" => meta["file_hashes"]
+          }
+        end)
+
+      total_attempts = length(attempts)
+      total_passed = Enum.sum(Enum.map(tasks, & &1["passed"]))
+
+      measured = %{
+        "harbor" => first["harbor"],
+        "docker" => first["docker"],
+        "model" => model,
+        "weights" => weights[model],
+        "mode" => plan["mode"],
+        "settings" => first["settings"],
+        "ask" => first["ask"],
+        "pass_bar" => plan["pass_bar"],
+        "repeats" => plan["repeats"],
+        "containers" => %{
+          "started" => started,
+          "network" => "none",
+          "left" => 0,
+          "containers" => all_containers
+        },
+        "tasks" => tasks,
+        "attempts" => total_attempts,
+        "passed" => total_passed,
+        "score" => total_passed / total_attempts
+      }
+
+      Measurement.write!(dir, @measured, measured)
+      summary = Map.update!(measured, "containers", &Map.delete(&1, "containers"))
+      markdown = EnvironmentReport.markdown(job, Soundness.latest(job).summary, summary)
+      File.write!(Path.join(dir, @report), markdown)
+      {:ok, summary, @report}
     end
   end
 

@@ -12,7 +12,7 @@ Writes, into the working folder:
 - `plan/dataset/train.jsonl`: one row per training case, in the prompt and completion
   columns prime-rl's SFT trainer reads (`prompt` the case's prompt as a user message,
   `completion` its answer as the assistant's reply);
-- `plan/sft.toml`: the settings for prime-rl's `sft` command at v0.10.0: LoRA
+- `plan/sft.toml`: the settings for prime-rl's `sft` command at v0.11.0: LoRA
   supervised fine-tuning of HF_REPO on `dataset` (the folder beside it), for EPOCHS passes
   over the cases, with no validation or evaluation section, so the run reads nothing but
   the training cases;
@@ -47,8 +47,8 @@ from typing import Any
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_DATASETS_OFFLINE"] = "1"
 
-PRIME_RL = "v0.10.0"
-PRIME_RL_COMMIT = "9e15490dcab1d506ce3462e69b8aa5dde45c6b3a"
+PRIME_RL = "v0.11.0"
+PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
 LORA_RANK = 16
 LORA_ALPHA = 32.0
 BATCH_SIZE = 8
@@ -96,7 +96,8 @@ def toml(model: str, chosen: dict[str, Any], run_name: str, max_steps: int) -> s
         f'\n[model]\nname = "{model}"\n'
         f"\n[model.lora]\nrank = {LORA_RANK}\nalpha = {LORA_ALPHA}\n"
         f"{renderer_table}"
-        f'\n[data]\nname = "{DATASET.name}"\nbatch_size = {BATCH_SIZE}\nseq_len = {SEQ_LEN}\n'
+        f"\n[data]\nbatch_size = {BATCH_SIZE}\nseq_len = {SEQ_LEN}\n"
+        f'\n[[data.source]]\nname = "train"\ndataset = "{DATASET.name}"\n'
         f"\n[ckpt]\n"
         f'\n[run]\nname = "{run_name}"\n'
     )
@@ -107,7 +108,7 @@ def check_settings() -> dict[str, Any]:
     from prime_rl.utils.config import cli
     from pydantic_config.cli import ConfigFileError
 
-    # The loader reads `data.name` relative to where it runs, as `sft` would beside it.
+    # The loader reads `data.source[].dataset` relative to where it runs, as `sft` would beside it.
     here = Path.cwd()
     os.chdir(PLAN)
     try:
@@ -123,7 +124,7 @@ def check_settings() -> dict[str, Any]:
         "model": config.model.name,
         "renderer": getattr(config.renderer, "name", None),
         "lora": {"rank": config.model.lora.rank, "alpha": config.model.lora.alpha},
-        "data": config.data.name,
+        "data": config.data.source[0].dataset,
         "max_steps": config.max_steps,
         "validation": config.val is not None,
         "evaluation": config.eval is not None,

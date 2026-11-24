@@ -132,6 +132,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     replacement_bar: :float,
     held_out: :float,
     repeats: :integer,
+    rounds: :integer,
+    edit_budget: :integer,
     agreed_by: :string
   ]
 

@@ -165,7 +165,8 @@ config :uplift_factory, Oban,
     conversations: [limit: 10],
     labels: 3,
     outside_calls: 3,
-    factory: 1
+    factory: 1,
+    factory_gpu: 1
   ],
   # Regents alone runs RegentPoints.TallyPeriods, the shared NFT bonus tally at each period end.
   cron: [

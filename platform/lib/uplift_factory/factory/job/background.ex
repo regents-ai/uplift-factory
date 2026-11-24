@@ -9,7 +9,13 @@ defmodule UpliftFactory.Factory.Job.Background do
   alias UpliftFactory.Factory.Attempt
   alias UpliftFactory.Factory.Step
 
-  @workers [Step.Workers.Run, Step.Workers.Complete, Attempt.Workers.Start, Attempt.Workers.Run]
+  @workers [
+    Step.Workers.Run,
+    Step.Workers.RunGpu,
+    Step.Workers.Complete,
+    Attempt.Workers.Start,
+    Attempt.Workers.Run
+  ]
 
   @doc "Every background job of the job `job_id`."
   @spec all(String.t()) :: Ecto.Query.t()

@@ -1,7 +1,7 @@
 schema_version = "1.4"
 
 [task]
-name = "uplift-factory/csv-dedupe-by-key"
+name = "techtree/csv-dedupe-by-key"
 description = "Keep the first row for each email address."
 keywords = ["csv", "dedupe"]
 

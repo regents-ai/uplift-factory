@@ -162,8 +162,8 @@ defmodule UpliftFactory.Factory.Job do
     :model_final_test
   ]
 
-  # A rerun is not under way, since it leaves its job reported, but can be paused.
-  @pausable [:rerun | @under_way]
+  # A rerun or prime-rl eval is not under way, since it leaves its job reported, but can be paused.
+  @pausable [:rerun, :eval_prime_rl | @under_way]
 
   postgres do
     table "factory_jobs"
@@ -197,6 +197,9 @@ defmodule UpliftFactory.Factory.Job do
       transition :rerun, from: :reported, to: :rerun
       transition :finish_rerun, from: :rerun, to: :reported
       transition :fail_rerun, from: :rerun, to: :reported
+      transition :run_prime_rl_eval, from: :reported, to: :eval_prime_rl
+      transition :finish_prime_rl_eval, from: :eval_prime_rl, to: :reported
+      transition :fail_prime_rl_eval, from: :eval_prime_rl, to: :reported
       transition :agree_environment, from: :awaiting_success, to: :awaiting_tasks
       transition :supply_tasks, from: :awaiting_tasks, to: :task_check
       transition :generate_tasks, from: :awaiting_tasks, to: :task_generation
@@ -361,6 +364,8 @@ defmodule UpliftFactory.Factory.Job do
       argument :final, :float, allow_nil?: false, constraints: [greater_than: 0.0, less_than: 1.0]
       argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
       argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+      argument :rounds, :integer, allow_nil?: false, default: 1, constraints: [min: 1]
+      argument :edit_budget, :integer, allow_nil?: false, default: 4, constraints: [min: 1]
       argument :agreed_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_success),
@@ -506,6 +511,41 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     update :fail_rerun do
+      change transition_state(:reported)
+    end
+
+    update :run_prime_rl_eval do
+      require_atomic? false
+      argument :model, :string, allow_nil?: false
+
+      argument :backend, :atom,
+        allow_nil?: false,
+        default: :plan_only,
+        constraints: [one_of: [:plan_only, :colab]]
+
+      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+
+      validate {Line, kind: :eval}
+
+      validate present(:gpu),
+        where: [argument_equals(:backend, :colab)],
+        message: "Choose a Colab GPU (L4, G4, A100 or H100) for backend :colab"
+
+      validate absent(:gpu),
+        where: [argument_equals(:backend, :plan_only)],
+        message: "Plan-only validation does not take a Colab GPU"
+
+      change transition_state(:eval_prime_rl), only_when_valid?: true
+
+      change {QueueStep, kind: :eval_prime_rl, arguments: [:model, :backend, :gpu]},
+        only_when_valid?: true
+    end
+
+    update :finish_prime_rl_eval do
+      change transition_state(:reported)
+    end
+
+    update :fail_prime_rl_eval do
       change transition_state(:reported)
     end
 
@@ -661,10 +701,24 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:awaiting_training_approval)
     end
 
-    # `learning_rate` is the rate training runs at; `approved_by` who approved.
+    # `learning_rate` is the rate training runs at; `backend` is `:local` (Mac MPS TRL/PEFT)
+    # or `:colab` (prime-rl v0.11.0 on a Colab NVIDIA GPU); `approved_by` who approved.
     update :approve_training do
       require_atomic? false
       argument :learning_rate, :float, allow_nil?: false, constraints: [greater_than: 0.0]
+
+      argument :backend, :atom,
+        allow_nil?: false,
+        default: :local,
+        constraints: [one_of: [:local, :colab]]
+
+      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+
+      argument :mode, :atom,
+        allow_nil?: false,
+        default: :sft,
+        constraints: [one_of: [:sft, :rl]]
+
       argument :approved_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_training_approval),
@@ -673,7 +727,14 @@ defmodule UpliftFactory.Factory.Job do
       validate {Line, kind: :model}, only_when_valid?: true
       change transition_state(:training), only_when_valid?: true
       change ApproveTraining, only_when_valid?: true
-      change {QueueStep, kind: :training}, only_when_valid?: true
+
+      change {QueueStep, kind: :training},
+        where: [argument_equals(:backend, :local)],
+        only_when_valid?: true
+
+      change {QueueStep, kind: :training_gpu},
+        where: [argument_equals(:backend, :colab)],
+        only_when_valid?: true
     end
 
     update :finish_training do
@@ -737,6 +798,7 @@ defmodule UpliftFactory.Factory.Job do
              :approve_training,
              :rerun,
              :rerun_skill,
+             :run_prime_rl_eval,
              :cancel,
              :pause,
              :resume
@@ -759,6 +821,8 @@ defmodule UpliftFactory.Factory.Job do
              :finish_eval_baseline,
              :finish_rerun,
              :fail_rerun,
+             :finish_prime_rl_eval,
+             :fail_prime_rl_eval,
              :accept_tasks,
              :check_generated_tasks,
              :refuse_tasks,

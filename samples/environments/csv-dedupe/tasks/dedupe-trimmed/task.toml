@@ -1,7 +1,7 @@
 schema_version = "1.4"
 
 [task]
-name = "uplift-factory/csv-dedupe-trimmed"
+name = "techtree/csv-dedupe-trimmed"
 description = "Rows that differ only by spaces around fields are duplicates."
 keywords = ["csv", "dedupe"]
 

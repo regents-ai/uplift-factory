@@ -43,19 +43,46 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
   alias UpliftFactory.Factory.{FinalTest, Job, Measurement, ModelFinalTest, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s(Usage: mix uplift_factory.approve_training <job> --learning-rate <above 0> --approved-by "<who approved>")
-  @switches [learning_rate: :float, approved_by: :string]
+  @usage ~s(Usage: mix uplift_factory.approve_training <job> --learning-rate <above 0> [--backend local|colab] [--gpu L4|G4|A100|H100] [--mode sft|rl] --approved-by "<who approved>")
+  @switches [
+    learning_rate: :float,
+    backend: :string,
+    gpu: :string,
+    mode: :string,
+    approved_by: :string
+  ]
+  @backends %{"local" => :local, "colab" => :colab}
+  @gpus %{"L4" => :L4, "G4" => :G4, "A100" => :A100, "H100" => :H100}
+  @modes %{"sft" => :sft, "rl" => :rl}
 
-  # The longest time without news: the training's three tries of at most 30
-  # minutes, with Oban's backoff between them. A measurement is heard from as
-  # each attempt finishes.
-  @wait :timer.hours(2)
+  # The longest time without news: up to four hours for a Colab GPU training run.
+  @wait :timer.hours(5)
 
   @impl Mix.Task
   def run(args) do
     case OptionParser.parse(args, strict: @switches) do
-      {options, [job_id], []} -> approve(job_id, Map.new(options))
+      {options, [job_id], []} -> approve(job_id, parse_options(Map.new(options)))
       _otherwise -> Mix.raise(@usage)
+    end
+  end
+
+  defp parse_options(options) do
+    options
+    |> parse_atom(:backend, @backends, "--backend must be local or colab")
+    |> parse_atom(:gpu, @gpus, "--gpu must be L4, G4, A100 or H100", &String.upcase/1)
+    |> parse_atom(:mode, @modes, "--mode must be sft or rl")
+  end
+
+  defp parse_atom(options, key, allowed, message, norm \\ &String.downcase/1) do
+    case Map.fetch(options, key) do
+      {:ok, raw} ->
+        case Map.fetch(allowed, norm.(raw)) do
+          {:ok, atom} -> Map.put(options, key, atom)
+          :error -> Mix.raise(message)
+        end
+
+      :error ->
+        options
     end
   end
 
@@ -69,9 +96,16 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
     %Job{training_approval: approval} =
       job |> Factory.approve_training(options, actor: actor) |> or_stop()
 
+    backend_line =
+      case approval.backend do
+        :colab -> "colab #{approval.gpu} (#{approval.mode})"
+        _local -> "local Mac MPS (sft)"
+      end
+
     print([
       line("Project", "#{job.project.name} (#{job.project.kind})"),
       line("Job", job.id),
+      line("Backend", backend_line),
       line("Learning rate", rate(approval.learning_rate)),
       line(
         "Approved",
@@ -92,23 +126,46 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
 
   # The job has just moved to `state`: the step before it has run.
   defp moved(:model_final_test, job) do
-    %{summary: summary} = step = step(job, :training)
+    %{summary: summary} = step = Enum.find(job.steps, &(&1.kind in [:training, :training_gpu]))
     %{"losses" => losses, "seconds" => seconds} = summary
+
+    loss_lines =
+      case losses do
+        [first | _rest] ->
+          [
+            line(
+              "Loss",
+              "#{loss(first)} at the first step, #{loss(List.last(losses))} at the last"
+            )
+          ]
+
+        [] ->
+          []
+      end
+
+    colab_lines =
+      case summary do
+        %{"colab" => %{"gpu" => gpu, "compute_units_used" => cu}} ->
+          [line("Colab", "#{gpu}, #{if cu, do: "#{cu} CU", else: "unmeasured CU"}")]
+
+        _local ->
+          []
+      end
 
     [
       ran("Training", step),
       line(
         "Trained",
         "#{summary["steps"]} steps of #{summary["batch_size"]} rows on #{summary["cases"]} training cases, LoRA rank #{summary["lora"]["rank"]}, on #{summary["machine"]["chip"]}"
-      ),
-      line(
-        "Loss",
-        "#{loss(hd(losses))} at the first step, #{loss(List.last(losses))} at the last"
-      ),
-      line("Took", "#{seconds["train"]} s training, #{seconds["total"]} s in all"),
-      line("Served", "#{summary["served"]["model"]} (#{summary["served"]["weights"]})"),
-      line("Adapter", Path.join(Run.folder(step), summary["adapter"]["folder"]))
-    ]
+      )
+    ] ++
+      loss_lines ++
+      colab_lines ++
+      [
+        line("Took", "#{seconds["train"]} s training, #{seconds["total"]} s in all"),
+        line("Served", "#{summary["served"]["model"]} (#{summary["served"]["weights"]})"),
+        line("Adapter", Path.join(Run.folder(step), summary["adapter"]["folder"]))
+      ]
   end
 
   defp moved(:reported, job) do

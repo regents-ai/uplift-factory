@@ -67,7 +67,7 @@ from trl import SFTConfig, SFTTrainer
 import serve
 from weights import NotHere, digest_of, pinned, verified_source
 
-# prime-rl v0.10.0's defaults for what the plan leaves unset.
+# prime-rl v0.11.0's defaults for what the plan leaves unset.
 TARGET_MODULES = [
     "q_proj",
     "k_proj",
@@ -93,13 +93,15 @@ SCRATCH = Path("training-scratch")
 
 def plan(folder: Path) -> dict:
     settings = tomllib.loads((folder / "sft.toml").read_text())
+    data = settings["data"]
+    dataset_name = data["source"][0]["dataset"] if "source" in data else data["name"]
     return {
         "weights": settings["model"]["name"],
         "rank": settings["model"]["lora"]["rank"],
         "alpha": settings["model"]["lora"]["alpha"],
-        "dataset": folder / settings["data"]["name"] / "train.jsonl",
-        "batch_size": settings["data"]["batch_size"],
-        "seq_len": settings["data"]["seq_len"],
+        "dataset": folder / dataset_name / "train.jsonl",
+        "batch_size": data["batch_size"],
+        "seq_len": data["seq_len"],
         "max_steps": settings["max_steps"],
     }
 

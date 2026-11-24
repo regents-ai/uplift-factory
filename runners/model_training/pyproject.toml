@@ -1,21 +1,18 @@
-# The pinned environment Uplift Factory trains a model in on this Mac, and serves the
-# result from (UpliftFactory.Factory.Training): a small local run, not a GPU run with
-# prime-rl. Hugging Face's TRL runs supervised fine-tuning with a LoRA adapter from
-# Hugging Face's PEFT, on transformers and PyTorch on Apple's GPU (MPS), reading the
-# settings and rows a job's training plan wrote for prime-rl; the trained model is
-# served through Ollama's own API on this machine. huggingface-hub fetches the weights
-# once, in the set-up step (`hf download`), never during a job. Each package is its
-# latest release. The factory runs it with `uv run --frozen --offline`, so a job never
-# resolves or downloads anything; `uv sync --frozen` here fetches the wheels once.
+# The pinned environment for local Mac LoRA training and customer adapter serving:
+# Hugging Face's TRL runs supervised fine-tuning with a LoRA adapter from PEFT on
+# transformers and PyTorch (MPS), reading the settings and rows written for
+# prime-rl; the trained model is served through Ollama's local API.
+# huggingface-hub fetches weights once in set-up (`hf download`), never during a run.
+# uv.lock pins every wheel by address and sha256; runs use `uv run --frozen --offline`.
 [project]
-name = "uplift-factory-model-training"
+name = "techtree-model-training"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "torch==2.15.0",
-  "transformers==5.23.0",
-  "peft==0.21.3",
-  "trl==1.18.1",
+  "transformers==5.24.1",
+  "peft==0.22.0",
+  "trl==1.18.2",
   "accelerate==1.16.0",
   "datasets==5.2.0",
   "huggingface-hub==2.4.0",

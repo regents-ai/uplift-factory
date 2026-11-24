@@ -14,8 +14,9 @@ follows, what runs and what is planned. Read it first.
   `mix uplift_factory.environment_check`, `mix uplift_factory.model_check`,
   `mix uplift_factory.agree`, `mix uplift_factory.revise_cases`,
   `mix uplift_factory.review`, `mix uplift_factory.supply_tasks`,
-  `mix uplift_factory.approve_training`, `mix uplift_factory.rerun`,
-  `mix uplift_factory.report` and `mix uplift_factory.package`, and
+  `mix uplift_factory.approve_training`, `mix uplift_factory.eval_prime_rl`,
+  `mix uplift_factory.rerun`, `mix uplift_factory.report` and
+  `mix uplift_factory.package`, and
   `mix uplift_factory.toy`, which runs one line's public sample through them
   (`make toys`). Only operators (`RegentAgents.Checks.Admin`)
   and the machine (`UpliftFactory.Actors.System`) reach any of it.
@@ -36,7 +37,9 @@ follows, what runs and what is planned. Read it first.
   `finish_selection`, `finish_final_test` and, on a reported job,
   `rerun_skill`, through the states `scoring_check`, `baseline`, `rewrite`,
   `improvement`, `selection`, `final_test` and `reported`; the Evals line `open_eval`, `agree_eval`, `review_cases`,
-  `build`, `eval_baseline` and, on a reported job, `rerun`; the Environments
+  `build`, `eval_baseline` and, on a reported job, `rerun` or `eval_prime_rl`
+  (with `finish_prime_rl_eval` / `fail_prime_rl_eval` through state
+  `eval_prime_rl`); the Environments
   line `open_environment`, `agree_environment`, `supply_tasks`, `accept_tasks`,
   `refuse_tasks` (from the task check or the soundness check),
   `finish_soundness`, `stop_soundness` (too few sound tasks: reported, no
@@ -47,7 +50,9 @@ follows, what runs and what is planned. Read it first.
   rejected; `Job.EvalSource`), `finish_model_intake`, `finish_qualify`,
   `agree_model`, `finish_model_baseline`, `finish_training_package`,
   `finish_training_plan`, `approve_training` (a person's, once:
-  `TrainingApproval`, the learning rate and who approved), `finish_training`
+  `TrainingApproval`, the learning rate, backend `:local | :colab`, GPU tier
+  `:L4 | :G4 | :A100 | :H100`, mode `:sft | :rl`, and who approved; queues
+  `:training` locally or `:training_gpu` on `:factory_gpu`), `finish_training`
   and `finish_model_final_test`, through the states `qualify`,
   `model_baseline`, `training_package`, `training_plan`,
   `awaiting_training_approval`, `training`, `model_final_test` and
@@ -64,7 +69,8 @@ follows, what runs and what is planned. Read it first.
   (`Coverage`) is agreed only on material its source check found usable
   (`Job.UsableSource`). A Skill job agrees one folder of cases with it
   (`Job.CaseFiles`), split once by the agreement (`SkillTerms`: seeded by the
-  job's id, with the split's sha256 and the selection rule) into
+  job's id, with the split's sha256, the selection rule, and SkillOpt's
+  `rounds` and `edit_budget`) into
   `intake/working-cases`, `intake/selection-cases` and `intake/final-cases`.
   The baseline, the plain rewrite and SkillOpt's improvement are given the
   working cases alone, the selection the selection cases alone, and only the
@@ -121,30 +127,44 @@ follows, what runs and what is planned. Read it first.
 - The training plan (`runners/training_plan/plan.py`) writes prime-rl's SFT
   settings and data and checks them with prime-rl's own loader
   (`prime_rl.utils.config.cli(SFTConfig)`, from its `prime-rl-configs`
-  package at the v0.10.0 commit 9e15490, which runs on this Mac without a
-  GPU) and with Hugging Face datasets as its trainer reads them. It trains
-  nothing. A model that renderers does not register gets a renderer only
-  from `RENDERERS` in that file, each with the evidence that its chat template
+  package at the v0.11.0 commit `4cec52773becb94f8717e34be5ad0d61de53b762`,
+  which runs on this Mac without a GPU) and with Hugging Face datasets as its
+  trainer reads them. It trains nothing. `runners/training_plan/eval_plan.py`
+  similarly checks prime-rl's `EvalConfig` offline against a reported eval job's
+  built Verifiers taskset (`mix uplift_factory.eval_prime_rl ... --plan-only`).
+  A model that renderers does not register gets a renderer only
+  from `RENDERERS` in `plan.py`, each with the evidence that its chat template
   matches; otherwise the loader's refusal is the finding. The settings have no
   validation or evaluation section. Never add a price or a GPU hour estimate
-  nobody has measured; the report lists them as still to decide.
-- A model job's training (`Training`, `runners/model_training/train.py`) is a
-  small local run on this Mac's GPU with TRL and PEFT, on the plan's settings
-  and rows alone, at the approved learning rate, taking prime-rl v0.10.0's
-  defaults for what the plan leaves unset. The weights come from this
-  machine's Hugging Face cache at the revision `weights.py` pins, and the
-  trained model is served through Ollama as `uplift/<project>:<job>`, priced
-  as its candidate; it is free and costs the spend cap nothing. The final
-  test (`ModelFinalTest`) measures it as the baseline measured the candidate.
-  Its report calls it a local toy run, never a GPU run with prime-rl. Training
-  with prime-rl is not built, and neither is a paid or hosted training path.
+  nobody has measured; the report lists them as still to decide until a GPU run
+  measures them.
+- A model job's default training (`Training`, `runners/model_training/train.py`,
+  `--backend local`) is a small local run on this Mac's GPU with TRL and PEFT,
+  on the plan's settings and rows alone, at the approved learning rate, taking
+  prime-rl v0.11.0's defaults for what the plan leaves unset. The weights come
+  from this machine's Hugging Face cache at the revision `weights.py` pins, and
+  the trained model is served through Ollama as `uplift/<project>:<job>`, priced
+  as its candidate; it is free and costs the spend cap nothing. The final test
+  (`ModelFinalTest`) measures it as the baseline measured the candidate. Its
+  report calls it a local toy run, never a GPU run with prime-rl. When approved
+  with `--backend colab --gpu L4|G4|A100|H100 --mode sft|rl`, `TrainingGpu`
+  (`runners/colab_gpu/train_prime_rl.py`) runs prime-rl v0.11.0 on an ephemeral
+  Google Colab NVIDIA GPU through `UpliftFactory.Runner.Colab` on the
+  `factory_gpu` queue, pulls the trained LoRA adapter back into the step folder,
+  and serves the merged weights locally through Ollama for `ModelFinalTest`;
+  likewise `EvalPrimeRl` (`runners/colab_gpu/run_prime_rl_eval.py`) runs vLLM +
+  `prime-rl eval` on Colab when invoked with `--gpu`. Both guarantee
+  `colab stop` on exit/SIGTERM and record real compute-unit deltas from
+  `colab usage`.
 - The model baseline measures only models Ollama already serves (asked first,
   `runners/measure/served.py`); a reference it does not serve is recorded as
   "not measured: no reference model on this machine", never pulled and never
   given a number.
 - Each moving part uses its standard tool: a job's and an attempt's state
   AshStateMachine; each step and each attempt an Oban job through its AshOban
-  trigger (queue `factory`, one at a time, three tries, unique to its record,
+  trigger (queue `factory`, one at a time, three tries; queue `factory_gpu`,
+  one at a time, `max_attempts: 1`, trigger `:run_gpu` for Colab GPU steps so
+  they never double-spend compute units on retry; unique to its record,
   held back by its `where` while the job is paused); pausing and cancelling
   Oban's own cancelling of a job's waiting or all background jobs; news for a
   following command Oban's notifier (`Job.Notices`); a tool's time limit and
@@ -168,8 +188,11 @@ follows, what runs and what is planned. Read it first.
   on the same machine; `:containers` for a step that runs Harbor's trials,
   which adds Docker Desktop's one socket, `:factory_docker`, with
   `DOCKER_HOST` set to it and Docker's command on its `PATH`); never widen it.
+  Colab GPU steps run through `UpliftFactory.Runner.Colab`, whose macOS sandbox
+  allows only loopback, outbound TCP 443 and `/private/var/run/mDNSResponder`
+  for the authenticated `colab` CLI.
   A stopped tool is asked to stop (SIGTERM) and killed 30 seconds later, time
-  for Harbor to remove a trial's container.
+  for Harbor to remove a trial's container or `session.py` to run `colab stop`.
 - Customer material never enters git; it stays in the project's workspace
   (`UPLIFT_FACTORY_WORKSPACES`). The toys run only on `samples/`, and reach the
   network for nothing but `uv` fetching a pinned wheel, the local Ollama and
@@ -194,9 +217,12 @@ follows, what runs and what is planned. Read it first.
   needs a Prime Intellect account. Score by exact match; a judge model may be
   added only on the same local model and recorded as such in the report.
 - Every measurement is made of attempts (`Attempt`): each one case asked once,
-  through `runners/measure/measure.py`, or an eval's rerun through
+  through `runners/measure/measure.py`, an eval's rerun through
   `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the same harness
-  and settings), each task asked `repeats` times in every arm at the model's
+  and settings), or an environment baseline's `(task, repeat)` trial through
+  `runners/environment_check/attempt.py` (`EnvironmentBaseline` implements
+  `Measuring`, proving 1 container with `network_mode: none` per attempt),
+  each task asked `repeats` times in every arm at the model's
   own sampling. `Measurement` sums the step from the attempts' records alone,
   the latest at each case, arm and repeat, and compares arms with the
   Cochran-Mantel-Haenszel test (`Measurement.p_value/2`, within chance at 0.05
@@ -208,15 +234,16 @@ follows, what runs and what is planned. Read it first.
   included; it starts only while the spend cap covers the most it can cost,
   and each try runs only while the cap still covers its earlier tries' spend
   and its hold.
-- The Environments line takes tasks in Harbor's format (Harbor 0.26.0), checks
+- The Environments line takes tasks in Harbor's format (Harbor 0.27.0), checks
   them with Harbor's own loader, offline, and runs them with Harbor's own trial
   runner, oracle and no-op agents and each task's own check, in
   `runners/environment_check/no_network_docker.py`: Harbor's local Docker
   environment through Harbor's own plug-in point for environments
-  (`EnvironmentConfig.import_path`), with four Harbor internals replaced:
+  (`EnvironmentConfig.import_path`), with five Harbor internals replaced:
   `_requires_egress_control` (no probe or helper container),
   `_docker_compose_paths` (Harbor's own `network_mode: none` file and a
-  `pull_policy: never` one laid on top), `validate_network_policy_support`
+  `pull_policy: never` one laid on top), `_compose_env_vars` (refusing
+  task-provided environment variables), `validate_network_policy_support`
   (anything but `no-network` refused) and `_validate_definition` (an image
   already on this machine, named by digest with no tag, with no Dockerfile or
   compose file of its own). Every Harbor version bump must read each one again

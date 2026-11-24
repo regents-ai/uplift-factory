@@ -22,17 +22,15 @@ public sample material ([Toys](#toys)).
 | Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs |
 | Evals | Intake, agreement, review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is and the pass bar; a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs |
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs |
-| Evals | The full evaluation with prime-rl | Planned: needs an NVIDIA GPU |
+| Evals | The full evaluation with `prime-rl` v0.11.0 (`mix uplift_factory.eval_prime_rl <job> --model <hf-repo> (--plan-only \| --gpu L4\|G4\|A100\|H100)`): validates `plan/eval.toml` offline with `EvalConfig` against the built Verifiers environment, or runs `prime-rl` `eval` against co-located vLLM on an ephemeral Google Colab GPU in the `:factory_gpu` Oban queue | Runs (`--plan-only`); Implemented (`--gpu`, awaits live Colab GPU run) |
 | Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs |
 | Environments | Generate Harbor tasks from explicit CSV deduplication examples, then run the same task and soundness checks as for supplied tasks | Implemented. Skill2Env and Repo2RLEnv remain planned. |
-| Environments | Soundness, baseline and report: each task run with Harbor's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, the small open model on the same machine attempts each the agreed number of times, one reply per attempt, scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs |
-| Environments | A multi-turn baseline with up to six model replies and feedback from the same isolated trial container | Implemented. A real Docker and Ollama run is pending. |
+| Environments | Soundness, per-attempt baseline and report: each task run with Harbor 0.27.0's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing; a task that is not sound is dropped with the reason; with enough sound tasks, each `(task, repeat)` runs as its own AshOban `Attempt` in one-reply or multi-turn mode (up to six replies with container command output), scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (one-reply and multi-turn verified on Docker + Ollama) |
 | Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs |
-| Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a prime-rl fine-tuning plan, which prime-rl's own loader accepts; the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs |
-| Models | Approval, local training, final test and report: a person approves training with its learning rate; Hugging Face's TRL trains a LoRA adapter with PEFT on the plan's settings and training rows alone, on the plan's weights, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. A small toy run, not a GPU run with prime-rl. Free and with no key | Runs |
-| Models | Verify the weights before measuring the starting model and again before training | Implemented. A real training run with the new check is pending. |
-| Models | Training with prime-rl on NVIDIA GPUs | Planned. |
-| Evals, Environments and Models | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Implemented. See [Package](#package). |
+| Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as a `prime-rl` v0.11.0 fine-tuning plan (`[[data.source]]`), which `prime-rl`'s own loader accepts; the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs |
+| Models | Approval, local training, weight verification, final test and report: a person approves training with its learning rate (`--backend local`, default); baseline and pre-training verify source weight digests; Hugging Face's TRL 1.18.2 trains a LoRA adapter with PEFT 0.22.0 on the plan's settings and training rows alone, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. Free and with no key | Runs |
+| Models | Training with `prime-rl` v0.11.0 on NVIDIA GPUs (`--backend colab --gpu L4\|G4\|A100\|H100 --mode sft\|rl`): dispatches the training plan (and built Verifiers wheel for RL) to an ephemeral Google Colab GPU via `UpliftFactory.Runner.Colab` in the `:factory_gpu` Oban queue, downloads the trained LoRA adapter + measured Compute Units, merges and serves locally with source-weight verification, and runs the same held-out final test | Implemented (awaits live Colab GPU run) |
+| Evals, Environments and Models | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Runs (all four lines verified with `mix uplift_factory.package`). See [Package](#package). |
 
 The website, sign-in and API this repository started with (from ash-template)
 are unchanged. The factory has no pages yet; an operator runs it from the
@@ -98,15 +96,14 @@ Once per machine, before the first run:
 - for the Models toy, its pinned weights in the local cache. The job imports
   them into Ollama before measuring the baseline ([Model training](#model-training)).
 
-On this machine (an Apple M4 Max with 48 GB), `make toys` took 1378 s and
-exited 0 on 18 November 2026:
+On this machine (an Apple M4 Max with 48 GB), all four toys and customer packages ran cleanly on 24 November 2026 against the upgraded tool pins (`SkillEvaluator 1.2.0`, `SkillOpt 0.2.0+dc0b5e6`, `Verifiers 0.4.1`, `Harbor 0.27.0`, `prime-rl v0.11.0`, `TRL 1.18.2`, `PEFT 0.22.0`, `Transformers 5.24.1`):
 
 | Toy | Took | Result |
 | --- | --- | --- |
-| Skills | 659 s | At the final cases, the original solved 9 of 12 attempts (75.0%) and the selected plain rewrite 12 of 12 (100.0%): +3, within chance (p = 0.136), so inconclusive; the pass bar met. The package: 16 files, 80145 bytes |
-| Evals | 126 s | 11 cases after the review rejected one; 32 of 33 attempts passed (97.0%), the pass bar of 90.0% met |
-| Environments | 134 s | 3 of 3 tasks sound; the baseline passed 2 of 9 attempts (22.2%), one reply each; 15 containers in all, each with no network, none left |
-| Models | 446 s | Before training, 27 of 33 held-out attempts (81.8%); after, 32 of 33 (97.0%): +5, within chance (p = 0.074), so inconclusive; the replacement bar met. Training took 52.3 s, and 134.1 s with loading, merging and serving |
+| Skills | 484 s | At the final cases, the original solved 0 of 12 attempts (0.0%) and the selected SkillOpt revision 6 of 12 (50.0%): +6, more than chance (p = 0.022), improved; pass bar not met. Package: 16 files, 80,181 bytes |
+| Evals | 113 s | 11 cases after the review rejected one; 33 attempts, `prime-rl v0.11.0` `EvalConfig` accepted offline (`--plan-only`). Package: 27 files, 84,742 bytes |
+| Environments | 148 s | 3 of 3 tasks sound; per-attempt AshOban baseline passed 2 of 9 attempts (22.2%, 9 `factory_attempts` rows, 15 networkless containers, 0 left). Separate multi-turn Docker + Ollama run (3 attempts, up to 6 turns) verified and packaged: 32 files, 86,517 bytes |
+| Models | 396 s | Source weight digests verified before baseline and training; `prime-rl v0.11.0` `sft.toml` accepted; before training 32 of 33 held-out attempts (97.0%), after 33 of 33 (100.0%): +1, within chance (p = 1.000), replacement bar met. Training took 45.0 s (129.1 s with load/merge/serve). Package: 32 files, 36,070,140 bytes |
 
 Each toy ends with a line like these, from that run:
 
@@ -779,7 +776,7 @@ local server on the same database first.
 The measurements use Verifiers 0.4.1, with the cases, a scorer and a harness
 that asks the model once (`runners/measure/`); the scoring check uses the same
 scorer (`score_check.py`), with no network. NVIDIA SkillEvaluator
-1.0.1 also compares an agent without a Skill and with it (`evaluate`), but runs
+1.2.0 also compares an agent without a Skill and with it (`evaluate`), but runs
 a coding agent (Codex, Claude Code or OpenCode) installed at run time in Docker
 containers through Harbor, and asks for a model provider's key even for a
 server on the same machine. Verifiers runs the same comparison from one pinned,
@@ -787,8 +784,9 @@ offline environment and keeps every message.
 
 The improvement uses SkillOpt as a library (`runners/skill_improvement/`): its
 trainer, reflection, edit merging, selection and gate unchanged, with the
-working cases plugged in through its documented environment adapter. It is
-pinned to a commit of its main branch (22c1ed8, 17 November 2026), which still
+working cases plugged in through its documented environment adapter (with
+configurable `--rounds` and `--edit-budget` agreed on the job). It is
+pinned to a commit of its main branch (`dc0b5e6`, 23 November 2026), which still
 calls itself 0.2.0: the 0.2.0 release on PyPI, still its latest, leaves out the
 prompt files its optimiser reads (fixed on main in July 2026), and its backend
 for a local, OpenAI-compatible server such as Ollama came after that release
@@ -798,7 +796,7 @@ same environment (`rewrite.py`): one request to the improver (`improver.py`,
 its key read from the variable it names), a chat completion with the
 improver's sampling (the local one's: temperature 1, top p 0.95 and a fixed
 seed) or, for an Anthropic improver, one streamed message through Anthropic's
-own SDK (`anthropic` 2.10.0, pinned in `uv.lock`) with its effort, its
+own SDK (`anthropic` 2.13.0, pinned in `uv.lock`) with its effort, its
 instruction's sha256 recorded. The reply may use the improver's room for
 thinking (6,144 tokens for the local one, 64,000 for Claude Opus 5.5 at
 extra-high effort) and two tokens for each byte of the original `SKILL.md` (a
@@ -1059,7 +1057,7 @@ Next          An operator supplies the tasks in Harbor's format: mix uplift_fact
 
 The operator can generate tasks from supported inputs or supply existing tasks,
 one folder per task in [Harbor's task
-format](https://harborframework.com) (Harbor 0.26.0, task schema 1.4), each one
+format](https://harborframework.com) (Harbor 0.27.0, task schema 1.4), each one
 step, checked in its own container: `instruction.md`; `task.toml`, with every
 network mode `"no-network"` and, under `[environment]`, `docker_image` naming
 an image by digest alone, with no tag (`"name@sha256:..."`); `environment/`,
@@ -1335,19 +1333,19 @@ the plan alone.
 
 ### prime-rl
 
-prime-rl v0.10.0 (release commit `9e15490dcab1d506ce3462e69b8aa5dde45c6b3a`,
+prime-rl v0.11.0 (release commit `4cec52773becb94f8717e34be5ad0d61de53b762`,
 Apache-2.0) is not on PyPI. Its slim package `packages/prime-rl-configs` holds
-the settings classes and the `cli` loader its `sft` command parses settings
-with; it needs no GPU. `runners/training_plan` takes it from GitHub's archive of
-that commit, pinned by sha256 in `uv.lock`, with each companion at the newest
-release prime-rl v0.10.0's own requirements allow and its loader still accepts
-the plan with: renderers 0.2.0, prime-pydantic-config 0.4.3, pydantic 2.14.3
-and datasets 5.2.0, each its latest. Two stay behind: Verifiers at 0.4.1.dev12,
-the commit prime-rl builds against, as Verifiers 0.4.1 drops the `ServeConfig`
-that prime-rl's configuration package reads; and transformers at 5.6.2, which
-prime-rl v0.10.0 requires exactly. The full `sft` command,
-whose `dry_run` would check more, needs torch and the Linux GPU packages, so the
-plan is checked with the loader and schema, not a dry run.
+the settings classes and the `cli` loader its `sft` and `eval` commands parse
+settings with; it needs no GPU. `runners/training_plan` takes it from GitHub's
+archive of that commit, pinned by sha256 in `uv.lock`, with each companion at
+its latest release: Verifiers 0.4.1, transformers 5.24.1, renderers 0.2.0,
+prime-pydantic-config 0.4.3, pydantic 2.14.4 and datasets 5.2.0. The training
+plan (`plan.py`) validates `SFTConfig` (v0.11.0 `[[data.source]]` schema) and
+reads the training rows back through Hugging Face datasets; `eval_plan.py`
+validates `EvalConfig` offline against a reported eval job's built Verifiers
+taskset (`mix uplift_factory.eval_prime_rl <job> --model <model> --plan-only`).
+With `--gpu L4|G4|A100|H100`, `eval_prime_rl` runs vLLM + `prime-rl eval` on
+an ephemeral Google Colab NVIDIA GPU via `runners/colab_gpu/run_prime_rl_eval.py`.
 
 prime-rl refuses a model without a renderer matching its chat template.
 renderers 0.2.0 registers `nemotron-3` for Nemotron 3 Nano 30B-A3B, not the 4B; the
@@ -1378,7 +1376,9 @@ provenance record.
 
 A person then approves the training of a job waiting in
 `awaiting_training_approval`, from `platform/`, with its learning rate (above
-0), which the plan leaves to prime-rl's default, and who approved:
+0), which the plan leaves to prime-rl's default, and who approved (pass
+`--backend colab --gpu L4|G4|A100|H100 --mode sft|rl` to run `prime-rl` on an
+ephemeral Google Colab GPU instead of local Mac TRL/PEFT):
 
 ```sh
 mix uplift_factory.approve_training 3bcf2ffa-5841-459d-9217-b48590b74723 \
@@ -1390,19 +1390,25 @@ ten steps. The approval is recorded once and never changes; training again is
 a new job. The job runs on by itself:
 
 1. **Training** (`runners/model_training/train.py`, Hugging Face's TRL
-   1.18.1). TRL trains a LoRA adapter with PEFT, on Apple's GPU (MPS), from the
+   1.18.2 and PEFT 0.22.0 for `--backend local`; or
+   `runners/colab_gpu/train_prime_rl.py` with `prime-rl v0.11.0` on `:factory_gpu`
+   for `--backend colab`). Locally, TRL trains a LoRA adapter with PEFT, on
+   Apple's GPU (MPS), from the
    plan's `sft.toml` and its training rows alone: the plan's weights, read
    from this machine's Hugging Face cache, its rank (16) and alpha (32), its
    10 steps of 8 rows, taken in turn from seeded passes over the training
    rows, up to 4096 tokens a row. What the plan leaves to prime-rl takes
-   prime-rl v0.10.0's defaults: LoRA dropout 0 on its default modules, AdamW
+   prime-rl v0.11.0's defaults: LoRA dropout 0 on its default modules, AdamW
    (weight decay 0.01, betas 0.9 and 0.999), gradients clipped at 1.0, a
    constant learning rate, and the loss on the answer alone. The adapter,
    merged into the weights, is served through Ollama's own API as
    `uplift/<project>:<job>` (`serve.py`). The step keeps each step's loss,
    how long loading, training, merging and serving took, the machine, the
    versions, the trained model's weights' digest and each adapter file's
-   sha256 and size.
+   sha256 and size. On Colab (`--backend colab`), `train_prime_rl.py` runs
+   `prime-rl` SFT or RL on the selected GPU tier, guarantees `colab stop` on
+   exit/SIGTERM, measures compute-unit delta via `colab usage`, pulls the LoRA
+   adapter back locally, and serves the merged weights through Ollama.
 2. **Final test** (`UpliftFactory.Factory.ModelFinalTest`). Verifiers measures
    the trained model on the held-out cases, each asked the agreed number of
    times, as the baseline measured the candidate, and the chance test compares
@@ -1472,9 +1478,8 @@ bounded local paths above. The following upstream execution paths remain open.
 - **Harbor Terminus-2** installs tmux over the network when the task image lacks
   it. The local multi-turn path uses Harbor's agent interface with a bounded
   Ollama conversation and requires no package install in the container.
-- **Harbor's own local Docker runner, as it is** (Harbor 0.26.0,
-  `harbor/environments/docker/docker.py`; its main branch's `docker.py` on 18
-  November 2026 is the same file): for a task whose network mode is
+- **Harbor's own local Docker runner, as it is** (Harbor 0.27.0,
+  `harbor/environments/docker/docker.py`): for a task whose network mode is
   `no-network`, as it builds the trial's environment, it runs a probe
   container (`alpine:3.23.4`, by digest) on Docker's default network, then, as
   the trial starts, builds a helper image on `gogost/gost` (a 3.2.7 nightly,
@@ -1938,6 +1943,8 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.revise_cases.ex
   lib/mix/tasks/uplift_factory.review.ex
   lib/mix/tasks/uplift_factory.supply_tasks.ex
+  lib/mix/tasks/uplift_factory.approve_training.ex
+  lib/mix/tasks/uplift_factory.eval_prime_rl.ex
   lib/mix/tasks/uplift_factory.rerun.ex
   lib/mix/tasks/uplift_factory.report.ex
   lib/mix/tasks/uplift_factory.package.ex
@@ -1948,13 +1955,14 @@ platform/      The Phoenix/Ash application (platform/README.md)
   lib/mix/tasks/uplift_factory.retry.ex
   lib/mix/tasks/uplift_factory.toy.ex           Each line's public sample, from its intake to its report
 runners/       One pinned uv environment for each tool
-  skill_evaluator/                              SkillEvaluator 1.0.1
+  skill_evaluator/                              SkillEvaluator 1.2.0
   measure/                                      Verifiers 0.4.1, with the cases, scorer and harness every measurement shares: which models Ollama serves, a Skill job's scoring check, one attempt at one case, one attempt of an eval's rerun through Verifiers' own run command, and the final test a Skills package's customer repeats (`final_test.py`, with Rich)
-  skill_improvement/                            SkillOpt (main, 22c1ed8), with the working cases as its environment, and the plain rewrite
+  skill_improvement/                            SkillOpt (main, dc0b5e6) and Anthropic SDK 2.13.0, with the working cases as its environment, and the plain rewrite
   eval_build/                                   Verifiers 0.4.1 and Hatchling 1.33.0: an eval's case check and its package build, and a model job's qualification
-  environment_check/                            Harbor 0.26.0: an environment's source check, the check of its supplied tasks, its soundness check and its baseline, in the no-network Docker environment
-  training_plan/                                prime-rl v0.10.0's configuration package (prime-rl-configs, commit 9e15490), renderers and Hugging Face datasets: a model job's training plan, checked with prime-rl's own loader, never run
-  model_training/                               TRL 1.18.1, PEFT 0.21.3 and PyTorch 2.15.0: a model job's local training on this Mac's GPU, and serving its weights and trained model through Ollama, with the weights' pinned revision
+  environment_check/                            Harbor 0.27.0: an environment's source check, the check of its supplied tasks, its soundness check and its per-attempt baseline, in the no-network Docker environment
+  training_plan/                                prime-rl v0.11.0's configuration package (prime-rl-configs, commit 4cec527), Verifiers 0.4.1, Transformers 5.24.1, renderers and Hugging Face datasets: offline `SFTConfig` and `EvalConfig` checks
+  model_training/                               TRL 1.18.2, PEFT 0.22.0, Transformers 5.24.1 and PyTorch 2.15.0: a model job's local training on this Mac's GPU, and serving its weights and trained model through Ollama, with the weights' pinned revision
+  colab_gpu/                                    Google Colab CLI GPU lifecycle runner: ephemeral `L4`/`G4`/`A100`/`H100` `prime-rl v0.11.0` SFT/RL training and vLLM evals with guaranteed `colab stop` and measured CU usage
 samples/       Public sample material the toys run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
@@ -1985,18 +1993,18 @@ the pin lives, the service it serves and whether it runs here.
 | [MuonTrap](https://hexdocs.pm/muontrap) | Frank Hunleth | Runs each tool with a time limit and stops it when the job running it stops | Yes |
 | `sandbox-exec` | Apple (macOS) | Keeps each tool off the network, or on this machine's own addresses only, and inside the workspaces to its own folder and the files its step names | Yes |
 | [uv](https://docs.astral.sh/uv/) | Astral | Installs each tool's pinned Python environment and runs it offline | Yes |
-| [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 1.0.1 (Apache-2.0) |
-| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at 22c1ed8 (MIT) |
+| [SkillEvaluator](https://github.com/NVIDIA/SkillEvaluator) | NVIDIA | Checks a Skill's quality before any run | Yes, 1.2.0 (Apache-2.0) |
+| [SkillOpt](https://github.com/microsoft/SkillOpt) | Microsoft | Proposes changes to a Skill's instructions from scored attempts, and keeps a change only when it scores better: the Skill's improvement | Yes, main at dc0b5e6 (MIT) |
 | [Verifiers](https://github.com/PrimeIntellect-ai/verifiers) | Prime Intellect | Defines tasks, runs them and scores them: the Skill's scoring check, baseline, selection, final test and rerun; an eval's environment package, its model-free check, its baseline and, with its own run command, its rerun | Yes, 0.4.1 |
 | [Rich](https://github.com/Textualize/rich) | Textualize | Prints the progress, the table and the verdict of the final test a Skills package's customer repeats | Yes, 15.0.0 (MIT) |
 | [Hatchling](https://hatch.pypa.io) | PyPA | Builds an eval's environment package into a wheel, as the package's own build backend | Yes, 1.33.0 |
 | [Ollama](https://ollama.com) | Ollama | Serves the model on the same machine, free and with no key | Yes |
 | [Nemotron 3 Nano 4B](https://ollama.com/library/nemotron-3-nano) | NVIDIA | The small open model every Skill step and eval baseline runs on, for both of SkillOpt's parts too (NVIDIA Open Model License); its weights' digest is kept with each step. Its Hugging Face weights, `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`, are what a training plan names and the local training starts from, fetched once at a pinned revision and served here as they are, as `uplift/nemotron-3-nano-4b:bf16`: the Models toy's candidate | Yes |
-| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Its configuration package (`prime-rl-configs`, from the v0.10.0 release commit 9e15490, Apache-2.0) and the loader its `sft` command reads its settings with: writes and checks a model job's fine-tuning plan. Its training needs an NVIDIA GPU and does not run | Yes, configuration only |
-| [TRL](https://github.com/huggingface/trl) and [PEFT](https://github.com/huggingface/peft) | Hugging Face | A model job's local training: supervised fine-tuning of a LoRA adapter on the plan's settings and training rows, on this Mac's GPU, with Transformers, Accelerate and PyTorch under them ([Model training](#model-training)) | Yes, TRL 1.18.1 and PEFT 0.21.3 (Apache-2.0) |
-| [renderers](https://pypi.org/project/renderers/) | Prime Intellect | The chat formats prime-rl's settings name; its newest release, which prime-rl v0.10.0's loader accepts | Yes, 0.2.0 (Apache-2.0) |
+| [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) | Prime Intellect | Its configuration package (`prime-rl-configs`, from the v0.11.0 release commit 4cec527, Apache-2.0) checks training (`SFTConfig`) and eval (`EvalConfig`) plans offline; `runners/colab_gpu/` runs `prime-rl` SFT/RL training and vLLM evals on ephemeral Google Colab NVIDIA GPUs | Yes, v0.11.0 (configs offline + Colab GPU runner) |
+| [TRL](https://github.com/huggingface/trl) and [PEFT](https://github.com/huggingface/peft) | Hugging Face | A model job's local training: supervised fine-tuning of a LoRA adapter on the plan's settings and training rows, on this Mac's GPU, with Transformers 5.24.1, Accelerate 1.16.0 and PyTorch 2.15.0 under them ([Model training](#model-training)) | Yes, TRL 1.18.2 and PEFT 0.22.0 (Apache-2.0) |
+| [renderers](https://pypi.org/project/renderers/) | Prime Intellect | The chat formats prime-rl's settings name; its newest release, which prime-rl v0.11.0's loader accepts | Yes, 0.2.0 (Apache-2.0) |
 | [Hugging Face datasets](https://github.com/huggingface/datasets) | Hugging Face | Reads a training plan's rows back as prime-rl's trainer does | Yes, 5.2.0 (Apache-2.0) |
-| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.26.0 |
+| [Harbor](https://github.com/harbor-framework/harbor) | The makers of Terminal-Bench | The task format of the Environments line, its loader, its trial runner, its oracle and no-op agents and each task's own check, with its local Docker environment through its plug-in point for environments, every container's network off ([why](#what-does-not-run)) (Apache-2.0) | Yes, 0.27.0 |
 | [Docker Desktop](https://docs.docker.com/desktop/) | Docker | Runs each task's container, with no network, from an image already on the machine | Yes, Engine 29.9.2 |
 | [Skill2Env](https://github.com/NVlabs/Skill2Env) | NVIDIA | Generates tasks from a Skill | No: needs Linux, a Codex login and the internet ([why](#what-does-not-run)) |
 | [Repo2RLEnv](https://github.com/huggingface/Repo2RLEnv) | Hugging Face | Generates tasks from a repository and its past fixes | No: its containers run on Docker's default network ([why](#what-does-not-run)) |

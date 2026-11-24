@@ -153,6 +153,33 @@ defmodule UpliftFactory.Factory.Measurement do
   # `workspace` is the project's, built from its checked name.
   # sobelow_skip ["Traversal.FileModule"]
   @spec plan(design(), map(), Path.t()) :: {:ok, map(), [map()]} | {:error, String.t()}
+  def plan(%{"harbor" => true} = design, served, _workspace) do
+    with {:ok, [arm] = arms} <- arms(design["arms"], served, design["ollama"]),
+         {:ok, prices} <- prices(arms) do
+      price = prices[arm["priced_as"]]
+
+      plan = %{
+        "harbor" => true,
+        "runner" => design["runner"],
+        "ollama" => design["ollama"],
+        "tasks" => design["tasks"],
+        "sound_tasks" => design["sound_tasks"],
+        "soundness" => design["soundness"],
+        "mode" => design["mode"],
+        "pass_bar" => design["pass_bar"],
+        "repeats" => design["repeats"],
+        "arms" => arms
+      }
+
+      attempts =
+        for task <- design["sound_tasks"], repeat <- 1..design["repeats"] do
+          harbor_attempt(plan, task, arm, repeat, price)
+        end
+
+      {:ok, plan, attempts}
+    end
+  end
+
   def plan(design, served, workspace) do
     with {:ok, arms} <- arms(design["arms"], served, design["ollama"]),
          {:ok, prices} <- prices(arms) do
@@ -271,6 +298,43 @@ defmodule UpliftFactory.Factory.Measurement do
       arm: arm["name"],
       model: arm["model"],
       skill_sha256: inputs["skill_sha256"],
+      inputs: inputs,
+      inputs_sha256: digest(inputs),
+      config: config,
+      config_sha256: digest(config)
+    }
+  end
+
+  defp harbor_attempt(plan, task, arm, repeat, price) do
+    inputs = %{
+      "harbor" => true,
+      "tasks" => plan["tasks"],
+      "task" => task,
+      "soundness" => plan["soundness"],
+      "mode" => plan["mode"],
+      "pass_bar" => plan["pass_bar"],
+      "prompt_bytes" => 0
+    }
+
+    config = %{
+      "tool" => "harbor",
+      "tool_version" => "0.27.0",
+      "runner" => plan["runner"],
+      "harness" => plan["mode"],
+      "model" => arm["model"],
+      "ollama" => plan["ollama"],
+      "max_tokens" => @settings["max_tokens"],
+      "network" => "containers",
+      "price" => price
+    }
+
+    %{
+      case_set: "tasks",
+      case_id: task,
+      repeat: repeat,
+      arm: arm["name"],
+      model: arm["model"],
+      skill_sha256: nil,
       inputs: inputs,
       inputs_sha256: digest(inputs),
       config: config,

@@ -59,6 +59,19 @@ defmodule UpliftFactory.Factory.SkillTerms do
     attribute :level, :float, allow_nil?: false, public?: true
     attribute :smallest_difference, :integer, public?: true
     attribute :sure_difference, :integer, public?: true
+
+    attribute :rounds, :integer,
+      allow_nil?: false,
+      default: 1,
+      public?: true,
+      constraints: [min: 1]
+
+    attribute :edit_budget, :integer,
+      allow_nil?: false,
+      default: 4,
+      public?: true,
+      constraints: [min: 1]
+
     attribute :improver, UpliftFactory.Factory.Improver, allow_nil?: false, public?: true
   end
 
@@ -68,8 +81,9 @@ defmodule UpliftFactory.Factory.SkillTerms do
   final test whose cases are each asked `repeats` times, and the `improver`
   that revises the Skill (`UpliftFactory.Factory.Improver.agreed/1`).
   """
-  @spec agreed(String.t(), [String.t()], float(), float(), pos_integer(), map()) :: map()
-  def agreed(job_id, ids, selection, final, repeats, improver) do
+  @spec agreed(String.t(), [String.t()], float(), float(), pos_integer(), map(), keyword()) ::
+          map()
+  def agreed(job_id, ids, selection, final, repeats, improver, opts \\ []) do
     split = split(job_id, ids, selection, final)
 
     split
@@ -79,6 +93,8 @@ defmodule UpliftFactory.Factory.SkillTerms do
       measure: :solved_attempts,
       candidates: @candidates,
       level: Measurement.level(),
+      rounds: Keyword.get(opts, :rounds, 1),
+      edit_budget: Keyword.get(opts, :edit_budget, 4),
       improver: improver
     })
     |> Map.merge(Sizing.sizing(length(split.final), repeats, Measurement.level()))

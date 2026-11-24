@@ -27,6 +27,8 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_eval_baseline,
     :finish_rerun,
     :fail_rerun,
+    :finish_prime_rl_eval,
+    :fail_prime_rl_eval,
     :check_generated_tasks,
     :accept_tasks,
     :refuse_tasks,

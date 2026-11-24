@@ -216,8 +216,20 @@ defmodule Mix.Tasks.UpliftFactory.Report do
            job
        ) do
     %{summary: summary} = final = step(job, :model_final_test)
-    %{summary: training} = trained = step(job, :training)
+
+    %{summary: training} =
+      trained = Enum.find(job.steps, &(&1.kind in [:training, :training_gpu]))
+
     adapter = Path.join(Run.folder(trained), training["adapter"]["folder"])
+
+    training_note =
+      case training do
+        %{"backend" => "colab", "colab" => %{"gpu" => gpu, "compute_units_used" => cu}} ->
+          "prime-rl #{training["prime_rl"]["release"]} (#{training["mode"]}) on Colab #{gpu} (#{if cu, do: "#{cu} CU", else: "unmeasured CU"})"
+
+        _local ->
+          "a local toy run, not a GPU run with prime-rl"
+      end
 
     [
       line("Job", "#{job.id}, reported"),
@@ -241,7 +253,7 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       ),
       line(
         "Training",
-        "#{training["steps"]} steps on #{training["machine"]["chip"]}, #{training["seconds"]["total"]} s; a local toy run, not a GPU run with prime-rl"
+        "#{training["steps"]} steps on #{training["machine"]["chip"]}, #{training["seconds"]["total"]} s; #{training_note}"
       ),
       line("Report", Path.join(project.workspace, report_path(final))),
       line("Adapter", Path.join(project.workspace, adapter))

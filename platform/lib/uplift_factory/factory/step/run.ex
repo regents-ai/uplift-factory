@@ -110,7 +110,10 @@ defmodule UpliftFactory.Factory.Step.Run do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
-    tool = Improver.limited(kind.tool(), step.inputs)
+    base_tool =
+      if function_exported?(kind, :tool, 1), do: kind.tool(step.inputs), else: kind.tool()
+
+    tool = Improver.limited(base_tool, step.inputs)
     started_at = DateTime.utc_now()
     reads = step.inputs |> kind.reads() |> Enum.map(&Path.join(workspace, &1))
     options = [reads: reads] ++ Improver.runs_with(step.inputs)

@@ -125,7 +125,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   end
 
   defp contents(%{project: %{kind: :model}} = job, final) do
-    training = step(job, :training)
+    training = Enum.find(job.steps, &(&1.kind in [:training, :training_gpu]))
     plan = step(job, :training_plan)
     baseline = step(job, :model_baseline)
     cases = job.model_success.held_out_cases
