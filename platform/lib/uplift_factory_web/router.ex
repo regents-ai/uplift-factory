@@ -450,6 +450,7 @@ defmodule UpliftFactoryWeb.Router do
         {UpliftFactoryWeb.ErrorsAdmin, :admin}
       ] do
       live "/messages", AdminMessagesLive, :index
+      live "/factory", AdminFactoryLive, :index
     end
   end
 

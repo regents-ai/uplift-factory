@@ -101,11 +101,71 @@ def sampling(args: argparse.Namespace) -> vf.SamplingConfig:
     return vf.SamplingConfig(temperature=args.temperature, top_p=args.top_p, max_tokens=args.max_tokens)
 
 
-def report(file: str, *, model: str, digest: str, trace: vf.Trace) -> int:
+def judge_reply(
+    *, ollama: str, model: str, digest: str, rubric: str, prompt: str, answer: str, reply: str
+) -> dict[str, Any]:
+    """Scores `reply` with the exact same local Ollama model at temperature 0."""
+    system_prompt = (
+        "You are a strict grading judge. Decide whether the candidate reply satisfies the grading rubric "
+        "compared against the reference answer. Reply ONLY with JSON: {\"pass\": true|false, \"reason\": \"brief reason\"}."
+    )
+    user_prompt = (
+        f"Rubric:\n{rubric}\n\n"
+        f"Task prompt:\n{prompt}\n\n"
+        f"Reference answer:\n{answer}\n\n"
+        f"Candidate reply:\n{reply or '(empty)'}"
+    )
+    payload = json.dumps(
+        {
+            "model": model,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.0, "num_predict": 512},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{ollama.rstrip('/')}/api/chat",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    raw = body.get("message", {}).get("content", "").strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        raw = "\n".join(lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:])
+    verdict = json.loads(raw)
+    passed = bool(verdict.get("pass"))
+    return {
+        "model": model,
+        "weights": digest,
+        "pass": passed,
+        "reason": str(verdict.get("reason") or ""),
+        "prompt_tokens": int(body.get("prompt_eval_count") or 0),
+        "completion_tokens": int(body.get("eval_count") or 0),
+    }
+
+
+def report(
+    file: str,
+    *,
+    model: str,
+    digest: str,
+    trace: vf.Trace,
+    judge: dict[str, Any] | None = None,
+) -> int:
     """FILE for one attempt's trace, written once the model has reported its tokens, and
     the exit status: 0 for an honest result, 1 for none, saying why on the last line."""
     why = error(trace)
     if trace.usage is not None:
+        reward = float(judge["pass"]) if (judge is not None and why is None) else trace.reward
+        prompt_tokens = trace.usage.prompt_tokens + (judge["prompt_tokens"] if judge else 0)
+        completion_tokens = trace.usage.completion_tokens + (judge["completion_tokens"] if judge else 0)
         record = {
             "verifiers": version("verifiers"),
             "model": model,
@@ -113,12 +173,19 @@ def report(file: str, *, model: str, digest: str, trace: vf.Trace) -> int:
             "case": trace.task.key,
             "answer": trace.task.data.answer,
             "reply": trace.last_reply,
-            "reward": trace.reward,
-            "solved": why is None and trace.reward == 1.0,
-            "prompt_tokens": trace.usage.prompt_tokens,
-            "completion_tokens": trace.usage.completion_tokens,
+            "reward": reward,
+            "solved": why is None and reward == 1.0,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
             "error": why,
         }
+        if judge is not None:
+            record["judge"] = {
+                "model": judge["model"],
+                "weights": judge["weights"],
+                "pass": judge["pass"],
+                "reason": judge["reason"],
+            }
         Path(file).write_text(json.dumps(record, indent=2) + "\n")
     if why is None:
         return 0
@@ -178,6 +245,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--top-p", type=float, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
+    parser.add_argument("--judge-rubric")
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
     taskset = task_set(args.tasks, "tasks") if args.tasks else task_set(args.environment, "environment")
@@ -198,9 +266,26 @@ def main() -> int:
         print(missing, file=sys.stderr)
         return 2
 
+    judge = None
+    if args.judge_rubric and error(trace) is None:
+        prompt_text = next((m.content for m in trace.messages if m.role == "user"), "")
+        try:
+            judge = judge_reply(
+                ollama=args.ollama,
+                model=args.model,
+                digest=digest,
+                rubric=args.judge_rubric,
+                prompt=str(prompt_text),
+                answer=str(trace.task.data.answer),
+                reply=str(trace.last_reply or ""),
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"{trace.task.key}: local judge failed: {exc}", file=sys.stderr)
+            return 1
+
     if trace.usage is not None:
         traces(trace)
-    return report(args.report, model=args.model, digest=digest, trace=trace)
+    return report(args.report, model=args.model, digest=digest, trace=trace, judge=judge)
 
 
 if __name__ == "__main__":

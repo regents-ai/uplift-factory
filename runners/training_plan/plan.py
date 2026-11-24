@@ -37,6 +37,7 @@ import math
 import os
 import sys
 import tempfile
+import tomllib
 import warnings
 from importlib.metadata import version
 from pathlib import Path
@@ -52,11 +53,13 @@ PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
 LORA_RANK = 16
 LORA_ALPHA = 32.0
 BATCH_SIZE = 8
+RL_GROUP_SIZE = 4
 SEQ_LEN = 4096
 EPOCHS = 3
 
 PLAN = Path("plan")
 SETTINGS = PLAN / "sft.toml"
+RL_SETTINGS = PLAN / "rl.toml"
 DATASET = PLAN / "dataset"
 ROWS = DATASET / "train.jsonl"
 
@@ -131,6 +134,62 @@ def check_settings() -> dict[str, Any]:
     }
 
 
+def rl_toml(model: str, chosen: dict[str, Any], package: str, run_name: str, max_steps: int) -> str:
+    renderer_table = (
+        f'\n[orchestrator.renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
+    )
+    return (
+        f"max_steps = {max_steps}\n"
+        f"seq_len = {SEQ_LEN}\n"
+        f"dashboard = false\n"
+        f'\n[model]\nname = "{model}"\n'
+        f"\n[deployment]\n"
+        f'type = "single_node"\n'
+        f"gpus_per_node = 1\n"
+        f"num_train_gpus = 1\n"
+        f"num_infer_gpus = 0\n"
+        f'\n[weight_broadcast]\ntype = "filesystem"\n'
+        f"\n[trainer.model.lora]\nrank = {LORA_RANK}\nalpha = {LORA_ALPHA}\n"
+        f"\n[orchestrator]\nbatch_size = {BATCH_SIZE}\n"
+        f"{renderer_table}"
+        f"\n[orchestrator.train]\ngroup_size = {RL_GROUP_SIZE}\n"
+        f'\n[[orchestrator.train.source]]\nname = "{package}"\n'
+        f'\n[orchestrator.train.source.env.taskset]\nid = "{package}"\n'
+        f"\n[orchestrator.train.source.env.agent]\nmax_turns = 1\nnetwork_notice = false\n"
+        f'\n[orchestrator.train.source.env.agent.harness]\nid = "null"\n'
+        f'\n[orchestrator.train.source.env.agent.runtime]\ntype = "subprocess"\n'
+        f"\n[ckpt]\n"
+        f'\n[run]\nname = "{run_name}"\n'
+    )
+
+
+def check_rl_settings(environment: Path) -> dict[str, Any]:
+    from prime_rl.configs.rl import RLConfig
+    from prime_rl.utils.config import cli
+    from pydantic_config.cli import ConfigFileError
+
+    sys.dont_write_bytecode = True
+    src = str((environment / "src").resolve())
+    sys.path.insert(0, src)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            config = cli(RLConfig, args=["@", str(RL_SETTINGS)])
+    except (ConfigFileError, ModuleNotFoundError, ValueError) as refused:
+        return {"valid": False, "message": str(refused).strip()}
+    finally:
+        if src in sys.path:
+            sys.path.remove(src)
+    return {
+        "valid": True,
+        "model": config.model.name,
+        "lora": {"rank": config.trainer.model.lora.rank, "alpha": config.trainer.model.lora.alpha},
+        "sources": [s.resolved_name for s in config.orchestrator.train.source],
+        "max_steps": config.max_steps,
+        "group_size": config.orchestrator.train.group_size,
+    }
+
+
 def check_dataset() -> dict[str, Any]:
     from datasets import load_dataset
 
@@ -142,6 +201,7 @@ def check_dataset() -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--training", type=Path, required=True)
+    parser.add_argument("--environment", type=Path)
     parser.add_argument("--model", required=True)
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--report", required=True)
@@ -161,6 +221,15 @@ def main() -> int:
             out.write(json.dumps(row) + "\n")
     SETTINGS.write_text(toml(args.model, chosen, args.run_name, max_steps))
 
+    rl_check = None
+    rl_plan_path = None
+    if args.environment is not None:
+        package = tomllib.loads((args.environment / "pyproject.toml").read_text())["project"]["name"]
+        rl_run_name = args.run_name[:-4] + "-rl" if args.run_name.endswith("-sft") else args.run_name + "-rl"
+        RL_SETTINGS.write_text(rl_toml(args.model, chosen, package, rl_run_name, max_steps))
+        rl_check = check_rl_settings(args.environment)
+        rl_plan_path = str(RL_SETTINGS)
+
     report = {
         "prime_rl": {"release": PRIME_RL, "commit": PRIME_RL_COMMIT, "configs": version("prime-rl-configs")},
         "renderers": version("renderers"),
@@ -170,6 +239,7 @@ def main() -> int:
         "cases": [key for key, _case in found],
         "plan": {
             "settings": str(SETTINGS),
+            "rl_settings": rl_plan_path,
             "dataset": str(ROWS),
             "lora_rank": LORA_RANK,
             "lora_alpha": LORA_ALPHA,
@@ -179,6 +249,7 @@ def main() -> int:
             "max_steps": max_steps,
         },
         "settings": check_settings(),
+        "rl_settings": rl_check,
         "dataset": check_dataset(),
     }
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")

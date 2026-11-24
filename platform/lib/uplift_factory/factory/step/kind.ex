@@ -205,7 +205,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
   """
   @spec queue!(atom(), String.t(), map()) :: UpliftFactory.Factory.Step.t()
   def queue!(kind, job_id, inputs) do
-    tool = module(kind).tool()
+    mod = module(kind)
+    tool = if function_exported?(mod, :tool, 1), do: mod.tool(inputs), else: mod.tool()
     estimate = Improver.estimate(inputs)
 
     Factory.queue_step!(

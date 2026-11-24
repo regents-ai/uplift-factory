@@ -53,6 +53,8 @@ defmodule UpliftFactory.Factory.EvalBaseline do
       "environment" => environment,
       "cases" => Path.join([environment, "src", build.summary["module"], "cases"]),
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
+      "judge_rubric" => job.success.statement,
       "model" => ollama[:model],
       "ollama" => ollama[:address]
     }
@@ -64,6 +66,8 @@ defmodule UpliftFactory.Factory.EvalBaseline do
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
+      "judge_rubric" => inputs["judge_rubric"],
       "sets" => [Measurement.environment(@set, inputs["environment"], inputs["cases"])],
       "arms" => [Measurement.arm(@arm, inputs["model"])]
     }
@@ -82,7 +86,11 @@ defmodule UpliftFactory.Factory.EvalBaseline do
     summary =
       measured
       |> Measurement.summary()
-      |> Map.merge(%{"pass_bar" => pass_bar, "pass_bar_met" => score >= pass_bar})
+      |> Map.merge(%{
+        "pass_bar" => pass_bar,
+        "pass_bar_met" => score >= pass_bar,
+        "scorer" => Atom.to_string(job.success.scorer || :exact)
+      })
 
     File.write!(Path.join(dir, @report), markdown(job, summary, measured["results"]))
     {:ok, summary, @report}
@@ -137,7 +145,7 @@ defmodule UpliftFactory.Factory.EvalBaseline do
 
     #{package["cases"]} cases, packaged as the Prime Intellect Verifiers environment `#{package["package"]}` #{package["version"]}, in this project's workspace at `#{folder}`.
 
-    An attempt passes when its reply, with the whitespace around it removed, is exactly the case's answer. No judge model scores anything.
+    #{scoring_note(success, summary)}
 
     Verifiers' own check passed on every case: each known-good answer passes (#{package["validation"]["gold"]} of #{package["cases"]}) and an empty attempt fails (#{package["validation"]["noop"]} of #{package["cases"]}). The package's wheel is `#{Path.join(Run.folder(build), package["wheel"])}`. It has not been published.
 
@@ -191,7 +199,10 @@ defmodule UpliftFactory.Factory.EvalBaseline do
         rows =
           Enum.map_join(failed, "\n", fn result ->
             %{"solved" => solved, "replies" => replies} = result[@arm]
-            wrong = Enum.find(replies, &(String.trim(&1 || "") != result["answer"]))
+
+            wrong =
+              Enum.find(replies, &(String.trim(&1 || "") != result["answer"])) ||
+                List.first(replies)
 
             "| #{result["task"]} | #{cell(result["answer"])} | #{solved} of #{repeats} | #{cell(wrong)} |"
           end)
@@ -212,6 +223,14 @@ defmodule UpliftFactory.Factory.EvalBaseline do
       String.length(text) > @reply_length -> String.slice(text, 0, @reply_length) <> "…"
       true -> text
     end
+  end
+
+  defp scoring_note(%{scorer: :local_judge}, summary) do
+    "Scored by the same local model (#{summary["model"]}, weights #{summary["weights"]}) acting as a deterministic (temperature 0) judge against the agreed pass rubric and each case's reference answer."
+  end
+
+  defp scoring_note(_success, _summary) do
+    "An attempt passes when its reply, with the whitespace around it removed, is exactly the case's answer. No judge model scores anything."
   end
 
   defp times(1), do: "once"

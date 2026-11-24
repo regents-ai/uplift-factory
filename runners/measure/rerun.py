@@ -92,6 +92,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--top-p", type=float, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
+    parser.add_argument("--judge-rubric")
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
 
@@ -103,7 +104,24 @@ def main() -> int:
         print(missing, file=sys.stderr)
         return 2
 
-    return measure.report(args.report, model=args.model, digest=digest, trace=trace)
+    judge = None
+    if args.judge_rubric and measure.error(trace) is None:
+        prompt_text = next((m.content for m in trace.messages if m.role == "user"), "")
+        try:
+            judge = measure.judge_reply(
+                ollama=args.ollama,
+                model=args.model,
+                digest=digest,
+                rubric=args.judge_rubric,
+                prompt=str(prompt_text),
+                answer=str(trace.task.data.answer),
+                reply=str(trace.last_reply or ""),
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"{trace.task.key}: local judge failed: {exc}", file=sys.stderr)
+            return 1
+
+    return measure.report(args.report, model=args.model, digest=digest, trace=trace, judge=judge)
 
 
 if __name__ == "__main__":

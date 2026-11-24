@@ -200,6 +200,8 @@ defmodule UpliftFactory.Factory.Measurement do
         "runner" => design["runner"],
         "ollama" => design["ollama"],
         "repeats" => design["repeats"],
+        "scorer" => design["scorer"] || "exact",
+        "judge_rubric" => design["judge_rubric"],
         "settings" => @settings,
         "sets" => sets,
         "arms" => arms
@@ -286,6 +288,8 @@ defmodule UpliftFactory.Factory.Measurement do
         "max_turns" => 1,
         "model" => arm["model"],
         "ollama" => plan["ollama"],
+        "scorer" => plan["scorer"] || "exact",
+        "judge_rubric" => plan["judge_rubric"],
         "time_limit_seconds" => div(@tool.time_limit, 1000),
         "network" => Atom.to_string(@tool.network),
         "price" => price
@@ -347,6 +351,11 @@ defmodule UpliftFactory.Factory.Measurement do
   def attempt_args(inputs, config, workspace) do
     skill = if inputs["skill"], do: ["--skill", Path.join(workspace, inputs["skill"])], else: []
 
+    judge =
+      if config["scorer"] == "local_judge" and is_binary(config["judge_rubric"]),
+        do: ["--judge-rubric", config["judge_rubric"]],
+        else: []
+
     [
       @tool |> Uv.environment() |> Path.join(config["runner"]),
       "--" <> inputs["set_kind"],
@@ -365,7 +374,10 @@ defmodule UpliftFactory.Factory.Measurement do
         "--top-p",
         Float.to_string(config["top_p"]),
         "--max-tokens",
-        Integer.to_string(config["max_tokens"]),
+        Integer.to_string(config["max_tokens"])
+      ] ++
+      judge ++
+      [
         "--report",
         @attempt
       ]

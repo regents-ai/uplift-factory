@@ -134,6 +134,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     repeats: :integer,
     rounds: :integer,
     edit_budget: :integer,
+    scorer: :string,
     agreed_by: :string
   ]
 
@@ -177,7 +178,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
         print([
           line(
             "Next",
-            "Supply Harbor tasks with mix uplift_factory.supply_tasks #{job.id} <tasks folder>, or generate CSV tasks with --generate-csv <image@sha256:digest>."
+            "Supply Harbor tasks with mix uplift_factory.supply_tasks #{job.id} <tasks folder>, or generate tasks with --generate, --generate-csv, or --generate-colab <image@sha256:digest>."
           )
         ])
     end
@@ -186,7 +187,16 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   defp agree(job, :skill, options, actor),
     do: Factory.agree_skill(job, Map.put(options, :cases, expand(options[:cases])), actor: actor)
 
-  defp agree(job, :eval, options, actor), do: Factory.agree_eval(job, options, actor: actor)
+  defp agree(job, :eval, options, actor) do
+    options =
+      case Map.pop(options, :scorer, "exact") do
+        {"exact", opts} -> Map.put(opts, :scorer, :exact)
+        {"local-judge", opts} -> Map.put(opts, :scorer, :local_judge)
+        _other -> Mix.raise("--scorer must be exact or local-judge")
+      end
+
+    Factory.agree_eval(job, options, actor: actor)
+  end
 
   defp agree(job, :model, options, actor), do: Factory.agree_model(job, options, actor: actor)
 
@@ -245,10 +255,16 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   end
 
   defp terms(%Job{project: %{kind: :eval}, success: success}) do
+    scorer =
+      if success.scorer == :local_judge,
+        do: "local model judge (same local Ollama model, temperature 0)",
+        else: "exact match (no judge model)"
+
     [
       line("A pass", success.statement),
       line("Pass bar", "#{percent(success.pass_bar)} of the attempts at the cases passed"),
-      line("Repeats", "each case asked #{success.repeats} times")
+      line("Repeats", "each case asked #{success.repeats} times"),
+      line("Scorer", scorer)
     ]
   end
 

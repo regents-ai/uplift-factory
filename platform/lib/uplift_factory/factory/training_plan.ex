@@ -50,10 +50,12 @@ defmodule UpliftFactory.Factory.TrainingPlan do
   # start from and the run's name.
   @impl true
   def inputs(job) do
-    %{project: project} = Ash.load!(job, :project, actor: %System{})
+    %{project: project, steps: steps} = Ash.load!(job, [:project, :steps], actor: %System{})
+    package = Enum.find(steps, &(&1.kind == :training_package))
 
     %{
       "training" => Workspace.intake(job.id, "training"),
+      "environment" => Path.join(Run.folder(package), package.summary["environment"]),
       "model" => job.model_success.candidate_weights,
       "run_name" => project.name <> "-sft"
     }
@@ -61,6 +63,12 @@ defmodule UpliftFactory.Factory.TrainingPlan do
 
   @impl true
   def args(inputs, workspace, _dir) do
+    env_args =
+      case inputs["environment"] do
+        nil -> []
+        env -> ["--environment", Path.join(workspace, env)]
+      end
+
     [
       @tool |> Uv.environment() |> Path.join("plan.py"),
       "--training",
@@ -71,10 +79,11 @@ defmodule UpliftFactory.Factory.TrainingPlan do
       inputs["run_name"],
       "--report",
       @plan
-    ]
+    ] ++ env_args
   end
 
   @impl true
+  def reads(%{"environment" => env} = inputs) when is_binary(env), do: [inputs["training"], env]
   def reads(inputs), do: [inputs["training"]]
 
   # `dir` is the step's own folder, built from the project's checked name and ids.

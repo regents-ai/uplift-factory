@@ -18,6 +18,7 @@ defmodule UpliftFactory.Factory.Job.AgreeSuccess do
       statement: Ash.Changeset.get_argument(changeset, :statement),
       pass_bar: Ash.Changeset.get_argument(changeset, :pass_bar),
       repeats: Ash.Changeset.get_argument(changeset, :repeats),
+      scorer: Ash.Changeset.get_argument(changeset, :scorer) || :exact,
       agreed_by: Ash.Changeset.get_argument(changeset, :agreed_by),
       agreed_at: DateTime.utc_now()
     })

@@ -22,10 +22,12 @@ defmodule UpliftFactory.Factory do
     resource UpliftFactory.Factory.Project do
       define :open_project, action: :open, args: [:name, :kind]
       define :get_project, action: :read, get_by: [:name]
+      define :list_projects, action: :read
       define :set_spend_cap, action: :set_spend_cap, args: [:spend_cap_cents]
     end
 
     resource UpliftFactory.Factory.Job do
+      define :list_jobs, action: :read
       define :open_skill, action: :open_skill, args: [:project_id, :material]
       define :open_eval, action: :open_eval, args: [:project_id, :material]
       define :open_environment, action: :open_environment, args: [:project_id, :material]

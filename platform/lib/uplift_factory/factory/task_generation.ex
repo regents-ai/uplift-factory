@@ -1,10 +1,19 @@
 defmodule UpliftFactory.Factory.TaskGeneration do
   @moduledoc """
-  Builds Harbor tasks from the environment source's explicitly listed CSV
-  examples. The worker reads only the intake copy, uses fixed transformations
-  and a fixed verifier, and runs no customer code. A missing or unusable
-  case list sends the job back to wait for supplied tasks. A generated set
-  still goes through the usual task check and soundness trials.
+  Generates Harbor 0.27.0 tasks from the environment job's intake source:
+
+  - `generator: :csv` (default): deterministic generator for `csv-dedupe/1`
+    manifests (`runners/environment_check/generate_csv.py`, no network).
+  - `generator: :llm`: generalized Harbor task synthesis for any Skill or
+    repository source using the local Ollama model
+    (`runners/environment_check/generate_tasks.py`, loopback only).
+  - `generator: :colab`: Linux generation stage on an ephemeral Google Colab
+    VM (`runners/colab_gpu/generate_env.py`, via `UpliftFactory.Runner.Colab`)
+    supporting `skill2env` / `repo2rlenv` workflows normalized into strict
+    offline `network_mode = "no-network"` Harbor 1.4 tasks.
+
+  Every generated task set still passes through the offline `task_check` and
+  Docker `soundness` trials before any baseline runs.
   """
 
   @behaviour UpliftFactory.Factory.Step.Kind
@@ -13,10 +22,10 @@ defmodule UpliftFactory.Factory.TaskGeneration do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.{Step, Workspace}
   alias UpliftFactory.Factory.Step.{Kind, Run}
-  alias UpliftFactory.Runner.{Tool, Uv}
+  alias UpliftFactory.Runner.{Colab, Tool, Uv}
 
-  @tool %Tool{
-    name: "uplift-factory-csv-tasks",
+  @csv_tool %Tool{
+    name: "techtree-csv-tasks",
     version: "1.0.0",
     command: "python",
     environment: "environment_check",
@@ -25,20 +34,103 @@ defmodule UpliftFactory.Factory.TaskGeneration do
     network: :none
   }
 
+  @llm_tool %Tool{
+    name: "techtree-llm-tasks",
+    version: "1.0.0",
+    command: "python",
+    environment: "environment_check",
+    runner: Uv,
+    time_limit: :timer.minutes(15),
+    network: :loopback
+  }
+
+  @colab_tool %Tool{
+    name: "colab-env-gen",
+    version: "1.0.0",
+    command: "python",
+    environment: "colab_gpu",
+    runner: Colab,
+    time_limit: :timer.hours(1),
+    network: :loopback
+  }
+
   @report "generation.json"
   @tasks "tasks"
 
   @impl true
-  def tool, do: @tool
+  def tool, do: @csv_tool
+
+  @doc "Selects the generator tool (CSV offline, local Ollama LLM, or Colab Linux) from step inputs."
+  @spec tool(map()) :: Tool.t()
+  def tool(%{"generator" => gen}) when gen in ["llm", :llm], do: @llm_tool
+  def tool(%{"generator" => gen}) when gen in ["colab", :colab], do: @colab_tool
+  def tool(_inputs), do: @csv_tool
 
   @impl true
-  def inputs(job),
-    do: %{"material" => Workspace.intake(job.id, "source"), "wanted" => job.coverage.tasks}
+  def inputs(job) do
+    ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+
+    %{
+      "material" => Workspace.intake(job.id, "source"),
+      "wanted" => job.coverage.tasks,
+      "statement" => job.coverage.statement,
+      "model" => ollama[:model],
+      "ollama" => ollama[:address]
+    }
+  end
 
   @impl true
+  def args(%{"generator" => gen} = inputs, workspace, _dir) when gen in ["llm", :llm] do
+    [
+      @llm_tool |> Uv.environment() |> Path.join("generate_tasks.py"),
+      "--source",
+      Path.join(workspace, inputs["material"]),
+      "--statement",
+      inputs["statement"],
+      "--image",
+      inputs["image"],
+      "--wanted",
+      Integer.to_string(inputs["wanted"]),
+      "--model",
+      inputs["model"],
+      "--ollama",
+      inputs["ollama"],
+      "--tasks",
+      @tasks,
+      "--report",
+      @report
+    ]
+  end
+
+  def args(%{"generator" => gen} = inputs, workspace, _dir) when gen in ["colab", :colab] do
+    gpu_args = if inputs["gpu"], do: ["--gpu", to_string(inputs["gpu"])], else: []
+    method = to_string(inputs["method"] || "auto")
+
+    [
+      @colab_tool |> Uv.environment() |> Path.join("generate_env.py"),
+      "--source",
+      Path.join(workspace, inputs["material"]),
+      "--statement",
+      inputs["statement"],
+      "--image",
+      inputs["image"],
+      "--wanted",
+      Integer.to_string(inputs["wanted"]),
+      "--method",
+      method
+    ] ++
+      gpu_args ++
+      [
+        "--tasks",
+        @tasks,
+        "--report",
+        @report
+      ]
+  end
+
   def args(inputs, workspace, _dir) do
     [
-      @tool |> Uv.environment() |> Path.join("generate_csv.py"),
+      @csv_tool |> Uv.environment() |> Path.join("generate_csv.py"),
       "--source",
       Path.join(workspace, inputs["material"]),
       "--image",
@@ -61,7 +153,7 @@ defmodule UpliftFactory.Factory.TaskGeneration do
   def report(dir, _job, output) do
     case File.read(Path.join(dir, @report)) do
       {:ok, json} -> {:ok, Jason.decode!(json), @report}
-      {:error, :enoent} -> {:error, Kind.last_line(output, @tool)}
+      {:error, :enoent} -> {:error, Kind.last_line(output, @csv_tool)}
     end
   end
 

@@ -190,7 +190,11 @@ follows, what runs and what is planned. Read it first.
   `DOCKER_HOST` set to it and Docker's command on its `PATH`); never widen it.
   Colab GPU steps run through `UpliftFactory.Runner.Colab`, whose macOS sandbox
   allows only loopback, outbound TCP 443 and `/private/var/run/mDNSResponder`
-  for the authenticated `colab` CLI.
+  for the authenticated `colab` CLI; `runners/colab_gpu/_dns_shim/sitecustomize.py`
+  prefers IPv4 (`AF_INET`) before IPv6 (`AF_INET6`) so `colab exec` WebSockets
+  succeed inside the locked-down sandbox on IPv4-only hosts without widening
+  sandbox rules, and `session.py` runs long GPU drivers detached with resilient
+  40 s polling and guaranteed `colab stop` cleanup.
   A stopped tool is asked to stop (SIGTERM) and killed 30 seconds later, time
   for Harbor to remove a trial's container or `session.py` to run `colab stop`.
 - Customer material never enters git; it stays in the project's workspace
@@ -214,8 +218,9 @@ follows, what runs and what is planned. Read it first.
   to end on public sample material (`make toys`). Lines not built have no code,
   stubs or switches, only their "Planned" row.
 - An eval's package is built and checked, never published: `prime env push`
-  needs a Prime Intellect account. Score by exact match; a judge model may be
-  added only on the same local model and recorded as such in the report.
+  needs a Prime Intellect account. Score by exact match by default, or
+  `--scorer local-judge` using the exact same local Ollama model at temperature
+  0 with judge tokens and verdict recorded on each attempt and in `report.md`.
 - Every measurement is made of attempts (`Attempt`): each one case asked once,
   through `runners/measure/measure.py`, an eval's rerun through
   `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the same harness
@@ -270,8 +275,18 @@ follows, what runs and what is planned. Read it first.
   Use operator-reviewed task sets and preloaded images. Refuse task-provided
   environment variables, MCP servers and artifact collection. Harbor's
   Terminus-2, Skill2Env and Repo2RLEnv require setup outside these rules.
-  The local generator supports CSV deduplication cases; an operator supplies
-  tasks for other workflows.
+  The local generator supports both general Skill/repository Harbor 0.27.0 task
+  generation via local Ollama (`--generate`, `runners/environment_check/generate_tasks.py`)
+  and deterministic CSV deduplication (`--generate-csv`), and `--generate-colab`
+  (`runners/colab_gpu/generate_env.py`) runs ephemeral Colab task generation
+  normalized to `no-network` + digest-only images before local Harbor task check
+  and Docker soundness; operators can also supply hand-authored tasks directly.
+- Operator web console & site bridge: `/admin/factory`
+  (`UpliftFactoryWeb.AdminFactoryLive`, mounted behind existing `errors_admin` +
+  `RegentPrivy.Owners` auth and live-updated via `Oban.Notifier`) exposes
+  pause/resume/cancel/retry/package/spend-cap controls; `UpliftFactory.Factory.OrderBridge`
+  is an optional env-gated Oban worker that polls a Techtree site order API only
+  when `UPLIFT_FACTORY_SITE_URL` is configured (completely inert otherwise).
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

@@ -13,8 +13,26 @@ defmodule UpliftFactory.Repo.Migrations.ProjectOwnersAndPackages do
     end
 
     alter table(:factory_projects) do
-      add(:title, :text, null: false)
-      add(:customer, :map, null: false)
+      add(:title, :text)
+      add(:customer, :map)
+    end
+
+    table = if p = prefix(), do: "#{p}.factory_projects", else: "factory_projects"
+
+    execute("""
+    UPDATE #{table}
+    SET
+      title = COALESCE(title, name),
+      customer = COALESCE(
+        customer,
+        '{"company":"Legacy","contact_name":"Operator","contact_email":"build@regents.sh"}'::jsonb
+      )
+    WHERE title IS NULL OR customer IS NULL
+    """)
+
+    alter table(:factory_projects) do
+      modify(:title, :text, null: false)
+      modify(:customer, :map, null: false)
     end
   end
 

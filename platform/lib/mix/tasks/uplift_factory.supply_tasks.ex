@@ -22,6 +22,8 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
 
       mix uplift_factory.supply_tasks <job> <tasks folder>
       mix uplift_factory.supply_tasks <job> --generate-csv <image@sha256:digest>
+      mix uplift_factory.supply_tasks <job> --generate <image@sha256:digest>
+      mix uplift_factory.supply_tasks <job> --generate-colab <image@sha256:digest> [--gpu L4|G4|A100|H100] [--method auto|repo2rlenv|skill2env]
 
   For generation, the input folder to the job contains `environment-cases.json`
   naming format `csv-dedupe/1` and exactly the agreed number of cases. Each has
@@ -56,18 +58,67 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   # Each step: three attempts of at most two hours, with Oban's backoff between them.
   @wait :timer.hours(7)
 
+  @usage "Usage: mix uplift_factory.supply_tasks <job> (<tasks folder> | --generate-csv <image@sha256:digest> | --generate <image@sha256:digest> | --generate-colab <image@sha256:digest> [--gpu L4|G4|A100|H100] [--method auto|repo2rlenv|skill2env])"
+
+  @switches [
+    generate_csv: :string,
+    generate: :string,
+    generate_colab: :string,
+    gpu: :string,
+    method: :string
+  ]
+
   @impl Mix.Task
-  def run([job_id, "--generate-csv", image]),
-    do: start(job_id, &Factory.generate_tasks(&1, image, actor: &2))
+  def run(args) do
+    case OptionParser.parse(args, strict: @switches) do
+      {options, [job_id], []} ->
+        run_generated(job_id, options)
 
-  def run([job_id, folder]),
-    do: start(job_id, &Factory.supply_tasks(&1, Path.expand(folder), actor: &2))
+      {[], [job_id, folder], []} ->
+        start(job_id, &Factory.supply_tasks(&1, Path.expand(folder), actor: &2))
 
-  def run(_args),
-    do:
-      Mix.raise(
-        "Usage: mix uplift_factory.supply_tasks <job> (<tasks folder> | --generate-csv <image@sha256:digest>)"
-      )
+      _other ->
+        Mix.raise(@usage)
+    end
+  end
+
+  defp run_generated(job_id, options) do
+    case {options[:generate_csv], options[:generate], options[:generate_colab]} do
+      {image, nil, nil} when is_binary(image) ->
+        start(job_id, &Factory.generate_tasks(&1, image, %{generator: :csv}, actor: &2))
+
+      {nil, image, nil} when is_binary(image) ->
+        start(job_id, &Factory.generate_tasks(&1, image, %{generator: :llm}, actor: &2))
+
+      {nil, nil, image} when is_binary(image) ->
+        params =
+          %{generator: :colab, method: parse_method(options[:method])}
+          |> maybe_put_gpu(parse_gpu(options[:gpu]))
+
+        start(job_id, &Factory.generate_tasks(&1, image, params, actor: &2))
+
+      _other ->
+        Mix.raise(@usage)
+    end
+  end
+
+  defp parse_gpu(nil), do: nil
+  defp parse_gpu("L4"), do: :L4
+  defp parse_gpu("G4"), do: :G4
+  defp parse_gpu("A100"), do: :A100
+  defp parse_gpu("H100"), do: :H100
+  defp parse_gpu(other), do: Mix.raise("Unsupported --gpu #{other}; use L4, G4, A100, or H100")
+
+  defp parse_method(nil), do: :auto
+  defp parse_method("auto"), do: :auto
+  defp parse_method("repo2rlenv"), do: :repo2rlenv
+  defp parse_method("skill2env"), do: :skill2env
+
+  defp parse_method(other),
+    do: Mix.raise("Unsupported --method #{other}; use auto, repo2rlenv, or skill2env")
+
+  defp maybe_put_gpu(params, nil), do: params
+  defp maybe_put_gpu(params, gpu), do: Map.put(params, :gpu, gpu)
 
   defp start(job_id, supply) do
     Command.start!()

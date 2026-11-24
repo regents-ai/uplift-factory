@@ -12,6 +12,28 @@ config :uplift_factory,
        :factory_workspaces,
        System.get_env("UPLIFT_FACTORY_WORKSPACES", Path.expand("~/uplift-factory-workspaces"))
 
+# Optional bridge to a public Techtree site for automated order intake & package
+# delivery (UpliftFactory.Factory.OrderBridge). Inert until both are set.
+case {System.get_env("UPLIFT_FACTORY_SITE_URL"),
+      System.get_env("UPLIFT_FACTORY_OPERATOR_TOKEN_FILE")} do
+  {site_url, token_file}
+  when is_binary(site_url) and site_url != "" and is_binary(token_file) and token_file != "" ->
+    case URI.new(site_url) do
+      {:ok, %URI{scheme: scheme, host: host}}
+      when scheme in ["http", "https"] and host not in [nil, ""] ->
+        config :uplift_factory, :factory_site_bridge, %{
+          site_url: site_url,
+          token_file: token_file
+        }
+
+      _invalid ->
+        raise "UPLIFT_FACTORY_SITE_URL must be an http or https address"
+    end
+
+  _unset ->
+    :ok
+end
+
 # Without its Privy settings a local server answers every page while nobody can
 # sign in, so it refuses to start. A worktree holds no settings files of its own.
 # Other mix tasks, such as migrations and code generation, run without them.

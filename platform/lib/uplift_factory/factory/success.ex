@@ -22,6 +22,13 @@ defmodule UpliftFactory.Factory.Success do
       constraints: [min: 0.0, max: 1.0]
 
     attribute :repeats, :integer, allow_nil?: false, public?: true, constraints: [min: 1]
+
+    attribute :scorer, :atom,
+      allow_nil?: false,
+      default: :exact,
+      public?: true,
+      constraints: [one_of: [:exact, :local_judge]]
+
     attribute :agreed_by, :string, allow_nil?: false, public?: true
     attribute :agreed_at, :utc_datetime_usec, allow_nil?: false, public?: true
   end

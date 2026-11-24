@@ -49,6 +49,13 @@ def toml(package: str, model: str, repeats: int, run_name: str, base_url: str) -
         f'name = "{package}"\n'
         f"\n[source.env.taskset]\n"
         f'id = "{package}"\n'
+        f"\n[source.env.agent]\n"
+        f"max_turns = 1\n"
+        f"network_notice = false\n"
+        f"\n[source.env.agent.harness]\n"
+        f'id = "null"\n'
+        f"\n[source.env.agent.runtime]\n"
+        f'type = "subprocess"\n'
         f"\n[run]\n"
         f'name = "{run_name}"\n'
     )

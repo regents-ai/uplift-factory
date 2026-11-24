@@ -445,6 +445,12 @@ defmodule UpliftFactory.Factory.Job do
       argument :statement, :string, allow_nil?: false
       argument :pass_bar, :float, allow_nil?: false, constraints: [min: 0.0, max: 1.0]
       argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+
+      argument :scorer, :atom,
+        allow_nil?: false,
+        default: :exact,
+        constraints: [one_of: [:exact, :local_judge]]
+
       argument :agreed_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_success),
@@ -595,12 +601,30 @@ defmodule UpliftFactory.Factory.Job do
       require_atomic? false
       argument :image, :string, allow_nil?: false, constraints: [max_length: 255]
 
+      argument :generator, :atom,
+        allow_nil?: false,
+        default: :csv,
+        constraints: [one_of: [:csv, :llm, :colab]]
+
+      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+
+      argument :method, :atom,
+        allow_nil?: false,
+        default: :auto,
+        constraints: [one_of: [:auto, :repo2rlenv, :skill2env]]
+
       validate attribute_equals(:state, :awaiting_tasks),
         message: "This job is not waiting for its tasks"
 
+      validate absent(:gpu),
+        where: [argument_in(:generator, [:csv, :llm])],
+        message: "Only --generate-colab accepts a Colab GPU"
+
       validate {Line, kind: :environment}, only_when_valid?: true
       change transition_state(:task_generation), only_when_valid?: true
-      change {QueueStep, kind: :task_generation, arguments: [:image]}, only_when_valid?: true
+
+      change {QueueStep, kind: :task_generation, arguments: [:image, :generator, :gpu, :method]},
+        only_when_valid?: true
     end
 
     update :check_generated_tasks do

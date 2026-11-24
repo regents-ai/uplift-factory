@@ -44,6 +44,8 @@ defmodule UpliftFactory.Factory.EvalRerun do
       "environment" => environment,
       "cases" => Path.join([environment, "src", build.summary["module"], "cases"]),
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
+      "judge_rubric" => job.success.statement,
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
     }
   end
@@ -54,6 +56,8 @@ defmodule UpliftFactory.Factory.EvalRerun do
       "runner" => "rerun.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
+      "judge_rubric" => inputs["judge_rubric"],
       "sets" => [Measurement.environment(@set, inputs["environment"], inputs["cases"])],
       "arms" => [Measurement.arm("rerun", inputs["model"])]
     }
