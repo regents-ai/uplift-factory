@@ -38,6 +38,7 @@ _TRANSIENT_MARKERS = (
     "timed out",
     "Bad Gateway",
     "Gateway Timeout",
+    "Service Unavailable",
 )
 
 
@@ -147,7 +148,7 @@ class ColabSession:
         new_args = ["new", "-s", self.name]
         if self.gpu is not None:
             new_args.extend(["--gpu", self.gpu])
-        run_colab(new_args, config_path=self.config_path)
+        run_colab(new_args, config_path=self.config_path, retries=4)
         self.started = True
 
         live = read_usage()

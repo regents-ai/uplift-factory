@@ -162,16 +162,30 @@ run_env["PATH"] = f"{repo_dir / '.venv' / 'bin'}:{run_env['PATH']}"
 started = time.monotonic()
 try:
     if mode == "rl":
+        gpu_gib = int(gpu_mem_mib) / 1024.0
+        default_mem_util = 0.25 if gpu_gib >= 70.0 else 0.35
+        infer_cfg = {
+            "output_dir": str(WORK / "infer_outputs"),
+            "router": None,
+            "server": {"host": "127.0.0.1", "port": 8000},
+            "vllm": {
+                "model": meta["model"],
+                "max_model_len": int(meta.get("infer_max_model_len", 1536)),
+                "gpu_memory_utilization": float(meta.get("infer_gpu_mem_util", default_mem_util)),
+                "enable_lora": True,
+                "max_lora_rank": int(meta["lora_rank"]),
+            },
+            "weight_broadcast": {"type": "filesystem"},
+        }
+        infer_cfg_path = WORK / "infer.json"
+        infer_cfg_path.write_text(json.dumps(infer_cfg, indent=2) + "\n")
+        vllm_env = {k: v for k, v in run_env.items() if k != "VLLM_API_KEY"}
+        run_env.setdefault("VLLM_API_KEY", "EMPTY")
         vllm_log = (WORK / "vllm.log").open("w")
         vllm_proc = subprocess.Popen(
-            [
-                str(repo_dir / ".venv" / "bin" / "vllm"), "serve", meta["model"],
-                "--host", "127.0.0.1", "--port", "8000",
-                "--enable-lora", "--max-lora-rank", str(meta["lora_rank"]),
-                "--gpu-memory-utilization", "0.45",
-            ],
+            [str(repo_dir / ".venv" / "bin" / "inference"), "@", str(infer_cfg_path)],
             cwd=repo_dir,
-            env=run_env,
+            env=vllm_env,
             stdout=vllm_log,
             stderr=subprocess.STDOUT,
         )
@@ -179,8 +193,8 @@ try:
         ready = False
         while time.monotonic() < deadline:
             if vllm_proc.poll() is not None:
-                tail = (WORK / "vllm.log").read_text()[-2000:]
-                raise RuntimeError(f"vLLM exited early ({vllm_proc.returncode}): {tail}")
+                tail = (WORK / "vllm.log").read_text(errors="replace")[-4000:]
+                raise RuntimeError(f"prime-rl inference exited early ({vllm_proc.returncode}): {tail}")
             try:
                 with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2) as r:
                     if r.status == 200:
@@ -189,7 +203,7 @@ try:
             except Exception:
                 time.sleep(3)
         if not ready:
-            raise RuntimeError("vLLM did not become healthy within 15 minutes")
+            raise RuntimeError("prime-rl inference did not become healthy within 15 minutes")
 
     config_file = str(WORK / ("rl.toml" if mode == "rl" else "sft.toml"))
     with train_log.open("w") as logf:
@@ -208,7 +222,9 @@ try:
             logf.write(line)
         rc = proc.wait()
         if rc != 0:
-            for log_path in sorted(OUT.rglob("*.log")):
+            for log_path in ([WORK / "vllm.log"] + sorted(OUT.rglob("*.log"))):
+                if not log_path.exists():
+                    continue
                 text = log_path.read_text(errors="replace").strip()
                 if text:
                     print(f"=== {log_path} ===", flush=True)
@@ -228,8 +244,8 @@ train_seconds = round(time.monotonic() - started, 1)
 
 # Parse training losses if logged by prime-rl (launcher stdout or trainer.log under OUT)
 losses = []
-loss_re = re.compile(r"loss[:=]\s*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
-step_re = re.compile(r"step[:=\s]+([0-9]+)", re.IGNORECASE)
+loss_re = re.compile(r"loss[\s:=]+([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
+step_re = re.compile(r"step[\s:=]+([0-9]+)", re.IGNORECASE)
 log_sources = [train_log] + sorted(p for p in OUT.rglob("*.log") if "trainer" in p.name)
 for src_log in log_sources:
     if not src_log.exists():
@@ -432,18 +448,28 @@ def write_sft_toml(plan_dir: Path, learning_rate: float, dest: Path) -> dict:
 
 
 def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path) -> dict:
-    sft_parsed = tomllib.loads((plan_dir / "sft.toml").read_text())
+    sft_path = plan_dir / "sft.toml"
+    sft_parsed = tomllib.loads(sft_path.read_text()) if sft_path.exists() else None
     existing_rl = plan_dir / "rl.toml"
     if existing_rl.exists():
         raw = existing_rl.read_text()
-        updated = (
-            'output_dir = "/content/uf_train/outputs"\n'
-            + raw.rstrip()
-            + f"\n\n[trainer.optim]\nlr = {learning_rate}\n"
-        )
-        dest.write_text(updated)
-        return sft_parsed
+        parsed_rl = tomllib.loads(raw)
+        prefix = "" if "output_dir" in parsed_rl else 'output_dir = "/content/uf_train/outputs"\n'
+        suffix = "" if "optim" in parsed_rl.get("trainer", {}) else f"\n\n[trainer.optim]\nlr = {learning_rate}\n"
+        dest.write_text(prefix + raw.rstrip() + suffix + "\n")
+        if sft_parsed is not None:
+            return sft_parsed
+        lora = parsed_rl.get("trainer", {}).get("model", {}).get("lora", {"rank": 16, "alpha": 32.0})
+        return {
+            "model": {"name": parsed_rl["model"]["name"], "lora": lora},
+            "max_steps": parsed_rl["max_steps"],
+            "data": {
+                "batch_size": parsed_rl.get("orchestrator", {}).get("batch_size", 32),
+                "seq_len": parsed_rl.get("seq_len", 1024),
+            },
+        }
 
+    assert sft_parsed is not None
     model_name = sft_parsed["model"]["name"]
     lora = sft_parsed["model"]["lora"]
     max_steps = sft_parsed["max_steps"]
@@ -549,6 +575,7 @@ def main() -> int:
     parser.add_argument("--mode", choices=("sft", "rl"), default="sft")
     parser.add_argument("--training-wheel", type=Path)
     parser.add_argument("--env-id")
+    parser.add_argument("--extra-file", type=Path, action="append", default=[])
     parser.add_argument("--name", required=True)
     parser.add_argument("--ollama", required=True)
     parser.add_argument("--model-training-runner", type=Path, required=True)
@@ -569,9 +596,9 @@ def main() -> int:
         preflight_local(args.ollama, args.model_training_runner, parsed["model"]["name"], args.source)
 
         data = parsed["data"]
-        dataset_name = data["source"][0]["dataset"] if "source" in data else data["name"]
-        rows_file = args.plan / dataset_name / "train.jsonl"
-        rows_count = len(rows_file.read_text().splitlines())
+        dataset_name = data["source"][0]["dataset"] if "source" in data else data.get("name")
+        rows_file = args.plan / dataset_name / "train.jsonl" if dataset_name else None
+        rows_count = len(rows_file.read_text().splitlines()) if rows_file and rows_file.exists() else 0
         lora = parsed["model"]["lora"]
 
         meta = {
@@ -592,7 +619,10 @@ def main() -> int:
                 'from pathlib import Path; Path("/content/uf_train/dataset").mkdir(parents=True, exist_ok=True)'
             )
             sess.upload(stage / "meta.json", "/content/uf_train/meta.json")
-            sess.upload(rows_file, "/content/uf_train/dataset/train.jsonl")
+            if rows_file and rows_file.exists():
+                sess.upload(rows_file, "/content/uf_train/dataset/train.jsonl")
+            for extra in args.extra_file:
+                sess.upload(extra, f"/content/uf_train/{extra.name}")
             if args.mode == "rl":
                 sess.upload(stage / "rl.toml", "/content/uf_train/rl.toml")
                 sess.upload(args.training_wheel, f"/content/uf_train/{args.training_wheel.name}")
@@ -645,7 +675,7 @@ def main() -> int:
         "seq_len": data["seq_len"],
         "cases": rows_count,
         "rows": parsed["max_steps"] * data["batch_size"],
-        "passes": (parsed["max_steps"] * data["batch_size"]) / rows_count,
+        "passes": (parsed["max_steps"] * data["batch_size"]) / rows_count if rows_count else 0.0,
         "losses": remote.get("losses", []),
         "seconds": {
             "train": remote["train_seconds"],

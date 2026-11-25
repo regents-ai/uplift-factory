@@ -18,15 +18,15 @@ One sign-in works across every Regent site, and so does a pairing. A person can 
 Install the Regents command line and sign in:
 
 ```sh
-uv tool install --python 3.14 regents-cli==1.10.33
+uv tool install --python 3.14 regents-cli==1.11.0
 regents --version
 regents auth login --site uplift-factory
 regents uplift-factory doctor
 ```
 
-Expect `1.10.33` from source commit `c12d8563c46e8b5229e32db76c1a104fb469b7b7`; the
+Expect `1.11.0` from source commit `2805736810eb388ccfd7d1c97e1beca9aa4dddcd`; the
 published wheel's SHA256 is
-`ceb6e1abc197da4517dfcfa6c9fee0681e4d775c0f07a2b9c5562087797a89a2`.
+`f67fcc51746dbcb9b037873a3ec8e03016d7c478ca0dd0b015404da1bb7208b4`.
 
 The ordinary installation includes SOCKS proxy support. Keep your proxy settings and signer folder unchanged. The page's
 browser tools need a browser host that signs for you: see [Browser tools](#browser-tools).
