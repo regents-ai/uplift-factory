@@ -23,7 +23,9 @@ case {System.get_env("UPLIFT_FACTORY_SITE_URL"),
       when scheme in ["http", "https"] and host not in [nil, ""] ->
         config :uplift_factory, :factory_site_bridge, %{
           site_url: site_url,
-          token_file: token_file
+          token_file: token_file,
+          path_prefix:
+            System.get_env("UPLIFT_FACTORY_ORDERS_PATH_PREFIX", "/api/v1/techtree/factory/orders")
         }
 
       _invalid ->

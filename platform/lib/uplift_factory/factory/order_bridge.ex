@@ -11,12 +11,14 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   Responsibilities:
 
-  1. `claim_paid_orders/0`: fetches paid orders from `GET <site>/api/v1/factory/orders?state=paid`,
-     downloads and safely unpacks each material archive (<= 5 MB, no path traversal
-     or symlinks), opens the project with `spend_cap_cents = quote_cents`, and opens
-     the job via the existing `UpliftFactory.Factory` actions.
+  1. `claim_paid_orders/0`: fetches paid orders from `GET <site><path_prefix>?state=paid`
+     (default `path_prefix`: `/api/v1/techtree/factory/orders`, configurable via
+     `UPLIFT_FACTORY_ORDERS_PATH_PREFIX`), downloads and safely unpacks each material
+     archive (<= 5 MB, no path traversal or symlinks), opens the project with
+     `spend_cap_cents = quote_cents`, and opens the job via the existing
+     `UpliftFactory.Factory` actions.
   2. `deliver_job/2`: builds the customer archive via `Factory.build_package/2`
-     and posts the archive + sha256 to `POST <site>/api/v1/factory/orders/<order_id>/deliver`.
+     and posts the archive + sha256 to `POST <site><path_prefix>/<order_id>/deliver`.
   """
 
   use Oban.Worker, queue: :factory, max_attempts: 3
@@ -24,6 +26,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Factory
 
+  @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
 
   @doc "True when both site URL and operator token file are configured."
@@ -59,7 +62,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
   def claim_paid_orders do
     with {:ok, cfg} <- fetch_config(),
          {:ok, %{status: 200, body: %{"orders" => orders}}} <-
-           request(:get, cfg, "/api/v1/factory/orders?state=paid") do
+           request(:get, cfg, "#{cfg.path_prefix}?state=paid") do
       Enum.each(orders, &ingest_order(cfg, &1))
       :ok
     else
@@ -81,7 +84,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
          archive_path = Path.join(job.project.workspace, artifact.path),
          {:ok, bytes} <- File.read(archive_path),
          {:ok, %{status: status}} when status in 200..299 <-
-           request(:post, cfg, "/api/v1/factory/orders/#{order_id}/deliver",
+           request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
              json: %{
                job_id: job_id,
                sha256: artifact.sha256,
@@ -110,7 +113,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
     kind_atom = String.to_existing_atom(kind)
 
     with {:ok, %{status: 200, body: body}} when is_binary(body) <-
-           request(:post, cfg, "/api/v1/factory/orders/#{order_id}/claim"),
+           request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/claim"),
          true <- byte_size(body) <= @max_archive_bytes,
          {:ok, staging} <- unpack_safely(order_id, body),
          {:ok, project} <-
@@ -183,11 +186,25 @@ defmodule UpliftFactory.Factory.OrderBridge do
   # sobelow_skip ["Traversal.FileModule"]
   defp fetch_config do
     case config() do
-      %{site_url: url, token_file: file} when is_binary(url) and is_binary(file) ->
+      %{site_url: url, token_file: file} = cfg when is_binary(url) and is_binary(file) ->
+        prefix =
+          case Map.get(cfg, :path_prefix, @default_path_prefix) do
+            p when is_binary(p) and p != "" ->
+              "/" <> (p |> String.trim_leading("/") |> String.trim_trailing("/"))
+
+            _other ->
+              @default_path_prefix
+          end
+
         with {:ok, raw} <- File.read(file),
              token = String.trim(raw),
              true <- token != "" do
-          {:ok, %{site_url: String.trim_trailing(url, "/"), token: token}}
+          {:ok,
+           %{
+             site_url: String.trim_trailing(url, "/"),
+             token: token,
+             path_prefix: prefix
+           }}
         else
           _ -> {:error, :unreadable_operator_token}
         end

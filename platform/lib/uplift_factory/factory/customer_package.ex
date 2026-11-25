@@ -17,6 +17,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)
   @adapter ~w(adapter_config.json adapter_model.safetensors)
   @plan ~w(sft.toml dataset/train.jsonl)
+  @rl_plan_candidates ~w(rl.toml sft.toml dataset/train.jsonl)
   @task_paths ~w(task.toml instruction.md environment solution tests)
   @private ~r/\A(?:\.git|\.venv|\.netrc|\.env(?:rc|\..*)?|__pycache__|id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:pem|key|p12|pfx))\z/i
 
@@ -137,7 +138,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          :ok <- same_cases(proof, final_proof),
          {:ok, adapter} <-
            outputs(job, training, Enum.map(@adapter, &{"adapter/#{&1}", "adapter/#{&1}"})),
-         {:ok, recipe} <- outputs(job, plan, Enum.map(@plan, &{"plan/#{&1}", "plan/#{&1}"})) do
+         {:ok, recipe} <- plan_outputs(job, plan, training) do
       held_out =
         for id <- cases do
           path = case_path(held_out_folder, id)
@@ -161,7 +162,10 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "source_weights" => training_config["weights"],
         "source_verified" => is_map(get_in(training_config, ["weights", "files"])),
         "training" =>
-          Map.take(training_config, ~w(versions lora optimizer steps batch_size seq_len thinking))
+          Map.take(
+            training_config,
+            ~w(mode versions lora optimizer steps batch_size seq_len thinking)
+          )
       }
 
       helpers =
@@ -217,6 +221,45 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     if Enum.all?(proof, fn {path, digest} -> checks[path] == digest end),
       do: :ok,
       else: {:error, "The eval's measured cases do not match the built package"}
+  end
+
+  defp plan_outputs(job, plan, training) do
+    if rl_mode?(plan, training) do
+      rl_plan_outputs(job, plan, training)
+    else
+      outputs(job, plan, Enum.map(@plan, &{"plan/#{&1}", "plan/#{&1}"}))
+    end
+  end
+
+  defp rl_mode?(plan, training) do
+    training.summary["mode"] == "rl" or
+      Enum.any?(plan.artifacts, &String.ends_with?(&1.path, "/plan/rl.toml"))
+  end
+
+  defp rl_plan_outputs(job, plan, training) do
+    plan_entries =
+      for leaf <- @rl_plan_candidates,
+          path = Path.join(Run.folder(plan), "plan/#{leaf}"),
+          artifact = recorded_artifact(plan, path),
+          do: {"plan/#{leaf}", job.project.workspace, path, artifact}
+
+    training_rl =
+      case recorded_artifact(training, Path.join(Run.folder(training), "rl.toml")) do
+        nil -> []
+        artifact -> [{"plan/rl.toml", job.project.workspace, artifact.path, artifact}]
+      end
+
+    combined = Enum.uniq_by(plan_entries ++ training_rl, &elem(&1, 0))
+
+    if Enum.any?(combined, &(elem(&1, 0) in ["plan/rl.toml", "plan/sft.toml"])) do
+      {:ok, combined}
+    else
+      {:error, "The job has no recorded plan/rl.toml or plan/sft.toml to package"}
+    end
+  end
+
+  defp recorded_artifact(step, path) do
+    Enum.find(step.artifacts, &(&1.path == path and &1.kind != :package))
   end
 
   defp outputs(job, step, files) do
