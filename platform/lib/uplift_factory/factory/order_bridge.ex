@@ -9,25 +9,39 @@ defmodule UpliftFactory.Factory.OrderBridge do
   and never logged or placed on a command line. Outbound HTTP requests disable
   redirects (`redirect: false`) per template security rules.
 
-  Responsibilities:
+  Exact-once invariants:
 
   1. `claim_paid_orders/0`: fetches paid orders from `GET <site><path_prefix>?state=paid`
      (default `path_prefix`: `/api/v1/techtree/factory/orders`, configurable via
-     `UPLIFT_FACTORY_ORDERS_PATH_PREFIX`), downloads and safely unpacks each material
-     archive (<= 5 MB, no path traversal or symlinks), opens the project with
-     `spend_cap_cents = quote_cents`, and opens the job via the existing
-     `UpliftFactory.Factory` actions.
-  2. `deliver_job/2`: builds the customer archive via `Factory.build_package/2`
-     and posts the archive + sha256 to `POST <site><path_prefix>/<order_id>/deliver`.
+     `UPLIFT_FACTORY_ORDERS_PATH_PREFIX`). Before claiming, checks Postgres by
+     `external_order_id` (`unique_external_order_id`) so duplicate polls never
+     spawn duplicate jobs. Unpacks claimed archives durably under
+     `<workspaces>/_orders/<slug>` with a `.claimed` marker so a crash between
+     `POST /claim` and `open_line` recovers without double-claiming or silently
+     orphaning paid orders. Any ingest error is returned to Oban for retry.
+  2. `deliver_job/2`: idempotent via `job.delivered_at`; enforces
+     `Runbook.may_deliver?/1` when `auto: true`, builds the verified
+     `uplift-package/2` archive via `Factory.build_package/2`, posts archive +
+     sha256 to `POST <site><path_prefix>/<order_id>/deliver`, and stamps
+     `delivered_at` only on HTTP `2xx`.
   """
 
-  use Oban.Worker, queue: :factory, max_attempts: 3
+  use Oban.Worker,
+    queue: :outside_calls,
+    max_attempts: 5,
+    unique: [
+      period: 120,
+      keys: [:action, :order_id],
+      states: [:available, :scheduled, :retryable]
+    ]
 
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.{Autopilot, Workspace}
 
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
+  @claimed_marker ".claimed"
 
   @doc "True when both site URL and operator token file are configured."
   @spec enabled?() :: boolean()
@@ -36,6 +50,14 @@ defmodule UpliftFactory.Factory.OrderBridge do
       %{site_url: url, token_file: file} when is_binary(url) and is_binary(file) -> true
       _other -> false
     end
+  end
+
+  @doc "Enqueues an idempotent Oban delivery job for `job_id` / `order_id`."
+  @spec enqueue_delivery(String.t(), String.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def enqueue_delivery(job_id, order_id) do
+    %{"action" => "deliver", "job_id" => job_id, "order_id" => order_id}
+    |> new()
+    |> Oban.insert()
   end
 
   @impl Oban.Worker
@@ -57,14 +79,13 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  @doc "Fetches paid orders from the configured Techtree site and opens local factory jobs."
+  @doc "Fetches paid orders from the configured Techtree site and opens exact-once local factory jobs."
   @spec claim_paid_orders() :: :ok | {:error, term()}
   def claim_paid_orders do
     with {:ok, cfg} <- fetch_config(),
-         {:ok, %{status: 200, body: %{"orders" => orders}}} <-
+         {:ok, %{status: 200, body: %{"orders" => orders}}} when is_list(orders) <-
            request(:get, cfg, "#{cfg.path_prefix}?state=paid") do
-      Enum.each(orders, &ingest_order(cfg, &1))
-      :ok
+      ingest_all(cfg, orders)
     else
       {:ok, %{status: status}} -> {:error, "site returned HTTP #{status}"}
       {:error, reason} -> {:error, reason}
@@ -79,75 +100,202 @@ defmodule UpliftFactory.Factory.OrderBridge do
     actor = %SystemActor{}
 
     with {:ok, cfg} <- fetch_config(),
-         {:ok, artifact} <- Factory.build_package(job_id, actor: actor),
-         {:ok, job} <- Factory.get_job(job_id, load: :project, actor: actor),
-         archive_path = Path.join(job.project.workspace, artifact.path),
-         {:ok, bytes} <- File.read(archive_path),
-         {:ok, %{status: status}} when status in 200..299 <-
-           request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
-             json: %{
-               job_id: job_id,
-               sha256: artifact.sha256,
-               size_bytes: artifact.size_bytes,
-               filename: Path.basename(archive_path),
-               archive_base64: Base.encode64(bytes)
-             }
-           ) do
-      :ok
-    else
-      {:ok, %{status: status}} -> {:error, "delivery returned HTTP #{status}"}
-      {:error, reason} -> {:error, reason}
+         {:ok, job} <-
+           Factory.get_job(job_id, load: [:project, steps: :artifacts], actor: actor) do
+      do_deliver(cfg, job, order_id, actor)
     end
   end
 
-  defp ingest_order(cfg, %{
-         "id" => order_id,
-         "project_name" => name,
-         "kind" => kind,
-         "title" => title,
-         "customer" => customer,
-         "quote_cents" => quote_cents
-       })
-       when kind in ["skill", "eval", "environment", "model"] do
-    actor = %SystemActor{}
-    kind_atom = String.to_existing_atom(kind)
+  defp do_deliver(_cfg, %{delivered_at: %DateTime{}}, _order_id, _actor), do: :ok
 
-    with {:ok, %{status: 200, body: body}} when is_binary(body) <-
-           request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/claim"),
-         true <- byte_size(body) <= @max_archive_bytes,
-         {:ok, staging} <- unpack_safely(order_id, body),
+  # sobelow_skip ["Traversal.FileModule"]
+  defp do_deliver(cfg, job, order_id, actor) do
+    case Autopilot.may_deliver?(job) do
+      {:escalate, reason} ->
+        if is_nil(job.escalation_reason), do: Factory.escalate_job!(job, reason, actor: actor)
+        :ok
+
+      _allowed ->
+        with {:ok, artifact} <- ensure_package(job, actor),
+             archive_path = Path.join(job.project.workspace, artifact.path),
+             {:ok, bytes} <- File.read(archive_path),
+             {:ok, %{status: status}} when status in 200..299 <-
+               request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
+                 json: %{
+                   job_id: job.id,
+                   sha256: artifact.sha256,
+                   size_bytes: artifact.size_bytes,
+                   filename: Path.basename(archive_path),
+                   archive_base64: Base.encode64(bytes)
+                 }
+               ),
+             {:ok, _marked} <- Factory.mark_delivered(job, actor: actor) do
+          :ok
+        else
+          {:ok, %{status: status}} -> {:error, "delivery returned HTTP #{status}"}
+          {:error, reason} -> {:error, reason}
+        end
+    end
+  end
+
+  defp ensure_package(job, actor) do
+    existing =
+      job.steps
+      |> Enum.flat_map(&(&1.artifacts || []))
+      |> Enum.find(&(&1.kind == :package))
+
+    case existing do
+      nil -> Factory.build_package(job.id, actor: actor)
+      artifact -> {:ok, artifact}
+    end
+  end
+
+  defp ingest_all(cfg, orders) do
+    failures =
+      orders
+      |> Enum.map(&ingest_order(cfg, &1))
+      |> Enum.filter(&match?({:error, _}, &1))
+
+    case failures do
+      [] -> :ok
+      [{:error, reason} | _rest] -> {:error, reason}
+    end
+  end
+
+  defp ingest_order(
+         cfg,
+         %{
+           "id" => order_id,
+           "project_name" => _name,
+           "kind" => kind,
+           "title" => _title,
+           "customer" => _customer,
+           "quote_cents" => _quote_cents
+         } = order
+       )
+       when is_binary(order_id) and kind in ["skill", "eval", "environment", "model"] do
+    actor = %SystemActor{}
+
+    case Factory.get_job_by_external_order(order_id, actor: actor) do
+      {:ok, _existing} ->
+        :ok
+
+      {:error, _not_found} ->
+        open_claimed_order(cfg, order, actor)
+    end
+  end
+
+  defp ingest_order(_cfg, other), do: {:error, {:invalid_order_payload, other}}
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp open_claimed_order(
+         cfg,
+         %{
+           "id" => order_id,
+           "project_name" => name,
+           "kind" => kind,
+           "title" => title,
+           "customer" => customer,
+           "quote_cents" => quote_cents
+         } = order,
+         actor
+       ) do
+    kind_atom = String.to_existing_atom(kind)
+    runbook = parse_runbook(order["runbook"])
+
+    with {:ok, staging} <- claim_or_reuse_staging(cfg, order_id),
          {:ok, project} <-
            Factory.open_project(
              name,
              kind_atom,
              %{title: title, customer: customer, spend_cap_cents: quote_cents},
              actor: actor
-           ) do
-      open_line(kind_atom, project.id, staging, actor)
+           ),
+         {:ok, _job} <-
+           open_line(kind_atom, project.id, staging, order_id, runbook, actor) do
+      File.rm_rf!(staging)
+      :ok
     else
-      _error -> :skip
+      {:error, reason} -> {:error, {order_id, reason}}
     end
   end
 
-  defp ingest_order(_cfg, _other), do: :skip
-
-  defp open_line(:skill, project_id, dir, actor),
-    do: Factory.open_skill(project_id, dir, actor: actor)
-
-  defp open_line(:eval, project_id, dir, actor),
-    do: Factory.open_eval(project_id, dir, actor: actor)
-
-  defp open_line(:environment, project_id, dir, actor),
-    do: Factory.open_environment(project_id, dir, actor: actor)
-
-  defp open_line(:model, project_id, dir, actor),
-    do: Factory.open_model(project_id, dir, actor: actor)
-
-  # Staging dir uses a validated order slug under the system temp directory.
+  # Persists the claimed archive under `<workspaces>/_orders/<slug>` so a crash
+  # between `POST /claim` and `open_line` recovers idempotently without re-claiming.
   # sobelow_skip ["Traversal.FileModule"]
-  defp unpack_safely(order_id, gz_bytes) do
+  defp claim_or_reuse_staging(cfg, order_id) do
+    dir = staging_dir(order_id)
+    marker = Path.join(dir, @claimed_marker)
+
+    if File.exists?(marker) do
+      {:ok, dir}
+    else
+      with {:ok, %{status: 200, body: body}} when is_binary(body) <-
+             request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/claim"),
+           :ok <- check_archive_size(body),
+           {:ok, ^dir} <- unpack_safely(dir, body) do
+        File.write!(marker, order_id)
+        {:ok, dir}
+      else
+        {:ok, %{status: status}} -> {:error, "claim returned HTTP #{status}"}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp check_archive_size(bytes) when byte_size(bytes) <= @max_archive_bytes, do: :ok
+  defp check_archive_size(_bytes), do: {:error, :archive_too_large}
+
+  defp open_line(kind, project_id, dir, order_id, runbook, actor) do
+    params = %{external_order_id: order_id, runbook: runbook}
+
+    case kind do
+      :skill -> Factory.open_skill(project_id, dir, params, actor: actor)
+      :eval -> Factory.open_eval(project_id, dir, params, actor: actor)
+      :environment -> Factory.open_environment(project_id, dir, params, actor: actor)
+      :model -> Factory.open_model(project_id, dir, params, actor: actor)
+    end
+  end
+
+  defp parse_runbook(%{} = raw) do
+    %{
+      mode: parse_mode(raw["mode"]),
+      auto_deliver: raw["auto_deliver"] == true,
+      max_gpu_cents: parse_int(raw["max_gpu_cents"], 500),
+      default_gpu: parse_gpu(raw["default_gpu"]),
+      default_learning_rate: parse_float(raw["default_learning_rate"], 0.0002),
+      default_training_mode: parse_training_mode(raw["default_training_mode"])
+    }
+  end
+
+  defp parse_runbook(_nil), do: %{mode: :supervised, auto_deliver: false}
+
+  defp parse_mode("auto"), do: :auto
+  defp parse_mode(_other), do: :supervised
+
+  defp parse_gpu("L4"), do: :L4
+  defp parse_gpu("G4"), do: :G4
+  defp parse_gpu("A100"), do: :A100
+  defp parse_gpu("H100"), do: :H100
+  defp parse_gpu(_other), do: :auto
+
+  defp parse_training_mode("rl"), do: :rl
+  defp parse_training_mode(_other), do: :sft
+
+  defp parse_int(val, _default) when is_integer(val) and val >= 0, do: val
+  defp parse_int(_val, default), do: default
+
+  defp parse_float(val, _default) when is_number(val) and val > 0, do: val / 1
+  defp parse_float(_val, default), do: default
+
+  defp staging_dir(order_id) do
     slug = String.replace(order_id, ~r/[^a-zA-Z0-9_-]/, "")
-    dir = Path.join(System.tmp_dir!(), "uf-order-#{slug}")
+    Path.join([Workspace.root(), "_orders", "order-#{slug}"])
+  end
+
+  # Staging dir uses a validated order slug under the configured factory workspace root.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp unpack_safely(dir, gz_bytes) do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 

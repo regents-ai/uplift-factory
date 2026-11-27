@@ -164,7 +164,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "training" =>
           Map.take(
             training_config,
-            ~w(mode versions lora optimizer steps batch_size seq_len thinking)
+            ~w(mode inference_prompt_mode versions lora optimizer steps batch_size seq_len thinking)
           )
       }
 

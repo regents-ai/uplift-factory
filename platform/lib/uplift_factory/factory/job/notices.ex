@@ -8,6 +8,11 @@ defmodule UpliftFactory.Factory.Job.Notices do
   command following the job, which may run its queue on another machine than
   the one that paused or cancelled it, waits for these
   (`Mix.UpliftFactory.Command.wait!/2`).
+
+  When a job with an `:auto` runbook (or an external order awaiting delivery)
+  enters a gate (`:awaiting_review`, `:awaiting_training_approval`, or
+  `:reported`), enqueues `UpliftFactory.Factory.Autopilot` cleanly outside the
+  job's own transaction.
   """
 
   use Ash.Notifier
@@ -23,6 +28,7 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_improvement,
     :finish_selection,
     :finish_final_test,
+    :agree_eval,
     :finish_build,
     :finish_eval_baseline,
     :finish_rerun,
@@ -42,15 +48,22 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_training_plan,
     :finish_training,
     :finish_model_final_test,
+    :mark_delivered,
+    :escalate,
+    :clear_escalation,
     :fail,
     :cancel,
     :pause
   ]
 
+  @autopilot_states [:awaiting_review, :awaiting_training_approval, :reported]
+
   @impl true
   def notify(%Ash.Notifier.Notification{resource: Job, action: %{name: event}, data: job})
       when event in @events do
     Oban.Notifier.notify(Oban, :factory_jobs, %{job: job.id, event: event, state: job.state})
+    maybe_enqueue_autopilot(job)
+    :ok
   end
 
   def notify(%Ash.Notifier.Notification{resource: Attempt, action: %{name: :run}, data: attempt}) do
@@ -58,4 +71,30 @@ defmodule UpliftFactory.Factory.Job.Notices do
   end
 
   def notify(_notification), do: :ok
+
+  defp maybe_enqueue_autopilot(%{state: state} = job) when state in @autopilot_states do
+    auto? = match?(%{runbook: %{mode: :auto}, escalation_reason: nil}, job)
+
+    pending_order_delivery? =
+      state == :reported and is_binary(job.external_order_id) and is_nil(job.delivered_at) and
+        is_nil(job.escalation_reason)
+
+    if auto? or pending_order_delivery? do
+      _ =
+        %{"job_id" => job.id, "state" => Atom.to_string(state)}
+        |> Oban.Job.new(
+          worker: "UpliftFactory.Factory.Autopilot",
+          queue: :factory,
+          max_attempts: 3,
+          unique: [
+            period: 120,
+            keys: [:job_id, :state],
+            states: [:available, :scheduled, :retryable]
+          ]
+        )
+        |> Oban.insert()
+    end
+  end
+
+  defp maybe_enqueue_autopilot(_job), do: :ok
 end

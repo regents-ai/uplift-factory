@@ -43,7 +43,7 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
   alias UpliftFactory.Factory.{FinalTest, Job, Measurement, ModelFinalTest, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @usage ~s(Usage: mix uplift_factory.approve_training <job> --learning-rate <above 0> [--backend local|colab] [--gpu L4|G4|A100|H100] [--mode sft|rl] --approved-by "<who approved>")
+  @usage ~s(Usage: mix uplift_factory.approve_training <job> --learning-rate <above 0> [--backend local|colab] [--gpu auto|L4|G4|A100|H100] [--mode sft|rl] --approved-by "<who approved>")
   @switches [
     learning_rate: :float,
     backend: :string,
@@ -52,7 +52,7 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
     approved_by: :string
   ]
   @backends %{"local" => :local, "colab" => :colab}
-  @gpus %{"L4" => :L4, "G4" => :G4, "A100" => :A100, "H100" => :H100}
+  @gpus %{"AUTO" => :auto, "L4" => :L4, "G4" => :G4, "A100" => :A100, "H100" => :H100}
   @modes %{"sft" => :sft, "rl" => :rl}
 
   # The longest time without news: up to four hours for a Colab GPU training run.
@@ -69,7 +69,7 @@ defmodule Mix.Tasks.UpliftFactory.ApproveTraining do
   defp parse_options(options) do
     options
     |> parse_atom(:backend, @backends, "--backend must be local or colab")
-    |> parse_atom(:gpu, @gpus, "--gpu must be L4, G4, A100 or H100", &String.upcase/1)
+    |> parse_atom(:gpu, @gpus, "--gpu must be auto, L4, G4, A100 or H100", &String.upcase/1)
     |> parse_atom(:mode, @modes, "--mode must be sft or rl")
   end
 

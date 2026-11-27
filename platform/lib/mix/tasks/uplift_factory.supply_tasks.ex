@@ -58,7 +58,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   # Each step: three attempts of at most two hours, with Oban's backoff between them.
   @wait :timer.hours(7)
 
-  @usage "Usage: mix uplift_factory.supply_tasks <job> (<tasks folder> | --generate-csv <image@sha256:digest> | --generate <image@sha256:digest> | --generate-colab <image@sha256:digest> [--gpu L4|G4|A100|H100] [--method auto|repo2rlenv|skill2env])"
+  @usage "Usage: mix uplift_factory.supply_tasks <job> (<tasks folder> | --generate-csv <image@sha256:digest> | --generate <image@sha256:digest> | --generate-colab <image@sha256:digest> [--gpu auto|L4|G4|A100|H100] [--method auto|repo2rlenv|skill2env])"
 
   @switches [
     generate_csv: :string,
@@ -103,11 +103,15 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   end
 
   defp parse_gpu(nil), do: nil
+  defp parse_gpu("auto"), do: :auto
+  defp parse_gpu("AUTO"), do: :auto
   defp parse_gpu("L4"), do: :L4
   defp parse_gpu("G4"), do: :G4
   defp parse_gpu("A100"), do: :A100
   defp parse_gpu("H100"), do: :H100
-  defp parse_gpu(other), do: Mix.raise("Unsupported --gpu #{other}; use L4, G4, A100, or H100")
+
+  defp parse_gpu(other),
+    do: Mix.raise("Unsupported --gpu #{other}; use auto, L4, G4, A100, or H100")
 
   defp parse_method(nil), do: :auto
   defp parse_method("auto"), do: :auto

@@ -18,6 +18,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.SpendJournal
   alias UpliftFactory.Factory.Step.{Kind, Run}
   alias UpliftFactory.Factory.Training
   alias UpliftFactory.Runner.{Colab, Tool, Uv}
@@ -36,6 +37,22 @@ defmodule UpliftFactory.Factory.TrainingGpu do
 
   @impl true
   def tool, do: @tool
+
+  @doc "Estimated max Colab GPU spend in cents for this training step."
+  @spec estimate(map()) :: Decimal.t()
+  def estimate(inputs), do: SpendJournal.colab_estimate(inputs["gpu"], @tool.time_limit)
+
+  @doc "Minimum Colab GPU allowance in cents required to start training."
+  @spec minimum(map()) :: Decimal.t()
+  def minimum(inputs), do: SpendJournal.colab_minimum(inputs["gpu"])
+
+  @doc "Actual Colab GPU cost in cents from recorded compute-unit telemetry."
+  @spec cost(map(), map()) :: Decimal.t()
+  def cost(_inputs, summary), do: SpendJournal.colab_cost(summary)
+
+  @doc "Reads the Colab write-ahead spend journal in `dir`."
+  @spec recorded(Path.t()) :: map()
+  def recorded(dir), do: SpendJournal.colab_recorded(dir)
 
   @impl true
   def inputs(job) do

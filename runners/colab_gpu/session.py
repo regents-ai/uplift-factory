@@ -2,14 +2,16 @@
 
 Guarantees `colab stop` in both normal teardown and SIGTERM/SIGINT cancellation
 so an interrupted factory job never leaves a paid runtime idling, isolates each
-step's session state via `--config`, retries transient Jupyter WebSocket
-startup/disconnect errors, runs long GPU drivers detached with resilient log
-streaming (`run_driver`), and measures actual Compute Unit usage from
-`colab usage` before and after the run.
+step's session state via `--config`, supports `:auto` GPU failover
+(`G4 -> H100 -> A100 -> L4`) with fast 503 failover (`COLAB_CLI_ASSIGN_RETRIES=0`),
+writes an atomic write-ahead `spend.json` journal before allocating a VM so an
+orphan reconciler can always stop a crashed session and charge real Compute Units,
+and runs long GPU drivers detached with resilient log streaming (`run_driver`).
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -22,10 +24,14 @@ from pathlib import Path
 from typing import Any
 
 VALID_GPUS = ("L4", "G4", "A100", "H100")
-_DNS_SHIM = Path(__file__).resolve().parent / "_dns_shim"
+AUTO_GPU_ORDER = ("G4", "H100", "A100", "L4")
+VALID_GPU_CHOICES = (*VALID_GPUS, "auto")
+SPEND_JOURNAL = "spend.json"
 
+_DNS_SHIM = Path(__file__).resolve().parent / "_dns_shim"
 _BALANCE_RE = re.compile(r"Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units", re.IGNORECASE)
 _RATE_RE = re.compile(r"Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr", re.IGNORECASE)
+_UNAVAILABLE_MARKERS = ("Service Unavailable", "503", "quota", "No backend")
 _TRANSIENT_MARKERS = (
     "WebSocketConnectionClosedException",
     "Connection is already closed",
@@ -50,6 +56,14 @@ def _is_transient(text: str) -> bool:
     return any(marker in text for marker in _TRANSIENT_MARKERS)
 
 
+def _is_unavailable(text: str) -> bool:
+    return any(marker in text for marker in _UNAVAILABLE_MARKERS)
+
+
+def _utc_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def run_colab(
     args: list[str],
     *,
@@ -67,6 +81,9 @@ def run_colab(
     env = dict(os.environ)
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{_DNS_SHIM}:{existing_pp}" if existing_pp else str(_DNS_SHIM)
+    # Fail fast on 503 capacity misses so GPU tier cascade takes seconds, not 15 minutes.
+    env.setdefault("COLAB_CLI_ASSIGN_RETRIES", "0")
+    env.setdefault("COLAB_CLI_RETRY_BACKOFF", "1")
 
     delay = 3.0
     for attempt in range(retries + 1):
@@ -115,24 +132,65 @@ def read_usage() -> dict[str, float | None]:
     }
 
 
-class ColabSession:
-    """Context manager for one ephemeral Colab VM (GPU or CPU)."""
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp, path)
 
-    def __init__(self, gpu: str | None = None, prefix: str = "uf", state_dir: Path | None = None) -> None:
-        if gpu is not None and gpu not in VALID_GPUS:
-            raise ColabError(f"Unsupported Colab GPU {gpu!r}; choose one of {', '.join(VALID_GPUS)}")
-        self.gpu = gpu
+
+class ColabSession:
+    """Context manager for one ephemeral Colab VM (GPU, `:auto` cascade, or CPU)."""
+
+    def __init__(
+        self,
+        gpu: str | None = None,
+        prefix: str = "uf",
+        state_dir: Path | None = None,
+        journal_path: Path | None = None,
+    ) -> None:
+        if gpu is not None and gpu not in VALID_GPU_CHOICES:
+            raise ColabError(
+                f"Unsupported Colab GPU {gpu!r}; choose one of {', '.join(VALID_GPU_CHOICES)}"
+            )
+        self.requested_gpu = gpu
+        self.gpu: str | None = None if gpu == "auto" else gpu
         self.name = f"{prefix}-{uuid.uuid4().hex[:8]}"
-        base_dir = state_dir or Path.cwd()
-        self.config_path = (base_dir / f"{self.name}-colab.json").resolve()
+        self.base_dir = (state_dir or Path.cwd()).resolve()
+        self.config_path = (self.base_dir / f"{self.name}-colab.json").resolve()
+        self.journal_path = (journal_path or (self.base_dir / SPEND_JOURNAL)).resolve()
         self.started = False
         self.stopped = False
         self.started_at: float | None = None
+        self.started_at_iso: str | None = None
         self.balance_before: float | None = None
         self.balance_after: float | None = None
         self.usage_rate_per_hr: float | None = None
         self._prev_sigterm: Any = None
         self._prev_sigint: Any = None
+
+    def _compute_used(self) -> float | None:
+        if self.balance_before is not None and self.balance_after is not None:
+            return round(max(0.0, self.balance_before - self.balance_after), 4)
+        return None
+
+    def _write_journal(self, status: str) -> None:
+        payload = {
+            "provider": "colab",
+            "session": self.name,
+            "config_path": str(self.config_path),
+            "requested_gpu": self.requested_gpu or "CPU",
+            "gpu": self.gpu or "CPU",
+            "status": status,
+            "pid": os.getpid(),
+            "started_at": self.started_at_iso,
+            "updated_at": _utc_iso(),
+            "balance_before_cu": self.balance_before,
+            "balance_after_cu": self.balance_after,
+            "usage_rate_per_hr": self.usage_rate_per_hr,
+            "compute_units_used": self._compute_used(),
+        }
+        _atomic_write_json(self.journal_path, payload)
 
     def _on_signal(self, signum: int, _frame: Any) -> None:
         self.stop()
@@ -145,14 +203,51 @@ class ColabSession:
         self._prev_sigint = signal.signal(signal.SIGINT, self._on_signal)
 
         self.started_at = time.monotonic()
-        new_args = ["new", "-s", self.name]
-        if self.gpu is not None:
-            new_args.extend(["--gpu", self.gpu])
-        run_colab(new_args, config_path=self.config_path, retries=4)
-        self.started = True
+        self.started_at_iso = _utc_iso()
+
+        gpu_candidates: tuple[str | None, ...] = (
+            AUTO_GPU_ORDER if self.requested_gpu == "auto" else (self.requested_gpu,)
+        )
+        cascading = len(gpu_candidates) > 1
+        last_error: ColabError | None = None
+
+        for gpu_try in gpu_candidates:
+            self.gpu = gpu_try
+            self._write_journal("starting")
+            new_args = ["new", "-s", self.name]
+            if gpu_try is not None:
+                new_args.extend(["--gpu", gpu_try])
+            try:
+                run_colab(
+                    new_args,
+                    config_path=self.config_path,
+                    retries=0 if cascading else 2,
+                )
+                self.started = True
+                break
+            except ColabError as error:
+                last_error = error
+                if self.config_path.exists():
+                    try:
+                        self.config_path.unlink()
+                    except OSError:
+                        pass
+                if cascading and _is_unavailable(str(error)):
+                    sys.stderr.write(f"Colab GPU {gpu_try} unavailable, trying next tier...\n")
+                    sys.stderr.flush()
+                    continue
+                self.balance_after = read_usage()["balance_cu"]
+                self._write_journal("failed_assign")
+                raise
+
+        if not self.started:
+            self.balance_after = read_usage()["balance_cu"]
+            self._write_journal("failed_assign")
+            raise ColabError(f"All Colab GPU tiers unavailable ({', '.join(AUTO_GPU_ORDER)}): {last_error}")
 
         live = read_usage()
         self.usage_rate_per_hr = live["usage_rate_per_hr"]
+        self._write_journal("active")
         # Give a fresh GPU runtime a brief moment to settle before opening the first kernel websocket.
         time.sleep(3.0)
         return self
@@ -294,6 +389,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
             run_colab(["stop", "-s", self.name], config_path=self.config_path, check=False)
             after = read_usage()
             self.balance_after = after["balance_cu"]
+            self._write_journal("stopped")
         if self.config_path.exists():
             try:
                 self.config_path.unlink()
@@ -310,16 +406,14 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
                 signal.signal(signal.SIGINT, self._prev_sigint)
 
     def telemetry(self) -> dict[str, Any]:
-        used = None
-        if self.balance_before is not None and self.balance_after is not None:
-            used = round(max(0.0, self.balance_before - self.balance_after), 4)
         elapsed = round(time.monotonic() - self.started_at, 1) if self.started_at else 0.0
         return {
             "session": self.name,
+            "requested_gpu": self.requested_gpu or "CPU",
             "gpu": self.gpu or "CPU",
             "elapsed_seconds": elapsed,
             "balance_before_cu": self.balance_before,
             "balance_after_cu": self.balance_after,
-            "compute_units_used": used,
+            "compute_units_used": self._compute_used(),
             "usage_rate_per_hr": self.usage_rate_per_hr,
         }

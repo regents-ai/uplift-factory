@@ -22,7 +22,8 @@ defmodule UpliftFactory.Factory.Job.ApproveTraining do
       backend == :colab and is_nil(gpu) ->
         Ash.Changeset.add_error(changeset,
           field: :gpu,
-          message: "Choose a Colab GPU (L4, G4, A100 or H100) when training with backend :colab"
+          message:
+            "Choose a Colab GPU (auto, L4, G4, A100 or H100) when training with backend :colab"
         )
 
       backend == :local and not is_nil(gpu) ->

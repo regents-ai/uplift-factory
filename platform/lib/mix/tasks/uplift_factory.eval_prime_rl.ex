@@ -27,9 +27,9 @@ defmodule Mix.Tasks.UpliftFactory.EvalPrimeRl do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step
 
-  @usage "Usage: mix uplift_factory.eval_prime_rl <job> --model <hf-repo> (--plan-only | --gpu L4|G4|A100|H100)"
+  @usage "Usage: mix uplift_factory.eval_prime_rl <job> --model <hf-repo> (--plan-only | --gpu auto|L4|G4|A100|H100)"
   @switches [model: :string, gpu: :string, plan_only: :boolean]
-  @gpus %{"L4" => :L4, "G4" => :G4, "A100" => :A100, "H100" => :H100}
+  @gpus %{"AUTO" => :auto, "L4" => :L4, "G4" => :G4, "A100" => :A100, "H100" => :H100}
   @wait :timer.hours(3)
 
   @impl Mix.Task
@@ -71,7 +71,7 @@ defmodule Mix.Tasks.UpliftFactory.EvalPrimeRl do
   defp backend_and_gpu(%{gpu: gpu}) when is_binary(gpu) do
     case Map.fetch(@gpus, String.upcase(gpu)) do
       {:ok, atom} -> {:colab, atom}
-      :error -> Mix.raise("--gpu must be one of L4, G4, A100 or H100")
+      :error -> Mix.raise("--gpu must be one of auto, L4, G4, A100 or H100")
     end
   end
 

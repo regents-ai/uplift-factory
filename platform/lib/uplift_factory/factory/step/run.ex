@@ -47,12 +47,12 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Artifact, Improver}
+  alias UpliftFactory.Factory.{Artifact, Improver, SpendJournal}
   alias UpliftFactory.Factory.Step.{Fail, Kind}
   alias UpliftFactory.Factory.Workspace
 
   @output "output.log"
-  @again "An earlier run of this step left a record of its improver's requests and its end was never kept, so it is not run again"
+  @again "An earlier run of this step left a spend journal and its end was never kept, so it is not run again"
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -80,7 +80,7 @@ defmodule UpliftFactory.Factory.Step.Run do
           finished_at: DateTime.utc_now(),
           exit_status: ran.exit_status,
           summary: ran.summary,
-          cost_cents: Improver.cost(step.inputs, ran.summary)
+          cost_cents: SpendJournal.cost(step.kind, step.inputs, ran.summary)
         })
         |> Ash.Changeset.put_context(:run, %{
           job: job,
@@ -93,13 +93,15 @@ defmodule UpliftFactory.Factory.Step.Run do
     end
   end
 
-  # A paid step whose folder holds its tool's record has run before. The
-  # step's folder is built from the project's checked name and ids.
+  # A paid step whose folder holds its write-ahead spend journal has run before.
+  # Never wipe the folder or spawn a duplicate VM/request; reap any orphaned
+  # Colab runtime first and reconcile actual spend into the failed step.
   # sobelow_skip ["Traversal.FileModule"]
   defp run(step, kind, job, workspace, dir) do
-    if step.costs_money and File.exists?(Path.join(dir, Improver.record())) do
+    if step.costs_money and File.exists?(Path.join(dir, SpendJournal.record())) do
+      _ = SpendJournal.reap_orphan_colab(dir)
       ran = %{started_at: nil, exit_status: nil, files: Workspace.files(dir)}
-      {:ok, failed(ran, @again, dir)}
+      {:ok, failed(step, ran, @again, dir)}
     else
       run_tool(step, kind, job, workspace, dir)
     end
@@ -133,17 +135,21 @@ defmodule UpliftFactory.Factory.Step.Run do
       files = Enum.uniq([report | ran.files])
       {:ok, Map.merge(ran, %{files: files, summary: summary, report: report})}
     else
-      {:error, reason} when paid -> {:ok, failed(ran, reason, dir)}
-      {:error, reason} -> {:error, reason}
+      {:error, reason} when paid ->
+        _ = SpendJournal.reap_orphan_colab(dir)
+        {:ok, failed(step, ran, reason, dir)}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  # A paid step that failed keeps why, and what the tool's record in `dir` says
-  # its improver's requests used: nothing when it sent none.
-  defp failed(ran, reason, dir) do
+  # A paid step that failed keeps why, and what its spend journal in `dir` says
+  # was spent: nothing when nothing was allocated or sent.
+  defp failed(step, ran, reason, dir) do
     Map.merge(ran, %{
-      summary: Map.put(Improver.recorded(dir), "error", reason),
-      report: Improver.record()
+      summary: Map.put(SpendJournal.recorded(step.kind, dir), "error", reason),
+      report: SpendJournal.record()
     })
   end
 

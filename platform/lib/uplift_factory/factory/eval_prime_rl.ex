@@ -21,6 +21,7 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.SpendJournal
   alias UpliftFactory.Factory.Step.{Kind, Run}
   alias UpliftFactory.Runner.{Colab, Tool, Uv}
 
@@ -53,6 +54,31 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
   @spec tool(map()) :: Tool.t()
   def tool(%{"backend" => backend}) when backend in ["plan_only", :plan_only], do: @plan_tool
   def tool(_inputs), do: @colab_tool
+
+  @doc "Estimated max Colab GPU spend in cents (`0` for offline plan validation)."
+  @spec estimate(map()) :: Decimal.t()
+  def estimate(%{"backend" => backend}) when backend in ["plan_only", :plan_only],
+    do: Decimal.new(0)
+
+  def estimate(inputs), do: SpendJournal.colab_estimate(inputs["gpu"], @colab_tool.time_limit)
+
+  @doc "Minimum Colab GPU allowance in cents (`0` for offline plan validation)."
+  @spec minimum(map()) :: Decimal.t()
+  def minimum(%{"backend" => backend}) when backend in ["plan_only", :plan_only],
+    do: Decimal.new(0)
+
+  def minimum(inputs), do: SpendJournal.colab_minimum(inputs["gpu"])
+
+  @doc "Actual Colab GPU cost in cents from recorded compute-unit telemetry."
+  @spec cost(map(), map()) :: Decimal.t()
+  def cost(%{"backend" => backend}, _summary) when backend in ["plan_only", :plan_only],
+    do: Decimal.new(0)
+
+  def cost(_inputs, summary), do: SpendJournal.colab_cost(summary)
+
+  @doc "Reads the Colab write-ahead spend journal in `dir`."
+  @spec recorded(Path.t()) :: map()
+  def recorded(dir), do: SpendJournal.colab_recorded(dir)
 
   @impl true
   def inputs(job) do

@@ -20,12 +20,13 @@ defmodule UpliftFactory.Factory.Step.Reserve do
   require Ash.Query
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Improver, Project}
+  alias UpliftFactory.Factory.{Project, SpendJournal}
 
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.before_action(changeset, fn changeset ->
       job_id = Ash.Changeset.get_attribute(changeset, :job_id)
+      kind = Ash.Changeset.get_attribute(changeset, :kind)
       estimate = Ash.Changeset.get_attribute(changeset, :estimate_cents)
       inputs = Ash.Changeset.get_attribute(changeset, :inputs)
 
@@ -39,7 +40,7 @@ defmodule UpliftFactory.Factory.Step.Reserve do
       allowance =
         Decimal.min(Decimal.sub(project.spend_cap_cents, project.committed_cents), estimate)
 
-      if Decimal.lt?(allowance, Improver.request(inputs)) do
+      if Decimal.lt?(allowance, SpendJournal.minimum(kind, inputs)) do
         Ash.Changeset.add_error(changeset,
           field: :allowance_cents,
           message: "The project's spend cap does not cover even one of this step's requests"

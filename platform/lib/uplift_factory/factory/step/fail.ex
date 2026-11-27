@@ -20,7 +20,7 @@ defmodule UpliftFactory.Factory.Step.Fail do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Improver, Job}
+  alias UpliftFactory.Factory.{Job, SpendJournal}
   alias UpliftFactory.Factory.Step.Run
 
   @impl true
@@ -32,7 +32,7 @@ defmodule UpliftFactory.Factory.Step.Fail do
     |> Ash.Changeset.force_change_attributes(%{
       finished_at: DateTime.utc_now(),
       summary: summary,
-      cost_cents: Improver.cost(step.inputs, summary)
+      cost_cents: SpendJournal.cost(step.kind, step.inputs, summary)
     })
     |> Ash.Changeset.after_action(fn _changeset, step ->
       %{job: job} = Ash.load!(step, :job, actor: %System{})
@@ -45,7 +45,9 @@ defmodule UpliftFactory.Factory.Step.Fail do
     %{job: %{project: %{workspace: workspace}}} =
       Ash.load!(step, [job: :project], actor: %System{})
 
-    Improver.recorded(Path.join(workspace, Run.folder(step)))
+    dir = Path.join(workspace, Run.folder(step))
+    _ = SpendJournal.reap_orphan_colab(dir)
+    SpendJournal.recorded(step.kind, dir)
   end
 
   defp recorded(_step), do: %{}

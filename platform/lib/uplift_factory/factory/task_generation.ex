@@ -20,7 +20,7 @@ defmodule UpliftFactory.Factory.TaskGeneration do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Step, Workspace}
+  alias UpliftFactory.Factory.{SpendJournal, Step, Workspace}
   alias UpliftFactory.Factory.Step.{Kind, Run}
   alias UpliftFactory.Runner.{Colab, Tool, Uv}
 
@@ -65,6 +65,31 @@ defmodule UpliftFactory.Factory.TaskGeneration do
   def tool(%{"generator" => gen}) when gen in ["llm", :llm], do: @llm_tool
   def tool(%{"generator" => gen}) when gen in ["colab", :colab], do: @colab_tool
   def tool(_inputs), do: @csv_tool
+
+  @doc "Estimated max Colab spend in cents (`0` for local CSV or Ollama generators)."
+  @spec estimate(map()) :: Decimal.t()
+  def estimate(%{"generator" => gen} = inputs) when gen in ["colab", :colab],
+    do: SpendJournal.colab_estimate(inputs["gpu"], @colab_tool.time_limit)
+
+  def estimate(_inputs), do: Decimal.new(0)
+
+  @doc "Minimum Colab allowance in cents (`0` for local generators)."
+  @spec minimum(map()) :: Decimal.t()
+  def minimum(%{"generator" => gen} = inputs) when gen in ["colab", :colab],
+    do: SpendJournal.colab_minimum(inputs["gpu"])
+
+  def minimum(_inputs), do: Decimal.new(0)
+
+  @doc "Actual Colab cost in cents from recorded compute-unit telemetry."
+  @spec cost(map(), map()) :: Decimal.t()
+  def cost(%{"generator" => gen}, summary) when gen in ["colab", :colab],
+    do: SpendJournal.colab_cost(summary)
+
+  def cost(_inputs, _summary), do: Decimal.new(0)
+
+  @doc "Reads the Colab write-ahead spend journal in `dir`."
+  @spec recorded(Path.t()) :: map()
+  def recorded(dir), do: SpendJournal.colab_recorded(dir)
 
   @impl true
   def inputs(job) do

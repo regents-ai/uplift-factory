@@ -281,12 +281,29 @@ follows, what runs and what is planned. Read it first.
   (`runners/colab_gpu/generate_env.py`) runs ephemeral Colab task generation
   normalized to `no-network` + digest-only images before local Harbor task check
   and Docker soundness; operators can also supply hand-authored tasks directly.
-- Operator web console & site bridge: `/admin/factory`
+- Operator web console, automation & site bridge: `/admin/factory`
   (`UpliftFactoryWeb.AdminFactoryLive`, mounted behind existing `errors_admin` +
   `RegentPrivy.Owners` auth and live-updated via `Oban.Notifier`) exposes
-  pause/resume/cancel/retry/package/spend-cap controls; `UpliftFactory.Factory.OrderBridge`
-  is an optional env-gated Oban worker that polls a Techtree site order API only
-  when `UPLIFT_FACTORY_SITE_URL` is configured (completely inert otherwise).
+  pause/resume/cancel/retry/package/spend-cap/escalation controls. Unattended
+  automation follows three uniform primitives with zero new tables:
+  1. `UpliftFactory.Factory.SpendJournal`: generalizes the write-ahead
+     `spend.json` ledger and `spend_cap_cents` reservation across both LLM
+     improvers (`Improver`) and Colab GPU steps (`TrainingGpu`, `EvalPrimeRl`,
+     `TaskGeneration`), supporting `--gpu auto` (`G4 → H100 → A100 → L4` with
+     `COLAB_CLI_ASSIGN_RETRIES=0`) and stamping `inference_prompt_mode` on
+     trained models.
+  2. `UpliftFactory.Factory.OrderBridge` + `UpliftFactory.Factory.Reconciler`:
+     env-gated Oban crons (`:outside_calls`, inert until
+     `UPLIFT_FACTORY_SITE_URL` is configured for `OrderBridge`) keying external
+     orders 1-to-1 on `Job.external_order_id` (`unique_external_order_id`) with
+     durable `<workspaces>/_orders/` claim staging, exact-once `delivered_at`,
+     and 5-minute orphan Colab VM reaping + undelivered-order retries.
+  3. `UpliftFactory.Factory.Runbook` + `UpliftFactory.Factory.Autopilot`:
+     embedded per-job policy (`:supervised` default, or `:auto` within
+     `max_gpu_cents` and hard invariants — zero unusable intake cases, zero
+     `nop > 0` leaky verifiers, non-regressing verdicts, verified source
+     weights) that escalates (`escalation_reason`) on any breach instead of
+     shipping or burning compute.
 - SkillOpt is pinned to a commit of its main branch, not to the 0.2.0 release,
   whose wheel leaves out the prompts its optimiser reads
   (`runners/skill_improvement/pyproject.toml`). Move the pin only to a commit or

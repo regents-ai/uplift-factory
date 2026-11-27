@@ -71,7 +71,6 @@ defmodule UpliftFactory.Factory.Step.Kind do
     EvalRerun,
     FinalTest,
     Improvement,
-    Improver,
     Job,
     ModelBaseline,
     ModelFinalTest,
@@ -84,6 +83,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     SkillRerun,
     Soundness,
     SourceCheck,
+    SpendJournal,
     TaskCheck,
     TaskGeneration,
     Training,
@@ -201,13 +201,13 @@ defmodule UpliftFactory.Factory.Step.Kind do
   @doc """
   Queues a step of `kind` with `inputs` for the job `job_id`, as the machine:
   one with an estimate above nothing costs money
-  (`UpliftFactory.Factory.Improver.estimate/1`).
+  (`UpliftFactory.Factory.SpendJournal.estimate/2`).
   """
   @spec queue!(atom(), String.t(), map()) :: UpliftFactory.Factory.Step.t()
   def queue!(kind, job_id, inputs) do
     mod = module(kind)
     tool = if function_exported?(mod, :tool, 1), do: mod.tool(inputs), else: mod.tool()
-    estimate = Improver.estimate(inputs)
+    estimate = SpendJournal.estimate(kind, inputs)
 
     Factory.queue_step!(
       %{

@@ -108,6 +108,19 @@ config :uplift_factory, :factory_prices, %{
   "claude-opus-5-5" => %{prompt: "400", completion: "2000"}
 }
 
+# Colab Compute Unit billing rates for SpendJournal reservations and cost
+# reconciliation (cents per CU and measured burn rate per GPU tier).
+config :uplift_factory, :factory_colab,
+  cents_per_cu: "10",
+  gpu_rates_per_hr: %{
+    "L4" => "2.33",
+    "A100" => "10.50",
+    "G4" => "11.20",
+    "H100" => "12.00",
+    "auto" => "11.20",
+    "CPU" => "0.20"
+  }
+
 # The Docker Engine an environment's soundness check and baseline start their task
 # containers on, by its socket, the one socket their tool may reach
 # (UpliftFactory.Runner.Uv, network :containers): Docker Desktop's on this Mac, as
@@ -183,7 +196,11 @@ config :uplift_factory, Oban,
       {"@hourly", RegentPoints.StartAwards},
       # One line for each kind of shared reading a producer rereads on notice.
       {"* * * * *", UpliftFactory.SharedReading.Heal, args: %{kind: "room_activity"}},
-      {"* * * * *", UpliftFactory.SharedReading.Heal, args: %{kind: "points_board"}}
+      {"* * * * *", UpliftFactory.SharedReading.Heal, args: %{kind: "points_board"}},
+      # Poll external Techtree paid orders (completely inert until UPLIFT_FACTORY_SITE_URL is set).
+      {"*/2 * * * *", UpliftFactory.Factory.OrderBridge, queue: :outside_calls},
+      # Reap orphaned Colab VMs from write-ahead spend.json journals and retry undelivered orders.
+      {"*/5 * * * *", UpliftFactory.Factory.Reconciler, queue: :outside_calls}
     ]
   ],
   pruner: [max_age: {7, :days}]

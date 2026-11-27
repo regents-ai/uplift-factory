@@ -1,0 +1,53 @@
+defmodule UpliftFactory.Factory.Runbook do
+  @moduledoc """
+  Declarative automation policy stored on `UpliftFactory.Factory.Job` (embedded
+  JSONB, zero extra tables).
+
+  Defaults to `:supervised` so every existing manual job behaves identically.
+  When `mode: :auto`, `UpliftFactory.Factory.Autopilot` advances past human
+  gates only while hard invariants hold (0 unusable intake cases, GPU estimate
+  within both `max_gpu_cents` and remaining `spend_cap_cents`, zero `nop > 0`
+  leaky verifiers, non-regressing final verdict, verified source weights);
+  any breach records `escalation_reason` on the job instead of shipping or
+  burning compute.
+  """
+
+  use Ash.Resource, data_layer: :embedded
+
+  attributes do
+    attribute :mode, :atom,
+      allow_nil?: false,
+      default: :supervised,
+      public?: true,
+      constraints: [one_of: [:supervised, :auto]]
+
+    attribute :auto_deliver, :boolean,
+      allow_nil?: false,
+      default: false,
+      public?: true
+
+    attribute :max_gpu_cents, :integer,
+      allow_nil?: false,
+      default: 500,
+      public?: true,
+      constraints: [min: 0]
+
+    attribute :default_gpu, :atom,
+      allow_nil?: false,
+      default: :auto,
+      public?: true,
+      constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
+
+    attribute :default_learning_rate, :float,
+      allow_nil?: false,
+      default: 0.0002,
+      public?: true,
+      constraints: [greater_than: 0.0]
+
+    attribute :default_training_mode, :atom,
+      allow_nil?: false,
+      default: :sft,
+      public?: true,
+      constraints: [one_of: [:sft, :rl]]
+  end
+end

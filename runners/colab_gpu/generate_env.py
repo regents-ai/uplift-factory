@@ -19,7 +19,7 @@ import tarfile
 import time
 from pathlib import Path
 
-from session import VALID_GPUS, ColabError, ColabSession
+from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 FORMAT = "colab-harbor/1"
 IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}")
@@ -195,7 +195,7 @@ def main() -> int:
     parser.add_argument("--statement", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--wanted", type=int, required=True)
-    parser.add_argument("--gpu", choices=VALID_GPUS)
+    parser.add_argument("--gpu", choices=VALID_GPU_CHOICES)
     parser.add_argument("--method", choices=("auto", "repo2rlenv", "skill2env"), default="auto")
     parser.add_argument("--tasks", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)

@@ -15,7 +15,7 @@ import tarfile
 import time
 from pathlib import Path
 
-from session import VALID_GPUS, ColabError, ColabSession
+from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 PRIME_RL_RELEASE = "v0.11.0"
 PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
@@ -151,7 +151,7 @@ def main() -> int:
     parser.add_argument("--run-name")
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--gpu", choices=VALID_GPUS, required=True)
+    parser.add_argument("--gpu", choices=VALID_GPU_CHOICES, required=True)
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
 

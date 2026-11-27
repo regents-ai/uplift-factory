@@ -1,0 +1,228 @@
+defmodule UpliftFactory.Factory.Autopilot do
+  @moduledoc """
+  Invariant-gated automation worker for jobs carrying `runbook.mode == :auto`.
+
+  Runs on Oban's `:factory` queue whenever `Job.Notices` observes an auto-mode
+  job entering a gate (`:awaiting_review`, `:awaiting_training_approval`, or
+  `:reported`). Advances only when deterministic safety contracts hold; any
+  violation records `escalation_reason` on the job instead of shipping or
+  burning compute.
+  """
+
+  use Oban.Worker,
+    queue: :factory,
+    max_attempts: 3,
+    unique: [period: 120, keys: [:job_id, :state], states: [:available, :scheduled, :retryable]]
+
+  alias UpliftFactory.Actors.System
+  alias UpliftFactory.Factory
+  alias UpliftFactory.Factory.{OrderBridge, SpendJournal}
+
+  @training_gpu_limit_ms :timer.hours(4)
+
+  @doc "True when `job` has an active `:auto` runbook with no open escalation."
+  @spec auto?(struct()) :: boolean()
+  def auto?(%{runbook: %{mode: :auto}, escalation_reason: nil}), do: true
+  def auto?(_job), do: false
+
+  @doc """
+  Checks hard invariants before auto-approving a model job's Colab GPU training.
+  Requires `job` loaded with `[:project, :steps]` and `project` loaded with
+  `:committed_cents`.
+  """
+  @spec may_approve_training?(struct()) :: {:ok, map()} | {:escalate, String.t()}
+  def may_approve_training?(%{runbook: %{mode: :auto} = rb, project: project} = job) do
+    estimate = SpendJournal.colab_estimate(rb.default_gpu, @training_gpu_limit_ms)
+    remaining = Decimal.sub(Decimal.new(project.spend_cap_cents), project.committed_cents)
+    plan_step = Enum.find(job.steps, &(&1.kind == :training_plan))
+
+    cond do
+      is_nil(plan_step) or not is_map(plan_step.summary) or
+          Map.has_key?(plan_step.summary, "error") ->
+        {:escalate, "Training plan missing or invalid; operator approval required"}
+
+      Decimal.gt?(estimate, Decimal.new(rb.max_gpu_cents)) ->
+        {:escalate,
+         "GPU training estimate (#{Decimal.to_string(estimate)}c) exceeds runbook max_gpu_cents (#{rb.max_gpu_cents}c)"}
+
+      Decimal.lt?(remaining, estimate) ->
+        {:escalate,
+         "Remaining project spend cap (#{Decimal.to_string(remaining)}c) does not cover GPU training estimate (#{Decimal.to_string(estimate)}c)"}
+
+      true ->
+        {:ok,
+         %{
+           learning_rate: rb.default_learning_rate,
+           backend: :colab,
+           gpu: rb.default_gpu,
+           mode: rb.default_training_mode,
+           approved_by: "runbook:auto"
+         }}
+    end
+  end
+
+  def may_approve_training?(_job), do: {:escalate, "Job runbook is not in :auto mode"}
+
+  @doc """
+  Checks hard delivery invariants for a `:reported` job before `OrderBridge`
+  uploads a customer package. Requires `job` loaded with `[:project, :steps]`.
+  """
+  @spec may_deliver?(struct()) :: {:ok, :deliver} | {:hold, :manual} | {:escalate, String.t()}
+  def may_deliver?(%{escalation_reason: reason}) when is_binary(reason),
+    do: {:escalate, reason}
+
+  def may_deliver?(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do
+    check_line_delivery(kind, job.steps)
+  end
+
+  def may_deliver?(_job), do: {:hold, :manual}
+
+  @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"job_id" => job_id}}) do
+    actor = %System{}
+
+    case Factory.get_job(job_id, load: [:steps, project: :committed_cents], actor: actor) do
+      {:ok, job} -> evaluate(job, actor)
+      {:error, _not_found} -> :ok
+    end
+  end
+
+  defp evaluate(%{state: :awaiting_review, project: %{kind: :eval}} = job, actor) do
+    if auto?(job) do
+      case Enum.find(job.steps, &(&1.kind == :case_check)) do
+        %{summary: %{"usable" => usable, "total" => total}} when usable == total and total > 0 ->
+          Factory.review_cases!(
+            job,
+            %{
+              reviewed_by: "runbook:auto",
+              notes: "Auto-approved: all #{total} intake cases usable",
+              rejected: []
+            },
+            actor: actor
+          )
+
+        _unusable ->
+          Factory.escalate_job!(
+            job,
+            "Intake reported unusable cases; manual case review required",
+            actor: actor
+          )
+      end
+    end
+
+    :ok
+  end
+
+  defp evaluate(%{state: :awaiting_training_approval, project: %{kind: :model}} = job, actor) do
+    if auto?(job) do
+      case may_approve_training?(job) do
+        {:ok, args} ->
+          Factory.approve_training!(job, args, actor: actor)
+
+        {:escalate, reason} ->
+          Factory.escalate_job!(job, reason, actor: actor)
+      end
+    end
+
+    :ok
+  end
+
+  defp evaluate(%{state: :reported, external_order_id: order_id, delivered_at: nil} = job, actor)
+       when is_binary(order_id) do
+    case may_deliver?(job) do
+      {:ok, :deliver} ->
+        if OrderBridge.enabled?() do
+          OrderBridge.enqueue_delivery(job.id, order_id)
+        end
+
+      {:escalate, reason} ->
+        if is_nil(job.escalation_reason) do
+          Factory.escalate_job!(job, reason, actor: actor)
+        end
+
+      {:hold, :manual} ->
+        :ok
+    end
+
+    :ok
+  end
+
+  defp evaluate(_job, _actor), do: :ok
+
+  defp check_line_delivery(:environment, steps) do
+    soundness = latest_step(steps, :soundness)
+
+    cond do
+      is_nil(soundness) or not is_map(soundness.summary) ->
+        {:escalate, "Environment job has no soundness receipt; blocked auto-delivery"}
+
+      leaky_verifier?(soundness.summary) ->
+        {:escalate, "Leaky verifier detected (nop > 0) in soundness check; blocked auto-delivery"}
+
+      soundness.summary["sound_tasks"] in [nil, []] ->
+        {:escalate, "Zero sound tasks produced; blocked auto-delivery"}
+
+      true ->
+        {:ok, :deliver}
+    end
+  end
+
+  defp check_line_delivery(:skill, steps) do
+    case latest_step(steps, :final_test) do
+      %{summary: %{"verdict" => "worse"}} ->
+        {:escalate, "Final test verdict is worse; blocked auto-delivery"}
+
+      %{finished_at: %DateTime{}} ->
+        {:ok, :deliver}
+
+      _other ->
+        {:escalate, "Skill job has no finished final test; blocked auto-delivery"}
+    end
+  end
+
+  defp check_line_delivery(:model, steps) do
+    final = latest_step(steps, :model_final_test)
+    training = Enum.find(steps, &(&1.kind in [:training, :training_gpu]))
+
+    cond do
+      is_nil(final) or is_nil(final.finished_at) ->
+        {:escalate, "Model job has no finished final test; blocked auto-delivery"}
+
+      final.summary["verdict"] == "worse" ->
+        {:escalate, "Model final test verdict is worse; blocked auto-delivery"}
+
+      is_nil(training) or not is_map(get_in(training.summary, ["weights", "files"])) ->
+        {:escalate, "Model training lacks verified source weight hashes; blocked auto-delivery"}
+
+      true ->
+        {:ok, :deliver}
+    end
+  end
+
+  defp check_line_delivery(:eval, steps) do
+    case latest_step(steps, :eval_baseline) do
+      %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
+        if Map.has_key?(summary, "error"),
+          do: {:escalate, "Eval baseline recorded an error; blocked auto-delivery"},
+          else: {:ok, :deliver}
+
+      _other ->
+        {:escalate, "Eval job has no finished baseline; blocked auto-delivery"}
+    end
+  end
+
+  defp leaky_verifier?(%{"tasks" => tasks}) when is_list(tasks) do
+    Enum.any?(tasks, fn task ->
+      nop = task["nop"]
+      is_number(nop) and nop > 0
+    end)
+  end
+
+  defp leaky_verifier?(_summary), do: false
+
+  defp latest_step(steps, kind) do
+    steps
+    |> Enum.filter(&(&1.kind == kind))
+    |> Enum.max_by(& &1.inserted_at, DateTime, fn -> nil end)
+  end
+end

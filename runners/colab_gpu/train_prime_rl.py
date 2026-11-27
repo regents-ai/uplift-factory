@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from session import VALID_GPUS, ColabError, ColabSession
+from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 PRIME_RL_RELEASE = "v0.11.0"
 PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
@@ -571,7 +571,7 @@ def main() -> int:
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--learning-rate", type=float, required=True)
-    parser.add_argument("--gpu", choices=VALID_GPUS, required=True)
+    parser.add_argument("--gpu", choices=VALID_GPU_CHOICES, required=True)
     parser.add_argument("--mode", choices=("sft", "rl"), default="sft")
     parser.add_argument("--training-wheel", type=Path)
     parser.add_argument("--env-id")
@@ -658,6 +658,7 @@ def main() -> int:
     report = {
         "backend": "colab",
         "mode": args.mode,
+        "inference_prompt_mode": "with_skill" if args.mode == "rl" else "no_skill",
         "prime_rl": remote["prime_rl"],
         "colab": colab_stats,
         "versions": {"prime-rl": PRIME_RL_RELEASE},

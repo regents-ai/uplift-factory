@@ -256,9 +256,21 @@ defmodule UpliftFactory.Factory.Job do
     attribute :model_success, UpliftFactory.Factory.ModelSuccess, public?: true
     # A person's approval of a model job's training, given once its plan is written.
     attribute :training_approval, UpliftFactory.Factory.TrainingApproval, public?: true
+    # External Techtree order id when opened through `OrderBridge` (exact-once unique).
+    attribute :external_order_id, :string, public?: true
+    # Set once `OrderBridge` delivers this job's verified customer package.
+    attribute :delivered_at, :utc_datetime_usec, public?: true
+    # Set when an automated runbook hits a hazard or invariant breach requiring operator review.
+    attribute :escalation_reason, :string, public?: true
+    # Declarative automation policy (`:supervised` by default, or `:auto` within caps).
+    attribute :runbook, UpliftFactory.Factory.Runbook, public?: true
     # Set while the job is paused.
     attribute :paused_at, :utc_datetime_usec, public?: true
     timestamps(public?: true)
+  end
+
+  identities do
+    identity :unique_external_order_id, [:external_order_id]
   end
 
   relationships do
@@ -297,7 +309,7 @@ defmodule UpliftFactory.Factory.Job do
 
     # `material` is the folder to take in: the folder holding SKILL.md.
     create :open_skill do
-      accept [:project_id]
+      accept [:project_id, :external_order_id, :runbook]
       argument :material, :string, allow_nil?: false
       validate {Material, kind: :skill}, only_when_valid?: true
       change {OpenIntake, material: "skill"}
@@ -306,7 +318,7 @@ defmodule UpliftFactory.Factory.Job do
 
     # `material` is the folder to take in: the folder holding description.md and cases/.
     create :open_eval do
-      accept [:project_id]
+      accept [:project_id, :external_order_id, :runbook]
       argument :material, :string, allow_nil?: false
       validate {Material, kind: :eval}, only_when_valid?: true
       change {OpenIntake, material: "eval"}
@@ -316,7 +328,7 @@ defmodule UpliftFactory.Factory.Job do
     # `material` is the folder to take in: a Skill folder (holding SKILL.md) or a
     # repository folder.
     create :open_environment do
-      accept [:project_id]
+      accept [:project_id, :external_order_id, :runbook]
       argument :material, :string, allow_nil?: false
       validate {Material, kind: :environment}, only_when_valid?: true
       change {OpenIntake, material: "source"}
@@ -325,7 +337,7 @@ defmodule UpliftFactory.Factory.Job do
 
     # `material` is the folder to take in: an eval folder, holding description.md and cases/.
     create :open_model do
-      accept [:project_id]
+      accept [:project_id, :external_order_id, :runbook]
       argument :material, :string, allow_nil?: false
       validate {Material, kind: :model}, only_when_valid?: true
       change {OpenIntake, material: "eval"}
@@ -334,7 +346,7 @@ defmodule UpliftFactory.Factory.Job do
 
     # `eval_job_id` is the reported eval job whose cases to take in.
     create :open_model_from_eval do
-      accept [:project_id, :eval_job_id]
+      accept [:project_id, :eval_job_id, :external_order_id, :runbook]
       require_attributes [:eval_job_id]
       validate EvalSource, only_when_valid?: true
       change TakeEvalCases
@@ -529,13 +541,13 @@ defmodule UpliftFactory.Factory.Job do
         default: :plan_only,
         constraints: [one_of: [:plan_only, :colab]]
 
-      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+      argument :gpu, :atom, constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
 
       validate {Line, kind: :eval}
 
       validate present(:gpu),
         where: [argument_equals(:backend, :colab)],
-        message: "Choose a Colab GPU (L4, G4, A100 or H100) for backend :colab"
+        message: "Choose a Colab GPU (auto, L4, G4, A100 or H100) for backend :colab"
 
       validate absent(:gpu),
         where: [argument_equals(:backend, :plan_only)],
@@ -606,7 +618,7 @@ defmodule UpliftFactory.Factory.Job do
         default: :csv,
         constraints: [one_of: [:csv, :llm, :colab]]
 
-      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+      argument :gpu, :atom, constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
 
       argument :method, :atom,
         allow_nil?: false,
@@ -736,7 +748,7 @@ defmodule UpliftFactory.Factory.Job do
         default: :local,
         constraints: [one_of: [:local, :colab]]
 
-      argument :gpu, :atom, constraints: [one_of: [:L4, :G4, :A100, :H100]]
+      argument :gpu, :atom, constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
 
       argument :mode, :atom,
         allow_nil?: false,
@@ -797,6 +809,19 @@ defmodule UpliftFactory.Factory.Job do
       change set_attribute(:paused_at, nil)
       change Resume
     end
+
+    update :mark_delivered do
+      change set_attribute(:delivered_at, &DateTime.utc_now/0)
+    end
+
+    update :escalate do
+      argument :reason, :string, allow_nil?: false
+      change set_attribute(:escalation_reason, arg(:reason))
+    end
+
+    update :clear_escalation do
+      change set_attribute(:escalation_reason, nil)
+    end
   end
 
   policies do
@@ -825,7 +850,10 @@ defmodule UpliftFactory.Factory.Job do
              :run_prime_rl_eval,
              :cancel,
              :pause,
-             :resume
+             :resume,
+             :mark_delivered,
+             :escalate,
+             :clear_escalation
            ]) do
       authorize_if actor_attribute_equals(:role, :system)
       authorize_if RegentAgents.Checks.Admin

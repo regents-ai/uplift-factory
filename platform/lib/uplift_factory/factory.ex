@@ -32,6 +32,7 @@ defmodule UpliftFactory.Factory do
       define :open_eval, action: :open_eval, args: [:project_id, :material]
       define :open_environment, action: :open_environment, args: [:project_id, :material]
       define :get_job, action: :read, get_by: [:id]
+      define :get_job_by_external_order, action: :read, get_by: [:external_order_id]
       define :finish_intake, action: :finish_intake
       define :agree_skill, action: :agree_skill
       define :finish_scoring_check, action: :finish_scoring_check
@@ -81,6 +82,9 @@ defmodule UpliftFactory.Factory do
       define :cancel_job, action: :cancel
       define :pause_job, action: :pause
       define :resume_job, action: :resume
+      define :mark_delivered, action: :mark_delivered
+      define :escalate_job, action: :escalate, args: [:reason]
+      define :clear_escalation, action: :clear_escalation
     end
 
     resource UpliftFactory.Factory.Step do

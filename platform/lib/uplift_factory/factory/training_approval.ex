@@ -26,7 +26,7 @@ defmodule UpliftFactory.Factory.TrainingApproval do
 
     attribute :gpu, :atom,
       public?: true,
-      constraints: [one_of: [:L4, :G4, :A100, :H100]]
+      constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
 
     attribute :mode, :atom,
       allow_nil?: false,

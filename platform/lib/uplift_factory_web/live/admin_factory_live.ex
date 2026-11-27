@@ -82,6 +82,10 @@ defmodule UpliftFactoryWeb.AdminFactoryLive do
     run_job_action(socket, id, &Factory.cancel_job(&1, actor: &2), "Job cancelled.")
   end
 
+  def handle_event("clear_escalation", %{"id" => id}, socket) do
+    run_job_action(socket, id, &Factory.clear_escalation(&1, actor: &2), "Escalation cleared.")
+  end
+
   def handle_event("build_package", %{"id" => id}, socket) do
     case Factory.build_package(id, actor: socket.assigns.admin) do
       {:ok, artifact} ->
@@ -286,9 +290,37 @@ defmodule UpliftFactoryWeb.AdminFactoryLive do
                   <dt>Colab GPU</dt>
                   <dd>{colab_line(latest_step(job))}</dd>
                 </div>
+                <div :if={job.external_order_id}>
+                  <dt>Order</dt>
+                  <dd>
+                    <code>{job.external_order_id}</code>
+                    <span :if={job.delivered_at}> · delivered</span>
+                    <span :if={is_nil(job.delivered_at)}> · pending delivery</span>
+                  </dd>
+                </div>
+                <div :if={job.runbook}>
+                  <dt>Runbook</dt>
+                  <dd>
+                    <code>{job.runbook.mode}</code>
+                    <span :if={job.runbook.auto_deliver}> · auto-deliver</span>
+                  </dd>
+                </div>
+                <div :if={job.escalation_reason}>
+                  <dt>Escalated</dt>
+                  <dd>{job.escalation_reason}</dd>
+                </div>
               </dl>
 
               <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.75rem;">
+                <button
+                  :if={job.escalation_reason}
+                  type="button"
+                  phx-click="clear_escalation"
+                  phx-value-id={job.id}
+                  class="rg-button rg-button--secondary"
+                >
+                  Clear escalation
+                </button>
                 <button
                   :if={active?(job) and is_nil(job.paused_at)}
                   type="button"
