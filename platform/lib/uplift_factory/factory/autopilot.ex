@@ -169,11 +169,10 @@ defmodule UpliftFactory.Factory.Autopilot do
 
   defp check_line_delivery(:skill, steps) do
     case latest_step(steps, :final_test) do
-      %{summary: %{"verdict" => "worse"}} ->
-        {:escalate, "Final test verdict is worse; blocked auto-delivery"}
-
-      %{finished_at: %DateTime{}} ->
-        {:ok, :deliver}
+      %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
+        if skill_worse?(summary),
+          do: {:escalate, "Final test verdict is worse than original; blocked auto-delivery"},
+          else: {:ok, :deliver}
 
       _other ->
         {:escalate, "Skill job has no finished final test; blocked auto-delivery"}
@@ -188,8 +187,8 @@ defmodule UpliftFactory.Factory.Autopilot do
       is_nil(final) or is_nil(final.finished_at) ->
         {:escalate, "Model job has no finished final test; blocked auto-delivery"}
 
-      final.summary["verdict"] == "worse" ->
-        {:escalate, "Model final test verdict is worse; blocked auto-delivery"}
+      model_worse?(final.summary) ->
+        {:escalate, "Model final test verdict is worse than baseline; blocked auto-delivery"}
 
       is_nil(training) or not is_map(get_in(training.summary, ["weights", "files"])) ->
         {:escalate, "Model training lacks verified source weight hashes; blocked auto-delivery"}
@@ -210,6 +209,30 @@ defmodule UpliftFactory.Factory.Autopilot do
         {:escalate, "Eval job has no finished baseline; blocked auto-delivery"}
     end
   end
+
+  defp skill_worse?(%{"verdict" => "worse"}), do: true
+
+  defp skill_worse?(%{
+         "verdict" => "not_improved",
+         "selected" => selected,
+         "comparisons" => comparisons
+       })
+       when is_binary(selected) and selected != "original" and is_list(comparisons) do
+    Enum.any?(comparisons, fn cmp ->
+      cmp["task_set"] == "final" and cmp["arms"] == ["original", selected] and
+        is_number(cmp["difference"]) and cmp["difference"] < 0
+    end)
+  end
+
+  defp skill_worse?(_summary), do: false
+
+  defp model_worse?(%{"verdict" => "worse"}), do: true
+
+  defp model_worse?(%{"verdict" => "not_improved", "gain" => gain})
+       when is_number(gain) and gain < 0,
+       do: true
+
+  defp model_worse?(_summary), do: false
 
   defp leaky_verifier?(%{"tasks" => tasks}) when is_list(tasks) do
     Enum.any?(tasks, fn task ->

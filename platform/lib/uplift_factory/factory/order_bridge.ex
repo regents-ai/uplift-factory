@@ -41,7 +41,10 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
+  @max_unpacked_bytes 25 * 1024 * 1024
+  @deliver_timeout_ms 180_000
   @claimed_marker ".claimed"
+  @material_subdir "material"
 
   @doc "True when both site URL and operator token file are configured."
   @spec enabled?() :: boolean()
@@ -121,6 +124,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
              {:ok, bytes} <- File.read(archive_path),
              {:ok, %{status: status}} when status in 200..299 <-
                request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
+                 receive_timeout: @deliver_timeout_ms,
                  json: %{
                    job_id: job.id,
                    sha256: artifact.sha256,
@@ -203,7 +207,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
     kind_atom = String.to_existing_atom(kind)
     runbook = parse_runbook(order["runbook"])
 
-    with {:ok, staging} <- claim_or_reuse_staging(cfg, order_id),
+    with {:ok, staging_root, material_dir} <- claim_or_reuse_staging(cfg, order_id),
          {:ok, project} <-
            Factory.open_project(
              name,
@@ -211,31 +215,42 @@ defmodule UpliftFactory.Factory.OrderBridge do
              %{title: title, customer: customer, spend_cap_cents: quote_cents},
              actor: actor
            ),
+         {:ok, project} <- ensure_spend_cap(project, quote_cents, actor),
          {:ok, _job} <-
-           open_line(kind_atom, project.id, staging, order_id, runbook, actor) do
-      File.rm_rf!(staging)
+           open_line(kind_atom, project.id, material_dir, order_id, runbook, actor) do
+      File.rm_rf!(staging_root)
       :ok
     else
       {:error, reason} -> {:error, {order_id, reason}}
     end
   end
 
-  # Persists the claimed archive under `<workspaces>/_orders/<slug>` so a crash
-  # between `POST /claim` and `open_line` recovers idempotently without re-claiming.
+  defp ensure_spend_cap(project, quote_cents, actor)
+       when is_integer(quote_cents) and quote_cents > project.spend_cap_cents do
+    Factory.set_spend_cap(project, quote_cents, actor: actor)
+  end
+
+  defp ensure_spend_cap(project, _quote_cents, _actor), do: {:ok, project}
+
+  # Persists the claimed archive under `<workspaces>/_orders/<slug>/material` with
+  # a sibling `.claimed` marker (outside the material folder so `OpenIntake` never
+  # copies it into customer workspaces). A crash between `POST /claim` and
+  # `open_line` recovers idempotently without re-claiming.
   # sobelow_skip ["Traversal.FileModule"]
   defp claim_or_reuse_staging(cfg, order_id) do
     dir = staging_dir(order_id)
+    material_dir = Path.join(dir, @material_subdir)
     marker = Path.join(dir, @claimed_marker)
 
-    if File.exists?(marker) do
-      {:ok, dir}
+    if File.exists?(marker) and File.dir?(material_dir) do
+      {:ok, dir, resolve_material_root(material_dir)}
     else
       with {:ok, %{status: 200, body: body}} when is_binary(body) <-
-             request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/claim"),
+             request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/claim", decode_body: false),
            :ok <- check_archive_size(body),
-           {:ok, ^dir} <- unpack_safely(dir, body) do
+           {:ok, ^material_dir} <- unpack_safely(dir, material_dir, body) do
         File.write!(marker, order_id)
-        {:ok, dir}
+        {:ok, dir, resolve_material_root(material_dir)}
       else
         {:ok, %{status: status}} -> {:error, "claim returned HTTP #{status}"}
         {:error, reason} -> {:error, reason}
@@ -295,37 +310,114 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   # Staging dir uses a validated order slug under the configured factory workspace root.
   # sobelow_skip ["Traversal.FileModule"]
-  defp unpack_safely(dir, gz_bytes) do
-    File.rm_rf!(dir)
-    File.mkdir_p!(dir)
+  defp unpack_safely(staging_root, material_dir, gz_bytes) do
+    File.rm_rf!(staging_root)
+    File.mkdir_p!(material_dir)
 
-    case :erl_tar.extract({:binary, gz_bytes}, [:compressed, :memory]) do
+    with :ok <- verify_tar_entries(gz_bytes),
+         {:ok, entries} <- :erl_tar.extract({:binary, gz_bytes}, [:compressed, :memory]),
+         {:ok, _bytes} <- write_entries(entries, material_dir) do
+      {:ok, material_dir}
+    else
+      {:error, reason} ->
+        File.rm_rf!(staging_root)
+        {:error, reason}
+    end
+  end
+
+  defp verify_tar_entries(gz_bytes) do
+    case :erl_tar.table({:binary, gz_bytes}, [:compressed, :verbose]) do
       {:ok, entries} ->
-        Enum.reduce_while(entries, {:ok, dir}, &write_entry/2)
+        Enum.reduce_while(entries, {:ok, 0}, &check_tar_entry/2)
+        |> case do
+          {:ok, _total} -> :ok
+          {:error, reason} -> {:error, reason}
+        end
 
       {:error, reason} ->
         {:error, reason}
     end
   end
 
-  # sobelow_skip ["Traversal.FileModule"]
-  defp write_entry({path_chars, content}, {:ok, root}) do
-    rel = to_string(path_chars)
+  defp check_tar_entry({name_chars, type, size, _mtime, _mode, _uid, _gid}, {:ok, total}) do
+    rel = name_chars |> to_string() |> String.trim_trailing("/")
 
-    if safe_relative?(rel) do
-      dest = Path.join(root, rel)
-      File.mkdir_p!(Path.dirname(dest))
-      File.write!(dest, content)
-      {:cont, {:ok, root}}
-    else
-      File.rm_rf!(root)
-      {:halt, {:error, :unsafe_archive_path}}
+    cond do
+      rel == "" ->
+        {:cont, {:ok, total}}
+
+      not safe_relative?(rel) ->
+        {:halt, {:error, :unsafe_archive_path}}
+
+      type in [:symlink, :hard_link] ->
+        {:halt, {:error, :unsafe_archive_link}}
+
+      type not in [:regular, :directory] ->
+        {:halt, {:error, :unsafe_archive_entry}}
+
+      total + size > @max_unpacked_bytes ->
+        {:halt, {:error, :unpacked_archive_too_large}}
+
+      true ->
+        {:cont, {:ok, total + size}}
     end
+  end
+
+  defp write_entries(entries, root) do
+    Enum.reduce_while(entries, {:ok, 0}, fn {path_chars, content}, {:ok, total} ->
+      rel = path_chars |> to_string() |> String.trim_trailing("/")
+
+      cond do
+        rel == "" or macos_junk?(rel) ->
+          {:cont, {:ok, total}}
+
+        not safe_relative?(rel) ->
+          {:halt, {:error, :unsafe_archive_path}}
+
+        total + byte_size(content) > @max_unpacked_bytes ->
+          {:halt, {:error, :unpacked_archive_too_large}}
+
+        true ->
+          write_entry(root, rel, content)
+          {:cont, {:ok, total + byte_size(content)}}
+      end
+    end)
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp write_entry(root, rel, content) do
+    dest = Path.join(root, rel)
+    File.mkdir_p!(Path.dirname(dest))
+    File.write!(dest, content)
+  end
+
+  # If the archive wraps everything in a single top-level directory (e.g.
+  # `tar -czf upload.tar.gz my-skill/`), unwrap it so `Job.Material` sees
+  # `SKILL.md` or `description.md` + `cases/` at root.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp resolve_material_root(material_dir) do
+    case File.ls(material_dir) do
+      {:ok, [single]} ->
+        candidate = Path.join(material_dir, single)
+        if File.dir?(candidate), do: candidate, else: material_dir
+
+      _other ->
+        material_dir
+    end
+  end
+
+  defp macos_junk?(rel) do
+    parts = Path.split(rel)
+    base = List.last(parts)
+
+    "__MACOSX" in parts or base == ".DS_Store" or String.starts_with?(base || "", "._")
   end
 
   defp safe_relative?(path) do
     parts = Path.split(path)
-    not String.starts_with?(path, "/") and ".." not in parts and parts != []
+
+    not String.starts_with?(path, "/") and not String.contains?(path, ["\\", <<0>>]) and
+      ".." not in parts and parts != []
   end
 
   defp config, do: Application.get_env(:uplift_factory, :factory_site_bridge)
@@ -363,14 +455,14 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   defp request(method, %{site_url: base, token: token}, path, opts \\ []) do
-    Req.request(
-      [
-        method: method,
-        url: base <> path,
-        headers: [{"authorization", "Bearer " <> token}],
-        redirect: false,
-        receive_timeout: 30_000
-      ] ++ opts
-    )
+    defaults = [
+      method: method,
+      url: base <> path,
+      headers: [{"authorization", "Bearer " <> token}],
+      redirect: false,
+      receive_timeout: 30_000
+    ]
+
+    Req.request(Keyword.merge(defaults, opts))
   end
 end
