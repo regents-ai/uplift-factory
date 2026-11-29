@@ -6,35 +6,15 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_DATASETS_OFFLINE"] = "1"
 
 import serve
-from weights import NotHere, digest_of, verified_source
+from weights import verified_source
 
 RERUN = Path(__file__).resolve().parent.parent
-
-
-def load(paths: dict[str, Path], proof: dict):
-    import torch
-    from transformers import AutoModelForCausalLM
-
-    # Stage only verified files, exactly as the job did before training.
-    with tempfile.TemporaryDirectory(prefix="techtree-weights-") as directory:
-        for name, path in paths.items():
-            (Path(directory) / name).symlink_to(path)
-        model = AutoModelForCausalLM.from_pretrained(
-            directory, local_files_only=True, use_safetensors=True,
-            trust_remote_code=False, dtype=torch.bfloat16,
-        )
-        if any(digest_of(path) != proof["files"][name] for name, path in paths.items()):
-            raise NotHere("The source files changed while loading weights")
-    model.name_or_path = proof["repository"]
-    model.config.name_or_path = proof["repository"]
-    return model.to("mps") if torch.backends.mps.is_available() else model
 
 
 def main() -> int:
@@ -64,19 +44,15 @@ def main() -> int:
         print(f"Ready: {before['name']} and {after['name']}")
         return 0
 
-    from peft import PeftModel
-
-    base = load(paths, proof)
-    merged = PeftModel.from_pretrained(
-        base, RERUN.parent / "adapter", local_files_only=True
-    ).merge_and_unload()
-    merged.generation_config.do_sample = True
-    with tempfile.TemporaryDirectory(prefix="techtree-merge-") as scratch:
-        output = Path(scratch)
-        merged.save_pretrained(output, max_shard_size="16GB", safe_serialization=True)
-        paths, proof = verified_source(repo, proof)
-        digest = serve.serve(address, after["name"], paths, proof, tensors=output / serve.TENSORS)
-    if digest != after["weights"]:
+    result = serve.merge_and_serve_adapter(
+        RERUN.parent / "adapter",
+        repo,
+        proof,
+        after["name"],
+        address,
+        max_shard_size="16GB",
+    )
+    if result["served"]["weights"] != after["weights"]:
         raise ValueError("The merged model does not match the recorded trained model")
     print(f"Ready: {before['name']} and {after['name']}")
     return 0

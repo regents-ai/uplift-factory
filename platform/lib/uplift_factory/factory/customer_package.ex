@@ -8,7 +8,15 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   Eval and held-out cases must also match the measurement's recorded inputs.
   """
 
-  alias UpliftFactory.Factory.{EnvironmentBaseline, Job, Measurement, Package, Workspace}
+  alias UpliftFactory.Factory.{
+    EnvironmentBaseline,
+    Job,
+    Measurement,
+    ModelServing,
+    Package,
+    Workspace
+  }
+
   alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.Uv
 
@@ -26,14 +34,21 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     with %{finished_at: %DateTime{}} = final <- Package.final_step(job),
          {:ok, report} <- report(final),
          {:ok, line, success, verdict, sources, config, instructions} <- contents(job, final),
+         {generated_files, source_entries} = Enum.split_with(sources, &(tuple_size(&1) == 2)),
+         :ok <- check_generated(generated_files),
+         base_files = [
+           {"rerun/README.md", instructions},
+           {"rerun/test.json", Jason.encode!(config, pretty: true) <> "\n"}
+           | generated_files
+         ],
+         base_bytes = Enum.reduce(base_files, 0, fn {_p, b}, acc -> acc + byte_size(b) end),
+         true <- base_bytes <= limit,
          {:ok, loaded} <-
-           read([{"report.md", job.project.workspace, report.path, report} | sources], limit) do
-      files =
-        [
-          {"rerun/README.md", instructions},
-          {"rerun/test.json", Jason.encode!(config, pretty: true) <> "\n"} | loaded
-        ]
-        |> Enum.sort()
+           read(
+             [{"report.md", job.project.workspace, report.path, report} | source_entries],
+             limit - base_bytes
+           ) do
+      files = Enum.sort(base_files ++ loaded)
 
       manifest = %{
         "schema" => "uplift-package/2",
@@ -49,10 +64,27 @@ defmodule UpliftFactory.Factory.CustomerPackage do
           end
       }
 
-      {:ok, [{"manifest.json", Jason.encode!(manifest, pretty: true) <> "\n"} | files]}
+      manifest_bytes = Jason.encode!(manifest, pretty: true) <> "\n"
+      all_files = [{"manifest.json", manifest_bytes} | files]
+      total_bytes = Enum.reduce(all_files, 0, fn {_p, b}, acc -> acc + byte_size(b) end)
+
+      if total_bytes <= limit do
+        {:ok, all_files}
+      else
+        {:error, "Cannot package files: total size exceeds the package limit"}
+      end
     else
       nil -> {:error, "This job has no finished report to package"}
+      false -> {:error, "Cannot package files: generated files exceed the package limit"}
       {:error, _reason} = error -> error
+    end
+  end
+
+  defp check_generated(files) do
+    if Enum.all?(files, fn {dest, bytes} -> is_binary(bytes) and safe(dest) == :ok end) do
+      :ok
+    else
+      {:error, "Cannot package generated file: unsafe path or invalid bytes"}
     end
   end
 
@@ -75,14 +107,23 @@ defmodule UpliftFactory.Factory.CustomerPackage do
            outputs(job, build, Enum.map(paths, &{"eval/source/#{&1}", Path.join(source, &1)})),
          :ok <- check_eval_cases(proof, built),
          {:ok, zipped} <- outputs(job, build, [{"eval/#{Path.basename(wheel)}", wheel}]) do
-      config = %{
-        "kind" => "eval",
-        "cases" => cases,
-        "repeats" => job.success.repeats,
-        "pass_bar" => summary["pass_bar"],
-        "settings" => measurement_settings(summary),
-        "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
-      }
+      scorer = summary["scorer"] || Atom.to_string(job.success.scorer || :exact)
+
+      config =
+        %{
+          "kind" => "eval",
+          "cases" => cases,
+          "repeats" => job.success.repeats,
+          "pass_bar" => summary["pass_bar"],
+          "scorer" => scorer,
+          "settings" => measurement_settings(summary),
+          "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
+        }
+        |> then(fn cfg ->
+          if scorer == "local_judge",
+            do: Map.put(cfg, "judge_rubric", job.success.statement),
+            else: cfg
+        end)
 
       verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
       files = built ++ zipped ++ runner(Measurement.tool(), @measure)
@@ -147,10 +188,13 @@ defmodule UpliftFactory.Factory.CustomerPackage do
            %{sha256: Map.fetch!(proof, path)}}
         end
 
+      prompt_mode = ModelServing.inference_prompt_mode(training_config)
+
       config = %{
         "kind" => "model",
         "cases" => cases,
         "repeats" => job.model_success.repeats,
+        "inference_prompt_mode" => prompt_mode,
         "settings" => measurement_settings(final.summary),
         "models" => [
           %{
@@ -162,10 +206,13 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "source_weights" => training_config["weights"],
         "source_verified" => is_map(get_in(training_config, ["weights", "files"])),
         "training" =>
-          Map.take(
-            training_config,
+          training_config
+          |> Map.take(
             ~w(mode inference_prompt_mode versions lora optimizer steps batch_size seq_len thinking)
           )
+          |> Map.put("inference_prompt_mode", prompt_mode),
+        "replacement" => ModelServing.replacement_roi(job, baseline, final),
+        "gate0" => ModelServing.gate0(job, baseline, final, training_config)
       }
 
       helpers =
@@ -173,7 +220,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
               runner(UpliftFactory.Factory.Training.tool(), @local_training),
             do: {String.replace_prefix(dest, "rerun/", "rerun/adapter/"), root, path, expected}
 
-      files = adapter ++ recipe ++ held_out ++ helpers ++ runner(Measurement.tool(), @measure)
+      serve_files = ModelServing.files(training_config, final.summary)
+
+      files =
+        serve_files ++
+          adapter ++ recipe ++ held_out ++ helpers ++ runner(Measurement.tool(), @measure)
 
       {:ok, "models", job.model_success.statement, final.summary["verdict"], files, config,
        model_readme()}

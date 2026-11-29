@@ -243,23 +243,27 @@ defmodule UpliftFactory.Factory.Measurement do
       |> Map.merge(%{"weights" => weights, "not_measured" => not_measured})
 
   # Each measured arm's price, by the model it is priced as, in cents per million tokens.
+  # Measurement always runs against local loopback Ollama, so any locally served
+  # Ollama model not explicitly listed in :factory_prices defaults to zero token cost.
   defp prices(arms) do
     configured = Application.fetch_env!(:uplift_factory, :factory_prices)
 
-    arms
-    |> Enum.filter(&is_nil(&1["not_measured"]))
-    |> Enum.map(& &1["priced_as"])
-    |> Enum.uniq()
-    |> Enum.reduce_while({:ok, %{}}, fn model, {:ok, prices} ->
-      case configured[model] do
-        %{prompt: prompt, completion: completion} ->
-          {:cont,
-           {:ok, Map.put(prices, model, %{"prompt" => prompt, "completion" => completion})}}
+    prices =
+      arms
+      |> Enum.filter(&is_nil(&1["not_measured"]))
+      |> Enum.map(& &1["priced_as"])
+      |> Enum.uniq()
+      |> Map.new(fn model ->
+        case configured[model] do
+          %{prompt: prompt, completion: completion} ->
+            {model, %{"prompt" => prompt, "completion" => completion}}
 
-        nil ->
-          {:halt, {:error, "The factory has no price for #{model} (:factory_prices)"}}
-      end
-    end)
+          nil ->
+            {model, %{"prompt" => "0", "completion" => "0"}}
+        end
+      end)
+
+    {:ok, prices}
   end
 
   # sobelow_skip ["Traversal.FileModule"]

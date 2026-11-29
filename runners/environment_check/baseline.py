@@ -31,6 +31,7 @@ FILE.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 import urllib.error
@@ -64,8 +65,10 @@ def weights(ollama: str, model: str, *, local_only: bool = False) -> str:
 
 async def baseline(
     tasks: Path, names: list[str], repeats: int, bar: float, model: str, ollama: str,
-    mode: str = "one_reply", soundness: Path | None = None,
+    mode: str = "one_reply", soundness: Path | None = None, *, concurrency: int = 2,
 ) -> dict[str, Any]:
+    if repeats <= 0 or not names:
+        raise Broken("Need at least one task and repeats >= 1 for baseline")
     if mode == "multi_turn":
         if not multi_turn.is_loopback(ollama):
             raise Broken("Multi-turn evaluation requires a local Ollama address")
@@ -113,8 +116,14 @@ async def baseline(
     except Refused as refusal:
         raise Broken(f"a task was refused: {refusal}") from refusal
 
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    async def run_one(name, planned_trial):
+        async with sem:
+            return (name, await planned_trial.run())
+
     async with Containers() as containers:
-        results = [(name, await planned_trial.run()) for name, planned_trial in planned]
+        results = list(await asyncio.gather(*(run_one(name, pt) for name, pt in planned)))
     report["containers"] = containers.check(trials=len(planned))
 
     for _name, result in results:
@@ -150,11 +159,12 @@ async def main() -> int:
     parser.add_argument("--report", required=True)
     parser.add_argument("--soundness", type=Path)
     parser.add_argument("--mode", choices=("one_reply", "multi_turn"), default="one_reply")
+    parser.add_argument("--concurrency", type=int, default=2)
     args = parser.parse_args()
 
     report = await baseline(
         args.tasks, args.task, args.repeats, args.pass_bar, args.model, args.ollama,
-        args.mode, args.soundness,
+        args.mode, args.soundness, concurrency=args.concurrency,
     )
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0

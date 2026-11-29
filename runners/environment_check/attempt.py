@@ -82,6 +82,23 @@ async def run_attempt(
     if task_files(tasks / name) != hashes:
         raise Broken(f"task {name} changed during the baseline")
 
+    prompt_tokens = 0
+    completion_tokens = 0
+    trial_name = f"{name}__{repeat}"
+    usage_candidates = (
+        Path("one-reply", trial_name, "reply.json")
+        if mode == "one_reply"
+        else Path("multi-turn", trial_name, "usage.json")
+    )
+    if usage_candidates.is_file():
+        try:
+            payload = json.loads(usage_candidates.read_text())
+            usage_obj = payload.get("usage", payload) if isinstance(payload, dict) else {}
+            prompt_tokens = int(usage_obj.get("prompt_tokens") or 0)
+            completion_tokens = int(usage_obj.get("completion_tokens") or 0)
+        except (OSError, ValueError, TypeError):
+            pass
+
     return {
         **versions(),
         "task": name,
@@ -101,8 +118,8 @@ async def run_attempt(
         "ask": ask,
         "containers": container_report,
         "file_hashes": hashes,
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
     }
 
 

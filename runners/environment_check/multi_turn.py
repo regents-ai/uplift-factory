@@ -21,9 +21,12 @@ MAX_TURNS = 6
 MAX_SCRIPT = 8192
 MAX_OUTPUT = 4096
 ASK = (
-    "Work inside this task's isolated container. Inspect it and act as needed. "
+    "Work inside this task's isolated container using a disciplined 3-step loop: "
+    "(1) inspect the workspace files and exact schema first, "
+    "(2) write and run your solution, "
+    "(3) verify the exact required output files before finishing. "
     'Reply with exactly one JSON object: {"script":"a short bash script"} to run a command, '
-    'or {"done":true} when finished. You will see the command result before the next turn. '
+    'or {"done":true} when verified. You will see the command result before the next turn. '
     "You have at most six replies. Only the resulting files count. There is no network."
 )
 
@@ -40,7 +43,7 @@ def local_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def ask(ollama: str, model: str, messages: list[dict[str, str]]) -> str:
+def ask_with_usage(ollama: str, model: str, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
     request = urllib.request.Request(
         f"{ollama}/v1/chat/completions",
         data=json.dumps(
@@ -57,8 +60,19 @@ def ask(ollama: str, model: str, messages: list[dict[str, str]]) -> str:
     )
     # This address comes only from the trusted local factory setting. Disable
     # proxy environment settings and redirects so the transcript stays there.
-    with local_opener().open(request, timeout=60) as response:
-        return json.loads(response.read(1024 * 1024))["choices"][0]["message"].get("content") or ""
+    with local_opener().open(request, timeout=180) as response:
+        data = json.loads(response.read(1024 * 1024))
+    content = data["choices"][0]["message"].get("content") or ""
+    usage = data.get("usage") or {}
+    return content, {
+        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+        "completion_tokens": int(usage.get("completion_tokens") or 0),
+    }
+
+
+def ask(ollama: str, model: str, messages: list[dict[str, str]]) -> str:
+    content, _usage = ask_with_usage(ollama, model, messages)
+    return content
 
 
 def is_loopback(address: str) -> bool:
@@ -125,21 +139,42 @@ class MultiTurn(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         messages = [{"role": "user", "content": f"{instruction.rstrip()}\n\n{ASK}"}]
-        for turn in range(1, MAX_TURNS + 1):
-            reply = await asyncio.to_thread(ask, self.ollama, self.model_name, messages)
-            action = action_of(reply)
-            if action is True:
-                return
-            observation: dict[str, Any]
-            if action is None:
-                observation = {"error": 'Reply with a short "script", or "done": true.'}
-            else:
-                observation = await self.command(environment, turn, action)
-            messages.extend(
-                [
-                    {"role": "assistant", "content": reply[:2 * MAX_SCRIPT]},
-                    {"role": "user", "content": "Container result: " + json.dumps(observation)},
-                ]
+        total_prompt = 0
+        total_completion = 0
+        turns_used = 0
+        diagnostics = Path("multi-turn", self.logs_dir.parent.name)
+        diagnostics.mkdir(parents=True, exist_ok=True)
+        try:
+            for turn in range(1, MAX_TURNS + 1):
+                turns_used = turn
+                reply, usage = await asyncio.to_thread(ask_with_usage, self.ollama, self.model_name, messages)
+                total_prompt += usage["prompt_tokens"]
+                total_completion += usage["completion_tokens"]
+                action = action_of(reply)
+                if action is True:
+                    return
+                observation: dict[str, Any]
+                if action is None:
+                    observation = {"error": 'Reply with a short "script", or "done": true.'}
+                else:
+                    observation = await self.command(environment, turn, action)
+                messages.extend(
+                    [
+                        {"role": "assistant", "content": reply[:2 * MAX_SCRIPT]},
+                        {"role": "user", "content": "Container result: " + json.dumps(observation)},
+                    ]
+                )
+        finally:
+            (diagnostics / "usage.json").write_text(
+                json.dumps(
+                    {
+                        "prompt_tokens": total_prompt,
+                        "completion_tokens": total_completion,
+                        "turns": turns_used,
+                    },
+                    indent=2,
+                )
+                + "\n"
             )
 
     @staticmethod

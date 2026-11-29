@@ -125,6 +125,8 @@ finally:
     vllm_log.close()
 
 summary_files = sorted(str(p.relative_to(OUT)) for p in OUT.rglob("*.json"))
+if not summary_files:
+    raise RuntimeError(f"prime-rl eval finished but wrote zero JSON result files under {OUT}")
 remote_meta = {
     "gpu": {"name": gpu_name, "memory_gib": round(int(gpu_mem_mib) / 1024, 1), "driver": driver},
     "eval_seconds": eval_seconds,
@@ -206,6 +208,8 @@ def main() -> int:
             tar.extractall(path=".", filter="data")
 
         remote = json.loads(Path("remote_eval.json").read_text())
+        if not remote.get("result_files"):
+            raise ColabError("prime-rl eval returned zero result files")
     except ColabError as error:
         print(error, file=sys.stderr)
         return 2

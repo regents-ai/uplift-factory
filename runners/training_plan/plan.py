@@ -92,14 +92,24 @@ def renderer(model: str) -> dict[str, Any]:
     return {"name": None, "how": "none"}
 
 
-def toml(model: str, chosen: dict[str, Any], run_name: str, max_steps: int) -> str:
+def toml(
+    model: str,
+    chosen: dict[str, Any],
+    run_name: str,
+    max_steps: int,
+    *,
+    lora_rank: int = LORA_RANK,
+    lora_alpha: float = LORA_ALPHA,
+    batch_size: int = BATCH_SIZE,
+    seq_len: int = SEQ_LEN,
+) -> str:
     renderer_table = f'\n[renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
     return (
         f"max_steps = {max_steps}\n"
-        f'\n[model]\nname = "{model}"\n'
-        f"\n[model.lora]\nrank = {LORA_RANK}\nalpha = {LORA_ALPHA}\n"
+        f'\n[model]\nname = "{model}"\noptimization_dtype = "bfloat16"\nreduce_dtype = "bfloat16"\n'
+        f"\n[model.lora]\nrank = {lora_rank}\nalpha = {lora_alpha}\n"
         f"{renderer_table}"
-        f"\n[data]\nbatch_size = {BATCH_SIZE}\nseq_len = {SEQ_LEN}\n"
+        f"\n[data]\nbatch_size = {batch_size}\nseq_len = {seq_len}\n"
         f'\n[[data.source]]\nname = "train"\ndataset = "{DATASET.name}"\n'
         f"\n[ckpt]\n"
         f'\n[run]\nname = "{run_name}"\n'
@@ -134,13 +144,27 @@ def check_settings() -> dict[str, Any]:
     }
 
 
-def rl_toml(model: str, chosen: dict[str, Any], package: str, run_name: str, max_steps: int) -> str:
+def rl_toml(
+    model: str,
+    chosen: dict[str, Any],
+    package: str,
+    run_name: str,
+    max_steps: int,
+    *,
+    lora_rank: int = LORA_RANK,
+    lora_alpha: float = LORA_ALPHA,
+    batch_size: int = BATCH_SIZE,
+    rl_group_size: int = RL_GROUP_SIZE,
+    seq_len: int = SEQ_LEN,
+    ckpt_interval: int | None = None,
+) -> str:
     renderer_table = (
         f'\n[orchestrator.renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
     )
+    interval = ckpt_interval if ckpt_interval is not None else max(1, min(5, max_steps))
     return (
         f"max_steps = {max_steps}\n"
-        f"seq_len = {SEQ_LEN}\n"
+        f"seq_len = {seq_len}\n"
         f"dashboard = false\n"
         f'\n[model]\nname = "{model}"\n'
         f"\n[deployment]\n"
@@ -149,16 +173,24 @@ def rl_toml(model: str, chosen: dict[str, Any], package: str, run_name: str, max
         f"num_train_gpus = 1\n"
         f"num_infer_gpus = 0\n"
         f'\n[weight_broadcast]\ntype = "filesystem"\n'
-        f"\n[trainer.model.lora]\nrank = {LORA_RANK}\nalpha = {LORA_ALPHA}\n"
-        f"\n[orchestrator]\nbatch_size = {BATCH_SIZE}\n"
+        f'\n[trainer.model]\noffload = "full"\noptimization_dtype = "bfloat16"\nreduce_dtype = "bfloat16"\n'
+        f"\n[trainer.model.lora]\nrank = {lora_rank}\nalpha = {lora_alpha}\n"
+        f'\n[trainer.loss]\ntype = "ipo"\neps = 0.2\nmax_importance_ratio = 5.0\n'
+        f"\n[orchestrator]\nbatch_size = {batch_size}\nmax_staleness = 1\n"
         f"{renderer_table}"
-        f"\n[orchestrator.train]\ngroup_size = {RL_GROUP_SIZE}\n"
+        f"\n[orchestrator.train]\ngroup_size = {rl_group_size}\n"
         f'\n[[orchestrator.train.source]]\nname = "{package}"\n'
+        f'\n[orchestrator.train.source.algo]\ntype = "grpo"\nloss_aggregation = "prompt"\n'
+        f'\n[orchestrator.train.source.curriculum.sampler]\ntype = "difficulty_pool"\nseed = 42\n'
+        f"\n[orchestrator.train.source.curriculum.sampler.pools.hard]\nthreshold = 0.85\nweight = 0.5\n"
+        f"\n[orchestrator.train.source.curriculum.sampler.pools.frontier]\nthreshold = 0.999\nweight = 3.0\n"
+        f"\n[orchestrator.train.source.curriculum.sampler.pools.easy]\nthreshold = 1.0\nweight = 0.15\n"
+        f'\n[orchestrator.train.source.curriculum.gates.zero_advantage]\ntype = "advantage_range"\nreject_min = 0.0\nreject_max = 0.0\n'
         f'\n[orchestrator.train.source.env.taskset]\nid = "{package}"\n'
         f"\n[orchestrator.train.source.env.agent]\nmax_turns = 1\nnetwork_notice = false\n"
         f'\n[orchestrator.train.source.env.agent.harness]\nid = "null"\n'
         f'\n[orchestrator.train.source.env.agent.runtime]\ntype = "subprocess"\n'
-        f"\n[ckpt]\n"
+        f"\n[ckpt]\ninterval = {interval}\n"
         f'\n[run]\nname = "{run_name}"\n'
     )
 
@@ -205,10 +237,32 @@ def main() -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--lora-rank", type=int, default=LORA_RANK)
+    parser.add_argument("--lora-alpha", type=float, default=LORA_ALPHA)
+    parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    parser.add_argument("--rl-group-size", type=int, default=RL_GROUP_SIZE)
+    parser.add_argument("--seq-len", type=int, default=SEQ_LEN)
+    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--max-steps", type=int, default=None)
     args = parser.parse_args()
 
     found = cases(args.training)
-    max_steps = math.ceil(EPOCHS * len(found) / BATCH_SIZE)
+    if not found:
+        print(f"Training folder {args.training} contains no cases/*.json files", file=sys.stderr)
+        return 2
+    if args.batch_size <= 0 or args.rl_group_size <= 0:
+        print("batch_size and rl_group_size must be positive integers", file=sys.stderr)
+        return 2
+    if args.environment is not None and args.batch_size < args.rl_group_size:
+        print(
+            f"batch_size ({args.batch_size}) must be >= rl_group_size ({args.rl_group_size}) for RL",
+            file=sys.stderr,
+        )
+        return 2
+    max_steps = args.max_steps if args.max_steps is not None else max(1, math.ceil(args.epochs * len(found) / args.batch_size))
+    if max_steps <= 0:
+        print("max_steps must be positive", file=sys.stderr)
+        return 2
     chosen = renderer(args.model)
 
     DATASET.mkdir(parents=True)
@@ -219,14 +273,38 @@ def main() -> int:
                 "completion": [{"role": "assistant", "content": case["answer"]}],
             }
             out.write(json.dumps(row) + "\n")
-    SETTINGS.write_text(toml(args.model, chosen, args.run_name, max_steps))
+    SETTINGS.write_text(
+        toml(
+            args.model,
+            chosen,
+            args.run_name,
+            max_steps,
+            lora_rank=args.lora_rank,
+            lora_alpha=args.lora_alpha,
+            batch_size=args.batch_size,
+            seq_len=args.seq_len,
+        )
+    )
 
     rl_check = None
     rl_plan_path = None
     if args.environment is not None:
         package = tomllib.loads((args.environment / "pyproject.toml").read_text())["project"]["name"]
         rl_run_name = args.run_name[:-4] + "-rl" if args.run_name.endswith("-sft") else args.run_name + "-rl"
-        RL_SETTINGS.write_text(rl_toml(args.model, chosen, package, rl_run_name, max_steps))
+        RL_SETTINGS.write_text(
+            rl_toml(
+                args.model,
+                chosen,
+                package,
+                rl_run_name,
+                max_steps,
+                lora_rank=args.lora_rank,
+                lora_alpha=args.lora_alpha,
+                batch_size=args.batch_size,
+                rl_group_size=args.rl_group_size,
+                seq_len=args.seq_len,
+            )
+        )
         rl_check = check_rl_settings(args.environment)
         rl_plan_path = str(RL_SETTINGS)
 
@@ -241,11 +319,12 @@ def main() -> int:
             "settings": str(SETTINGS),
             "rl_settings": rl_plan_path,
             "dataset": str(ROWS),
-            "lora_rank": LORA_RANK,
-            "lora_alpha": LORA_ALPHA,
-            "batch_size": BATCH_SIZE,
-            "seq_len": SEQ_LEN,
-            "epochs": EPOCHS,
+            "lora_rank": args.lora_rank,
+            "lora_alpha": args.lora_alpha,
+            "batch_size": args.batch_size,
+            "rl_group_size": args.rl_group_size,
+            "seq_len": args.seq_len,
+            "epochs": args.epochs,
             "max_steps": max_steps,
         },
         "settings": check_settings(),

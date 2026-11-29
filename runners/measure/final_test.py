@@ -83,37 +83,15 @@ def verdict(selected: str, difference: int, p: float | None, level: float) -> st
     return "improved" if difference > 0 else "not_improved"
 
 
-async def attempt(
-    *, case: str, skill: Path, ollama: str, model: str, sampling: vf.SamplingConfig, seconds: int
-) -> dict[str, Any]:
-    """One attempt at `case` with the Skill in `skill`, within `seconds`, tried again
-    while it ends in an error or runs out of time, up to three tries: whether it solved
-    the case, and its reply."""
-    why = None
-    for _ in range(TRIES):
-        try:
-            trace = await asyncio.wait_for(
-                measure.ask(
-                    taskset=measure.task_set(PACKAGE / "cases" / "final", "tasks"),
-                    case=case,
-                    skill=skill,
-                    ollama=ollama,
-                    model=model,
-                    sampling=sampling,
-                ),
-                timeout=seconds,
-            )
-        except TimeoutError:
-            why = f"no reply within {seconds} seconds"
-            continue
-        why = measure.error(trace)
-        if why is None:
-            return {"solved": trace.reward == 1.0, "reply": trace.last_reply}
-    raise NoResult(f"case {case}: {why}")
-
-
-async def run(manifest: dict[str, Any], arms: list[str], ollama: str) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """Every attempt, by case and arm, in order."""
+async def run(
+    manifest: dict[str, Any],
+    arms: list[str],
+    ollama: str,
+    *,
+    weights: str = "",
+    concurrency: int = 4,
+) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Every attempt, by case and arm, using one warm Verifiers env per arm with bounded concurrency."""
     limits = manifest["setup"]["limits"]
     sampling = vf.SamplingConfig(
         temperature=limits["temperature"], top_p=limits["top_p"], max_tokens=limits["max_tokens"]
@@ -121,24 +99,31 @@ async def run(manifest: dict[str, Any], arms: list[str], ollama: str) -> dict[st
     repeats = manifest["summary"]["repeats"]
     cases = [case["id"] for case in manifest["cases"]]
     attempts: dict[str, dict[str, list[dict[str, Any]]]] = {case: {arm: [] for arm in arms} for case in cases}
+    taskset = measure.task_set(PACKAGE / "cases" / "final", "tasks")
 
     columns = (TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn())
     with Progress(*columns, console=console) as progress:
         task = progress.add_task("Asking the model", total=len(cases) * len(arms) * repeats)
-        for case in cases:
-            for arm in arms:
-                for _ in range(repeats):
-                    attempts[case][arm].append(
-                        await attempt(
-                            case=case,
-                            skill=PACKAGE / arm,
-                            ollama=ollama,
-                            model=manifest["setup"]["model"],
-                            sampling=sampling,
-                            seconds=limits["time_limit_seconds"],
-                        )
-                    )
-                    progress.advance(task)
+        for arm in arms:
+            try:
+                records = await measure.ask_many(
+                    taskset=taskset,
+                    cases=cases,
+                    repeats=repeats,
+                    skill=PACKAGE / arm,
+                    ollama=ollama,
+                    model=manifest["setup"]["model"],
+                    digest=weights,
+                    sampling=sampling,
+                    concurrency=concurrency,
+                    timeout_seconds=limits["time_limit_seconds"],
+                    tries=TRIES,
+                    on_complete=lambda: progress.advance(task),
+                )
+            except RuntimeError as exc:
+                raise NoResult(str(exc)) from exc
+            for rec in records:
+                attempts[rec["case"]][arm].append({"solved": rec["solved"], "reply": rec["reply"]})
     return attempts
 
 
@@ -248,6 +233,7 @@ def show(manifest: dict[str, Any], rerun: dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ollama", default=OLLAMA, help=f"where Ollama listens (default {OLLAMA})")
+    parser.add_argument("--concurrency", type=int, default=4, help="concurrent attempts per arm (default 4)")
     args = parser.parse_args()
 
     manifest = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))
@@ -256,7 +242,7 @@ def main() -> int:
 
     try:
         weights = measure.weights(args.ollama, manifest["setup"]["model"])
-        attempts = asyncio.run(run(manifest, arms, args.ollama))
+        attempts = asyncio.run(run(manifest, arms, args.ollama, weights=weights, concurrency=args.concurrency))
     except measure.Missing as missing:
         console.print(Panel(escape(str(missing)), title="Cannot run", border_style="red"))
         return 2

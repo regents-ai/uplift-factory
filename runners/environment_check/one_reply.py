@@ -40,8 +40,8 @@ SCRIPT = "/tmp/reply.sh"
 FENCED = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 
 
-def ask(ollama: str, model: str, message: str) -> str:
-    """The model's reply to `message`; empty when it gave no answer within its tokens."""
+def ask_with_usage(ollama: str, model: str, message: str) -> tuple[str, dict[str, int]]:
+    """The model's reply to `message` plus reported token usage."""
     body = {
         "model": model,
         "messages": [{"role": "user", "content": message}],
@@ -54,8 +54,20 @@ def ask(ollama: str, model: str, message: str) -> str:
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)["choices"][0]["message"].get("content") or ""
+    with urllib.request.urlopen(request, timeout=300) as response:
+        data = json.load(response)
+    content = data["choices"][0]["message"].get("content") or ""
+    usage = data.get("usage") or {}
+    return content, {
+        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+        "completion_tokens": int(usage.get("completion_tokens") or 0),
+    }
+
+
+def ask(ollama: str, model: str, message: str) -> str:
+    """The model's reply to `message`; empty when it gave no answer within its tokens."""
+    content, _usage = ask_with_usage(ollama, model, message)
+    return content
 
 
 def script_of(reply: str) -> str:
@@ -83,12 +95,12 @@ class OneReply(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         message = f"{instruction.rstrip()}\n\n{ASK}"
-        reply = await asyncio.to_thread(ask, self.ollama, self.model_name, message)
+        reply, usage = await asyncio.to_thread(ask_with_usage, self.ollama, self.model_name, message)
         script = script_of(reply)
         diagnostics = Path("one-reply", self.logs_dir.parent.name)
         diagnostics.mkdir(parents=True, exist_ok=True)
         (diagnostics / "reply.json").write_text(
-            json.dumps({"message": message, "reply": reply, "script": script}, indent=2) + "\n"
+            json.dumps({"message": message, "reply": reply, "script": script, "usage": usage}, indent=2) + "\n"
         )
         with tempfile.TemporaryDirectory(prefix="techtree-reply-", dir="/tmp") as scratch:
             written = Path(scratch) / "reply.sh"

@@ -104,7 +104,21 @@ config :uplift_factory, :factory_improvers, %{
 # factory never asks it to cache a prompt, so no cache price applies.
 config :uplift_factory, :factory_prices, %{
   "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"},
+  "nemotron-3-nano:30b" => %{prompt: "0", completion: "0"},
   "uplift/nemotron-3-nano-4b:bf16" => %{prompt: "0", completion: "0"},
+  "qwen3:4b" => %{prompt: "0", completion: "0"},
+  "qwen3:8b" => %{prompt: "0", completion: "0"},
+  "qwen3:14b" => %{prompt: "0", completion: "0"},
+  "qwen3:32b" => %{prompt: "0", completion: "0"},
+  "qwen2.5:3b" => %{prompt: "0", completion: "0"},
+  "qwen2.5:7b" => %{prompt: "0", completion: "0"},
+  "qwen2.5-coder:3b" => %{prompt: "0", completion: "0"},
+  "qwen2.5-coder:7b" => %{prompt: "0", completion: "0"},
+  "gpt-oss:20b" => %{prompt: "0", completion: "0"},
+  "gpt-oss:120b" => %{prompt: "0", completion: "0"},
+  "llama3.2:3b" => %{prompt: "0", completion: "0"},
+  "gemma3:4b" => %{prompt: "0", completion: "0"},
+  "gemma3:12b" => %{prompt: "0", completion: "0"},
   "claude-opus-5-5" => %{prompt: "400", completion: "2000"}
 }
 

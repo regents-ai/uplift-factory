@@ -164,13 +164,20 @@ try:
     if mode == "rl":
         gpu_gib = int(gpu_mem_mib) / 1024.0
         default_mem_util = 0.25 if gpu_gib >= 70.0 else 0.35
+        seq_len_hint = int(meta.get("seq_len", 4096))
+        if gpu_gib >= 70.0:
+            default_max_len = seq_len_hint
+        elif gpu_gib >= 40.0:
+            default_max_len = min(seq_len_hint, 4096)
+        else:
+            default_max_len = min(seq_len_hint, 2048)
         infer_cfg = {
             "output_dir": str(WORK / "infer_outputs"),
             "router": None,
             "server": {"host": "127.0.0.1", "port": 8000},
             "vllm": {
                 "model": meta["model"],
-                "max_model_len": int(meta.get("infer_max_model_len", 1536)),
+                "max_model_len": int(meta.get("infer_max_model_len", default_max_len)),
                 "gpu_memory_utilization": float(meta.get("infer_gpu_mem_util", default_mem_util)),
                 "enable_lora": True,
                 "max_lora_rank": int(meta["lora_rank"]),
@@ -262,9 +269,39 @@ for src_log in log_sources:
     if losses:
         break
 
+def _step_sort_key(path):
+    matches = re.findall(r"step_(\d+)", str(path))
+    return (int(matches[-1]) if matches else -1, str(path))
+
 adapter_src = None
-for candidate in sorted(OUT.rglob("adapter_config.json")):
+for candidate in sorted(OUT.rglob("adapter_config.json"), key=_step_sort_key):
     adapter_src = candidate.parent
+
+if adapter_src is not None:
+    # prime-rl v0.11.0 filesystem RL weight broadcasts emit vLLM-style bare keys
+    # (`model.layers...`) without PEFT's `base_model.model.` prefix; normalize so
+    # `PeftModel.from_pretrained(..., strict_adapter_check="error")` always succeeds.
+    norm_script = WORK / "normalize_peft_keys.py"
+    norm_script.write_text(r"""
+import sys
+from pathlib import Path
+from safetensors.torch import load_file, save_file
+
+sf_path = Path(sys.argv[1])
+sd = load_file(str(sf_path))
+if sd and any(not k.startswith("base_model.model.") for k in sd):
+    fixed = {
+        (k if k.startswith("base_model.model.") else f"base_model.model.{k}"): v
+        for k, v in sd.items()
+    }
+    save_file(fixed, str(sf_path))
+    print(f"Normalized {len(fixed)} RL broadcast LoRA keys to PEFT base_model.model.* prefix", flush=True)
+""")
+    run(
+        [str(repo_dir / ".venv" / "bin" / "python"), str(norm_script), str(adapter_src / "adapter_model.safetensors")],
+        cwd=repo_dir,
+        env=run_env,
+    )
 
 if adapter_src is None:
     # SFT saves PyTorch DCP checkpoints under outputs/checkpoints/step_<N>/trainer;
@@ -282,7 +319,11 @@ out_path = Path(out_dir)
 adapter_path = Path(adapter_dir)
 adapter_path.mkdir(parents=True, exist_ok=True)
 
-dcp_dirs = sorted(p.parent for p in out_path.rglob(".metadata"))
+def _step_sort_key(path):
+    matches = re.findall(r"step_(\d+)", str(path))
+    return (int(matches[-1]) if matches else -1, str(path))
+
+dcp_dirs = sorted((p.parent for p in out_path.rglob(".metadata")), key=_step_sort_key)
 if not dcp_dirs:
     raise RuntimeError(f"No prime-rl checkpoint (.metadata) or adapter_config.json found under {out_dir}")
 latest = dcp_dirs[-1]
@@ -291,6 +332,12 @@ for cfg_candidate in (latest.parent / "config.json", latest / "config.json"):
     if cfg_candidate.exists():
         model_type = json.loads(cfg_candidate.read_text()).get("model_type")
         break
+if model_type is None:
+    try:
+        from transformers import AutoConfig
+        model_type = getattr(AutoConfig.from_pretrained(base_model, trust_remote_code=False), "model_type", None)
+    except Exception as exc:
+        print(f"Warning: AutoConfig lookup failed for {base_model}: {exc}", file=sys.stderr, flush=True)
 
 tmp_pt = adapter_path / "_dcp.pt"
 dcp_to_torch_save(str(latest), str(tmp_pt))
@@ -324,7 +371,11 @@ for key, val in all_tensors:
     if model_type == "nemotron_h":
         if clean.startswith("model."):
             clean = "backbone." + clean[len("model."):]
-        clean = re.sub(r"(\.layers\.\d+)\.(?:self_attn|mlp|mamba)\.", r"\1.mixer.", clean)
+        elif clean.startswith("layers."):
+            clean = "backbone." + clean
+        clean = re.sub(r"(^|\.)(layers\.\d+)\.(?:self_attn|mlp|mamba)\.", r"\1\2.mixer.", clean)
+    elif clean.startswith("layers."):
+        clean = "model." + clean
     parts = clean.split(".")
     if parts[-1] in ("lora_A", "lora_B"):
         target_mod = parts[-2]
@@ -447,6 +498,44 @@ def write_sft_toml(plan_dir: Path, learning_rate: float, dest: Path) -> dict:
     return parsed
 
 
+def _patch_rl_toml(raw: str, learning_rate: float) -> str:
+    parsed_rl = tomllib.loads(raw)
+    prefix = "" if "output_dir" in parsed_rl else 'output_dir = "/content/uf_train/outputs"\n'
+    updated_raw = raw.rstrip()
+    if "optim" in parsed_rl.get("trainer", {}):
+        lines = updated_raw.splitlines()
+        out_lines: list[str] = []
+        in_optim = False
+        replaced_lr = False
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("["):
+                if in_optim and not replaced_lr:
+                    out_lines.append(f"lr = {learning_rate}")
+                    replaced_lr = True
+                in_optim = stripped == "[trainer.optim]"
+                out_lines.append(line)
+            elif in_optim and stripped.startswith("lr") and "=" in stripped and stripped.split("=", 1)[0].strip() == "lr":
+                out_lines.append(f"lr = {learning_rate}")
+                replaced_lr = True
+            else:
+                out_lines.append(line)
+        if in_optim and not replaced_lr:
+            out_lines.append(f"lr = {learning_rate}")
+        return prefix + "\n".join(out_lines) + "\n"
+    return prefix + updated_raw + f"\n\n[trainer.optim]\nlr = {learning_rate}\n"
+
+
+def _load_plan_rl_toml():
+    """Imports the single-source-of-truth `rl_toml` emitter from `runners/training_plan/plan.py`."""
+    plan_dir = Path(__file__).resolve().parent.parent / "training_plan"
+    if str(plan_dir) not in sys.path:
+        sys.path.insert(0, str(plan_dir))
+    import plan as training_plan
+
+    return training_plan.rl_toml
+
+
 def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path) -> dict:
     sft_path = plan_dir / "sft.toml"
     sft_parsed = tomllib.loads(sft_path.read_text()) if sft_path.exists() else None
@@ -454,9 +543,7 @@ def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path)
     if existing_rl.exists():
         raw = existing_rl.read_text()
         parsed_rl = tomllib.loads(raw)
-        prefix = "" if "output_dir" in parsed_rl else 'output_dir = "/content/uf_train/outputs"\n'
-        suffix = "" if "optim" in parsed_rl.get("trainer", {}) else f"\n\n[trainer.optim]\nlr = {learning_rate}\n"
-        dest.write_text(prefix + raw.rstrip() + suffix + "\n")
+        dest.write_text(_patch_rl_toml(raw, learning_rate))
         if sft_parsed is not None:
             return sft_parsed
         lora = parsed_rl.get("trainer", {}).get("model", {}).get("lora", {"rank": 16, "alpha": 32.0})
@@ -470,36 +557,23 @@ def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path)
         }
 
     assert sft_parsed is not None
-    model_name = sft_parsed["model"]["name"]
     lora = sft_parsed["model"]["lora"]
-    max_steps = sft_parsed["max_steps"]
-    seq_len = sft_parsed["data"]["seq_len"]
-    batch_size = sft_parsed["data"]["batch_size"]
-    run_name = sft_parsed["run"]["name"].replace("-sft", "-rl")
-    renderer = sft_parsed.get("renderer", {}).get("name")
-    renderer_block = f'\n[orchestrator.renderer]\nname = "{renderer}"\n' if renderer else ""
-    content = (
-        f'output_dir = "/content/uf_train/outputs"\n'
-        f"max_steps = {max_steps}\n"
-        f"seq_len = {seq_len}\n"
-        f"dashboard = false\n"
-        f'\n[model]\nname = "{model_name}"\n'
-        f'\n[deployment]\ntype = "single_node"\ngpus_per_node = 1\nnum_train_gpus = 1\nnum_infer_gpus = 0\n'
-        f'\n[weight_broadcast]\ntype = "filesystem"\n'
-        f"\n[trainer.model.lora]\nrank = {lora['rank']}\nalpha = {lora['alpha']}\n"
-        f"\n[trainer.optim]\nlr = {learning_rate}\n"
-        f"\n[orchestrator]\nbatch_size = {batch_size}\n"
-        f"{renderer_block}"
-        f"\n[orchestrator.train]\ngroup_size = 4\n"
-        f'\n[[orchestrator.train.source]]\nname = "{env_id}"\n'
-        f'\n[orchestrator.train.source.env.taskset]\nid = "{env_id}"\n'
-        f"\n[orchestrator.train.source.env.agent]\nmax_turns = 1\nnetwork_notice = false\n"
-        f'\n[orchestrator.train.source.env.agent.harness]\nid = "null"\n'
-        f'\n[orchestrator.train.source.env.agent.runtime]\ntype = "subprocess"\n'
-        f"\n[ckpt]\n"
-        f'\n[run]\nname = "{run_name}"\n'
+    renderer_name = sft_parsed.get("renderer", {}).get("name")
+    chosen = {"how": "named", "name": renderer_name} if renderer_name else {"how": "registered", "name": None}
+    run_name = sft_parsed["run"]["name"]
+    rl_run_name = run_name[:-4] + "-rl" if run_name.endswith("-sft") else run_name + "-rl"
+    base_rl = _load_plan_rl_toml()(
+        sft_parsed["model"]["name"],
+        chosen,
+        env_id,
+        rl_run_name,
+        sft_parsed["max_steps"],
+        lora_rank=lora["rank"],
+        lora_alpha=lora["alpha"],
+        batch_size=sft_parsed["data"]["batch_size"],
+        seq_len=sft_parsed["data"]["seq_len"],
     )
-    dest.write_text(content)
+    dest.write_text(_patch_rl_toml(base_rl, learning_rate))
     return sft_parsed
 
 
@@ -512,36 +586,12 @@ def serve_merged_adapter(
     ollama: str,
 ) -> dict:
     """Merges the downloaded PEFT adapter into local verified source weights and serves via Ollama."""
-    script = """
-import json, shutil, sys
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import torch
-from peft import PeftModel
-from transformers import AutoModelForCausalLM
-import serve
-from weights import verified_source
-
-adapter_dir, repo, source_raw, name, ollama, out_file = sys.argv[1:7]
-paths, proof = verified_source(repo, json.loads(source_raw))
-with TemporaryDirectory(dir=".") as local:
-    for fname, path in paths.items():
-        (Path(local) / fname).symlink_to(path)
-    base = AutoModelForCausalLM.from_pretrained(
-        local, local_files_only=True, trust_remote_code=False, use_safetensors=True, dtype=torch.bfloat16
+    script = (
+        "import json, sys; from pathlib import Path; import serve; "
+        "adapter_dir, repo, source_raw, name, ollama, out_file = sys.argv[1:7]; "
+        "res = serve.merge_and_serve_adapter(adapter_dir, repo, json.loads(source_raw), name, ollama, max_shard_size='20GB'); "
+        "Path(out_file).write_text(json.dumps(res) + '\\n')"
     )
-    model = PeftModel.from_pretrained(base, adapter_dir, local_files_only=True)
-    merged = model.merge_and_unload()
-    merged.generation_config.do_sample = True
-    scratch = Path("colab-merge-scratch")
-    try:
-        merged.save_pretrained(scratch, max_shard_size="20GB")
-        paths, proof = verified_source(repo, proof)
-        digest = serve.serve(ollama, name, paths, proof, tensors=scratch / serve.TENSORS)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-Path(out_file).write_text(json.dumps({"served": {"model": name, "weights": digest}, "weights": proof}) + "\\n")
-"""
     merge_report = Path("served-merge.json")
     runner_env = {
         **os.environ,
@@ -606,6 +656,7 @@ def main() -> int:
             "model": parsed["model"]["name"],
             "lora_rank": lora["rank"],
             "lora_alpha": lora["alpha"],
+            "seq_len": data.get("seq_len", 4096),
             "prime_rl_release": PRIME_RL_RELEASE,
             "prime_rl_commit": PRIME_RL_COMMIT,
             "training_wheel": args.training_wheel.name if args.training_wheel else None,
@@ -655,10 +706,11 @@ def main() -> int:
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
+    has_skill = any(p.name.lower() == "skill.md" for p in args.extra_file)
     report = {
         "backend": "colab",
         "mode": args.mode,
-        "inference_prompt_mode": "with_skill" if args.mode == "rl" else "no_skill",
+        "inference_prompt_mode": "with_skill" if has_skill else "no_skill",
         "prime_rl": remote["prime_rl"],
         "colab": colab_stats,
         "versions": {"prime-rl": PRIME_RL_RELEASE},

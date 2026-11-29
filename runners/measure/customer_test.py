@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import subprocess
@@ -43,39 +44,51 @@ def match_weights(address: str, model: str, expected: str) -> None:
         raise ValueError(f"{model} does not have the recorded digest {expected}")
 
 
-def questions(config: dict, address: str) -> None:
+def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
+    os.environ.setdefault("OLLAMA_API_KEY", "ollama")
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    import verifiers.v1 as vf
+    import measure
+
     work = PACKAGE / ("eval/source" if config["kind"] == "eval" else "cases/held-out")
-    flag = "--environment" if config["kind"] == "eval" else "--tasks"
+    kind = "environment" if config["kind"] == "eval" else "tasks"
+    taskset = measure.task_set(work, kind)
     settings = config["settings"]
+    sampling = vf.SamplingConfig(
+        temperature=settings["temperature"],
+        top_p=settings["top_p"],
+        max_tokens=settings["max_tokens"],
+    )
+    rubric = config.get("judge_rubric") if config.get("scorer") == "local_judge" else None
     results = []
-    with tempfile.TemporaryDirectory(prefix="techtree-rerun-") as scratch:
-        directory = Path(scratch)
-        for model in config["models"]:
-            match_weights(address, model["name"], model["weights"])
-            for case in config["cases"]:
-                for repeat in range(1, config["repeats"] + 1):
-                    run(
-                        "measure.py",
-                        [
-                            flag, str(work), "--case", case, "--model", model["name"],
-                            "--ollama", address, "--temperature", str(settings["temperature"]),
-                            "--top-p", str(settings["top_p"]), "--max-tokens", str(settings["max_tokens"]),
-                            "--report", "result.json",
-                        ],
-                        directory=directory,
-                        timeout=settings.get("time_limit_seconds", 300),
-                    )
-                    result = json.loads((directory / "result.json").read_text())
-                    if result["weights"] != model["weights"]:
-                        raise ValueError(f"{model['name']} changed during the evaluation")
-                    results.append({**result, "repeat": repeat})
+    for model in config["models"]:
+        match_weights(address, model["name"], model["weights"])
+        model_results = asyncio.run(
+            measure.ask_many(
+                taskset=taskset,
+                cases=config["cases"],
+                repeats=config["repeats"],
+                skill=None,
+                ollama=address,
+                model=model["name"],
+                digest=model["weights"],
+                sampling=sampling,
+                concurrency=concurrency,
+                timeout_seconds=settings.get("time_limit_seconds", 300),
+                tries=1,
+                judge_rubric=rubric,
+            )
+        )
+        # Re-verify digest after finishing the arm to ensure weights did not swap mid-eval.
+        match_weights(address, model["name"], model["weights"])
+        results.extend(model_results)
     counts = {
         model["name"]: sum(result["solved"] for result in results if result["model"] == model["name"])
         for model in config["models"]
     }
     attempts = len(config["cases"]) * config["repeats"]
     summary = {model: {"solved": solved, "attempts": attempts} for model, solved in counts.items()}
-    if config["kind"] == "eval":
+    if config["kind"] == "eval" and attempts > 0:
         score = next(iter(counts.values())) / attempts
         print(f"Pass bar: {'met' if score >= config['pass_bar'] else 'not met'} ({score:.1%}).")
     for model, solved in counts.items():
@@ -117,6 +130,7 @@ def harbor(config: dict, address: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=11434, help="local Ollama port")
+    parser.add_argument("--concurrency", type=int, default=4, help="concurrent attempts (default 4)")
     args = parser.parse_args()
     config = json.loads((HERE / "test.json").read_bytes())
     address = f"http://127.0.0.1:{args.port}"
@@ -124,8 +138,8 @@ def main() -> int:
         if config["kind"] == "environment":
             harbor(config, address)
         else:
-            questions(config, address)
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
+            questions(config, address, concurrency=args.concurrency)
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

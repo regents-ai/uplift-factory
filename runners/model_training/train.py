@@ -65,7 +65,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
 import serve
-from weights import NotHere, digest_of, pinned, verified_source
+from weights import NotHere, digest_of, model_settings, verified_source
 
 # prime-rl v0.11.0's defaults for what the plan leaves unset.
 TARGET_MODULES = [
@@ -160,11 +160,12 @@ def main() -> int:
     parser.add_argument("--name", required=True)
     parser.add_argument("--ollama", required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--thinking", action=argparse.BooleanOptionalAction, default=None)
     args = parser.parse_args()
 
     settings = plan(args.plan)
     try:
-        model_settings = pinned(settings["weights"])
+        model_cfg = model_settings(settings["weights"])
         paths, proof = verified_source(settings["weights"], args.source)
         if not torch.backends.mps.is_available():
             raise NotHere("Apple's GPU (MPS) is not available on this machine")
@@ -179,7 +180,9 @@ def main() -> int:
 
     rows = [json.loads(line) for line in settings["dataset"].read_text().splitlines()]
     trained_rows = ordered(rows, settings["max_steps"] * settings["batch_size"])
-    template = model_settings["chat_template_kwargs"]
+    template = dict(model_cfg["chat_template_kwargs"])
+    if args.thinking is not None:
+        template["enable_thinking"] = args.thinking
     dataset = Dataset.from_list([{**row, "chat_template_kwargs": template} for row in trained_rows])
 
     trainer = SFTTrainer(
@@ -192,7 +195,7 @@ def main() -> int:
             lora_dropout=DROPOUT,
             target_modules=TARGET_MODULES,
             task_type="CAUSAL_LM",
-            revision=model_settings["revision"],
+            revision=proof["revision"],
         ),
         args=SFTConfig(
             output_dir=str(SCRATCH / "trainer"),
@@ -233,7 +236,14 @@ def main() -> int:
 
     try:
         paths, proof = verified_source(settings["weights"], proof)
-        digest = serve.serve(args.ollama, args.name, paths, proof, tensors=SCRATCH / "merged" / serve.TENSORS)
+        merged_tensors = SCRATCH / "merged" / serve.TENSORS
+        digest = serve.serve(
+            args.ollama,
+            args.name,
+            paths,
+            proof,
+            tensors=merged_tensors if merged_tensors.exists() else SCRATCH / "merged",
+        )
     finally:
         shutil.rmtree(SCRATCH)
     served = time.monotonic()

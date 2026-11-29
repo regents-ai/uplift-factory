@@ -61,6 +61,7 @@ def main() -> int:
     parser.add_argument("--min-held-out-cases", type=int, required=True)
     parser.add_argument("--max-prompt-characters", type=int, required=True)
     parser.add_argument("--max-answer-characters", type=int, required=True)
+    parser.add_argument("--single-line-answers", action="store_true", default=False)
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
 
@@ -80,7 +81,19 @@ def main() -> int:
         "largest_answer_share": max(counted.values()) / len(found) if found else None,
     }
     long_prompts = [text for text in prompts if len(text) > args.max_prompt_characters]
-    bad_answers = [text for text in answers if "\n" in text or len(text) > args.max_answer_characters]
+    bad_answers = [
+        text
+        for text in answers
+        if len(text) > args.max_answer_characters or (args.single_line_answers and "\n" in text)
+    ]
+
+    answer_message = (
+        f"{len(bad_answers)} of {len(found)} answers run over one line or "
+        f"{args.max_answer_characters} characters"
+        if args.single_line_answers
+        else f"{len(bad_answers)} of {len(found)} answers are longer than "
+        f"{args.max_answer_characters} characters"
+    )
 
     reasons = [
         reason(
@@ -105,8 +118,7 @@ def main() -> int:
         reason(
             "answers",
             not bad_answers,
-            f"{len(bad_answers)} of {len(found)} answers run over one line or "
-            f"{args.max_answer_characters} characters; exact grading needs short, one-line answers",
+            answer_message,
         ),
     ]
     report = {

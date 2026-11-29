@@ -384,13 +384,30 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
                 raise ColabError(last)
 
     def stop(self) -> None:
+        stopped_ok = not self.started
         if self.started and not self.stopped:
-            self.stopped = True
-            run_colab(["stop", "-s", self.name], config_path=self.config_path, check=False)
+            proc = run_colab(
+                ["stop", "-s", self.name],
+                config_path=self.config_path,
+                check=False,
+                retries=2,
+            )
             after = read_usage()
             self.balance_after = after["balance_cu"]
-            self._write_journal("stopped")
-        if self.config_path.exists():
+            combined = f"{proc.stdout}\n{proc.stderr}".lower()
+            already_gone = "not found" in combined or "no active" in combined or "no session" in combined
+            if proc.returncode == 0 or already_gone:
+                self.stopped = True
+                stopped_ok = True
+                self._write_journal("stopped")
+            else:
+                # Preserve config_path & journal status so Reconciler can retry reaping the VM.
+                self._write_journal("stop_failed")
+                sys.stderr.write(
+                    f"Warning: colab stop failed for {self.name} (rc={proc.returncode}); left spend.json for reconciler\n"
+                )
+                sys.stderr.flush()
+        if stopped_ok and self.config_path.exists():
             try:
                 self.config_path.unlink()
             except OSError:

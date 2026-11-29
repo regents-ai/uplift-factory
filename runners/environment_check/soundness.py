@@ -26,6 +26,7 @@ it says which on its last line and exits with status 1, writing no FILE.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -55,7 +56,7 @@ def verdict(name: str, oracle: TrialResult, nop: TrialResult, bar: float) -> dic
     return {"task": name, "oracle": known_good, "nop": nothing, "sound": reason is None, "reason": reason}
 
 
-async def soundness(tasks: Path, bar: float) -> dict[str, Any]:
+async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[str, Any]:
     folders = sorted(path for path in tasks.iterdir() if path.is_dir())
     report: dict[str, Any] = {**versions(), "sound_bar": bar}
 
@@ -76,11 +77,18 @@ async def soundness(tasks: Path, bar: float) -> dict[str, Any]:
     if refused:
         return {**report, "refused": refused, "tasks": [], "containers": None}
 
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    async def run_trial(t):
+        async with sem:
+            return await t.run()
+
     async with Containers() as containers:
-        results = [
-            (name, await oracle.run(), await nop.run(), oracle.task, hashes)
-            for name, oracle, nop, hashes in planned
-        ]
+        async def run_pair(name, oracle, nop, hashes):
+            oracle_res, nop_res = await asyncio.gather(run_trial(oracle), run_trial(nop))
+            return (name, oracle_res, nop_res, oracle.task, hashes)
+
+        results = list(await asyncio.gather(*(run_pair(*item) for item in planned)))
     report["containers"] = containers.check(trials=2 * len(planned))
 
     for name, oracle, nop, _task, hashes in results:
@@ -105,9 +113,10 @@ async def main() -> int:
     parser.add_argument("--tasks", type=Path, required=True)
     parser.add_argument("--sound-bar", type=float, required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--concurrency", type=int, default=4)
     args = parser.parse_args()
 
-    report = await soundness(args.tasks, args.sound_bar)
+    report = await soundness(args.tasks, args.sound_bar, concurrency=args.concurrency)
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0
 

@@ -106,9 +106,16 @@ defmodule UpliftFactory.Factory.SpendJournal do
   end
 
   def colab_cost(%{"colab" => %{"compute_units_used" => cu}}) when is_binary(cu) do
-    case Decimal.parse(cu) do
-      {dec, ""} -> dec |> Decimal.mult(colab_cents_per_cu()) |> Decimal.round(4)
-      _other -> Decimal.new(0)
+    case Decimal.parse(String.trim(cu)) do
+      {dec, ""} ->
+        if not Decimal.nan?(dec) and not Decimal.inf?(dec) and Decimal.compare(dec, 0) != :lt do
+          dec |> Decimal.mult(colab_cents_per_cu()) |> Decimal.round(4)
+        else
+          Decimal.new(0)
+        end
+
+      _other ->
+        Decimal.new(0)
     end
   end
 
@@ -137,7 +144,7 @@ defmodule UpliftFactory.Factory.SpendJournal do
   def reap_orphan_colab(dir) do
     case read_journal(dir) do
       {:ok, %{"provider" => "colab", "status" => status} = data}
-      when status in ["starting", "active"] ->
+      when status in ["starting", "active", "stop_failed"] ->
         reap_colab_session(dir, data)
 
       _other ->
@@ -145,10 +152,13 @@ defmodule UpliftFactory.Factory.SpendJournal do
     end
   end
 
-  @doc "True when `spend.json` in `dir` records an active/starting Colab VM whose OS pid is gone."
+  @doc "True when `spend.json` in `dir` records an active/starting/stop_failed Colab VM whose OS pid is gone."
   @spec orphaned_colab?(Path.t()) :: boolean()
   def orphaned_colab?(dir) do
     case read_journal(dir) do
+      {:ok, %{"provider" => "colab", "status" => "stop_failed"}} ->
+        true
+
       {:ok, %{"provider" => "colab", "status" => status, "pid" => pid}}
       when status in ["starting", "active"] and is_integer(pid) and pid > 0 ->
         not pid_alive?(pid)
@@ -177,21 +187,34 @@ defmodule UpliftFactory.Factory.SpendJournal do
     session = data["session"]
     config_path = safe_config_path(dir, data["config_path"])
 
-    if colab_present? && is_binary(session) && Regex.match?(@session_re, session) do
-      stop_args =
-        if(config_path, do: ["--config", config_path], else: []) ++ ["stop", "-s", session]
+    stop_ok? =
+      if colab_present? && is_binary(session) && Regex.match?(@session_re, session) do
+        stop_args =
+          if(config_path, do: ["--config", config_path], else: []) ++ ["stop", "-s", session]
 
-      _ = System.cmd("colab", stop_args, stderr_to_stdout: true)
-    end
+        case System.cmd("colab", stop_args, stderr_to_stdout: true) do
+          {_out, 0} ->
+            true
 
-    if config_path && File.exists?(config_path), do: File.rm(config_path)
+          {out, _rc} ->
+            lower = String.downcase(out)
+
+            String.contains?(lower, "not found") or String.contains?(lower, "no active") or
+              String.contains?(lower, "no session")
+        end
+      else
+        true
+      end
+
+    if (stop_ok? and config_path) && File.exists?(config_path), do: File.rm(config_path)
 
     balance_after = if colab_present?, do: read_colab_balance(), else: nil
     used = compute_cu_delta(data["balance_before_cu"], balance_after)
+    next_status = if stop_ok?, do: "reaped", else: "stop_failed"
 
     updated =
       data
-      |> Map.put("status", "reaped")
+      |> Map.put("status", next_status)
       |> Map.put("updated_at", DateTime.utc_now() |> DateTime.to_iso8601())
       |> Map.put("balance_after_cu", balance_after)
       |> Map.put("compute_units_used", used)
@@ -218,8 +241,14 @@ defmodule UpliftFactory.Factory.SpendJournal do
     case System.cmd("colab", ["usage"], stderr_to_stdout: true) do
       {out, 0} ->
         case Regex.run(@balance_re, out) do
-          [_, raw] -> String.to_float(raw)
-          _other -> nil
+          [_, raw] ->
+            case Float.parse(raw) do
+              {value, ""} -> value
+              _other -> nil
+            end
+
+          _other ->
+            nil
         end
 
       _error ->

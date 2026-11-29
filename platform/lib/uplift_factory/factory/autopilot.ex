@@ -38,7 +38,10 @@ defmodule UpliftFactory.Factory.Autopilot do
 
     cond do
       is_nil(plan_step) or not is_map(plan_step.summary) or
-          Map.has_key?(plan_step.summary, "error") ->
+        Map.has_key?(plan_step.summary, "error") or
+        get_in(plan_step.summary, ["settings", "valid"]) != true or
+          (rb.default_training_mode == :rl and
+             get_in(plan_step.summary, ["rl_settings", "valid"]) != true) ->
         {:escalate, "Training plan missing or invalid; operator approval required"}
 
       Decimal.gt?(estimate, Decimal.new(rb.max_gpu_cents)) ->
@@ -90,7 +93,19 @@ defmodule UpliftFactory.Factory.Autopilot do
   defp evaluate(%{state: :awaiting_review, project: %{kind: :eval}} = job, actor) do
     if auto?(job) do
       case Enum.find(job.steps, &(&1.kind == :case_check)) do
-        %{summary: %{"usable" => usable, "total" => total}} when usable == total and total > 0 ->
+        %{summary: %{"usable" => true, "cases" => total}} when is_integer(total) and total > 0 ->
+          Factory.review_cases!(
+            job,
+            %{
+              reviewed_by: "runbook:auto",
+              notes: "Auto-approved: all #{total} intake cases usable",
+              rejected: []
+            },
+            actor: actor
+          )
+
+        %{summary: %{"usable" => usable, "total" => total}}
+        when is_integer(usable) and is_integer(total) and usable == total and total > 0 ->
           Factory.review_cases!(
             job,
             %{

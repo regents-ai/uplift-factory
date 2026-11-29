@@ -41,6 +41,7 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -101,6 +102,18 @@ def sampling(args: argparse.Namespace) -> vf.SamplingConfig:
     return vf.SamplingConfig(temperature=args.temperature, top_p=args.top_p, max_tokens=args.max_tokens)
 
 
+def _parse_judge_pass(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        if cleaned == "true":
+            return True
+        if cleaned == "false":
+            return False
+    raise ValueError(f"Judge returned non-boolean 'pass' field: {value!r}")
+
+
 def judge_reply(
     *, ollama: str, model: str, digest: str, rubric: str, prompt: str, answer: str, reply: str
 ) -> dict[str, Any]:
@@ -119,8 +132,9 @@ def judge_reply(
         {
             "model": model,
             "stream": False,
+            "think": False,
             "format": "json",
-            "options": {"temperature": 0.0, "num_predict": 512},
+            "options": {"temperature": 0.0, "num_predict": 1024},
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -140,7 +154,9 @@ def judge_reply(
         lines = raw.splitlines()
         raw = "\n".join(lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:])
     verdict = json.loads(raw)
-    passed = bool(verdict.get("pass"))
+    if not isinstance(verdict, dict) or "pass" not in verdict:
+        raise ValueError(f"Judge JSON missing 'pass' key: {raw[:200]!r}")
+    passed = _parse_judge_pass(verdict["pass"])
     return {
         "model": model,
         "weights": digest,
@@ -151,6 +167,71 @@ def judge_reply(
     }
 
 
+def score_with_judge(
+    trace: vf.Trace,
+    *,
+    ollama: str,
+    model: str,
+    digest: str,
+    rubric: str | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Runs the local rubric judge when requested and the trace succeeded; never drops spent tokens."""
+    if not rubric or error(trace) is not None:
+        return None, None
+    prompt_text = next((m.content for m in trace.messages if m.role == "user"), "")
+    try:
+        judge = judge_reply(
+            ollama=ollama,
+            model=model,
+            digest=digest,
+            rubric=rubric,
+            prompt=str(prompt_text),
+            answer=str(trace.task.data.answer),
+            reply=str(trace.last_reply or ""),
+        )
+        return judge, None
+    except Exception as exc:  # noqa: BLE001
+        return None, f"local judge failed: {exc}"
+
+
+def record_for(
+    *,
+    model: str,
+    digest: str,
+    trace: vf.Trace,
+    judge: dict[str, Any] | None = None,
+    judge_error: str | None = None,
+) -> dict[str, Any] | None:
+    """Builds the structured attempt record once the model has reported token usage."""
+    if trace.usage is None:
+        return None
+    why = error(trace) or judge_error
+    reward = float(judge["pass"]) if (judge is not None and why is None) else (0.0 if judge_error else trace.reward)
+    prompt_tokens = trace.usage.prompt_tokens + (judge["prompt_tokens"] if judge else 0)
+    completion_tokens = trace.usage.completion_tokens + (judge["completion_tokens"] if judge else 0)
+    rec: dict[str, Any] = {
+        "verifiers": version("verifiers"),
+        "model": model,
+        "weights": digest,
+        "case": trace.task.key,
+        "answer": trace.task.data.answer,
+        "reply": trace.last_reply,
+        "reward": reward,
+        "solved": why is None and reward == 1.0,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "error": why,
+    }
+    if judge is not None:
+        rec["judge"] = {
+            "model": judge["model"],
+            "weights": judge["weights"],
+            "pass": judge["pass"],
+            "reason": judge["reason"],
+        }
+    return rec
+
+
 def report(
     file: str,
     *,
@@ -158,34 +239,13 @@ def report(
     digest: str,
     trace: vf.Trace,
     judge: dict[str, Any] | None = None,
+    judge_error: str | None = None,
 ) -> int:
     """FILE for one attempt's trace, written once the model has reported its tokens, and
     the exit status: 0 for an honest result, 1 for none, saying why on the last line."""
-    why = error(trace)
-    if trace.usage is not None:
-        reward = float(judge["pass"]) if (judge is not None and why is None) else trace.reward
-        prompt_tokens = trace.usage.prompt_tokens + (judge["prompt_tokens"] if judge else 0)
-        completion_tokens = trace.usage.completion_tokens + (judge["completion_tokens"] if judge else 0)
-        record = {
-            "verifiers": version("verifiers"),
-            "model": model,
-            "weights": digest,
-            "case": trace.task.key,
-            "answer": trace.task.data.answer,
-            "reply": trace.last_reply,
-            "reward": reward,
-            "solved": why is None and reward == 1.0,
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "error": why,
-        }
-        if judge is not None:
-            record["judge"] = {
-                "model": judge["model"],
-                "weights": judge["weights"],
-                "pass": judge["pass"],
-                "reason": judge["reason"],
-            }
+    why = error(trace) or judge_error
+    record = record_for(model=model, digest=digest, trace=trace, judge=judge, judge_error=judge_error)
+    if record is not None:
         Path(file).write_text(json.dumps(record, indent=2) + "\n")
     if why is None:
         return 0
@@ -199,16 +259,14 @@ def traces(trace: vf.Trace) -> None:
     Path(TRACES).write_text(json.dumps({"case": trace.task.key, "messages": messages}) + "\n")
 
 
-async def ask(
-    *, taskset: dict[str, Any], case: str, skill: Path | None, ollama: str, model: str, sampling: vf.SamplingConfig
-) -> vf.Trace:
-    taskset = dict(taskset)
+def _load_one_reply_env(taskset: dict[str, Any], skill: Path | None) -> Any:
+    ts = dict(taskset)
     if skill is not None:
-        taskset["system_prompt"] = str(skill / "SKILL.md")
-    env = vf.load_environment(
+        ts["system_prompt"] = str(skill / "SKILL.md")
+    return vf.load_environment(
         vf.resolve_env_config(
             {
-                "taskset": taskset,
+                "taskset": ts,
                 "agent": {
                     "harness": {"id": "one-reply"},
                     "runtime": {"type": "subprocess"},
@@ -218,6 +276,12 @@ async def ask(
             }
         )
     )
+
+
+async def ask(
+    *, taskset: dict[str, Any], case: str, skill: Path | None, ollama: str, model: str, sampling: vf.SamplingConfig
+) -> vf.Trace:
+    env = _load_one_reply_env(taskset, skill)
     tasks = list(env.taskset.select(vf.SelectConfig(include=vf.TaskMatchConfig(keys=[case]))))
     if not tasks:
         raise Missing(f"the case set has no case {case}")
@@ -231,6 +295,92 @@ async def ask(
         episode = await env.run_slot(slot, ctx)
     [trace] = episode.traces
     return trace
+
+
+async def ask_many(
+    *,
+    taskset: dict[str, Any],
+    cases: list[str],
+    repeats: int,
+    skill: Path | None,
+    ollama: str,
+    model: str,
+    digest: str,
+    sampling: vf.SamplingConfig,
+    concurrency: int = 4,
+    timeout_seconds: int = 300,
+    tries: int = 3,
+    judge_rubric: str | None = None,
+    on_complete: Callable[[], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Evaluates `cases x repeats` inside ONE warm Verifiers env with bounded async concurrency."""
+    if repeats <= 0 or not cases:
+        return []
+    env = _load_one_reply_env(taskset, skill)
+    unique_keys = list(dict.fromkeys(cases))
+    selected = {
+        task.key: task
+        for task in env.taskset.select(vf.SelectConfig(include=vf.TaskMatchConfig(keys=unique_keys)))
+    }
+    missing = [key for key in unique_keys if key not in selected]
+    if missing:
+        raise Missing(f"the case set has no case {missing[0]}")
+
+    ctx = vf.ModelContext(
+        model=model,
+        client=vf.EvalClientConfig(base_url=f"{ollama}/v1", api_key_var="OLLAMA_API_KEY"),
+        sampling=sampling,
+    )
+    sem = asyncio.Semaphore(max(1, concurrency))
+    work = [(idx, case, rep) for idx, case in enumerate(cases) for rep in range(1, repeats + 1)]
+    ordered: list[dict[str, Any] | None] = [None] * len(work)
+
+    async with env.serving():
+        async def run_one(pos: int, case: str, rep: int) -> None:
+            task = selected[case]
+            last_why = "unknown error"
+            async with sem:
+                for _ in range(max(1, tries)):
+                    try:
+                        [slot] = env.slots(task, 1)
+                        episode = await asyncio.wait_for(env.run_slot(slot, ctx), timeout=timeout_seconds)
+                    except TimeoutError:
+                        last_why = f"no reply within {timeout_seconds} seconds"
+                        continue
+                    except Exception as exc:  # noqa: BLE001
+                        last_why = str(exc) or exc.__class__.__name__
+                        continue
+                    [trace] = episode.traces
+                    why = error(trace)
+                    if why is not None:
+                        last_why = why
+                        continue
+                    judge, judge_err = (
+                        await asyncio.to_thread(
+                            score_with_judge,
+                            trace,
+                            ollama=ollama,
+                            model=model,
+                            digest=digest,
+                            rubric=judge_rubric,
+                        )
+                        if judge_rubric
+                        else (None, None)
+                    )
+                    if judge_err is not None:
+                        last_why = judge_err
+                        continue
+                    rec = record_for(model=model, digest=digest, trace=trace, judge=judge, judge_error=None)
+                    assert rec is not None
+                    ordered[pos] = {**rec, "repeat": rep}
+                    if on_complete is not None:
+                        on_complete()
+                    return
+                raise RuntimeError(f"case {case} (repeat {rep}): {last_why}")
+
+        await asyncio.gather(*(run_one(pos, case, rep) for pos, (_idx, case, rep) in enumerate(work)))
+
+    return [rec for rec in ordered if rec is not None]
 
 
 def main() -> int:
@@ -266,26 +416,24 @@ def main() -> int:
         print(missing, file=sys.stderr)
         return 2
 
-    judge = None
-    if args.judge_rubric and error(trace) is None:
-        prompt_text = next((m.content for m in trace.messages if m.role == "user"), "")
-        try:
-            judge = judge_reply(
-                ollama=args.ollama,
-                model=args.model,
-                digest=digest,
-                rubric=args.judge_rubric,
-                prompt=str(prompt_text),
-                answer=str(trace.task.data.answer),
-                reply=str(trace.last_reply or ""),
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"{trace.task.key}: local judge failed: {exc}", file=sys.stderr)
-            return 1
+    judge, judge_error = score_with_judge(
+        trace,
+        ollama=args.ollama,
+        model=args.model,
+        digest=digest,
+        rubric=args.judge_rubric,
+    )
 
     if trace.usage is not None:
         traces(trace)
-    return report(args.report, model=args.model, digest=digest, trace=trace, judge=judge)
+    return report(
+        args.report,
+        model=args.model,
+        digest=digest,
+        trace=trace,
+        judge=judge,
+        judge_error=judge_error,
+    )
 
 
 if __name__ == "__main__":

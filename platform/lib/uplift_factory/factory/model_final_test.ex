@@ -79,7 +79,13 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
   @impl true
   def report(dir, job, measurement) do
     training = training_step(job)
-    source = step(job, :model_baseline).summary["model_source"]["source"]
+    baseline_summary = step(job, :model_baseline).summary
+    source = baseline_summary["model_source"]["source"]
+
+    baseline_digest =
+      get_in(baseline_summary, ["models", "candidate", "weights"]) ||
+        get_in(baseline_summary, ["model_source", "served", "weights"])
+
     trained_from = training.summary["weights"]
     observed = Measurement.model(measurement)
 
@@ -87,7 +93,12 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
       with %{"model" => model, "weights" => "sha256:" <> hex = digest} when byte_size(hex) == 64 <-
              observed,
            %{"model" => ^model, "weights" => ^digest} <- training.summary["served"] do
-        write_report(dir, job, measurement, observed, training)
+        if is_binary(baseline_digest) and digest == baseline_digest do
+          {:error,
+           "The trained model digest is identical to the baseline weights (zero-delta merge)"}
+        else
+          write_report(dir, job, measurement, observed, training)
+        end
       else
         _ -> {:error, "The final test did not observe the model weights recorded by training"}
       end

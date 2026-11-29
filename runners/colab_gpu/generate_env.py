@@ -23,7 +23,11 @@ from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 FORMAT = "colab-harbor/1"
 IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}")
-SECRET_NAMES = {".env", ".env.local", ".envrc", "id_rsa", "id_ed25519"}
+PRIVATE_NAME_RE = re.compile(
+    r"^(?:\.git|\.venv|\.netrc|\.env(?:rc|\..+)?|__pycache__|id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:pem|key|p12|pfx))$",
+    re.IGNORECASE,
+)
+ALLOWED_ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 
 REMOTE_GEN_DRIVER = r'''
 import json, os, re, shutil, subprocess, sys, tarfile, time
@@ -80,17 +84,25 @@ def write_normalized_task(dest: Path, task_id: str, desc: str, instruction: str,
     if "/logs/verifier/reward.txt" not in test_sh:
         body = "\n".join(l for l in test_sh.splitlines() if not l.startswith("#!"))
         test_sh = (
-            "#!/bin/bash\nmkdir -p /logs/verifier\nrun_check() {\nset -e\n"
-            f"{body}\n}}\nif run_check; then echo 1; else echo 0; fi > /logs/verifier/reward.txt\n"
+            "#!/bin/bash\nmkdir -p /logs/verifier\nset +e\n(\nset -euo pipefail\n"
+            f"{body}\n) > /logs/verifier/verifier.log 2>&1\n"
+            'rc=$?\nif [ "$rc" -eq 0 ]; then\n  printf \'1\\n\' > /logs/verifier/reward.txt\n'
+            "else\n  printf '0\\n' > /logs/verifier/reward.txt\nfi\n"
         )
     elif "mkdir -p /logs/verifier" not in test_sh:
         lines = test_sh.splitlines()
         test_sh = "\n".join([lines[0], "mkdir -p /logs/verifier", *lines[1:]])
     (dest / "tests" / "test.sh").write_text(test_sh.strip() + "\n", encoding="utf-8")
+    env_root = (dest / "environment").resolve()
     for rel, content in env_files.items():
-        if Path(rel).name.lower() in ("dockerfile", "docker-compose.yml", "docker-compose.yaml"):
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            raise ValueError(f"Refused unsafe environment file path: {rel}")
+        if rel_path.name.lower() in ("dockerfile", "docker-compose.yml", "docker-compose.yaml"):
             continue
-        out_f = dest / "environment" / rel
+        out_f = (env_root / rel_path).resolve()
+        if not out_f.is_relative_to(env_root):
+            raise ValueError(f"Refused escaping environment file path: {rel}")
         out_f.parent.mkdir(parents=True, exist_ok=True)
         out_f.write_text(content, encoding="utf-8")
 
@@ -109,7 +121,7 @@ if has_gpu:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     synth_model = meta.get("synth_model") or "Qwen/Qwen2.5-Coder-7B-Instruct"
-    tool_used = f"{chosen}+colab-gpu({synth_model})"
+    tool_used = f"colab-single-shot-llm({synth_model};requested={chosen})"
     tok = AutoTokenizer.from_pretrained(synth_model)
     mdl = AutoModelForCausalLM.from_pretrained(synth_model, torch_dtype=torch.bfloat16, device_map="auto")
 
@@ -178,12 +190,19 @@ print("DONE:", bundle, flush=True)
 '''
 
 
+def is_secret_name(name: str) -> bool:
+    low = name.lower()
+    if low in ALLOWED_ENV_TEMPLATES:
+        return False
+    return bool(PRIVATE_NAME_RE.match(name))
+
+
 def pack_source(source: Path, dest: Path) -> None:
     with tarfile.open(dest, "w:gz") as tar:
         for path in sorted(source.rglob("*")):
-            if path.is_symlink() or ".git" in path.parts:
+            if path.is_symlink() or ".git" in path.parts or ".venv" in path.parts or "__pycache__" in path.parts:
                 continue
-            if path.name in SECRET_NAMES:
+            if is_secret_name(path.name):
                 raise ColabError(f"Refused secret file in source: {path.name}")
             if path.is_file():
                 tar.add(path, arcname=str(path.relative_to(source)))

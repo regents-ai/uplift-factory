@@ -35,6 +35,7 @@ defmodule UpliftFactory.Factory.CopiedCases do
     |> Path.join(SkillTerms.folder(job.id, :working))
     |> CaseFiles.files()
     |> Enum.map(&CaseFiles.read/1)
+    |> Enum.reject(&is_nil/1)
     |> Enum.flat_map(fn case_file ->
       for part <- @parts,
           copied?(revised, original, case_file[part], part),
@@ -44,7 +45,7 @@ defmodule UpliftFactory.Factory.CopiedCases do
 
   @doc "Whether the revision a step's `summary` records was refused for copying working cases."
   @spec refused?(map()) :: boolean()
-  def refused?(summary), do: summary["copied"] != []
+  def refused?(summary), do: not match?(%{"copied" => []}, summary)
 
   @doc ~S|What a revision copied, in words: "the prompts of a, b; the answer of how-we-ship".|
   @spec words([map()]) :: String.t()
@@ -58,9 +59,39 @@ defmodule UpliftFactory.Factory.CopiedCases do
     end)
   end
 
-  defp copied?(revised, original, text, part) do
-    pattern = pattern(normalise(text), part)
-    Regex.match?(pattern, revised) and not Regex.match?(pattern, original)
+  defp copied?(revised, original, text, "answer") do
+    norm = normalise(text)
+
+    if checkable_answer?(norm) do
+      pattern = pattern(norm, "answer")
+      Regex.match?(pattern, revised) and not Regex.match?(pattern, original)
+    else
+      false
+    end
+  end
+
+  defp copied?(revised, original, text, "prompt") do
+    norm = normalise(text)
+
+    if norm == "" do
+      false
+    else
+      pattern = pattern(norm, "prompt")
+      Regex.match?(pattern, revised) and not Regex.match?(pattern, original)
+    end
+  end
+
+  # Short generic classification/boolean labels (e.g., "yes", "no", "refund",
+  # "billing", "tier 2") are part of the task's output vocabulary and valid
+  # Skill rules must be allowed to name them. Only flag answers that are long
+  # enough to be case-specific or contain case-specific numeric/identifier data.
+  defp checkable_answer?(""), do: false
+
+  defp checkable_answer?(norm) do
+    String.length(norm) >= 24 or
+      length(String.split(norm)) >= 4 or
+      Regex.match?(~r/\d+\.\d+|\d{4,}/, norm) or
+      String.contains?(norm, "@")
   end
 
   defp pattern(text, "prompt"), do: Regex.compile!(Regex.escape(text), "u")
@@ -76,6 +107,7 @@ defmodule UpliftFactory.Factory.CopiedCases do
   defp normalise(text) do
     text
     |> :unicode.characters_to_nfkc_binary()
+    |> String.replace(~r/\p{Cf}/u, "")
     |> String.downcase()
     |> String.split()
     |> Enum.join(" ")

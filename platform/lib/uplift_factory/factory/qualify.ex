@@ -44,8 +44,8 @@ defmodule UpliftFactory.Factory.Qualify do
     # Room for the prompt and a reply within the 4096 tokens every measurement
     # allows.
     "max_prompt_characters" => 8000,
-    # An exact-match answer is a label or a short value, not prose.
-    "max_answer_characters" => 400
+    # Room for labels, structured JSON, or short code snippets without unbounded essays.
+    "max_answer_characters" => 2000
   }
 
   @report "qualify.json"

@@ -110,7 +110,7 @@ defmodule UpliftFactory.Factory.Package do
     |> Enum.max_by(& &1.finished_at, DateTime, fn -> nil end)
   end
 
-  defp limit(%Job{project: %{kind: :model}}), do: 64 * 1024 * 1024
+  defp limit(%Job{project: %{kind: :model}}), do: 128 * 1024 * 1024
   defp limit(_job), do: @most_bytes
 
   defp checked(files, limit) do
@@ -366,5 +366,5 @@ defmodule UpliftFactory.Factory.Package do
 
   defp megabytes(bytes), do: :erlang.float_to_binary(bytes / 1_000_000, decimals: 1)
   defp limit_label(@most_bytes), do: "5 MB"
-  defp limit_label(_limit), do: "64 MiB"
+  defp limit_label(_limit), do: "128 MiB"
 end

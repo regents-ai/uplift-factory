@@ -118,7 +118,10 @@ defmodule UpliftFactory.Factory.OrderBridge do
         if is_nil(job.escalation_reason), do: Factory.escalate_job!(job, reason, actor: actor)
         :ok
 
-      _allowed ->
+      {:hold, :manual} ->
+        :ok
+
+      {:ok, :deliver} ->
         with {:ok, artifact} <- ensure_package(job, actor),
              archive_path = Path.join(job.project.workspace, artifact.path),
              {:ok, bytes} <- File.read(archive_path),

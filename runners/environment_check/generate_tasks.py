@@ -143,15 +143,23 @@ def ensure_verifier(script: str) -> str:
             return "\n".join([lines[0], "mkdir -p /logs/verifier", *lines[1:]]) + "\n"
         return text
     # Wrap exit-code based check scripts into Harbor's reward.txt contract.
+    # Run inside a subshell (not inside `if run_check`) so `set -euo pipefail`
+    # stays active per POSIX rules and check stdout never pollutes reward.txt.
     body = "\n".join(line for line in text.splitlines() if not line.startswith("#!"))
     return (
         "#!/bin/bash\n"
         "mkdir -p /logs/verifier\n"
-        "run_check() {\n"
-        "set -e\n"
+        "set +e\n"
+        "(\n"
+        "set -euo pipefail\n"
         f"{body}\n"
-        "}\n"
-        "if run_check; then echo 1; else echo 0; fi > /logs/verifier/reward.txt\n"
+        ") > /logs/verifier/verifier.log 2>&1\n"
+        "rc=$?\n"
+        'if [ "$rc" -eq 0 ]; then\n'
+        "  printf '1\\n' > /logs/verifier/reward.txt\n"
+        "else\n"
+        "  printf '0\\n' > /logs/verifier/reward.txt\n"
+        "fi\n"
     )
 
 
