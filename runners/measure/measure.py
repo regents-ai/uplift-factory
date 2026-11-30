@@ -48,6 +48,7 @@ from typing import Any
 
 import verifiers.v1 as vf
 
+import everystate_conform
 import proper_scoring
 
 TRACES = "traces.jsonl"
@@ -204,12 +205,15 @@ def record_for(
     judge: dict[str, Any] | None = None,
     judge_error: str | None = None,
     scorer: str = "exact",
+    conform_spec: Path | None = None,
+    conform_config: Path | None = None,
 ) -> dict[str, Any] | None:
     """Builds the structured attempt record once the model has reported token usage."""
     if trace.usage is None:
         return None
     why = error(trace) or judge_error
     proper_detail: dict[str, Any] | None = None
+    conform_detail: dict[str, Any] | None = None
     if why is None and scorer in proper_scoring.PROPER_SCORERS:
         try:
             proper_detail = proper_scoring.score_attempt(scorer, trace.last_reply, trace.task.data.answer)
@@ -223,6 +227,15 @@ def record_for(
             why = f"proper scorer ({scorer}) failed: {exc}"
             reward = 0.0
             solved = False
+    elif why is None and scorer == "everystate-conform":
+        conform_detail = everystate_conform.score_reply_trace(
+            trace.last_reply,
+            trace.task.data.answer,
+            default_spec=conform_spec,
+            default_config=conform_config,
+        )
+        reward = float(conform_detail["reward"])
+        solved = bool(conform_detail["conforms"])
     else:
         reward = float(judge["pass"]) if (judge is not None and why is None) else (0.0 if judge_error else trace.reward)
         solved = why is None and reward == 1.0
@@ -246,6 +259,10 @@ def record_for(
         if proper_detail is not None:
             rec["proper_score"] = proper_detail["score"]
             rec["scoring_detail"] = proper_detail
+    elif scorer == "everystate-conform":
+        rec["scorer"] = scorer
+        if conform_detail is not None:
+            rec["conformance"] = conform_detail
     if judge is not None:
         rec["judge"] = {
             "model": judge["model"],
@@ -265,6 +282,8 @@ def report(
     judge: dict[str, Any] | None = None,
     judge_error: str | None = None,
     scorer: str = "exact",
+    conform_spec: Path | None = None,
+    conform_config: Path | None = None,
 ) -> int:
     """FILE for one attempt's trace, written once the model has reported its tokens, and
     the exit status: 0 for an honest result, 1 for none, saying why on the last line."""
@@ -275,6 +294,8 @@ def report(
         judge=judge,
         judge_error=judge_error,
         scorer=scorer,
+        conform_spec=conform_spec,
+        conform_config=conform_config,
     )
     why = record["error"] if record is not None else (error(trace) or judge_error)
     if record is not None:
@@ -438,7 +459,9 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--top-p", type=float, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
-    parser.add_argument("--scorer", choices=("exact", "brier", "crps"), default="exact")
+    parser.add_argument("--scorer", choices=("exact", "brier", "crps", "everystate-conform"), default="exact")
+    parser.add_argument("--conform-spec", type=Path)
+    parser.add_argument("--conform-config", type=Path)
     parser.add_argument("--judge-rubric")
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
@@ -478,6 +501,8 @@ def main() -> int:
         judge=judge,
         judge_error=judge_error,
         scorer=args.scorer,
+        conform_spec=args.conform_spec,
+        conform_config=args.conform_config,
     )
 
 

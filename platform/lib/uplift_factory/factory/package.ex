@@ -57,7 +57,7 @@ defmodule UpliftFactory.Factory.Package do
   @schema "uplift-package/1"
   @most_bytes 5_000_000
   # The measuring tool's files the rerun needs, from `runners/measure`.
-  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py one_reply.py skill_tasks.py final_test.py)
+  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py)
   # Each tool a Skills job runs, as the customer knows it: its name and maker.
   @tools %{
     "skillevaluator" => {"SkillEvaluator", "NVIDIA"},

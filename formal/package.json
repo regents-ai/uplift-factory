@@ -1,0 +1,9 @@
+{
+  "name": "uplift-factory-formal",
+  "private": true,
+  "description": "Uplift Factory SpendJournal & OrderBridge TLA+ models and conformance checks powered by Everystate.",
+  "license": "MIT",
+  "devDependencies": {
+    "everystate": "0.4.4"
+  }
+}

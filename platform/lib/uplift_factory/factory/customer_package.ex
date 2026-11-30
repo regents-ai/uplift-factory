@@ -22,7 +22,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.Uv
 
-  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py one_reply.py skill_tasks.py customer_test.py)
+  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py)
   @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
   @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
   @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)

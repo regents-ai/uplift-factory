@@ -632,6 +632,61 @@ print("FORECASTING_INVARIANTS_OK")
     print("[PASS] 8. Forecasting walk-forward anti-leakage, DM-HLN/HAC & commercial license gate fuzzer")
 
 
+def test_9_everystate_conform_verifier_and_spend_lease() -> None:
+    """9. Everystate deterministic trajectory verifier + FactorySpendLease.tla safety & counterexample proofs."""
+    code = r"""
+import json, subprocess, sys
+from pathlib import Path
+
+measure_dir = Path(sys.argv[1])
+formal_dir = Path(sys.argv[2])
+sys.path.insert(0, str(measure_dir))
+import everystate_conform
+
+# 9a. Full FactorySpendLease.tla model checking (1 safe + 3 planted counterexamples)
+models = formal_dir / "models"
+safe = everystate_conform.check_spec(spec=models / "FactorySpendLease.tla", config=models / "FactorySpendLease.cfg")
+assert safe["exit_code"] == 0 and safe["status"] == "ok", safe
+
+for cfg, prop in [
+    ("FactorySpendLeaseUnsafeSpend.cfg", "NoOverBudget"),
+    ("FactorySpendLeaseUnsafeReap.cfg", "NoOrphanLiveVmAfterTerminal"),
+    ("FactorySpendLeaseUnsafeDeliver.cfg", "NoDoubleDelivery"),
+]:
+    bad = everystate_conform.check_spec(spec=models / "FactorySpendLease.tla", config=models / cfg)
+    assert bad["exit_code"] == 12 and bad["status"] == "invariant" and bad["name"] == prop, (cfg, bad)
+
+# 9b. Conforming trajectory via score_reply_trace (code-fenced JSONL + JSON answer spec)
+valid_jsonl = (formal_dir / "conformance" / "spend-valid.jsonl").read_text()
+answer = json.dumps({"spec": str(models / "FactorySpendLease.tla"), "config": str(models / "FactorySpendLease.cfg")})
+res_ok = everystate_conform.score_reply_trace(f"```jsonl\n{valid_jsonl}```", answer)
+assert res_ok["conforms"] is True and res_ok["reward"] == 1.0 and res_ok["error"] is None, res_ok
+
+# 9c. Violating trajectory fails closed with reward=0.0 and exact line / invariant
+bad_jsonl = (formal_dir / "conformance" / "spend-overbudget.jsonl").read_text()
+res_mismatch = everystate_conform.score_reply_trace(bad_jsonl, answer)
+assert res_mismatch["conforms"] is False and res_mismatch["reward"] == 0.0 and res_mismatch["exit_code"] == 20, res_mismatch
+
+answer_unsafe = json.dumps({"spec": str(models / "FactorySpendLease.tla"), "config": str(models / "FactorySpendLeaseUnsafeSpend.cfg")})
+res_inv = everystate_conform.score_reply_trace(bad_jsonl, answer_unsafe)
+assert res_inv["conforms"] is False and res_inv["reward"] == 0.0 and res_inv["violated_invariant"] == "NoOverBudget", res_inv
+
+# 9d. Adversarial / malformed replies fail closed with reward=0.0
+for hostile in ["", "   ", "not json", "[]", "[1, 2]", '{"action": "Unknown"}\n{broken']:
+    r = everystate_conform.score_reply_trace(hostile, answer)
+    assert r["conforms"] is False and r["reward"] == 0.0, (hostile, r)
+
+# 9e. Customer-safe check: no internal service branding in everystate_conform.py
+src = (measure_dir / "everystate_conform.py").read_text().lower()
+assert "uplift-factory" not in src and "uplift_factory" not in src, "internal branding leaked"
+
+print("EVERYSTATE_CONFORM_INVARIANTS_OK")
+"""
+    out = run_in_project("runners/measure", code, str(ROOT / "runners/measure"), str(ROOT / "formal"))
+    assert "EVERYSTATE_CONFORM_INVARIANTS_OK" in out
+    print("[PASS] 9. Everystate trajectory conformance verifier & FactorySpendLease TLA+ safety suite")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -641,6 +696,7 @@ def main() -> int:
     test_6_regents_cli_release_core_and_tasksmith()
     test_7_proper_scoring_adversarial_fuzzer()
     test_8_forecasting_walk_forward_and_license_gate()
+    test_9_everystate_conform_verifier_and_spend_lease()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 
