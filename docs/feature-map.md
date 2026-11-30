@@ -15,14 +15,13 @@ The factory runs on the operator's machine.
 
 ## Live site
 
-`SIWA_AGENT_HOME=<the agent's key folder> make live-check` checks template.regents.sh
-after a release (skills/regent-workflow, "Live checks"): through the CLI as the paired
-agent, then in plain signed-out requests. Nothing is rendered, so no page's scripts,
-errors, layout or WebMCP tools are looked at. It writes only the agent's own row on the
-site: when the agent was last seen, added the first time.
+Run `LIVE_URL=<factory URL> SIWA_AGENT_HOME=<paired agent folder> make live-check`
+from the checkout of the running release. The default address is
+`http://localhost:4000`. The check requires a Regents CLI that includes the
+`uplift-factory` command group.
 
 | What | Check |
 | --- | --- |
-| The live site and its public reads answer, the agent's sign-in holds and the agent is paired | `scripts/live-check.sh`: `regents uplift-factory doctor`, then `agents whoami` |
-| The live site runs this checkout's commit | same: `/capabilities.json` |
-| Every public page answers 200 with an HTML page, and every public document answers 200 | same, over its page and document lists |
+| The database answers and all release migrations are applied | `/healthz` and `/api/v1/health` |
+| The factory runs this checkout's commit | `/capabilities.json` |
+| The CLI can reach the factory and the agent is paired | `regents uplift-factory doctor` and `regents uplift-factory agents whoami` |

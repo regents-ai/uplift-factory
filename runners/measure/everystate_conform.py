@@ -12,14 +12,15 @@ customer verification archives and offline Harbor Docker environments
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 EXIT_CONFORMS = 0
@@ -189,7 +190,7 @@ def verify_trace(
         tmp_path.unlink(missing_ok=True)
 
     payload = _parse_everystate_json(proc.stdout, proc.stderr)
-    status = str(payload.get("status") or ("conforms" if proc.returncode == 0 else "error"))
+    status = str(payload.get("status") or "error")
     conforms = proc.returncode == EXIT_CONFORMS and status == "conforms"
     violated = payload.get("name") if proc.returncode == EXIT_INVARIANT else None
     failing_line = payload.get("line") if not conforms else None
@@ -202,6 +203,7 @@ def verify_trace(
         else:
             error = str(payload.get("message") or payload.get("raw_output") or f"exit {proc.returncode}")
 
+    matched = payload.get("matched")
     return {
         "rule": "everystate-conform",
         "conforms": conforms,
@@ -211,7 +213,7 @@ def verify_trace(
         "status": status,
         "violated_invariant": violated,
         "failing_line": failing_line,
-        "steps": payload.get("steps"),
+        "steps": matched if matched is not None else payload.get("steps"),
         "error": error,
     }
 
@@ -247,6 +249,191 @@ def check_spec(
     payload = _parse_everystate_json(proc.stdout, proc.stderr)
     payload["exit_code"] = proc.returncode
     return payload
+
+
+def _sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _assert_rfc8785_subset(value: Any) -> None:
+    if value is None or isinstance(value, (bool, str)):
+        return
+    if type(value) is int:
+        if not -(2**53) < value < 2**53:
+            raise ValueError("Integers in Post-Math objects must be IEEE-754 safe integers")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _assert_rfc8785_subset(item)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str) or not key.isascii():
+                raise ValueError("Post-Math object keys in stdlib canonicalizer must be ASCII")
+            _assert_rfc8785_subset(item)
+        return
+    raise ValueError(f"Unsupported value type for stdlib RFC 8785 canonicalizer: {type(value).__name__}")
+
+
+def _proof_object(kind: str, spec: dict[str, Any]) -> dict[str, Any]:
+    body = {"schema_version": "techtree.post-math.v1alpha1", "kind": kind, "spec": spec}
+    # Enforce the fixed ASCII-key, safe-integer RFC 8785 subset at runtime so
+    # json.dumps(..., sort_keys=True) is guaranteed byte-identical to RFC 8785.
+    _assert_rfc8785_subset(body)
+    canonical = json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
+    return {**body, "digest": _sha256(canonical), "operational": {}}
+
+
+def build_state_machine_report(
+    *,
+    spec: Path,
+    config: Path,
+    lockfile: Path,
+    model_result: dict[str, Any],
+    invariants_checked: list[str],
+    planted_bugs: list[tuple[Path, str, dict[str, Any]]],
+    traces: list[tuple[Path, dict[str, Any]]],
+) -> dict[str, Any]:
+    """Build an unsigned Techtree draft from check_spec and verify_trace results.
+
+    Pass the checked files, their npm lockfile and the invariant names enabled
+    by the configuration. A planted bug counts only for its expected invariant.
+    Traces here are positive claims about the model under the supplied config.
+    """
+    lock = lockfile.read_bytes()
+    version = json.loads(lock)["packages"]["node_modules/everystate"]["version"]
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("The lockfile must pin an Everystate version")
+    if not spec.stem.strip():
+        raise ValueError("The TLA+ spec filename must have a non-empty module stem")
+    if not invariants_checked or not all(
+        isinstance(s, str) and s.strip() for s in invariants_checked
+    ):
+        raise ValueError("The checked configuration must name its invariants")
+    pin = _proof_object(
+        "ToolchainPin",
+        {
+            "ecosystem": "everystate",
+            "version": version,
+            "lockfile_sha256": _sha256(lock),
+        },
+    )
+    artifacts = {}
+
+    def artifact(path: Path, role: str) -> str:
+        digest = _sha256(path.read_bytes())
+        relative = (
+            path.relative_to(lockfile.parent).as_posix()
+            if path.is_relative_to(lockfile.parent)
+            else path.name
+        )
+        evidence = _proof_object(
+            "VerificationArtifact",
+            {
+                "role": role,
+                "uri": quote(relative),
+                "content_digest": digest,
+            },
+        )
+        artifacts[evidence["digest"]] = evidence
+        return digest
+
+    spec_hash = artifact(spec, "tla_spec")
+    config_hash = artifact(config, "model_config")
+    checked_set = set(invariants_checked)
+    bugs = []
+    for path, expected, result in planted_bugs:
+        if not path.stem.strip():
+            raise ValueError("Each planted bug config must have a non-empty name")
+        if not isinstance(expected, str) or not expected.strip():
+            raise ValueError("Each planted bug needs an expected invariant")
+        if expected not in checked_set:
+            raise ValueError(f"Planted bug invariant {expected!r} is not in invariants_checked")
+        artifact(path, "planted_bug_config")
+        bugs.append(
+            {
+                "config": path.stem,
+                "expected_invariant": expected,
+                "caught": type(result.get("exit_code")) is int
+                and result.get("exit_code") == EXIT_INVARIANT
+                and result.get("status") == "invariant"
+                and result.get("name") == expected,
+            }
+        )
+    observations = []
+    for path, result in traces:
+        if not path.name.strip():
+            raise ValueError("Each trace file must have a non-empty filename")
+        reward = result.get("reward")
+        observations.append(
+            {
+                "trace": path.name,
+                "trace_sha256": artifact(path, "conformance_trace"),
+                "conforms": result.get("conforms") is True
+                and result.get("valid", True) is True
+                and type(result.get("exit_code")) is int
+                and result.get("exit_code") == EXIT_CONFORMS
+                and result.get("status") == "conforms"
+                and type(reward) in (int, float)
+                and reward == 1.0
+                and result.get("violated_invariant") is None
+                and result.get("failing_line") is None
+                and result.get("error") is None,
+            }
+        )
+
+    status = model_result.get("status")
+    model_exit = model_result.get("exit_code")
+    if status not in ("ok", "invariant", "deadlock") or (
+        status == "ok" and (type(model_exit) is not int or model_exit != 0)
+    ):
+        status = "error"
+    broken = model_result.get("name")
+    if broken is not None and (not isinstance(broken, str) or not broken.strip()):
+        raise ValueError("Invalid broken invariant")
+    raw_distinct = model_result.get("distinct")
+    raw_depth = model_result.get("depth")
+    distinct = 0 if (raw_distinct is None and status != "ok") else raw_distinct
+    depth = 0 if (raw_depth is None and status != "ok") else raw_depth
+    if any(type(n) is not int or not 0 <= n < 2**53 for n in (distinct, depth)):
+        raise ValueError("State count and depth must be nonnegative JSON safe integers")
+    passed = (
+        status == "ok"
+        and broken is None
+        and distinct > 0
+        and bool(bugs)
+        and all(bug["caught"] for bug in bugs)
+        and bool(observations)
+        and all(trace["conforms"] for trace in observations)
+    )
+    report = _proof_object(
+        "StateMachineConformanceReport",
+        {
+            "prover": "everystate",
+            "everystate_version": version,
+            "spec_module": spec.stem,
+            "spec_sha256": spec_hash,
+            "config_sha256": config_hash,
+            "model_status": status,
+            "distinct_states": distinct,
+            "max_depth": depth,
+            "invariants_checked": list(invariants_checked),
+            "broken_invariant": broken,
+            "planted_bug_checks": bugs,
+            "trace_conformance": observations,
+            "verdict": "pass" if passed else "fail",
+            "toolchain_pin": pin["digest"],
+            "evidence_artifacts": list(artifacts),
+            "limitations": [
+                "The model covers the finite configuration checked. Trace conformance covers the supplied traces."
+            ],
+            "attestation": "participant",
+        },
+    )
+    report["operational"]["supporting_objects"] = [pin, *artifacts.values()]
+    return report
 
 
 def score_reply_trace(

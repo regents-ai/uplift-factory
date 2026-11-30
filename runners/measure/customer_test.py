@@ -80,7 +80,7 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
                 timeout_seconds=settings.get("time_limit_seconds", 300),
                 tries=1,
                 judge_rubric=rubric,
-                scorer=proper_rule,
+                scorer="everystate-conform" if scorer_name == "everystate-conform" else proper_rule,
             )
         )
         # Re-verify digest after finishing the arm to ensure weights did not swap mid-eval.

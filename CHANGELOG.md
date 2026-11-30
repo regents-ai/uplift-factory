@@ -11694,3 +11694,9 @@ needs his own named go.
   - Fixed `20261114131905_project_owners_and_packages.exs` to add nullable `title`/`customer`, backfill existing rows using `prefix()`, then enforce `NOT NULL` (verified on a fresh database).
   - Added `list_projects` and `list_jobs` interfaces on `UpliftFactory.Factory`, mounted `UpliftFactoryWeb.AdminFactoryLive` at `/admin/factory` behind existing admin + `RegentPrivy.Owners` auth with live `Oban.Notifier` updates and pause/resume/cancel/retry/package/spend-cap controls.
   - Added env-gated `UpliftFactory.Factory.OrderBridge` Oban worker and optional `UPLIFT_FACTORY_SITE_URL` / `UPLIFT_FACTORY_OPERATOR_TOKEN_FILE` configuration in `platform/config/runtime.exs` (inert when unset).
+
+## 2026-11-30 — Everystate proof drafts and customer receipts
+
+- `formal/check.sh --emit-report PATH` writes a Techtree signing draft after the spend-lease model and its positive and negative controls pass. Adversarial invariant 10 verifies the file hashes, object digests and failure verdicts.
+- Customer packages carry trace conformance in `rerun/test.json` and summarize it in `report.md`.
+- `make live-check` checks the factory's health, release commit and paired agent at `LIVE_URL`. Removed the unused Node type declarations from the platform's dependencies.

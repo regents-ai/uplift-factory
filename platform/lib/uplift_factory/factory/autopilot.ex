@@ -16,7 +16,7 @@ defmodule UpliftFactory.Factory.Autopilot do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Forecasting, OrderBridge, SpendJournal}
+  alias UpliftFactory.Factory.{Forecasting, Measurement, OrderBridge, SpendJournal}
 
   @training_gpu_limit_ms :timer.hours(4)
 
@@ -213,7 +213,7 @@ defmodule UpliftFactory.Factory.Autopilot do
         {:escalate, "Model training lacks verified source weight hashes; blocked auto-delivery"}
 
       true ->
-        {:ok, :deliver}
+        conformance_gate(final.summary, "Model final test")
     end
   end
 
@@ -222,7 +222,7 @@ defmodule UpliftFactory.Factory.Autopilot do
       %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
         if Map.has_key?(summary, "error"),
           do: {:escalate, "Eval baseline recorded an error; blocked auto-delivery"},
-          else: {:ok, :deliver}
+          else: conformance_gate(summary, "Eval baseline")
 
       _other ->
         {:escalate, "Eval job has no finished baseline; blocked auto-delivery"}
@@ -254,6 +254,27 @@ defmodule UpliftFactory.Factory.Autopilot do
          "Forecasting job has no finished walk-forward evaluation; blocked auto-delivery"}
     end
   end
+
+  defp conformance_gate(summary, label) when is_map(summary) do
+    scorer = Map.get(summary, "scorer")
+    has_conformance? = Map.has_key?(summary, "conformance")
+
+    cond do
+      has_conformance? and scorer not in [nil, "everystate-conform"] ->
+        {:escalate, "#{label} has a trace conformance receipt mismatched with its scorer"}
+
+      has_conformance? and not Measurement.valid_conformance?(summary["conformance"]) ->
+        {:escalate, "#{label} has an invalid trace conformance receipt"}
+
+      scorer == "everystate-conform" and not has_conformance? ->
+        {:escalate, "#{label} is missing its trace conformance receipt"}
+
+      true ->
+        {:ok, :deliver}
+    end
+  end
+
+  defp conformance_gate(_summary, _label), do: {:ok, :deliver}
 
   defp skill_worse?(%{"verdict" => "worse"}), do: true
 

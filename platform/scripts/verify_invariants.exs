@@ -50,7 +50,11 @@ try do
     training_summary = %{
       "mode" => "rl",
       "inference_prompt_mode" => if(rem(idx, 2) == 0, do: "no_skill", else: "with_skill"),
-      "weights" => %{"repository" => repo, "revision" => rev, "files" => %{"config.json" => "dead"}},
+      "weights" => %{
+        "repository" => repo,
+        "revision" => rev,
+        "files" => %{"config.json" => "dead"}
+      },
       "lora" => %{"rank" => 16, "alpha" => 32.0},
       "seq_len" => 4096,
       "thinking" => %{"enable_thinking" => false}
@@ -72,24 +76,31 @@ try do
     File.mkdir_p!(Path.join(case_dir, "serve"))
 
     for {path, bytes} <- serve_files do
-      assert!.(not Regex.match?(~r/uplift[-_ ]?factory/i, bytes), "service word leaked in #{path}")
+      assert!.(
+        not Regex.match?(~r/uplift[-_ ]?factory/i, bytes),
+        "service word leaked in #{path}"
+      )
+
       assert!.(not String.contains?(bytes, System.user_home!()), "home path leaked in #{path}")
       File.write!(Path.join(case_dir, path), bytes)
     end
 
     # Valid bash syntax + no unquoted command substitution possible inside single quotes
-    {bash_out, bash_rc} = System.cmd("bash", ["-n", Path.join(case_dir, "serve/vllm.sh")], stderr_to_stdout: true)
+    {bash_out, bash_rc} =
+      System.cmd("bash", ["-n", Path.join(case_dir, "serve/vllm.sh")], stderr_to_stdout: true)
+
     assert_eq!.(bash_rc, 0, "bash -n failed for repo=#{inspect(repo)}: #{bash_out}")
 
     # Parse prime_deploy.toml strictly and verify ZERO injected tables & exact literal string round-trip
     py_check = """
-import json, sys, tomllib
-from pathlib import Path
-doc = tomllib.loads(Path(sys.argv[1]).read_text())
-assert set(doc.keys()) == {"schema", "model", "lora", "serving", "sampling"}, f"Injected keys: {set(doc.keys())}"
-assert doc["model"]["base_model"] == sys.argv[2], f"Repo mismatch: {doc['model']['base_model']!r}"
-assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['revision']!r}"
-"""
+    import json, sys, tomllib
+    from pathlib import Path
+    doc = tomllib.loads(Path(sys.argv[1]).read_text())
+    assert set(doc.keys()) == {"schema", "model", "lora", "serving", "sampling"}, f"Injected keys: {set(doc.keys())}"
+    assert doc["model"]["base_model"] == sys.argv[2], f"Repo mismatch: {doc['model']['base_model']!r}"
+    assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['revision']!r}"
+    """
+
     {py_out, py_rc} =
       System.cmd(
         "python3",
@@ -100,13 +111,27 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
     assert_eq!.(py_rc, 0, "TOML injection check failed for repo=#{inspect(repo)}: #{py_out}")
   end
 
-  IO.puts("[PASS] 1. ModelServing shell & TOML injection fuzzer (#{length(hostile_strings)} payloads)")
+  IO.puts(
+    "[PASS] 1. ModelServing shell & TOML injection fuzzer (#{length(hostile_strings)} payloads)"
+  )
 
   # ---------------------------------------------------------------------------
   # 2. SpendJournal Adversarial Billing & Orphan Reaping Fuzzer
   # ---------------------------------------------------------------------------
-  for bad_cu <- ["-50", "-0.0001", "NaN", "Infinity", "-Infinity", "abc", "10; rm -rf", -5, -0.1, nil] do
+  for bad_cu <- [
+        "-50",
+        "-0.0001",
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "abc",
+        "10; rm -rf",
+        -5,
+        -0.1,
+        nil
+      ] do
     cost = SpendJournal.colab_cost(%{"colab" => %{"compute_units_used" => bad_cu}})
+
     assert!.(
       Decimal.compare(cost, 0) == :eq,
       "Expected 0 cost for adversarial cu=#{inspect(bad_cu)}, got #{inspect(cost)}"
@@ -128,18 +153,33 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   # Orphan detection on stop_failed, dead PID, live PID
   j_stop_failed = Path.join(tmp_root, "j_stop_failed")
   File.mkdir_p!(j_stop_failed)
-  File.write!(Path.join(j_stop_failed, "spend.json"), Jason.encode!(%{"provider" => "colab", "status" => "stop_failed", "pid" => 999_999}))
+
+  File.write!(
+    Path.join(j_stop_failed, "spend.json"),
+    Jason.encode!(%{"provider" => "colab", "status" => "stop_failed", "pid" => 999_999})
+  )
+
   assert_eq!.(SpendJournal.orphaned_colab?(j_stop_failed), true, "stop_failed must be orphaned")
 
   j_live = Path.join(tmp_root, "j_live")
   File.mkdir_p!(j_live)
   my_pid = String.to_integer(System.pid())
-  File.write!(Path.join(j_live, "spend.json"), Jason.encode!(%{"provider" => "colab", "status" => "active", "pid" => my_pid}))
+
+  File.write!(
+    Path.join(j_live, "spend.json"),
+    Jason.encode!(%{"provider" => "colab", "status" => "active", "pid" => my_pid})
+  )
+
   assert_eq!.(SpendJournal.orphaned_colab?(j_live), false, "live PID must not be orphaned")
 
   j_dead = Path.join(tmp_root, "j_dead")
   File.mkdir_p!(j_dead)
-  File.write!(Path.join(j_dead, "spend.json"), Jason.encode!(%{"provider" => "colab", "status" => "active", "pid" => 999_999}))
+
+  File.write!(
+    Path.join(j_dead, "spend.json"),
+    Jason.encode!(%{"provider" => "colab", "status" => "active", "pid" => 999_999})
+  )
+
   assert_eq!.(SpendJournal.orphaned_colab?(j_dead), true, "dead PID must be orphaned")
 
   IO.puts("[PASS] 2. SpendJournal negative/NaN/integer CU & orphan detection fuzzer")
@@ -154,6 +194,7 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   File.mkdir_p!(orig_skill)
   File.mkdir_p!(working_dir)
   File.write!(Path.join(orig_skill, "SKILL.md"), "# Rules\nAlways classify accurately.\n")
+
   File.write!(
     Path.join(working_dir, "case_a.json"),
     Jason.encode!(%{
@@ -161,6 +202,7 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
       "answer" => "net-30 approved for invoice 2026-9914"
     })
   )
+
   File.write!(
     Path.join(working_dir, "case_short.json"),
     Jason.encode!(%{
@@ -174,27 +216,44 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   # Attack 3a: Zero-width space / ZWJ / BOM / soft-hyphen smuggling of working prompt
   smuggled_dir = Path.join(tmp_root, "skill_smuggled")
   File.mkdir_p!(smuggled_dir)
+
   File.write!(
     Path.join(smuggled_dir, "SKILL.md"),
     "# Rules\nExample: Cla\u200bssify inv\u200doice \ufeff2026\u00ad-9914 from Acme Corp -> ok\n"
   )
+
   found_smuggled = CopiedCases.copied(fake_job, smuggled_dir)
-  assert!.(Enum.any?(found_smuggled, &(&1["case"] == "case_a" and &1["part"] == "prompt")), "Failed to catch ZWSP prompt smuggling: #{inspect(found_smuggled)}")
+
+  assert!.(
+    Enum.any?(found_smuggled, &(&1["case"] == "case_a" and &1["part"] == "prompt")),
+    "Failed to catch ZWSP prompt smuggling: #{inspect(found_smuggled)}"
+  )
 
   # Attack 3b: Smuggled long answer with zero-width chars
   smuggled_ans = Path.join(tmp_root, "skill_smuggled_ans")
   File.mkdir_p!(smuggled_ans)
+
   File.write!(
     Path.join(smuggled_ans, "SKILL.md"),
     "# Rules\nOutput: net-30\u200b approved for\u200c invoice 2026-9914\n"
   )
+
   found_ans = CopiedCases.copied(fake_job, smuggled_ans)
-  assert!.(Enum.any?(found_ans, &(&1["case"] == "case_a" and &1["part"] == "answer")), "Failed to catch ZWSP answer smuggling: #{inspect(found_ans)}")
+
+  assert!.(
+    Enum.any?(found_ans, &(&1["case"] == "case_a" and &1["part"] == "answer")),
+    "Failed to catch ZWSP answer smuggling: #{inspect(found_ans)}"
+  )
 
   # Benign rule naming short output label ("refund") MUST be allowed
   benign_dir = Path.join(tmp_root, "skill_benign")
   File.mkdir_p!(benign_dir)
-  File.write!(Path.join(benign_dir, "SKILL.md"), "# Rules\nValid output labels: refund, billing, support.\n")
+
+  File.write!(
+    Path.join(benign_dir, "SKILL.md"),
+    "# Rules\nValid output labels: refund, billing, support.\n"
+  )
+
   assert_eq!.(CopiedCases.copied(fake_job, benign_dir), [], "Benign short label falsely flagged")
 
   # Refused fail-closed invariants
@@ -208,61 +267,130 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   # 4. Autopilot Training & Delivery Invariant Fuzzer
   # ---------------------------------------------------------------------------
   t0 = ~U[2026-11-28 10:00:00Z]
-  base_rb = %{mode: :auto, default_gpu: "L4", default_training_mode: :rl, default_learning_rate: 1.0e-5, max_gpu_cents: 5000, auto_deliver: true}
+
+  base_rb = %{
+    mode: :auto,
+    default_gpu: "L4",
+    default_training_mode: :rl,
+    default_learning_rate: 1.0e-5,
+    max_gpu_cents: 5000,
+    auto_deliver: true
+  }
+
   base_proj = %{kind: :model, spend_cap_cents: 10_000, committed_cents: Decimal.new(0)}
 
   invalid_rl_job = %{
     runbook: base_rb,
     project: base_proj,
-    steps: [%{kind: :training_plan, summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => false}}}]
+    steps: [
+      %{
+        kind: :training_plan,
+        summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => false}}
+      }
+    ]
   }
-  assert!.(match?({:escalate, _}, Autopilot.may_approve_training?(invalid_rl_job)), "Invalid RL plan must escalate")
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_approve_training?(invalid_rl_job)),
+    "Invalid RL plan must escalate"
+  )
 
   invalid_sft_job = %{
     runbook: %{base_rb | default_training_mode: :sft},
     project: base_proj,
     steps: [%{kind: :training_plan, summary: %{"settings" => %{"valid" => false}}}]
   }
-  assert!.(match?({:escalate, _}, Autopilot.may_approve_training?(invalid_sft_job)), "Invalid SFT plan must escalate")
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_approve_training?(invalid_sft_job)),
+    "Invalid SFT plan must escalate"
+  )
 
   over_cap_job = %{
     runbook: %{base_rb | default_gpu: "H100", max_gpu_cents: 400},
     project: base_proj,
-    steps: [%{kind: :training_plan, summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => true}}}]
+    steps: [
+      %{
+        kind: :training_plan,
+        summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => true}}
+      }
+    ]
   }
-  assert!.(match?({:escalate, _}, Autopilot.may_approve_training?(over_cap_job)), "Over max_gpu_cents must escalate")
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_approve_training?(over_cap_job)),
+    "Over max_gpu_cents must escalate"
+  )
 
   valid_rl_job = %{
     runbook: base_rb,
     project: base_proj,
-    steps: [%{kind: :training_plan, summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => true}}}]
+    steps: [
+      %{
+        kind: :training_plan,
+        summary: %{"settings" => %{"valid" => true}, "rl_settings" => %{"valid" => true}}
+      }
+    ]
   }
-  assert!.(match?({:ok, %{mode: :rl, gpu: "L4"}}, Autopilot.may_approve_training?(valid_rl_job)), "Valid RL plan must approve")
+
+  assert!.(
+    match?({:ok, %{mode: :rl, gpu: "L4"}}, Autopilot.may_approve_training?(valid_rl_job)),
+    "Valid RL plan must approve"
+  )
 
   # Delivery gates: manual hold, leaky verifier, regressed model, unverified source weights
   assert_eq!.(
-    Autopilot.may_deliver?(%{escalation_reason: nil, runbook: %{auto_deliver: false}, project: %{kind: :eval}, steps: []}),
+    Autopilot.may_deliver?(%{
+      escalation_reason: nil,
+      runbook: %{auto_deliver: false},
+      project: %{kind: :eval},
+      steps: []
+    }),
     {:hold, :manual},
     "manual runbook must hold"
   )
+
   leaky_env_job = %{
     escalation_reason: nil,
     runbook: %{auto_deliver: true},
     project: %{kind: :environment},
-    steps: [%{kind: :soundness, inserted_at: t0, summary: %{"sound_tasks" => ["t1"], "tasks" => [%{"task" => "t1", "nop" => 0.5}]}}]
+    steps: [
+      %{
+        kind: :soundness,
+        inserted_at: t0,
+        summary: %{"sound_tasks" => ["t1"], "tasks" => [%{"task" => "t1", "nop" => 0.5}]}
+      }
+    ]
   }
-  assert!.(match?({:escalate, _}, Autopilot.may_deliver?(leaky_env_job)), "Leaky verifier nop>0 must block delivery")
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(leaky_env_job)),
+    "Leaky verifier nop>0 must block delivery"
+  )
 
   regressed_model_job = %{
     escalation_reason: nil,
     runbook: %{auto_deliver: true},
     project: %{kind: :model},
     steps: [
-      %{kind: :training_gpu, inserted_at: t0, summary: %{"weights" => %{"files" => %{"a" => "b"}}}},
-      %{kind: :model_final_test, inserted_at: t0, finished_at: t0, summary: %{"verdict" => "not_improved", "gain" => -0.05}}
+      %{
+        kind: :training_gpu,
+        inserted_at: t0,
+        summary: %{"weights" => %{"files" => %{"a" => "b"}}}
+      },
+      %{
+        kind: :model_final_test,
+        inserted_at: t0,
+        finished_at: t0,
+        summary: %{"verdict" => "not_improved", "gain" => -0.05}
+      }
     ]
   }
-  assert!.(match?({:escalate, _}, Autopilot.may_deliver?(regressed_model_job)), "Regressed model must block delivery")
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(regressed_model_job)),
+    "Regressed model must block delivery"
+  )
 
   IO.puts("[PASS] 4. Autopilot training & delivery invariant fuzzer")
 
@@ -292,12 +420,32 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
 
   sft_art = mk_file.("#{step_folder.(plan_step_id)}/plan/sft.toml", "max_steps = 10\n")
   rl_art = mk_file.("#{step_folder.(plan_step_id)}/plan/rl.toml", "max_steps = 10\n")
-  ds_art = mk_file.("#{step_folder.(plan_step_id)}/plan/dataset/train.jsonl", ~s({"prompt":[],"completion":[]}) <> "\n")
 
-  acfg_art = mk_file.("#{step_folder.(train_step_id)}/adapter/adapter_config.json", Jason.encode!(%{"r" => 16, "lora_alpha" => 32.0, "target_modules" => ["q_proj"]}))
-  aw_art = mk_file.("#{step_folder.(train_step_id)}/adapter/adapter_model.safetensors", "SYNTHETIC_SAFETENSORS_BYTES")
+  ds_art =
+    mk_file.(
+      "#{step_folder.(plan_step_id)}/plan/dataset/train.jsonl",
+      ~s({"prompt":[],"completion":[]}) <> "\n"
+    )
 
-  rep_art = %{mk_file.("#{step_folder.(final_step_id)}/report.md", "# Model Report\n\nTrained specialist passed.\n") | kind: :report}
+  acfg_art =
+    mk_file.(
+      "#{step_folder.(train_step_id)}/adapter/adapter_config.json",
+      Jason.encode!(%{"r" => 16, "lora_alpha" => 32.0, "target_modules" => ["q_proj"]})
+    )
+
+  aw_art =
+    mk_file.(
+      "#{step_folder.(train_step_id)}/adapter/adapter_model.safetensors",
+      "SYNTHETIC_SAFETENSORS_BYTES"
+    )
+
+  rep_art = %{
+    mk_file.(
+      "#{step_folder.(final_step_id)}/report.md",
+      "# Model Report\n\nTrained specialist passed.\n"
+    )
+    | kind: :report
+  }
 
   t_end = ~U[2026-11-28 10:00:05Z]
   t_fast = ~U[2026-11-28 10:00:01Z]
@@ -310,7 +458,12 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   model_job = %Job{
     id: pkg_job_id,
     state: :reported,
-    project: %{kind: :model, name: "qwen14b-specialist", title: "Qwen 14B Specialist", workspace: pkg_ws},
+    project: %{
+      kind: :model,
+      name: "qwen14b-specialist",
+      title: "Qwen 14B Specialist",
+      workspace: pkg_ws
+    },
     model_success: %{
       statement: "Beat 32B Thinking on held-out Dependabot cases",
       reference_model: "qwen3:32b",
@@ -320,7 +473,13 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
       held_out_cases: ["case_01"]
     },
     steps: [
-      %{id: plan_step_id, job_id: pkg_job_id, kind: :training_plan, artifacts: [sft_art, rl_art, ds_art], summary: %{}},
+      %{
+        id: plan_step_id,
+        job_id: pkg_job_id,
+        kind: :training_plan,
+        artifacts: [sft_art, rl_art, ds_art],
+        summary: %{}
+      },
       %{
         id: train_step_id,
         job_id: pkg_job_id,
@@ -329,7 +488,11 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
         summary: %{
           "mode" => "sft",
           "inference_prompt_mode" => "no_skill",
-          "weights" => %{"repository" => "Qwen/Qwen3-14B", "revision" => "abcdef0123456789", "files" => %{"config.json" => "sha256:1234"}},
+          "weights" => %{
+            "repository" => "Qwen/Qwen3-14B",
+            "revision" => "abcdef0123456789",
+            "files" => %{"config.json" => "sha256:1234"}
+          },
           "lora" => %{"rank" => 16, "alpha" => 32.0},
           "seq_len" => 4096,
           "thinking" => %{"enable_thinking" => false}
@@ -348,8 +511,26 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
           }
         },
         attempts: [
-          %{case_id: "case_01", case_set: "held_out", arm: "reference", prompt_tokens: 2400, completion_tokens: 900, started_at: t0, finished_at: t_end, inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}},
-          %{case_id: "case_01", case_set: "held_out", arm: "candidate", prompt_tokens: 2400, completion_tokens: 200, started_at: t0, finished_at: t_fast, inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}}
+          %{
+            case_id: "case_01",
+            case_set: "held_out",
+            arm: "reference",
+            prompt_tokens: 2400,
+            completion_tokens: 900,
+            started_at: t0,
+            finished_at: t_end,
+            inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}
+          },
+          %{
+            case_id: "case_01",
+            case_set: "held_out",
+            arm: "candidate",
+            prompt_tokens: 2400,
+            completion_tokens: 200,
+            started_at: t0,
+            finished_at: t_fast,
+            inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}
+          }
         ]
       },
       %{
@@ -367,7 +548,16 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
           "arms" => %{"trained" => %{"held_out" => %{"score" => 0.91}}}
         },
         attempts: [
-          %{case_id: "case_01", case_set: "held_out", arm: "trained", prompt_tokens: 300, completion_tokens: 24, started_at: t0, finished_at: t_fast, inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}}
+          %{
+            case_id: "case_01",
+            case_set: "held_out",
+            arm: "trained",
+            prompt_tokens: 300,
+            completion_tokens: 24,
+            started_at: t0,
+            finished_at: t_fast,
+            inputs: %{"case_file" => case_rel, "case_sha256" => case_art.sha256}
+          }
         ]
       }
     ]
@@ -394,8 +584,18 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
 
   test_cfg = Jason.decode!(pkg_map["rerun/test.json"])
   assert_eq!.(test_cfg["inference_prompt_mode"], "no_skill", "top-level inference_prompt_mode")
-  assert_eq!.(test_cfg["training"]["inference_prompt_mode"], "no_skill", "nested inference_prompt_mode")
-  assert!.(is_map(test_cfg["replacement"]) and test_cfg["replacement"]["speedup_x"] == 5.0, "replacement ROI block")
+
+  assert_eq!.(
+    test_cfg["training"]["inference_prompt_mode"],
+    "no_skill",
+    "nested inference_prompt_mode"
+  )
+
+  assert!.(
+    is_map(test_cfg["replacement"]) and test_cfg["replacement"]["speedup_x"] == 5.0,
+    "replacement ROI block"
+  )
+
   assert!.(is_map(test_cfg["gate0"]) and test_cfg["gate0"]["qualified"] == true, "gate0 block")
 
   # Write real archive and cross-verify it with regents-cli's verify_and_inspect_archive!
@@ -404,69 +604,104 @@ assert doc["model"]["revision"] == sys.argv[3], f"Rev mismatch: {doc['model']['r
   Package.write!(pkg_files, pkg_dir, pkg_tgz, DateTime.to_unix(t_end))
 
   regents_cli_src = "/Users/sean/Documents/regent/repos/regents-cli/src"
+
   if File.dir?(regents_cli_src) do
     cross_py = """
-import hashlib, io, sys, tarfile
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from regents_cli.techtree.commands.account import verify_and_inspect_archive
-raw = Path(sys.argv[2]).read_bytes()
-info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
-assert info["sha256_verified"] is True, info
-assert info["schema"] == "uplift-package/2", info
-assert info["line"] == "models", info
-rt = info["rerun_test"]
-assert rt["inference_prompt_mode"] == "no_skill", rt
-assert rt["replacement"]["speedup_x"] == 5.0, rt
-assert rt["gate0"]["qualified"] is True, rt
-with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
-    rels = {"/".join(Path(m.name).parts[1:]) for m in tf.getmembers() if m.isfile()}
-expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py"}
-assert expected_serve.issubset(rels), rels
-print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
-"""
+    import hashlib, io, sys, tarfile
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[1])
+    from regents_cli.techtree.commands.account import verify_and_inspect_archive
+    raw = Path(sys.argv[2]).read_bytes()
+    info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
+    assert info["sha256_verified"] is True, info
+    assert info["schema"] == "uplift-package/2", info
+    assert info["line"] == "models", info
+    rt = info["rerun_test"]
+    assert rt["inference_prompt_mode"] == "no_skill", rt
+    assert rt["replacement"]["speedup_x"] == 5.0, rt
+    assert rt["gate0"]["qualified"] is True, rt
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+        rels = {"/".join(Path(m.name).parts[1:]) for m in tf.getmembers() if m.isfile()}
+    expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py"}
+    assert expected_serve.issubset(rels), rels
+    print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
+    """
+
     {rc_out, rc_code} =
       System.cmd(
         "uv",
-        ["run", "--project", "/Users/sean/Documents/regent/repos/regents-cli", "python", "-c", cross_py, regents_cli_src, pkg_tgz],
+        [
+          "run",
+          "--project",
+          "/Users/sean/Documents/regent/repos/regents-cli",
+          "python",
+          "-c",
+          cross_py,
+          regents_cli_src,
+          pkg_tgz
+        ],
         stderr_to_stdout: true
       )
 
     assert_eq!.(rc_code, 0, "Cross-repo regents-cli verification failed: #{rc_out}")
-    assert!.(String.contains?(rc_out, "CROSS_REPO_REGENTS_CLI_VERIFIED_OK"), "Missing cross-repo OK token: #{rc_out}")
+
+    assert!.(
+      String.contains?(rc_out, "CROSS_REPO_REGENTS_CLI_VERIFIED_OK"),
+      "Missing cross-repo OK token: #{rc_out}"
+    )
   end
 
   # Attack 5a: Tamper held-out case bytes after recording -> MUST REFUSE
   File.write!(Path.join(pkg_ws, case_rel), ~s({"prompt":"TAMPERED","answer":"npm"}))
-  assert!.(match?({:error, _}, Package.files(model_job)), "Tampered held-out case must be refused")
+
+  assert!.(
+    match?({:error, _}, Package.files(model_job)),
+    "Tampered held-out case must be refused"
+  )
+
   File.write!(Path.join(pkg_ws, case_rel), case_bytes)
 
   # Attack 5b: Leak service name ("uplift-factory") into report -> MUST REFUSE
   leaked_rep = "# Report from Uplift-Factory internal run\n"
-  leaked_rep_art = %{mk_file.("#{step_folder.(final_step_id)}/report.md", leaked_rep) | kind: :report}
-  leaked_job = update_in(model_job.steps, fn steps ->
-    Enum.map(steps, fn
-      %{kind: :model_final_test} = s -> %{s | artifacts: [leaked_rep_art]}
-      s -> s
+
+  leaked_rep_art = %{
+    mk_file.("#{step_folder.(final_step_id)}/report.md", leaked_rep)
+    | kind: :report
+  }
+
+  leaked_job =
+    update_in(model_job.steps, fn steps ->
+      Enum.map(steps, fn
+        %{kind: :model_final_test} = s -> %{s | artifacts: [leaked_rep_art]}
+        s -> s
+      end)
     end)
-  end)
+
   assert!.(match?({:error, _}, Package.files(leaked_job)), "Service name leak must be refused")
 
   # Attack 5c: Leak user home directory into report -> MUST REFUSE
   home_rep = "# Report saved under #{System.user_home!()}/secret\n"
   home_rep_art = %{mk_file.("#{step_folder.(final_step_id)}/report.md", home_rep) | kind: :report}
-  home_job = update_in(model_job.steps, fn steps ->
-    Enum.map(steps, fn
-      %{kind: :model_final_test} = s -> %{s | artifacts: [home_rep_art]}
-      s -> s
+
+  home_job =
+    update_in(model_job.steps, fn steps ->
+      Enum.map(steps, fn
+        %{kind: :model_final_test} = s -> %{s | artifacts: [home_rep_art]}
+        s -> s
+      end)
     end)
-  end)
+
   assert!.(match?({:error, _}, Package.files(home_job)), "Host home path leak must be refused")
 
   # Attack 5d: Exceed byte limit directly in CustomerPackage.files/2 -> MUST REFUSE
-  assert!.(match?({:error, _}, CustomerPackage.files(model_job, 512)), "Over-limit package must fail in CustomerPackage.files/2")
+  assert!.(
+    match?({:error, _}, CustomerPackage.files(model_job, 512)),
+    "Over-limit package must fail in CustomerPackage.files/2"
+  )
 
-  IO.puts("[PASS] 5. End-to-end uplift-package/2 + hostile package attacks + regents-cli cross-repo contract")
+  IO.puts(
+    "[PASS] 5. End-to-end uplift-package/2 + hostile package attacks + regents-cli cross-repo contract"
+  )
 
   # ---------------------------------------------------------------------------
   # 6. Proper Scoring Rules (Brier / CRPS) & Exact Paired Permutation Test
@@ -490,7 +725,10 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
       tmp_root
     )
 
-  assert!.("--scorer" in brier_args and "brier" in brier_args, "attempt_args passes --scorer brier")
+  assert!.(
+    "--scorer" in brier_args and "brier" in brier_args,
+    "attempt_args passes --scorer brier"
+  )
 
   base_1x = Map.new(1..10, &{"c#{&1}", [0.30]})
   cand_1x = Map.new(1..10, &{"c#{&1}", [0.05]})
@@ -502,9 +740,15 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
   base_100x = Map.new(1..10, &{"c#{&1}", List.duplicate(0.30, 100)})
   cand_100x = Map.new(1..10, &{"c#{&1}", List.duplicate(0.05, 100)})
   perm_100x = Measurement.paired_permutation_test(base_100x, cand_100x, rule: "brier")
-  assert!.(abs(perm_100x["p_value"] - perm_1x["p_value"]) < 1.0e-12, "anti-pseudoreplication invariant")
 
-  IO.puts("[PASS] 6. Proper scoring rules (Brier/CRPS) & exact anti-pseudoreplication permutation test")
+  assert!.(
+    abs(perm_100x["p_value"] - perm_1x["p_value"]) < 1.0e-12,
+    "anti-pseudoreplication invariant"
+  )
+
+  IO.puts(
+    "[PASS] 6. Proper scoring rules (Brier/CRPS) & exact anti-pseudoreplication permutation test"
+  )
 
   # ---------------------------------------------------------------------------
   # 7. Forecasting License Gate, Autopilot, uplift-package/2 + Customer Rerun + regents-cli
@@ -572,7 +816,12 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
 
   assert_eq!.(fc_rc, 0, "forecasting evaluate.py failed: #{fc_out}")
   fc_summary = fc_eval_json |> File.read!() |> Jason.decode!() |> Map.drop(["origins"])
-  assert_eq!.(Forecasting.valid_signal_contract?(fc_summary["signal_contract"]), true, "valid signal_contract")
+
+  assert_eq!.(
+    Forecasting.valid_signal_contract?(fc_summary["signal_contract"]),
+    true,
+    "valid signal_contract"
+  )
 
   fc_mk_art = fn rel, kind ->
     full = Path.join(fc_ws, rel)
@@ -581,7 +830,12 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
   end
 
   fc_rep_rel = "jobs/#{fc_job_id}/steps/#{fc_step_id}/report.md"
-  File.write!(Path.join(fc_ws, fc_rep_rel), "# Forecasting Report\n\nWalk-forward CRPS improved.\n")
+
+  File.write!(
+    Path.join(fc_ws, fc_rep_rel),
+    "# Forecasting Report\n\nWalk-forward CRPS improved.\n"
+  )
+
   fc_rep_art = fc_mk_art.(fc_rep_rel, :report)
   fc_train_art = fc_mk_art.("jobs/#{fc_job_id}/steps/#{fc_step_id}/split/train-series.csv", :file)
   fc_held_art = fc_mk_art.("jobs/#{fc_job_id}/steps/#{fc_step_id}/split/held-out.csv", :file)
@@ -590,7 +844,12 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
     id: fc_job_id,
     state: :reported,
     runbook: %{auto_deliver: true},
-    project: %{kind: :forecasting, name: "grid-load-forecast", title: "Grid Load Forecast", workspace: fc_ws},
+    project: %{
+      kind: :forecasting,
+      name: "grid-load-forecast",
+      title: "Grid Load Forecast",
+      workspace: fc_ws
+    },
     forecast_terms: %{
       statement: "Beat seasonal naive on held-out CRPS",
       baseline_model: "classical/seasonal-naive",
@@ -616,15 +875,26 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
     ]
   }
 
-  assert_eq!.(Autopilot.may_deliver?(fc_job), {:ok, :deliver}, "Autopilot approves valid forecasting job")
+  assert_eq!.(
+    Autopilot.may_deliver?(fc_job),
+    {:ok, :deliver},
+    "Autopilot approves valid forecasting job"
+  )
 
   bad_lic_job =
     update_in(fc_job.steps, fn [s] ->
       [%{s | summary: put_in(s.summary, ["signal_contract", "model"], "google/timesfm-3.0")}]
     end)
 
-  assert!.(match?({:escalate, _}, Autopilot.may_deliver?(bad_lic_job)), "Autopilot blocks non-commercial license")
-  assert!.(match?({:error, _}, Package.files(bad_lic_job)), "CustomerPackage refuses non-commercial license")
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(bad_lic_job)),
+    "Autopilot blocks non-commercial license"
+  )
+
+  assert!.(
+    match?({:error, _}, Package.files(bad_lic_job)),
+    "CustomerPackage refuses non-commercial license"
+  )
 
   {:ok, fc_pkg_files} = Package.files(fc_job)
   fc_pkg_dir = Path.join(tmp_root, Package.name(fc_job))
@@ -641,37 +911,266 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
     )
 
   assert_eq!.(rerun_rc, 0, "Customer forecasting rerun failed: #{rerun_out}")
-  assert!.(String.contains?(rerun_out, "verdict=improved"), "Expected improved customer rerun: #{rerun_out}")
+
+  assert!.(
+    String.contains?(rerun_out, "verdict=improved"),
+    "Expected improved customer rerun: #{rerun_out}"
+  )
 
   if File.dir?(regents_cli_src) do
     fc_cross_py = """
-import hashlib, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from regents_cli.techtree.commands.account import verify_and_inspect_archive
-raw = Path(sys.argv[2]).read_bytes()
-info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
-assert info["sha256_verified"] is True, info
-assert info["schema"] == "uplift-package/2", info
-assert info["line"] == "forecasting", info
-rt = info["rerun_test"]
-assert rt["signal_contract"]["schema"] == "chainagent-signal/1", rt
-assert rt["scoring"]["paired_test"] == "diebold_mariano_hln_hac", rt
-print("FORECASTING_CROSS_REPO_VERIFIED_OK")
-"""
+    import hashlib, sys
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[1])
+    from regents_cli.techtree.commands.account import verify_and_inspect_archive
+    raw = Path(sys.argv[2]).read_bytes()
+    info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
+    assert info["sha256_verified"] is True, info
+    assert info["schema"] == "uplift-package/2", info
+    assert info["line"] == "forecasting", info
+    rt = info["rerun_test"]
+    assert rt["signal_contract"]["schema"] == "chainagent-signal/1", rt
+    assert rt["scoring"]["paired_test"] == "diebold_mariano_hln_hac", rt
+    print("FORECASTING_CROSS_REPO_VERIFIED_OK")
+    """
 
     {fcr_out, fcr_rc} =
       System.cmd(
         "uv",
-        ["run", "--project", "/Users/sean/Documents/regent/repos/regents-cli", "python", "-c", fc_cross_py, regents_cli_src, fc_pkg_tgz],
+        [
+          "run",
+          "--project",
+          "/Users/sean/Documents/regent/repos/regents-cli",
+          "python",
+          "-c",
+          fc_cross_py,
+          regents_cli_src,
+          fc_pkg_tgz
+        ],
         stderr_to_stdout: true
       )
 
     assert_eq!.(fcr_rc, 0, "Cross-repo forecasting regents-cli check failed: #{fcr_out}")
-    assert!.(String.contains?(fcr_out, "FORECASTING_CROSS_REPO_VERIFIED_OK"), "Missing cross-repo token")
+
+    assert!.(
+      String.contains?(fcr_out, "FORECASTING_CROSS_REPO_VERIFIED_OK"),
+      "Missing cross-repo token"
+    )
   end
 
-  IO.puts("[PASS] 7. Forecasting license gate, Autopilot, uplift-package/2, customer rerun & regents-cli cross-check")
+  IO.puts(
+    "[PASS] 7. Forecasting license gate, Autopilot, uplift-package/2, customer rerun & regents-cli cross-check"
+  )
+
+  # ---------------------------------------------------------------------------
+  # 8. Everystate Trace Conformance Receipt, Autopilot & CustomerPackage Invariants
+  # ---------------------------------------------------------------------------
+  alias UpliftFactory.Factory.Measurement
+
+  valid_single = %{
+    "rule" => "everystate-conform",
+    "conforms" => true,
+    "valid" => true,
+    "reward" => 1.0,
+    "exit_code" => 0,
+    "status" => "conforms",
+    "steps" => 5
+  }
+
+  valid_invariant_fail = %{
+    "rule" => "everystate-conform",
+    "conforms" => false,
+    "valid" => false,
+    "reward" => 0.0,
+    "exit_code" => 12,
+    "status" => "invariant",
+    "violated_invariant" => "NoOverBudget",
+    "failing_line" => 3,
+    "steps" => 2,
+    "error" => "invariant violated (NoOverBudget) at line 3"
+  }
+
+  valid_aggregate = %{
+    "rule" => "everystate-conform",
+    "conforms" => false,
+    "traces_conforming" => 1,
+    "traces_checked" => 2
+  }
+
+  assert_eq!.(Measurement.valid_conformance?(valid_single), true, "valid single receipt passes")
+
+  assert_eq!.(
+    Measurement.valid_single_conformance?(valid_single),
+    true,
+    "valid single passes single check"
+  )
+
+  assert_eq!.(
+    Measurement.valid_conformance?(valid_invariant_fail),
+    true,
+    "valid invariant fail passes"
+  )
+
+  assert_eq!.(Measurement.valid_conformance?(valid_aggregate), true, "valid aggregate passes")
+
+  assert_eq!.(
+    Measurement.valid_single_conformance?(valid_aggregate),
+    false,
+    "aggregate rejected as single-attempt receipt"
+  )
+
+  contradictory_receipts = [
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "error",
+      "exit_code" => 12
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "error",
+      "exit_code" => 20
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "error",
+      "exit_code" => -1
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "mismatch",
+      "exit_code" => 20,
+      "violated_invariant" => "NoOverBudget"
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "invariant",
+      "exit_code" => 12
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "status" => "invalid",
+      "exit_code" => -1,
+      "failing_line" => 3
+    },
+    %{
+      "rule" => "everystate-conform",
+      "conforms" => false,
+      "traces_conforming" => 1,
+      "traces_checked" => 2,
+      "status" => "invariant",
+      "exit_code" => 12,
+      "violated_invariant" => "NoOverBudget"
+    },
+    %{"rule" => "everystate-conform", "conforms" => false, "exit_code" => 20},
+    %{"rule" => "everystate-conform", "conforms" => true, "status" => "conforms"}
+  ]
+
+  Enum.each(contradictory_receipts, fn bad ->
+    assert_eq!.(
+      Measurement.valid_conformance?(bad),
+      false,
+      "Contradictory receipt must fail: #{inspect(bad)}"
+    )
+  end)
+
+  # Scrubbing private paths in public_conformance/1
+  scrubbed =
+    Measurement.public_conformance(
+      Map.put(valid_invariant_fail, "error", "TLA+ spec not found: /Users/sean/secret.tla")
+    )
+
+  assert_eq!.(scrubbed["error"], "Invalid trace", "private error paths scrubbed")
+
+  assert_eq!.(
+    Measurement.public_conformance(valid_invariant_fail)["error"],
+    "invariant violated (NoOverBudget) at line 3",
+    "safe diagnostic preserved"
+  )
+
+  # Autopilot delivery gates for both :eval and :model with everystate-conform
+  eval_missing_conf = %{
+    escalation_reason: nil,
+    runbook: %{auto_deliver: true},
+    project: %{kind: :eval},
+    steps: [
+      %{
+        kind: :eval_baseline,
+        inserted_at: t0,
+        finished_at: t0,
+        summary: %{"scorer" => "everystate-conform"}
+      }
+    ]
+  }
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(eval_missing_conf)),
+    "Autopilot blocks eval missing conformance"
+  )
+
+  eval_mismatched_scorer = %{
+    escalation_reason: nil,
+    runbook: %{auto_deliver: true},
+    project: %{kind: :eval},
+    steps: [
+      %{
+        kind: :eval_baseline,
+        inserted_at: t0,
+        finished_at: t0,
+        summary: %{"scorer" => "exact", "conformance" => valid_single}
+      }
+    ]
+  }
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(eval_mismatched_scorer)),
+    "Autopilot blocks mismatched scorer+conformance"
+  )
+
+  model_bad_conf = %{
+    escalation_reason: nil,
+    runbook: %{auto_deliver: true},
+    project: %{kind: :model},
+    steps: [
+      %{
+        kind: :training_gpu,
+        inserted_at: t0,
+        summary: %{"weights" => %{"files" => %{"a" => "b"}}}
+      },
+      %{
+        kind: :model_final_test,
+        inserted_at: t0,
+        finished_at: t0,
+        summary: %{"verdict" => "improved", "scorer" => "everystate-conform"}
+      }
+    ]
+  }
+
+  assert!.(
+    match?({:escalate, _}, Autopilot.may_deliver?(model_bad_conf)),
+    "Autopilot blocks model missing conformance"
+  )
+
+  # CustomerPackage rejects smuggled conformance on forecasting jobs!
+  smuggled_fc_job =
+    update_in(fc_job.steps, fn [s] ->
+      [%{s | summary: Map.put(s.summary, "conformance", valid_single)}]
+    end)
+
+  assert!.(
+    match?({:error, _}, Package.files(smuggled_fc_job)),
+    "CustomerPackage refuses smuggled conformance on forecasting"
+  )
+
+  IO.puts(
+    "[PASS] 8. Everystate conformance receipt validation, scrubbing, Autopilot & CustomerPackage anti-smuggling"
+  )
+
   IO.puts("ALL_ELIXIR_INVARIANTS_PASSED")
 after
   File.rm_rf!(tmp_root)

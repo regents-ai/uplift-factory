@@ -10,10 +10,13 @@ Exercises every historical ML bug, sabotage pattern, and cross-boundary invarian
 6. Data leakage detector (exact, whitespace/NFKC, 6-gram overlap)
 7. plan.py <-> train_prime_rl.py <-> prime_rl.configs (SFTConfig + RLConfig) single-source contract + invalid-arg rejection
 8. Read-only verification of regents-cli tasksmith hardened drivers (os._exit(0) / unittest tamper blocked) & verify_release_core
+9. Everystate spend-lease model checks, planted counterexamples, and trace verification
+10. Techtree proof draft digests, source bindings, and fail-closed conformance verdicts
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -687,6 +690,171 @@ print("EVERYSTATE_CONFORM_INVARIANTS_OK")
     print("[PASS] 9. Everystate trajectory conformance verifier & FactorySpendLease TLA+ safety suite")
 
 
+def test_10_state_machine_report() -> None:
+    import ast
+    import os
+    import shutil
+
+    sys.path.insert(0, str(ROOT / "runners/measure"))
+    import everystate_conform
+
+    # 10a. Pure-stdlib guarantee on runners/measure/everystate_conform.py (AST check)
+    source = (ROOT / "runners/measure/everystate_conform.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                assert top in sys.stdlib_module_names, f"Non-stdlib import: {top}"
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            top = node.module.split(".")[0]
+            assert top in sys.stdlib_module_names, f"Non-stdlib from-import: {top}"
+
+    formal = ROOT / "formal"
+    models = formal / "models"
+    spec = models / "FactorySpendLease.tla"
+    config = models / "FactorySpendLease.cfg"
+    lockfile = formal / "package-lock.json"
+    valid_trace = formal / "conformance/spend-valid.jsonl"
+    invalid_trace = formal / "conformance/spend-overbudget.jsonl"
+
+    def file_digest(path: Path) -> str:
+        return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+    # 10b. Documented `./formal/check.sh --emit-report <relative>` MUST write to caller CWD!
+    with tempfile.TemporaryDirectory() as temp:
+        temp_dir = Path(temp)
+        rel_out = Path("factory-spend-lease.json")
+        subprocess.run(
+            [str(formal / "check.sh"), "--emit-report", str(rel_out)],
+            cwd=temp_dir, check=True, stdout=subprocess.DEVNULL,
+        )
+        output = temp_dir / rel_out
+        assert output.is_file(), "formal/check.sh did not write relative report to caller CWD!"
+        report = json.loads(output.read_text(encoding="utf-8"))
+
+        # Must refuse overwriting anything inside formal/ (e.g. check.py)
+        bad_inside = subprocess.run(
+            [str(formal / "check.sh"), "--emit-report", str(formal / "check.py")],
+            cwd=temp_dir, capture_output=True, text=True,
+        )
+        assert bad_inside.returncode != 0, "formal/check.sh must refuse writing inside formal/"
+
+        # Must refuse overwriting a pre-existing sentinel file when verification fails
+        sentinel = temp_dir / "sentinel.json"
+        sentinel.write_text('{"sentinel": true}\n', encoding="utf-8")
+        bad_formal = temp_dir / "bad_formal"
+        shutil.copytree(formal, bad_formal, ignore=shutil.ignore_patterns("node_modules"))
+        (bad_formal / "models/FactorySpendLeaseUnsafeSpend.cfg").write_text(
+            config.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        env = dict(os.environ, EVERYSTATE_BIN=str(everystate_conform.find_everystate().resolve()))
+        failed_run = subprocess.run(
+            [sys.executable, str(bad_formal / "check.py"), "--emit-report", str(sentinel)],
+            cwd=temp_dir, env=env, capture_output=True, text=True,
+        )
+        assert failed_run.returncode != 0, "Tampered planted-bug check must fail!"
+        assert sentinel.read_text(encoding="utf-8") == '{"sentinel": true}\n', "Failed run overwrote sentinel!"
+
+    assert report["kind"] == "StateMachineConformanceReport"
+    body = report["spec"]
+    expected_spec_keys = {
+        "prover", "everystate_version", "spec_module", "spec_sha256", "config_sha256",
+        "model_status", "distinct_states", "max_depth", "invariants_checked",
+        "broken_invariant", "planted_bug_checks", "trace_conformance", "verdict",
+        "toolchain_pin", "evidence_artifacts", "limitations", "attestation",
+    }
+    assert set(body) == expected_spec_keys, set(body) ^ expected_spec_keys
+    assert body["verdict"] == "pass"
+    assert body["model_status"] == "ok"
+    assert body["broken_invariant"] is None
+    assert body["distinct_states"] > 0 and body["max_depth"] > 0
+    assert {"TypeOK", "NoOverBudget", "NoOrphanLiveVmAfterTerminal", "NoDoubleDelivery"} <= set(body["invariants_checked"])
+    assert len(body["planted_bug_checks"]) == 3 and all(b["caught"] for b in body["planted_bug_checks"])
+    assert body["spec_sha256"] == file_digest(spec)
+    assert body["config_sha256"] == file_digest(config)
+    assert [t["trace"] for t in body["trace_conformance"]] == [valid_trace.name]
+    assert body["trace_conformance"][0]["conforms"] is True
+    assert body["trace_conformance"][0]["trace_sha256"] == file_digest(valid_trace)
+
+    supporting = report["operational"]["supporting_objects"]
+    pins = [obj for obj in supporting if obj["kind"] == "ToolchainPin"]
+    assert len(pins) == 1 and pins[0]["digest"] == body["toolchain_pin"]
+    assert pins[0]["spec"]["version"] == body["everystate_version"] == "0.4.4"
+    assert pins[0]["spec"]["lockfile_sha256"] == file_digest(lockfile)
+    artifacts = [obj for obj in supporting if obj["kind"] == "VerificationArtifact"]
+    assert set(body["evidence_artifacts"]) == {obj["digest"] for obj in artifacts}
+    artifact_hashes = {obj["spec"]["content_digest"] for obj in artifacts}
+    assert {
+        body["spec_sha256"],
+        body["config_sha256"],
+        file_digest(valid_trace),
+        file_digest(models / "FactorySpendLeaseUnsafeSpend.cfg"),
+        file_digest(models / "FactorySpendLeaseUnsafeReap.cfg"),
+        file_digest(models / "FactorySpendLeaseUnsafeDeliver.cfg"),
+    } == artifact_hashes
+    assert file_digest(invalid_trace) not in artifact_hashes
+
+    # Independent RFC 8785 oracle: ECMAScript serializes primitives, and a sorted
+    # property list makes JSON.stringify order every object's keys by UTF-16.
+    digest_check = """
+const fs = require('node:fs');
+const { createHash } = require('node:crypto');
+const assert = require('node:assert/strict');
+for (const { schema_version, kind, spec, digest } of JSON.parse(fs.readFileSync(0, 'utf8'))) {
+  assert.equal(schema_version, 'techtree.post-math.v1alpha1');
+  const body = { schema_version, kind, spec };
+  const keys = new Set();
+  JSON.stringify(body, (key, value) => { keys.add(key); return value; });
+  const canonical = JSON.stringify(body, [...keys].sort());
+  assert.equal(digest, 'sha256:' + createHash('sha256').update(canonical).digest('hex'), kind);
+}
+"""
+    subprocess.run(
+        ["node", "-e", digest_check], input=json.dumps([report, *supporting]), text=True, check=True,
+    )
+
+    safe = everystate_conform.check_spec(spec=spec, config=config)
+    unsafe = models / "FactorySpendLeaseUnsafeSpend.cfg"
+    violation = everystate_conform.check_spec(spec=spec, config=unsafe)
+    passing = everystate_conform.verify_trace(valid_trace, spec=spec, config=config)
+    inputs = {
+        "spec": spec,
+        "config": config,
+        "lockfile": lockfile,
+        "model_result": safe,
+        "invariants_checked": body["invariants_checked"],
+        "planted_bugs": [(unsafe, "NoOverBudget", violation)],
+        "traces": [(valid_trace, passing)],
+    }
+    build = everystate_conform.build_state_machine_report
+    assert build(**inputs)["spec"]["verdict"] == "pass"
+
+    mismatch = everystate_conform.verify_trace(invalid_trace, spec=spec, config=config)
+    bool_spoof_model = {"status": "ok", "exit_code": False, "distinct": 11, "depth": 5}
+    bool_spoof_trace = {
+        "conforms": True, "valid": False, "exit_code": False, "status": "conforms",
+        "reward": True, "violated_invariant": None, "failing_line": 99, "error": None,
+    }
+    for failed in [
+        {"traces": [(invalid_trace, mismatch)]},
+        {"traces": [(valid_trace, bool_spoof_trace)]},
+        {"traces": []},
+        {"planted_bugs": [(unsafe, "NoOverBudget", safe)]},
+        {"planted_bugs": [(unsafe, "NoDoubleDelivery", violation)]},
+        {"planted_bugs": []},
+        {"model_result": bool_spoof_model},
+        {"model_result": {"status": "invariant", "exit_code": 12, "name": "NoOverBudget", "distinct": None, "depth": None}},
+        {"model_result": {"status": "deadlock", "exit_code": 11, "distinct": 4, "depth": 2}},
+        {"model_result": {"status": "error", "exit_code": 2, "distinct": None, "depth": None}},
+        {"model_result": {"status": "ok", "exit_code": 1, "distinct": 11, "depth": 5}},
+        {"model_result": {"status": "ok", "exit_code": 0, "distinct": 0, "depth": 0}},
+    ]:
+        built = build(**(inputs | failed))
+        assert built["spec"]["verdict"] == "fail", (failed, built["spec"])
+    print("[PASS] 10. Techtree proof draft digests, file bindings, check.sh CWD, stdlib & rejected evidence")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -697,6 +865,7 @@ def main() -> int:
     test_7_proper_scoring_adversarial_fuzzer()
     test_8_forecasting_walk_forward_and_license_gate()
     test_9_everystate_conform_verifier_and_spend_lease()
+    test_10_state_machine_report()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 

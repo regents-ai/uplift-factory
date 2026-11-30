@@ -237,6 +237,10 @@ defmodule UpliftFactory.Factory.EvalBaseline do
     "Scored by strictly proper quantile CRPS `2 * mean(pinball_loss)` over monotonic quantiles in `(0, 1)` (lower is better; reward `1 / (1 + crps)`). Crossing or invalid quantiles fail closed at `reward = 0.0`."
   end
 
+  defp scoring_note(_success, %{"scorer" => "everystate-conform"}) do
+    "Scored deterministically by `everystate-conform` against the step's TLA+ state-machine specification and invariants. Non-conforming transitions, invariant violations, and malformed traces fail closed at `reward = 0.0`."
+  end
+
   defp scoring_note(_success, _summary) do
     "An attempt passes when its reply, with the whitespace around it removed, is exactly the case's answer. No judge model scores anything."
   end

@@ -57,6 +57,8 @@ defmodule UpliftFactory.Factory.Measurement do
   @served "served.json"
   @attempt "attempt.json"
   @framing_tokens 1024
+  @aggregate_receipt_keys ~w(rule conforms traces_checked traces_conforming)
+  @single_receipt_keys ~w(rule conforms valid reward exit_code status violated_invariant failing_line steps error)
 
   defstruct [:plan, :attempts, :weights]
 
@@ -356,7 +358,7 @@ defmodule UpliftFactory.Factory.Measurement do
     skill = if inputs["skill"], do: ["--skill", Path.join(workspace, inputs["skill"])], else: []
 
     scorer =
-      if proper_scorer?(config["scorer"]),
+      if proper_scorer?(config["scorer"]) or config["scorer"] == "everystate-conform",
         do: ["--scorer", config["scorer"]],
         else: []
 
@@ -476,7 +478,7 @@ defmodule UpliftFactory.Factory.Measurement do
     if proper_scorer?(scorer) do
       measured_proper(plan, arms, tries, counts, scorer)
     else
-      %{
+      base = %{
         "verifiers" => @tool.version,
         "settings" => Map.put(plan["settings"], "repeats", plan["repeats"]),
         "tasks" => Map.new(plan["sets"], &{&1["name"], length(&1["cases"])}),
@@ -506,6 +508,8 @@ defmodule UpliftFactory.Factory.Measurement do
             |> Map.merge(%{"task_set" => set["name"], "task" => id, "answer" => first.answer})
           end
       }
+
+      if scorer == "everystate-conform", do: Map.put(base, "scorer", scorer), else: base
     end
   end
 
@@ -737,7 +741,7 @@ defmodule UpliftFactory.Factory.Measurement do
     arms = Map.keys(report["arms"])
 
     report
-    |> Map.take(~w(model weights scorer settings tasks arms test comparisons))
+    |> Map.take(~w(model weights scorer settings tasks arms test comparisons conformance))
     |> Map.put(
       "results",
       Enum.map(report["results"], fn result ->
@@ -748,6 +752,148 @@ defmodule UpliftFactory.Factory.Measurement do
       end)
     )
   end
+
+  @doc "Checks either a single-trace or an aggregate receipt supplied by the trace scorer."
+  def valid_conformance?(receipt),
+    do: valid_aggregate_conformance?(receipt) or valid_single_conformance?(receipt)
+
+  @doc "Checks a multi-attempt aggregate trace conformance receipt."
+  def valid_aggregate_conformance?(
+        %{
+          "rule" => "everystate-conform",
+          "conforms" => conforms,
+          "traces_conforming" => count,
+          "traces_checked" => total
+        } = r
+      )
+      when is_boolean(conforms) and is_integer(count) and is_integer(total) and total > 0 do
+    map_size(r) == length(@aggregate_receipt_keys) and
+      Map.keys(r) -- @aggregate_receipt_keys == [] and
+      count >= 0 and count <= total and count == total == conforms
+  end
+
+  def valid_aggregate_conformance?(_receipt), do: false
+
+  @doc "Checks a single-trace conformance receipt (never aggregate trace counts)."
+  def valid_single_conformance?(%{"rule" => "everystate-conform", "conforms" => conforms} = r)
+      when is_boolean(conforms) do
+    expected_reward = if conforms, do: 1, else: 0
+
+    Map.keys(r) -- @single_receipt_keys == [] and
+      Map.get(r, "valid", conforms) === conforms and
+      Map.get(r, "reward", expected_reward) == expected_reward and
+      valid_status?(r, conforms) and
+      valid_single_evidence?(r, conforms)
+  end
+
+  def valid_single_conformance?(_receipt), do: false
+
+  defp valid_single_evidence?(r, conforms) do
+    status = r["status"]
+
+    valid_steps?(r["steps"], status) and
+      valid_invariant?(r["violated_invariant"], conforms, status) and
+      valid_failing_line?(r["failing_line"], conforms, status) and
+      valid_error?(r["error"], conforms)
+  end
+
+  defp valid_error?(nil, _conforms), do: true
+  defp valid_error?(error, false), do: is_binary(error)
+  defp valid_error?(_error, _conforms), do: false
+
+  defp valid_status?(receipt, conforms) do
+    # A summarized receipt may omit both status and exit_code. When supplied,
+    # both must be present and agree with conforms and with Everystate exit codes.
+    case {conforms, Map.fetch(receipt, "status"), Map.fetch(receipt, "exit_code")} do
+      {_, :error, :error} ->
+        true
+
+      {true, {:ok, "conforms"}, {:ok, 0}} ->
+        true
+
+      {false, {:ok, "invariant"}, {:ok, 12}} ->
+        true
+
+      {false, {:ok, "mismatch"}, {:ok, 20}} ->
+        true
+
+      {false, {:ok, "invalid"}, {:ok, -1}} ->
+        true
+
+      {false, {:ok, "error"}, {:ok, exit}} ->
+        is_integer(exit) and exit not in [0, 12, 20, -1]
+
+      _ ->
+        false
+    end
+  end
+
+  defp valid_steps?(nil, _status), do: true
+  defp valid_steps?(_steps, "invalid"), do: false
+  defp valid_steps?(steps, _status), do: is_integer(steps) and steps >= 0
+
+  defp valid_invariant?(nil, _conforms, "invariant"), do: false
+  defp valid_invariant?(nil, _conforms, _status), do: true
+
+  defp valid_invariant?(invariant, false, status) when status in [nil, "invariant"] do
+    is_binary(invariant) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, invariant)
+  end
+
+  defp valid_invariant?(_invariant, _conforms, _status), do: false
+
+  defp valid_failing_line?(nil, _conforms, _status), do: true
+  defp valid_failing_line?(_line, _conforms, "invalid"), do: false
+  defp valid_failing_line?(line, false, _status), do: is_integer(line) and line > 0
+  defp valid_failing_line?(_line, _conforms, _status), do: false
+
+  @doc "Keeps local paths and quoted model output out of public verifier diagnostics."
+  def public_conformance(%{"error" => error} = receipt) when is_binary(error) do
+    line = receipt["failing_line"]
+    invariant = receipt["violated_invariant"]
+
+    cond do
+      error in ["Empty trajectory reply", "Trace is empty", "Trace contains no observation rows"] ->
+        receipt
+
+      is_integer(line) and error == "non-conforming transition at line #{line}" ->
+        receipt
+
+      is_integer(line) and is_binary(invariant) and
+          error == "invariant violated (#{invariant}) at line #{line}" ->
+        receipt
+
+      true ->
+        Map.put(receipt, "error", "Invalid trace")
+    end
+  end
+
+  def public_conformance(receipt), do: receipt
+
+  @doc "A customer-facing line from a validated trace conformance receipt."
+  def conformance_line(%{"traces_conforming" => count, "traces_checked" => total})
+      when is_integer(count) and is_integer(total),
+      do: "Trace conformance (everystate-conform): #{count} of #{total} traces conform."
+
+  def conformance_line(receipt) when is_map(receipt) do
+    verdict = conformance_verdict(receipt)
+    location = conformance_location(receipt["failing_line"])
+    count = conformance_steps(receipt["steps"])
+    "Trace conformance (everystate-conform): #{verdict}#{location}#{count}."
+  end
+
+  defp conformance_verdict(%{"conforms" => true}), do: "conforms"
+
+  defp conformance_verdict(%{"violated_invariant" => inv}) when is_binary(inv) and inv != "",
+    do: "violated #{inv}"
+
+  defp conformance_verdict(_receipt), do: "does not conform"
+
+  defp conformance_location(line) when is_integer(line) and line > 0, do: " at line #{line}"
+  defp conformance_location(_line), do: ""
+
+  defp conformance_steps(1), do: " (1 step)"
+  defp conformance_steps(n) when is_integer(n) and n >= 0, do: " (#{n} steps)"
+  defp conformance_steps(_steps), do: ""
 
   @doc "The comparison of `arm` against `reference` on `set`."
   @spec comparison(map(), String.t(), String.t(), String.t()) :: map()

@@ -37,6 +37,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     with %{finished_at: %DateTime{}} = final <- Package.final_step(job),
          {:ok, report} <- report(final),
          {:ok, line, success, verdict, sources, config, instructions} <- contents(job, final),
+         {:ok, receipt} <- conformance(final, job.project.workspace, limit),
+         config = with_conformance(config, receipt),
          {generated_files, source_entries} = Enum.split_with(sources, &(tuple_size(&1) == 2)),
          :ok <- check_generated(generated_files),
          base_files = [
@@ -51,7 +53,10 @@ defmodule UpliftFactory.Factory.CustomerPackage do
              [{"report.md", job.project.workspace, report.path, report} | source_entries],
              limit - base_bytes
            ) do
-      files = Enum.sort(base_files ++ loaded)
+      files =
+        (base_files ++ loaded)
+        |> Enum.map(&append_conformance_note(&1, receipt))
+        |> Enum.sort()
 
       manifest = %{
         "schema" => "uplift-package/2",
@@ -82,6 +87,150 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       {:error, _reason} = error -> error
     end
   end
+
+  defp append_conformance_note({"report.md", bytes}, receipt) when is_map(receipt),
+    do: {"report.md", bytes <> "\n" <> Measurement.conformance_line(receipt) <> "\n"}
+
+  defp append_conformance_note(entry, _receipt), do: entry
+
+  defp with_conformance(config, nil), do: config
+
+  defp with_conformance(%{"kind" => kind} = config, receipt) when kind in ["eval", "model"] do
+    config
+    |> Map.delete("judge_rubric")
+    |> Map.put("scorer", "everystate-conform")
+    |> Map.put("conformance", receipt)
+  end
+
+  # The package action loads the latest finished attempts on each measured step.
+  # Read only their recorded results, using the package's normal path and hash checks.
+  defp conformance(%{kind: kind} = final, workspace, limit)
+       when kind in [:eval_baseline, :model_final_test] do
+    attempts = if is_list(Map.get(final, :attempts)), do: final.attempts, else: []
+
+    scored =
+      Enum.filter(
+        attempts,
+        &(get_in(Map.get(&1, :config, %{}), ["scorer"]) == "everystate-conform")
+      )
+
+    summary = if is_map(final.summary), do: final.summary, else: %{}
+
+    if scored != [] do
+      verified_attempt_conformance(scored, attempts, final, summary, workspace, limit)
+    else
+      summary_conformance(attempts, summary)
+    end
+  end
+
+  defp conformance(final, _workspace, _limit) do
+    summary = if is_map(final.summary), do: final.summary, else: %{}
+
+    if Map.has_key?(summary, "conformance") or summary["scorer"] == "everystate-conform",
+      do: {:error, "Trace conformance receipt is not supported for this step kind"},
+      else: {:ok, nil}
+  end
+
+  defp verified_attempt_conformance(scored, attempts, final, summary, workspace, limit) do
+    with true <- length(scored) == length(attempts),
+         true <- Map.get(summary, "scorer") in [nil, "everystate-conform"],
+         {:ok, receipt} <- attempt_conformance(scored, final, workspace, limit),
+         public = Measurement.public_conformance(receipt),
+         true <- Map.get(summary, "conformance", receipt) in [receipt, public] do
+      {:ok, public}
+    else
+      _ -> {:error, "The recorded attempts do not support the trace conformance receipt"}
+    end
+  end
+
+  defp summary_conformance(attempts, summary) do
+    scorer = Map.get(summary, "scorer")
+    has_conformance? = Map.has_key?(summary, "conformance")
+
+    cond do
+      attempts != [] and (has_conformance? or scorer == "everystate-conform") ->
+        {:error, "The recorded attempts do not support the trace conformance receipt"}
+
+      has_conformance? and scorer not in [nil, "everystate-conform"] ->
+        {:error, "Invalid trace conformance receipt"}
+
+      has_conformance? ->
+        validate_summary_conformance(summary["conformance"])
+
+      scorer == "everystate-conform" ->
+        {:error, "Missing trace conformance receipt"}
+
+      true ->
+        {:ok, nil}
+    end
+  end
+
+  defp validate_summary_conformance(receipt) do
+    if Measurement.valid_conformance?(receipt),
+      do: {:ok, Measurement.public_conformance(receipt)},
+      else: {:error, "Invalid trace conformance receipt"}
+  end
+
+  defp attempt_conformance(attempts, final, workspace, limit) do
+    artifacts = Map.new(final.artifacts, &{&1.path, &1})
+
+    attempts
+    |> Enum.reduce_while({:ok, []}, fn attempt, {:ok, receipts} ->
+      case read_attempt_receipt(attempt, artifacts, final, workspace, limit) do
+        {:ok, receipt} -> {:cont, {:ok, [receipt | receipts]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> summarize_attempt_receipts()
+  end
+
+  defp read_attempt_receipt(attempt, artifacts, final, workspace, limit) do
+    path = Path.join([Run.folder(final), "attempts", attempt.id, Measurement.attempt_report()])
+
+    with %{kind: :file} = artifact <- artifacts[path],
+         {:ok, [{_, bytes}]} <- read([{"attempt.json", workspace, path, artifact}], limit),
+         {:ok, %{"scorer" => "everystate-conform", "conformance" => receipt} = result} <-
+           Jason.decode(bytes),
+         true <- valid_attempt_result?(result, receipt, attempt) do
+      {:ok, receipt}
+    else
+      _ -> :error
+    end
+  end
+
+  defp valid_attempt_result?(result, receipt, attempt) do
+    is_nil(result["error"]) and
+      attempt.outcome in [:passed, :failed] and
+      Measurement.valid_single_conformance?(receipt) and
+      attempt_matches_conformance?(result, receipt, attempt)
+  end
+
+  defp attempt_matches_conformance?(result, receipt, attempt) do
+    expected_score = if receipt["conforms"], do: 1, else: 0
+
+    result["case"] == attempt.case_id and
+      result["model"] == attempt.model and
+      result["solved"] === receipt["conforms"] and
+      result["reward"] == attempt.score and
+      attempt.score == expected_score and
+      receipt["conforms"] === (attempt.outcome == :passed)
+  end
+
+  defp summarize_attempt_receipts({:ok, [receipt]}), do: {:ok, receipt}
+
+  defp summarize_attempt_receipts({:ok, receipts}) do
+    passed = Enum.count(receipts, & &1["conforms"])
+
+    {:ok,
+     %{
+       "rule" => "everystate-conform",
+       "conforms" => passed == length(receipts),
+       "traces_conforming" => passed,
+       "traces_checked" => length(receipts)
+     }}
+  end
+
+  defp summarize_attempt_receipts(:error), do: :error
 
   defp check_generated(files) do
     if Enum.all?(files, fn {dest, bytes} -> is_binary(bytes) and safe(dest) == :ok end) do
