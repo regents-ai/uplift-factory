@@ -16,7 +16,7 @@ defmodule UpliftFactory.Factory.Autopilot do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{OrderBridge, SpendJournal}
+  alias UpliftFactory.Factory.{Forecasting, OrderBridge, SpendJournal}
 
   @training_gpu_limit_ms :timer.hours(4)
 
@@ -37,11 +37,7 @@ defmodule UpliftFactory.Factory.Autopilot do
     plan_step = Enum.find(job.steps, &(&1.kind == :training_plan))
 
     cond do
-      is_nil(plan_step) or not is_map(plan_step.summary) or
-        Map.has_key?(plan_step.summary, "error") or
-        get_in(plan_step.summary, ["settings", "valid"]) != true or
-          (rb.default_training_mode == :rl and
-             get_in(plan_step.summary, ["rl_settings", "valid"]) != true) ->
+      not valid_training_plan?(plan_step, rb.default_training_mode) ->
         {:escalate, "Training plan missing or invalid; operator approval required"}
 
       Decimal.gt?(estimate, Decimal.new(rb.max_gpu_cents)) ->
@@ -65,6 +61,14 @@ defmodule UpliftFactory.Factory.Autopilot do
   end
 
   def may_approve_training?(_job), do: {:escalate, "Job runbook is not in :auto mode"}
+
+  defp valid_training_plan?(%{summary: %{} = summary}, mode) do
+    not Map.has_key?(summary, "error") and
+      get_in(summary, ["settings", "valid"]) == true and
+      (mode != :rl or get_in(summary, ["rl_settings", "valid"]) == true)
+  end
+
+  defp valid_training_plan?(_plan_step, _mode), do: false
 
   @doc """
   Checks hard delivery invariants for a `:reported` job before `OrderBridge`
@@ -222,6 +226,32 @@ defmodule UpliftFactory.Factory.Autopilot do
 
       _other ->
         {:escalate, "Eval job has no finished baseline; blocked auto-delivery"}
+    end
+  end
+
+  defp check_line_delivery(:forecasting, steps) do
+    case latest_step(steps, :forecast_eval) do
+      %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
+        cond do
+          Map.has_key?(summary, "error") ->
+            {:escalate, "Forecasting evaluation recorded an error; blocked auto-delivery"}
+
+          not Forecasting.valid_signal_contract?(summary["signal_contract"]) ->
+            {:escalate,
+             "Forecasting job lacks a valid commercial-license signal_contract; blocked auto-delivery"}
+
+          is_number(get_in(summary, ["scoring", "delta"])) and
+              get_in(summary, ["scoring", "delta"]) > 0 ->
+            {:escalate,
+             "Forecasting candidate regressed on CRPS vs baseline; blocked auto-delivery"}
+
+          true ->
+            {:ok, :deliver}
+        end
+
+      _other ->
+        {:escalate,
+         "Forecasting job has no finished walk-forward evaluation; blocked auto-delivery"}
     end
   end
 

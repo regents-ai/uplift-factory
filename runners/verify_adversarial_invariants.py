@@ -371,6 +371,8 @@ with tempfile.TemporaryDirectory() as td:
         assert rl_cfg.orchestrator.max_staleness == 1, f"Unbounded staleness risk: {rl_cfg.orchestrator.max_staleness}"
         assert rl_cfg.trainer.loss.type == "ipo", f"Unexpected RL loss: {rl_cfg.trainer.loss.type}"
         assert rl_cfg.trainer.loss.max_importance_ratio <= 5.0, f"Unclipped IR bomb: {rl_cfg.trainer.loss.max_importance_ratio}"
+        assert str(rl_cfg.trainer.model.optimization_dtype) == "float32", f"Expected FP32 RL optimizer default, got {rl_cfg.trainer.model.optimization_dtype}"
+        assert str(rl_cfg.trainer.model.reduce_dtype) == "float32", f"Expected FP32 RL reduce default, got {rl_cfg.trainer.model.reduce_dtype}"
 
         (wdir / "plan" / "rl.toml").unlink()
         rl_fb = wdir / "colab_rl_fallback.toml"
@@ -379,6 +381,22 @@ with tempfile.TemporaryDirectory() as td:
         assert rl_fb_cfg.trainer.optim.lr == 3e-5
         assert rl_fb_cfg.orchestrator.max_staleness == 1
         assert rl_fb_cfg.trainer.loss.max_importance_ratio <= 5.0
+        assert str(rl_fb_cfg.trainer.model.optimization_dtype) == "float32"
+
+    # 5d. Explicit --rl-optimization-dtype bfloat16 override still validates cleanly
+    bf16_dir = tdp / "work_bf16"
+    bf16_dir.mkdir()
+    r_bf16 = subprocess.run(
+        [sys.executable, str(root / "runners/training_plan/plan.py"),
+         "--training", str(tdir), "--environment", str(env_dir),
+         "--model", "Qwen/Qwen3-4B", "--rl-optimization-dtype", "bfloat16",
+         "--run-name", "run-bf16-sft", "--report", str(bf16_dir / "rep.json")],
+        cwd=bf16_dir, capture_output=True, text=True,
+    )
+    assert r_bf16.returncode == 0, r_bf16.stderr
+    bf16_rep = json.loads((bf16_dir / "rep.json").read_text())
+    assert bf16_rep["rl_settings"]["valid"] is True
+    assert bf16_rep["rl_settings"]["optimization_dtype"] == "bfloat16"
 
 print("PLAN_PRIME_RL_CONTRACT_OK")
 """
@@ -409,6 +427,211 @@ def test_6_regents_cli_release_core_and_tasksmith() -> None:
     print(f"[PASS] 6. regents-cli verify_release_core (15/15) & all {len(drivers)} hardened tasksmith drivers verified")
 
 
+def test_7_proper_scoring_adversarial_fuzzer() -> None:
+    code = r"""
+import json, math, re, subprocess, sys, tempfile
+from pathlib import Path
+
+measure_dir = Path(sys.argv[1])
+sys.path.insert(0, str(measure_dir))
+import proper_scoring
+
+# 7a. Zero service-name self-references in customer-shipped runners/measure
+for pyf in measure_dir.glob("*.py"):
+    assert not re.search(r"uplift[-_ ]?factory", pyf.read_text(), re.I), f"Service name leaked into {pyf}"
+
+# 7b. Brier strict properness + hostile invalid rejection
+good = proper_scoring.score_brier("0.9", "1")
+mid = proper_scoring.score_brier('{"probability": 0.5}', "1")
+bad = proper_scoring.score_brier("```json\n{\"p\": 0.1}\n```", "1")
+assert good["valid"] and mid["valid"] and bad["valid"]
+assert good["score"] < mid["score"] < bad["score"]
+assert abs(good["score"] - 0.01) < 1e-12 and abs(good["reward"] - 0.99) < 1e-12
+
+for hostile in ("", "  ", "-0.01", "1.01", "NaN", "inf", "-inf", "true", "false", '{"p": true}', '{"x": 0.5}', None):
+    res = proper_scoring.score_brier(hostile, "1")
+    assert res["valid"] is False and res["score"] == 1.0 and res["reward"] == 0.0, (hostile, res)
+
+# 7c. Quantile CRPS strict properness + quantile-crossing & hostile rejection
+tight = proper_scoring.score_crps(json.dumps({"0.1": 9.8, "0.5": 10.0, "0.9": 10.2}), "10.0")
+shifted = proper_scoring.score_crps(json.dumps({"0.1": 14.0, "0.5": 15.0, "0.9": 16.0}), "10.0")
+assert tight["valid"] and shifted["valid"]
+assert 0.0 <= tight["score"] < shifted["score"]
+assert tight["reward"] > shifted["reward"]
+
+for bad_q in (
+    "",
+    json.dumps({"0.1": 12.0, "0.5": 10.0, "0.9": 15.0}),  # crossing
+    json.dumps({"0.0": 8.0, "0.5": 10.0}),               # q=0 out of bounds
+    json.dumps({"0.5": 10.0, "1.0": 12.0}),              # q=1 out of bounds
+    json.dumps({"0.5": True}),                           # boolean value
+    json.dumps({}),                                      # empty quantiles
+):
+    res = proper_scoring.score_crps(bad_q, "10.0")
+    assert res["valid"] is False and res["score"] is None and res["reward"] == 0.0, (bad_q, res)
+
+# 7d. Exact paired sign-flip permutation test + anti-pseudoreplication check
+base_1x = {f"c{i}": [0.30] for i in range(10)}
+cand_1x = {f"c{i}": [0.05] for i in range(10)}
+stat_1x = proper_scoring.paired_permutation_test(base_1x, cand_1x, rule="brier")
+assert stat_1x["paired_test"] == "exact_sign_flip"
+assert abs(stat_1x["p_value"] - (2.0 / 1024.0)) < 1e-12, stat_1x
+assert stat_1x["delta"] < 0
+
+base_100x = {f"c{i}": [0.30] * 100 for i in range(10)}
+cand_100x = {f"c{i}": [0.05] * 100 for i in range(10)}
+stat_100x = proper_scoring.paired_permutation_test(base_100x, cand_100x, rule="brier")
+assert abs(stat_100x["p_value"] - stat_1x["p_value"]) < 1e-12, "Pseudoreplication violated!"
+assert stat_100x["n_cases"] == 10
+
+# 7e. score_check.py CLI with --scorer brier and --scorer crps
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    bdir = tdp / "brier"
+    bdir.mkdir()
+    (bdir / "ok.json").write_text(json.dumps({"prompt": "p", "answer": "1", "good": "0.9", "wrong": "0.1"}))
+    (bdir / "bad.json").write_text(json.dumps({"prompt": "p", "answer": "1", "good": "0.2", "wrong": "0.9"}))
+    brep = tdp / "brep.json"
+    subprocess.run([sys.executable, str(measure_dir / "score_check.py"), "--set", "working", str(bdir), "--scorer", "brier", "--report", str(brep)], check=True)
+    bdata = {c["case"]: c["problems"] for c in json.loads(brep.read_text())["cases"]}
+    assert bdata["ok"] == [], bdata
+    assert len(bdata["bad"]) >= 1, bdata
+
+    cdir = tdp / "crps"
+    cdir.mkdir()
+    (cdir / "ok.json").write_text(json.dumps({
+        "prompt": "p", "answer": "10.0",
+        "good": json.dumps({"0.1": 9.5, "0.5": 10.0, "0.9": 10.5}),
+        "wrong": json.dumps({"0.1": 20.0, "0.5": 25.0, "0.9": 30.0}),
+    }))
+    crep = tdp / "crep.json"
+    subprocess.run([sys.executable, str(measure_dir / "score_check.py"), "--set", "working", str(cdir), "--scorer", "crps", "--report", str(crep)], check=True)
+    cdata = {c["case"]: c["problems"] for c in json.loads(crep.read_text())["cases"]}
+    assert cdata["ok"] == [], cdata
+
+print("PROPER_SCORING_FUZZ_OK")
+"""
+    out = run_in_project("runners/measure", code, str(ROOT / "runners/measure"))
+    assert "PROPER_SCORING_FUZZ_OK" in out
+    print("[PASS] 7. Proper-scoring-rule (Brier/CRPS) adversarial fuzzer & anti-pseudoreplication check")
+
+
+def test_8_forecasting_walk_forward_and_license_gate() -> None:
+    code = r"""
+import json, re, sys, tempfile
+from pathlib import Path
+
+fc_dir = Path(sys.argv[1])
+sample_dir = Path(sys.argv[2])
+sys.path.insert(0, str(fc_dir))
+import evaluate, intake_check, license_gate
+
+# 8a. Zero service-name self-references in customer-shipped runners/forecasting
+for pyf in fc_dir.glob("*.py"):
+    assert not re.search(r"uplift[-_ ]?factory", pyf.read_text(), re.I), f"Service name leaked into {pyf}"
+
+# 8b. Fail-closed commercial license allowlist
+for allowed in (
+    "classical/seasonal-naive",
+    "classical/ets-damped",
+    "amazon/chronos-bolt-small",
+    "amazon/chronos-2",
+    "ibm-granite/granite-timeseries-ttm-r2",
+    "nixtla/statsforecast-autoets",
+):
+    info = license_gate.check_model(allowed)
+    assert info["allowed"] is True and info["license"] in license_gate.ALLOWED_LICENSES
+
+for refused in (
+    "google/timesfm-3.0",
+    "google/timesfm-3-200m",
+    "salesforce/moirai-2.0",
+    "time-series-foundation-models/lag-llama",
+    "vendor/unregistered-forecaster",
+    "",
+):
+    try:
+        license_gate.check_model(refused)
+        raise AssertionError(f"License gate failed to refuse {refused!r}")
+    except license_gate.LicenseGateError:
+        pass
+
+# 8c. Intake temporal integrity & leakage fuzzer
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    # Duplicate timestamp
+    d1 = tdp / "dup"
+    d1.mkdir()
+    (d1 / "description.md").write_text("dup test\n")
+    rows = ["timestamp,target"] + [f"2025-01-{i:02d},10.0" for i in range(1, 30)] + ["2025-01-29,11.0"]
+    (d1 / "series.csv").write_text("\n".join(rows) + "\n")
+    r1 = intake_check.check_dataset(d1, min_points=10)
+    assert r1["usable"] is False and any(f["check"] == "monotonicity" for f in r1["findings"]), r1
+
+    # Future-leaking column
+    d2 = tdp / "leak"
+    d2.mkdir()
+    (d2 / "description.md").write_text("leak test\n")
+    rows = ["timestamp,target,future_price"] + [f"2025-01-{i:02d},10.0,11.0" for i in range(1, 30)]
+    (d2 / "series.csv").write_text("\n".join(rows) + "\n")
+    r2 = intake_check.check_dataset(d2, min_points=10)
+    assert r2["usable"] is False and any(f["check"] == "leakage_columns" for f in r2["findings"]), r2
+
+    # External prediction lookahead attack (as_of_ts > origin_ts)
+    bad_pred = tdp / "bad_preds.jsonl"
+    bad_pred.write_text(json.dumps({
+        "series_id": "grid-region-a",
+        "origin_ts": "2025-09-12T00:00:00",
+        "as_of_ts": "2025-09-13T00:00:00",
+        "steps": [{"target_ts": "2025-09-13T00:00:00", "quantiles": {"0.1": 1, "0.25": 2, "0.5": 3, "0.75": 4, "0.9": 5}}],
+    }) + "\n")
+    try:
+        evaluate.load_external_predictions(bad_pred, evaluate.QUANTILES)
+        raise AssertionError("External prediction lookahead was NOT caught!")
+    except evaluate.LookaheadError:
+        pass
+
+    # 8d. Real walk-forward evaluation on public sample series
+    ev = evaluate.evaluate_walk_forward(
+        dataset_dir=sample_dir,
+        baseline_model="classical/seasonal-naive",
+        candidate_model="classical/ets-damped",
+        horizon=7,
+        season_length=7,
+        n_origins=24,
+        step_size=3,
+        cutoff_ratio=0.7,
+        split_dir=tdp / "split",
+        improvement_bar=0.1,
+    )
+    assert ev["verdict"] == "improved", ev["scoring"]
+    assert ev["scoring"]["delta"] < 0 and ev["scoring"]["p_value"] < 0.01, ev["scoring"]
+    assert ev["scoring"]["hac_lag"] == 6
+    assert ev["signal_contract"]["schema"] == "chainagent-signal/1"
+    assert ev["signal_contract"]["as_of_semantics"] == "strict_causal"
+
+    # Identical models must report inconclusive with delta == 0 and p == 1
+    eq_ev = evaluate.evaluate_walk_forward(
+        dataset_dir=sample_dir,
+        baseline_model="classical/seasonal-naive",
+        candidate_model="classical/seasonal-naive",
+        horizon=7,
+        season_length=7,
+        n_origins=24,
+        step_size=3,
+        cutoff_ratio=0.7,
+        split_dir=tdp / "split_eq",
+        improvement_bar=0.1,
+    )
+    assert eq_ev["verdict"] == "inconclusive" and eq_ev["scoring"]["delta"] == 0.0 and eq_ev["scoring"]["p_value"] == 1.0
+
+print("FORECASTING_INVARIANTS_OK")
+"""
+    out = run_in_project("runners/forecasting", code, str(ROOT / "runners/forecasting"), str(ROOT / "samples/forecasting"))
+    assert "FORECASTING_INVARIANTS_OK" in out
+    print("[PASS] 8. Forecasting walk-forward anti-leakage, DM-HLN/HAC & commercial license gate fuzzer")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -416,6 +639,8 @@ def main() -> int:
     test_4_verifier_subshell_and_envgen_security()
     test_5_plan_and_colab_single_source_contract()
     test_6_regents_cli_release_core_and_tasksmith()
+    test_7_proper_scoring_adversarial_fuzzer()
+    test_8_forecasting_walk_forward_and_license_gate()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 

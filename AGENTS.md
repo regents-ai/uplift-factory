@@ -218,9 +218,25 @@ follows, what runs and what is planned. Read it first.
   to end on public sample material (`make toys`). Lines not built have no code,
   stubs or switches, only their "Planned" row.
 - An eval's package is built and checked, never published: `prime env push`
-  needs a Prime Intellect account. Score by exact match by default, or
+  needs a Prime Intellect account. Score by exact match by default,
   `--scorer local-judge` using the exact same local Ollama model at temperature
-  0 with judge tokens and verdict recorded on each attempt and in `report.md`.
+  0 with judge tokens and verdict recorded on each attempt and in `report.md`,
+  or strictly proper scoring rules (`--scorer brier` or `--scorer crps`, shared
+  with Skills via `runners/measure/proper_scoring.py`) compared by a paired
+  sign-flip permutation test on per-case repeat averages (never binarized into
+  CMH).
+- The Forecasting line (`:forecasting`: `open_forecasting`, `agree_forecasting`,
+  `finish_forecast_eval`, steps `ForecastIntake` and `ForecastEval`, pinned
+  offline runner `runners/forecasting/`, sample `samples/forecasting/`) enforces
+  strictly monotonic timestamps, rejects future-leaking column names, enforces a
+  fail-closed commercial license allowlist (`Apache-2.0`, `MIT`, `BSD-3-Clause`;
+  refusing TimesFM 3.x and Moirai weights), evaluates rolling walk-forward
+  origins with strictly causal `t <= origin_ts` slices using CRPS / WQL / MASE
+  and Diebold-Mariano HLN/HAC (`lag = horizon - 1`), and packages as
+  `uplift-package/2` with `scoring` and `chainagent-signal/1` `signal_contract`.
+- `runners/training_plan/plan.py` defaults RL trainer `optimization_dtype` and
+  `reduce_dtype` to `"float32"` (`--rl-optimization-dtype float32|bfloat16`) to
+  prevent BF16 AdamW LoRA step underflow under `offload = "full"`.
 - Every measurement is made of attempts (`Attempt`): each one case asked once,
   through `runners/measure/measure.py`, an eval's rerun through
   `runners/measure/rerun.py` (Verifiers' own `vf-run`, with the same harness

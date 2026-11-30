@@ -27,7 +27,7 @@ defmodule UpliftFactory.Factory.Success do
       allow_nil?: false,
       default: :exact,
       public?: true,
-      constraints: [one_of: [:exact, :local_judge]]
+      constraints: [one_of: [:exact, :local_judge, :brier, :crps]]
 
     attribute :agreed_by, :string, allow_nil?: false, public?: true
     attribute :agreed_at, :utc_datetime_usec, allow_nil?: false, public?: true

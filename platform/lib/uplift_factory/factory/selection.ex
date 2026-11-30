@@ -60,6 +60,7 @@ defmodule UpliftFactory.Factory.Selection do
       "candidates" => candidates,
       "skills" => Map.new(candidates, &{&1, skill(&1, job.id, steps)}),
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
       "model" => ollama[:model],
       "ollama" => ollama[:address]
     }
@@ -71,6 +72,7 @@ defmodule UpliftFactory.Factory.Selection do
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
       "sets" => [Measurement.tasks(@set, inputs["set"])],
       "arms" =>
         Enum.map(
@@ -144,5 +146,11 @@ defmodule UpliftFactory.Factory.Selection do
   defp refused?("skillopt", steps),
     do: CopiedCases.refused?(step(steps, :improvement).summary)
 
-  defp count(measured, candidate), do: measured["arms"][candidate][@set]["solved"]
+  defp count(measured, candidate) do
+    if measured["scorer"] in ["brier", "crps"] do
+      measured["arms"][candidate][@set]["score"]
+    else
+      measured["arms"][candidate][@set]["solved"]
+    end
+  end
 end

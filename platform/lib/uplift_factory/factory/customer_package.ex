@@ -10,6 +10,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
   alias UpliftFactory.Factory.{
     EnvironmentBaseline,
+    ForecastEval,
+    Forecasting,
     Job,
     Measurement,
     ModelServing,
@@ -20,8 +22,9 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.Uv
 
-  @measure ~w(.python-version pyproject.toml uv.lock measure.py one_reply.py skill_tasks.py customer_test.py)
+  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py one_reply.py skill_tasks.py customer_test.py)
   @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
+  @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
   @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)
   @adapter ~w(adapter_config.json adapter_model.safetensors)
   @plan ~w(sft.toml dataset/train.jsonl)
@@ -119,11 +122,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
           "settings" => measurement_settings(summary),
           "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
         }
-        |> then(fn cfg ->
-          if scorer == "local_judge",
-            do: Map.put(cfg, "judge_rubric", job.success.statement),
-            else: cfg
-        end)
+        |> maybe_put_judge_rubric(scorer, job.success.statement)
 
       verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
       files = built ++ zipped ++ runner(Measurement.tool(), @measure)
@@ -228,6 +227,45 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
       {:ok, "models", job.model_success.statement, final.summary["verdict"], files, config,
        model_readme()}
+    end
+  end
+
+  defp contents(%{project: %{kind: :forecasting}, forecast_terms: terms} = job, final) do
+    summary = final.summary
+    signal = summary["signal_contract"]
+
+    with true <- Forecasting.valid_signal_contract?(signal),
+         {:ok, split_files} <-
+           outputs(job, final, [
+             {"data/train-series.csv", "split/train-series.csv"},
+             {"data/held-out.csv", "split/held-out.csv"}
+           ]) do
+      config = %{
+        "kind" => "forecasting",
+        "improvement_bar" => terms.improvement_bar,
+        "level" => terms.level,
+        "walk_forward" => %{
+          "horizon" => terms.horizon,
+          "season_length" => terms.season_length,
+          "n_origins" => terms.n_origins,
+          "step_size" => terms.step_size
+        },
+        "split" => summary["split"],
+        "scoring" => summary["scoring"],
+        "signal_contract" => signal
+      }
+
+      files = split_files ++ runner(ForecastEval.tool(), @forecasting)
+
+      {:ok, "forecasting", terms.statement, summary["verdict"], files, config,
+       forecasting_readme()}
+    else
+      false ->
+        {:error,
+         "Cannot package forecasting job: invalid signal_contract or disallowed commercial license"}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 
@@ -436,6 +474,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     Map.put(summary["settings"], "time_limit_seconds", div(Measurement.tool().time_limit, 1000))
   end
 
+  defp maybe_put_judge_rubric(cfg, "local_judge", statement),
+    do: Map.put(cfg, "judge_rubric", statement)
+
+  defp maybe_put_judge_rubric(cfg, _scorer, _statement), do: cfg
+
   defp safe(path) when is_binary(path) do
     if Path.type(path) == :relative and path != "" and
          Enum.all?(
@@ -603,6 +646,26 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     scores to `result.json`. Merging requires enough memory to load the
     unquantized source weights. If the served bytes differ from the recorded
     ones, the evaluation refuses to present the run as a reproduction.
+    """
+  end
+
+  defp forecasting_readme do
+    """
+    # Repeat the walk-forward forecasting evaluation
+
+    This package holds the immutable causal temporal split (`data/train-series.csv`
+    strictly up to `cutoff_ts` and `data/held-out.csv` strictly after), the
+    walk-forward scoring and `chainagent-signal/1` contract in `rerun/test.json`,
+    the report, and the pinned offline forecasting evaluator.
+
+    From the `rerun/` folder, run:
+
+        uv run --frozen python customer_forecast_test.py
+
+    It verifies the SHA-256 digests of both split CSVs, enforces the commercial
+    license allowlist (`Apache-2.0`, `MIT`, `BSD-3-Clause`), re-runs the strict
+    causal walk-forward CRPS / WQL / MASE and Diebold-Mariano HLN/HAC evaluation
+    offline, and writes `result.json`.
     """
   end
 end

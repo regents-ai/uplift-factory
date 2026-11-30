@@ -92,6 +92,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--top-p", type=float, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
+    parser.add_argument("--scorer", choices=("exact", "brier", "crps"), default="exact")
     parser.add_argument("--judge-rubric")
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
@@ -118,6 +119,7 @@ def main() -> int:
         trace=trace,
         judge=judge,
         judge_error=judge_error,
+        scorer=args.scorer,
     )
 
 

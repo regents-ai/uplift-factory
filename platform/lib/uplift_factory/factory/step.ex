@@ -72,7 +72,9 @@ defmodule UpliftFactory.Factory.Step do
     :training_plan,
     :training,
     :training_gpu,
-    :model_final_test
+    :model_final_test,
+    :forecast_intake,
+    :forecast_eval
   ]
   @local_kinds @all_kinds -- @gpu_kinds
 

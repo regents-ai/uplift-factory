@@ -54,6 +54,8 @@ LORA_RANK = 16
 LORA_ALPHA = 32.0
 BATCH_SIZE = 8
 RL_GROUP_SIZE = 4
+RL_OPTIMIZATION_DTYPE = "float32"
+RL_REDUCE_DTYPE = "float32"
 SEQ_LEN = 4096
 EPOCHS = 3
 
@@ -156,6 +158,8 @@ def rl_toml(
     batch_size: int = BATCH_SIZE,
     rl_group_size: int = RL_GROUP_SIZE,
     seq_len: int = SEQ_LEN,
+    optimization_dtype: str = RL_OPTIMIZATION_DTYPE,
+    reduce_dtype: str = RL_REDUCE_DTYPE,
     ckpt_interval: int | None = None,
 ) -> str:
     renderer_table = (
@@ -173,7 +177,7 @@ def rl_toml(
         f"num_train_gpus = 1\n"
         f"num_infer_gpus = 0\n"
         f'\n[weight_broadcast]\ntype = "filesystem"\n'
-        f'\n[trainer.model]\noffload = "full"\noptimization_dtype = "bfloat16"\nreduce_dtype = "bfloat16"\n'
+        f'\n[trainer.model]\noffload = "full"\noptimization_dtype = "{optimization_dtype}"\nreduce_dtype = "{reduce_dtype}"\n'
         f"\n[trainer.model.lora]\nrank = {lora_rank}\nalpha = {lora_alpha}\n"
         f'\n[trainer.loss]\ntype = "ipo"\neps = 0.2\nmax_importance_ratio = 5.0\n'
         f"\n[orchestrator]\nbatch_size = {batch_size}\nmax_staleness = 1\n"
@@ -216,6 +220,8 @@ def check_rl_settings(environment: Path) -> dict[str, Any]:
         "valid": True,
         "model": config.model.name,
         "lora": {"rank": config.trainer.model.lora.rank, "alpha": config.trainer.model.lora.alpha},
+        "optimization_dtype": str(config.trainer.model.optimization_dtype),
+        "reduce_dtype": str(config.trainer.model.reduce_dtype),
         "sources": [s.resolved_name for s in config.orchestrator.train.source],
         "max_steps": config.max_steps,
         "group_size": config.orchestrator.train.group_size,
@@ -241,6 +247,12 @@ def main() -> int:
     parser.add_argument("--lora-alpha", type=float, default=LORA_ALPHA)
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
     parser.add_argument("--rl-group-size", type=int, default=RL_GROUP_SIZE)
+    parser.add_argument(
+        "--rl-optimization-dtype",
+        choices=("float32", "bfloat16"),
+        default=RL_OPTIMIZATION_DTYPE,
+        help="Trainer optimizer/reduce dtype for RL LoRA updates (default: float32 to prevent BF16 underflow under offload=full)",
+    )
     parser.add_argument("--seq-len", type=int, default=SEQ_LEN)
     parser.add_argument("--epochs", type=int, default=EPOCHS)
     parser.add_argument("--max-steps", type=int, default=None)
@@ -303,6 +315,8 @@ def main() -> int:
                 batch_size=args.batch_size,
                 rl_group_size=args.rl_group_size,
                 seq_len=args.seq_len,
+                optimization_dtype=args.rl_optimization_dtype,
+                reduce_dtype=args.rl_optimization_dtype,
             )
         )
         rl_check = check_rl_settings(args.environment)
@@ -323,6 +337,7 @@ def main() -> int:
             "lora_alpha": args.lora_alpha,
             "batch_size": args.batch_size,
             "rl_group_size": args.rl_group_size,
+            "rl_optimization_dtype": args.rl_optimization_dtype,
             "seq_len": args.seq_len,
             "epochs": args.epochs,
             "max_steps": max_steps,

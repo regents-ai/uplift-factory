@@ -42,6 +42,7 @@ defmodule UpliftFactory.Factory.SkillRerun do
       "selected" => selection["selected"],
       "skill" => selection["skill"],
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
     }
   end
@@ -52,6 +53,7 @@ defmodule UpliftFactory.Factory.SkillRerun do
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
       "sets" => [Measurement.tasks(@set, inputs["set"])],
       "arms" => [Measurement.arm("rerun", inputs["model"], skill: inputs["skill"])]
     }

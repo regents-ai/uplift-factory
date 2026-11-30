@@ -48,6 +48,8 @@ from typing import Any
 
 import verifiers.v1 as vf
 
+import proper_scoring
+
 TRACES = "traces.jsonl"
 
 
@@ -201,12 +203,29 @@ def record_for(
     trace: vf.Trace,
     judge: dict[str, Any] | None = None,
     judge_error: str | None = None,
+    scorer: str = "exact",
 ) -> dict[str, Any] | None:
     """Builds the structured attempt record once the model has reported token usage."""
     if trace.usage is None:
         return None
     why = error(trace) or judge_error
-    reward = float(judge["pass"]) if (judge is not None and why is None) else (0.0 if judge_error else trace.reward)
+    proper_detail: dict[str, Any] | None = None
+    if why is None and scorer in proper_scoring.PROPER_SCORERS:
+        try:
+            proper_detail = proper_scoring.score_attempt(scorer, trace.last_reply, trace.task.data.answer)
+            reward = float(proper_detail["reward"])
+            solved = (
+                bool(proper_detail["valid"] and proper_detail["score"] < 0.25)
+                if scorer == "brier"
+                else bool(proper_detail["valid"])
+            )
+        except ValueError as exc:
+            why = f"proper scorer ({scorer}) failed: {exc}"
+            reward = 0.0
+            solved = False
+    else:
+        reward = float(judge["pass"]) if (judge is not None and why is None) else (0.0 if judge_error else trace.reward)
+        solved = why is None and reward == 1.0
     prompt_tokens = trace.usage.prompt_tokens + (judge["prompt_tokens"] if judge else 0)
     completion_tokens = trace.usage.completion_tokens + (judge["completion_tokens"] if judge else 0)
     rec: dict[str, Any] = {
@@ -217,11 +236,16 @@ def record_for(
         "answer": trace.task.data.answer,
         "reply": trace.last_reply,
         "reward": reward,
-        "solved": why is None and reward == 1.0,
+        "solved": solved,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "error": why,
     }
+    if scorer in proper_scoring.PROPER_SCORERS:
+        rec["scorer"] = scorer
+        if proper_detail is not None:
+            rec["proper_score"] = proper_detail["score"]
+            rec["scoring_detail"] = proper_detail
     if judge is not None:
         rec["judge"] = {
             "model": judge["model"],
@@ -240,11 +264,19 @@ def report(
     trace: vf.Trace,
     judge: dict[str, Any] | None = None,
     judge_error: str | None = None,
+    scorer: str = "exact",
 ) -> int:
     """FILE for one attempt's trace, written once the model has reported its tokens, and
     the exit status: 0 for an honest result, 1 for none, saying why on the last line."""
-    why = error(trace) or judge_error
-    record = record_for(model=model, digest=digest, trace=trace, judge=judge, judge_error=judge_error)
+    record = record_for(
+        model=model,
+        digest=digest,
+        trace=trace,
+        judge=judge,
+        judge_error=judge_error,
+        scorer=scorer,
+    )
+    why = record["error"] if record is not None else (error(trace) or judge_error)
     if record is not None:
         Path(file).write_text(json.dumps(record, indent=2) + "\n")
     if why is None:
@@ -311,6 +343,7 @@ async def ask_many(
     timeout_seconds: int = 300,
     tries: int = 3,
     judge_rubric: str | None = None,
+    scorer: str = "exact",
     on_complete: Callable[[], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Evaluates `cases x repeats` inside ONE warm Verifiers env with bounded async concurrency."""
@@ -370,8 +403,18 @@ async def ask_many(
                     if judge_err is not None:
                         last_why = judge_err
                         continue
-                    rec = record_for(model=model, digest=digest, trace=trace, judge=judge, judge_error=None)
+                    rec = record_for(
+                        model=model,
+                        digest=digest,
+                        trace=trace,
+                        judge=judge,
+                        judge_error=None,
+                        scorer=scorer,
+                    )
                     assert rec is not None
+                    if rec["error"] is not None:
+                        last_why = rec["error"]
+                        continue
                     ordered[pos] = {**rec, "repeat": rep}
                     if on_complete is not None:
                         on_complete()
@@ -395,6 +438,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, required=True)
     parser.add_argument("--top-p", type=float, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
+    parser.add_argument("--scorer", choices=("exact", "brier", "crps"), default="exact")
     parser.add_argument("--judge-rubric")
     parser.add_argument("--report", required=True)
     args = parser.parse_args()
@@ -433,6 +477,7 @@ def main() -> int:
         trace=trace,
         judge=judge,
         judge_error=judge_error,
+        scorer=args.scorer,
     )
 
 

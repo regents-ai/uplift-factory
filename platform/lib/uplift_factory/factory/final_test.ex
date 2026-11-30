@@ -74,6 +74,7 @@ defmodule UpliftFactory.Factory.FinalTest do
       "selected" => selection["selected"],
       "skill" => selection["skill"],
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
       "model" => ollama[:model],
       "ollama" => ollama[:address]
     }
@@ -92,6 +93,7 @@ defmodule UpliftFactory.Factory.FinalTest do
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
       "sets" => [Measurement.tasks(@set, inputs["set"])],
       "arms" => [original | selected]
     }

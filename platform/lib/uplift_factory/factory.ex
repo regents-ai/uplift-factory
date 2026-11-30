@@ -78,6 +78,9 @@ defmodule UpliftFactory.Factory do
       define :approve_training, action: :approve_training
       define :finish_training, action: :finish_training
       define :finish_model_final_test, action: :finish_model_final_test
+      define :open_forecasting, action: :open_forecasting, args: [:project_id, :material]
+      define :agree_forecasting, action: :agree_forecasting
+      define :finish_forecast_eval, action: :finish_forecast_eval
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
       define :pause_job, action: :pause

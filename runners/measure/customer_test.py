@@ -49,6 +49,7 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import verifiers.v1 as vf
     import measure
+    import proper_scoring
 
     work = PACKAGE / ("eval/source" if config["kind"] == "eval" else "cases/held-out")
     kind = "environment" if config["kind"] == "eval" else "tasks"
@@ -59,7 +60,9 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
         top_p=settings["top_p"],
         max_tokens=settings["max_tokens"],
     )
-    rubric = config.get("judge_rubric") if config.get("scorer") == "local_judge" else None
+    scorer_name = config.get("scorer", "exact")
+    proper_rule = scorer_name if scorer_name in proper_scoring.PROPER_SCORERS else "exact"
+    rubric = config.get("judge_rubric") if scorer_name == "local_judge" else None
     results = []
     for model in config["models"]:
         match_weights(address, model["name"], model["weights"])
@@ -77,6 +80,7 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
                 timeout_seconds=settings.get("time_limit_seconds", 300),
                 tries=1,
                 judge_rubric=rubric,
+                scorer=proper_rule,
             )
         )
         # Re-verify digest after finishing the arm to ensure weights did not swap mid-eval.
@@ -88,12 +92,71 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     }
     attempts = len(config["cases"]) * config["repeats"]
     summary = {model: {"solved": solved, "attempts": attempts} for model, solved in counts.items()}
-    if config["kind"] == "eval" and attempts > 0:
-        score = next(iter(counts.values())) / attempts
-        print(f"Pass bar: {'met' if score >= config['pass_bar'] else 'not met'} ({score:.1%}).")
-    for model, solved in counts.items():
-        print(f"{model}: {solved} of {attempts} passed")
-    (HERE / "result.json").write_text(json.dumps({"scores": summary, "results": results}, indent=2) + "\n")
+    payload: dict = {"scores": summary, "results": results}
+    if proper_rule in proper_scoring.PROPER_SCORERS:
+        by_model_case: dict[str, dict[str, list[float]]] = {}
+        cal_pairs: dict[str, list[tuple[float, int]]] = {}
+        for model in config["models"]:
+            mname = model["name"]
+            m_recs = [r for r in results if r["model"] == mname]
+            valid_scores = [r["proper_score"] for r in m_recs if r.get("proper_score") is not None]
+            mean_reward = sum(r["reward"] for r in m_recs) / len(m_recs) if m_recs else 0.0
+            summary[mname]["mean_reward"] = round(mean_reward, 6)
+            summary[mname]["mean_proper_score"] = (
+                round(sum(valid_scores) / len(valid_scores), 6) if valid_scores else None
+            )
+            summary[mname]["invalid_forecasts"] = sum(
+                1 for r in m_recs if not (r.get("scoring_detail") or {}).get("valid", False)
+            )
+            by_case: dict[str, list[float]] = {}
+            pairs: list[tuple[float, int]] = []
+            for r in m_recs:
+                val = r["proper_score"] if r.get("proper_score") is not None else None
+                if val is not None:
+                    by_case.setdefault(r["case"], []).append(float(val))
+                detail = r.get("scoring_detail") or {}
+                if proper_rule == "brier" and detail.get("valid") and detail.get("probability") is not None:
+                    pairs.append((float(detail["probability"]), int(detail["outcome"])))
+            by_model_case[mname] = by_case
+            cal_pairs[mname] = pairs
+        if len(config["models"]) >= 2:
+            m0, m1 = config["models"][0]["name"], config["models"][1]["name"]
+            if set(by_model_case[m0]) == set(config["cases"]) and set(by_model_case[m1]) == set(config["cases"]):
+                payload["scoring"] = proper_scoring.paired_permutation_test(
+                    by_model_case[m0],
+                    by_model_case[m1],
+                    rule=proper_rule,
+                    direction="lower_is_better",
+                    calibration_pairs=cal_pairs[m1] if proper_rule == "brier" else None,
+                )
+        elif len(config["models"]) == 1:
+            m0 = config["models"][0]["name"]
+            payload["scoring"] = {
+                "rule": proper_rule,
+                "direction": "lower_is_better",
+                "candidate_score": summary[m0]["mean_proper_score"],
+                "mean_reward": summary[m0]["mean_reward"],
+                "calibration_ece": (
+                    round(ece, 6)
+                    if proper_rule == "brier"
+                    and (ece := proper_scoring.calibration_ece(cal_pairs[m0])) is not None
+                    else None
+                ),
+            }
+        if config["kind"] == "eval" and attempts > 0:
+            m0 = config["models"][0]["name"]
+            score_val = summary[m0]["mean_reward"]
+            print(
+                f"Proper score ({proper_rule}): {summary[m0]['mean_proper_score']} "
+                f"(mean reward {score_val:.4f}, bar {config['pass_bar']:.4f})."
+            )
+    else:
+        if config["kind"] == "eval" and attempts > 0:
+            score = next(iter(counts.values())) / attempts
+            print(f"Pass bar: {'met' if score >= config['pass_bar'] else 'not met'} ({score:.1%}).")
+        for model, solved in counts.items():
+            print(f"{model}: {solved} of {attempts} passed")
+    (HERE / "result.json").write_text(json.dumps(payload, indent=2) + "\n")
 
 
 def harbor(config: dict, address: str) -> None:

@@ -355,6 +355,11 @@ defmodule UpliftFactory.Factory.Measurement do
   def attempt_args(inputs, config, workspace) do
     skill = if inputs["skill"], do: ["--skill", Path.join(workspace, inputs["skill"])], else: []
 
+    scorer =
+      if proper_scorer?(config["scorer"]),
+        do: ["--scorer", config["scorer"]],
+        else: []
+
     judge =
       if config["scorer"] == "local_judge" and is_binary(config["judge_rubric"]),
         do: ["--judge-rubric", config["judge_rubric"]],
@@ -380,12 +385,18 @@ defmodule UpliftFactory.Factory.Measurement do
         "--max-tokens",
         Integer.to_string(config["max_tokens"])
       ] ++
+      scorer ++
       judge ++
       [
         "--report",
         @attempt
       ]
   end
+
+  @doc ~S|Whether `scorer` is a continuous strictly proper scoring rule ("brier" or "crps").|
+  @spec proper_scorer?(String.t() | atom() | nil) :: boolean()
+  def proper_scorer?(scorer) when scorer in ["brier", "crps", :brier, :crps], do: true
+  def proper_scorer?(_scorer), do: false
 
   @doc """
   What one attempt's tool may read inside the workspaces, besides its own
@@ -455,24 +466,68 @@ defmodule UpliftFactory.Factory.Measurement do
   @spec measured(t()) :: map()
   def measured(%__MODULE__{plan: plan, attempts: attempts}) do
     arms = for %{"not_measured" => nil, "name" => name} <- plan["arms"], do: name
+    scorer = plan["scorer"] || "exact"
 
     tries =
       attempts |> Enum.sort_by(& &1.repeat) |> Enum.group_by(&{&1.arm, &1.case_set, &1.case_id})
 
     counts = fn arm, set -> counts(tries, arm, set) end
 
+    if proper_scorer?(scorer) do
+      measured_proper(plan, arms, tries, counts, scorer)
+    else
+      %{
+        "verifiers" => @tool.version,
+        "settings" => Map.put(plan["settings"], "repeats", plan["repeats"]),
+        "tasks" => Map.new(plan["sets"], &{&1["name"], length(&1["cases"])}),
+        "arms" =>
+          Map.new(arms, fn arm ->
+            {arm, Map.new(plan["sets"], &{&1["name"], score(counts.(arm, &1))})}
+          end),
+        "test" => @test,
+        "comparisons" =>
+          for set <- plan["sets"], {a, b} <- pairs(arms) do
+            compare(set["name"], {a, counts.(a, set)}, {b, counts.(b, set)})
+          end,
+        "results" =>
+          for set <- plan["sets"], id <- set["cases"] do
+            [first | _tries] = tries[{hd(arms), set["name"], id}]
+
+            arms
+            |> Map.new(fn arm ->
+              tried = tries[{arm, set["name"], id}]
+
+              {arm,
+               %{
+                 "solved" => Enum.count(tried, &(&1.outcome == :passed)),
+                 "replies" => Enum.map(tried, & &1.reply)
+               }}
+            end)
+            |> Map.merge(%{"task_set" => set["name"], "task" => id, "answer" => first.answer})
+          end
+      }
+    end
+  end
+
+  defp measured_proper(plan, arms, tries, counts, scorer) do
+    rewards_fn = fn arm, set -> rewards_by_case(tries, arm, set) end
+
     %{
       "verifiers" => @tool.version,
+      "scorer" => scorer,
       "settings" => Map.put(plan["settings"], "repeats", plan["repeats"]),
       "tasks" => Map.new(plan["sets"], &{&1["name"], length(&1["cases"])}),
       "arms" =>
         Map.new(arms, fn arm ->
-          {arm, Map.new(plan["sets"], &{&1["name"], score(counts.(arm, &1))})}
+          {arm,
+           Map.new(plan["sets"], fn set ->
+             {set["name"], proper_score_summary(counts.(arm, set), rewards_fn.(arm, set), scorer)}
+           end)}
         end),
-      "test" => @test,
+      "test" => "Paired sign-flip permutation test on case-averaged #{scorer} scores (two-sided)",
       "comparisons" =>
         for set <- plan["sets"], {a, b} <- pairs(arms) do
-          compare(set["name"], {a, counts.(a, set)}, {b, counts.(b, set)})
+          compare_proper(set["name"], {a, rewards_fn.(a, set)}, {b, rewards_fn.(b, set)}, scorer)
         end,
       "results" =>
         for set <- plan["sets"], id <- set["cases"] do
@@ -485,6 +540,7 @@ defmodule UpliftFactory.Factory.Measurement do
             {arm,
              %{
                "solved" => Enum.count(tried, &(&1.outcome == :passed)),
+               "mean_reward" => mean_number(Enum.map(tried, &(&1.score || 0.0))),
                "replies" => Enum.map(tried, & &1.reply)
              }}
           end)
@@ -564,6 +620,98 @@ defmodule UpliftFactory.Factory.Measurement do
     end
   end
 
+  @doc """
+  Two-sided paired sign-flip permutation test on case-averaged continuous scores.
+
+  Repeats within each case are averaged first (`d_i = mean(b_i) - mean(a_i)`) so
+  correlated repeats never inflate sample size. Uses exact enumeration over all
+  `2^n` sign flips when `n <= 14` and deterministic seeded Monte Carlo sign flips
+  (`(extreme + 1) / (n_perm + 1)`) when `n > 14`.
+  """
+  @spec paired_permutation_test(
+          %{String.t() => [number()]},
+          %{String.t() => [number()]},
+          keyword()
+        ) :: map()
+  def paired_permutation_test(a_by_case, b_by_case, opts \\ []) do
+    rule = Keyword.get(opts, :rule, "brier")
+    direction = Keyword.get(opts, :direction, "lower_is_better")
+    seed = Keyword.get(opts, :seed, 20_261_130)
+    n_perm = Keyword.get(opts, :n_perm, 10_000)
+
+    shared =
+      a_by_case
+      |> Map.keys()
+      |> Enum.filter(&Map.has_key?(b_by_case, &1))
+      |> Enum.sort()
+
+    {a_means, b_means, diffs} =
+      Enum.reduce(shared, {[], [], []}, fn cid, {as, bs, ds} ->
+        ma = mean_number(Map.fetch!(a_by_case, cid))
+        mb = mean_number(Map.fetch!(b_by_case, cid))
+        {[ma | as], [mb | bs], [mb - ma | ds]}
+      end)
+
+    n = length(diffs)
+    base_avg = mean_number(a_means)
+    cand_avg = mean_number(b_means)
+    obs_delta = mean_number(diffs)
+    {test_name, p_val} = sign_flip_p_value(diffs, n, abs(obs_delta), seed, n_perm)
+
+    %{
+      "rule" => rule,
+      "direction" => direction,
+      "baseline_score" => Float.round(base_avg, 6),
+      "candidate_score" => Float.round(cand_avg, 6),
+      "delta" => Float.round(obs_delta, 6),
+      "paired_test" => test_name,
+      "p_value" => p_val,
+      "n_cases" => n,
+      "within_chance" => p_val >= @level
+    }
+  end
+
+  defp sign_flip_p_value(_diffs, 0, _obs_abs, _seed, _n_perm), do: {"exact_sign_flip", 1.0}
+
+  defp sign_flip_p_value(_diffs, n, obs_abs, _seed, _n_perm) when obs_abs <= 1.0e-12 do
+    name = if n <= 14, do: "exact_sign_flip", else: "seeded_sign_flip_permutation"
+    {name, 1.0}
+  end
+
+  defp sign_flip_p_value(diffs, n, obs_abs, _seed, _n_perm) when n <= 14 do
+    total = Bitwise.bsl(1, n)
+    indexed = Enum.with_index(diffs)
+    threshold = obs_abs - 1.0e-12
+    extreme = Enum.count(0..(total - 1), &(abs(masked_sum(indexed, &1) / n) >= threshold))
+    {"exact_sign_flip", extreme / total}
+  end
+
+  defp sign_flip_p_value(diffs, n, obs_abs, seed, n_perm) do
+    threshold = obs_abs - 1.0e-12
+    init = :rand.seed_s(:exsss, {seed, seed + 1, seed + 2})
+
+    {extreme, _state} =
+      Enum.reduce(1..n_perm, {0, init}, fn _step, {hits, state} ->
+        {sum, next_state} = random_sign_sum(diffs, state)
+        if abs(sum / n) >= threshold, do: {hits + 1, next_state}, else: {hits, next_state}
+      end)
+
+    {"seeded_sign_flip_permutation", (extreme + 1) / (n_perm + 1)}
+  end
+
+  defp masked_sum(indexed, mask) do
+    Enum.reduce(indexed, 0.0, fn {d, i}, acc ->
+      if Bitwise.band(mask, Bitwise.bsl(1, i)) != 0, do: acc + d, else: acc - d
+    end)
+  end
+
+  defp random_sign_sum(diffs, state) do
+    Enum.reduce(diffs, {0.0, state}, fn d, {acc, st} ->
+      {bit, st2} = :rand.uniform_s(2, st)
+      {if(bit == 1, do: acc + d, else: acc - d), st2}
+    end)
+  end
+
   @doc "A set's solved attempts and attempts, from each case's: its score."
   @spec score(map()) :: map()
   def score(counts) do
@@ -589,7 +737,7 @@ defmodule UpliftFactory.Factory.Measurement do
     arms = Map.keys(report["arms"])
 
     report
-    |> Map.take(~w(model weights settings tasks arms test comparisons))
+    |> Map.take(~w(model weights scorer settings tasks arms test comparisons))
     |> Map.put(
       "results",
       Enum.map(report["results"], fn result ->
@@ -622,8 +770,13 @@ defmodule UpliftFactory.Factory.Measurement do
   def difference(comparison),
     do: "#{change(comparison)}, #{verdict(comparison)} (#{p(comparison)})"
 
-  @doc ~S|A comparison's change in solved attempts: "+9 attempts", "0 attempts", "-1 attempt".|
+  @doc ~S|A comparison's change in solved attempts (or proper score delta): "+9 attempts", "+0.142 brier".|
   @spec change(map()) :: String.t()
+  def change(%{"rule" => rule, "delta" => delta}) when is_binary(rule) and is_number(delta) do
+    sign = if delta > 0, do: "+", else: ""
+    "#{sign}#{:erlang.float_to_binary(delta / 1, decimals: 4)} #{rule}"
+  end
+
   def change(%{"difference" => difference}) when difference > 0, do: "+" <> attempts(difference)
   def change(%{"difference" => difference}), do: attempts(difference)
 
@@ -652,6 +805,74 @@ defmodule UpliftFactory.Factory.Measurement do
       {id, {Enum.count(tried, &(&1.outcome == :passed)), length(tried)}}
     end)
   end
+
+  defp rewards_by_case(tries, arm, set) do
+    Map.new(set["cases"], fn id ->
+      tried = tries[{arm, set["name"], id}]
+      {id, Enum.map(tried, &(&1.score || 0.0))}
+    end)
+  end
+
+  defp proper_score_summary(counts, rewards, scorer) do
+    all_rewards = rewards |> Map.values() |> List.flatten()
+    mean_reward = mean_number(all_rewards)
+    proper_values = Enum.flat_map(all_rewards, &reward_to_proper(&1, scorer))
+
+    counts
+    |> score()
+    |> Map.merge(%{
+      "score" => Float.round(mean_reward, 6),
+      "mean_reward" => Float.round(mean_reward, 6),
+      "mean_proper_score" =>
+        if(proper_values == [], do: nil, else: Float.round(mean_number(proper_values), 6))
+    })
+  end
+
+  defp compare_proper(set, {a, a_rewards}, {b, b_rewards}, "brier") do
+    a_brier = Map.new(a_rewards, fn {k, rs} -> {k, Enum.map(rs, &(1.0 - &1))} end)
+    b_brier = Map.new(b_rewards, fn {k, rs} -> {k, Enum.map(rs, &(1.0 - &1))} end)
+    stats = paired_permutation_test(a_brier, b_brier, rule: "brier", direction: "lower_is_better")
+
+    Map.merge(stats, %{
+      "task_set" => set,
+      "arms" => [a, b],
+      "difference" => Float.round(-stats["delta"], 6)
+    })
+  end
+
+  defp compare_proper(set, {a, a_rewards}, {b, b_rewards}, "crps") do
+    all_positive? =
+      Enum.all?(Map.values(a_rewards) ++ Map.values(b_rewards), fn rs ->
+        Enum.all?(rs, &(&1 > 0.0))
+      end)
+
+    stats =
+      if all_positive? do
+        a_crps = Map.new(a_rewards, fn {k, rs} -> {k, Enum.map(rs, &(1.0 / &1 - 1.0))} end)
+        b_crps = Map.new(b_rewards, fn {k, rs} -> {k, Enum.map(rs, &(1.0 / &1 - 1.0))} end)
+        paired_permutation_test(a_crps, b_crps, rule: "crps", direction: "lower_is_better")
+      else
+        paired_permutation_test(a_rewards, b_rewards,
+          rule: "crps_reward",
+          direction: "higher_is_better"
+        )
+      end
+
+    diff = if stats["direction"] == "lower_is_better", do: -stats["delta"], else: stats["delta"]
+
+    Map.merge(stats, %{
+      "task_set" => set,
+      "arms" => [a, b],
+      "difference" => Float.round(diff, 6)
+    })
+  end
+
+  defp reward_to_proper(reward, "brier"), do: [1.0 - reward]
+  defp reward_to_proper(reward, "crps") when reward > 0.0, do: [1.0 / reward - 1.0]
+  defp reward_to_proper(_reward, "crps"), do: []
+
+  defp mean_number([]), do: 0.0
+  defp mean_number(values), do: Enum.sum(values) / length(values)
 
   defp solved_sum(counts), do: counts |> Map.values() |> Enum.map(&elem(&1, 0)) |> Enum.sum()
 

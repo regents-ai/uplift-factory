@@ -229,6 +229,14 @@ defmodule UpliftFactory.Factory.EvalBaseline do
     "Scored by the same local model (#{summary["model"]}, weights #{summary["weights"]}) acting as a deterministic (temperature 0) judge against the agreed pass rubric and each case's reference answer."
   end
 
+  defp scoring_note(%{scorer: :brier}, _summary) do
+    "Scored by the strictly proper Brier score `(p - y)^2` over probabilities in `[0, 1]` (lower is better; reward `1 - (p - y)^2`). Invalid or out-of-range forecasts fail closed at score `1.0` (`reward = 0.0`)."
+  end
+
+  defp scoring_note(%{scorer: :crps}, _summary) do
+    "Scored by strictly proper quantile CRPS `2 * mean(pinball_loss)` over monotonic quantiles in `(0, 1)` (lower is better; reward `1 / (1 + crps)`). Crossing or invalid quantiles fail closed at `reward = 0.0`."
+  end
+
   defp scoring_note(_success, _summary) do
     "An attempt passes when its reply, with the whitespace around it removed, is exactly the case's answer. No judge model scores anything."
   end

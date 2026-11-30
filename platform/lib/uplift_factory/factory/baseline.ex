@@ -47,6 +47,7 @@ defmodule UpliftFactory.Factory.Baseline do
       "skill" => Workspace.intake(job.id, "skill"),
       "set" => SkillTerms.folder(job.id, :working),
       "repeats" => job.success.repeats,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
       "model" => ollama[:model],
       "ollama" => ollama[:address]
     }
@@ -58,6 +59,7 @@ defmodule UpliftFactory.Factory.Baseline do
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
+      "scorer" => inputs["scorer"] || "exact",
       "sets" => [Measurement.tasks("working", inputs["set"])],
       "arms" => [
         Measurement.arm("without_skill", inputs["model"]),

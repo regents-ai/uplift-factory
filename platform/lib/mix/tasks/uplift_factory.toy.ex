@@ -40,7 +40,7 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Job
 
-  @usage "Usage: mix uplift_factory.toy skills|evals|environments|models"
+  @usage "Usage: mix uplift_factory.toy skills|evals|environments|models|forecasting"
   @samples Path.expand("../../../../samples", __DIR__)
   @owner [
     "--company",
@@ -53,7 +53,7 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
   @person "Public sample (toy run)"
 
   @impl Mix.Task
-  def run([line]) when line in ~w(skills evals environments models) do
+  def run([line]) when line in ~w(skills evals environments models forecasting) do
     started = System.monotonic_time(:second)
     %{project: project, intake: {intake, material, title}, stages: stages} = toy(line)
 
@@ -184,6 +184,38 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
          ], :awaiting_training_approval},
         {"uplift_factory.approve_training",
          ["--learning-rate", "0.0001", "--approved-by", @person], :reported}
+      ]
+    }
+
+  defp toy("forecasting"),
+    do: %{
+      project: "toy-grid-load-forecast",
+      intake: {"uplift_factory.forecast_check", "forecasting", "Daily regional grid load"},
+      stages: [
+        {"uplift_factory.agree",
+         [
+           "--statement",
+           "Causal 7-day probabilistic demand forecast beats seasonal naive on held-out walk-forward CRPS.",
+           "--baseline-model",
+           "classical/seasonal-naive",
+           "--candidate-model",
+           "classical/ets-damped",
+           "--horizon",
+           "7",
+           "--season-length",
+           "7",
+           "--n-origins",
+           "24",
+           "--step-size",
+           "3",
+           "--cutoff-ratio",
+           "0.7",
+           "--improvement-bar",
+           "0.1",
+           "--agreed-by",
+           @person
+         ], :reported},
+        {"uplift_factory.package", [], :reported}
       ]
     }
 

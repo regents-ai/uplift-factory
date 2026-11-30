@@ -40,6 +40,7 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, T
 from rich.table import Table
 
 import measure
+import proper_scoring
 
 PACKAGE = Path(__file__).resolve().parent.parent
 RESULT = Path(__file__).resolve().parent / "result.json"
@@ -97,6 +98,8 @@ async def run(
         temperature=limits["temperature"], top_p=limits["top_p"], max_tokens=limits["max_tokens"]
     )
     repeats = manifest["summary"]["repeats"]
+    scorer_name = manifest.get("setup", {}).get("scorer", "exact")
+    proper_rule = scorer_name if scorer_name in proper_scoring.PROPER_SCORERS else "exact"
     cases = [case["id"] for case in manifest["cases"]]
     attempts: dict[str, dict[str, list[dict[str, Any]]]] = {case: {arm: [] for arm in arms} for case in cases}
     taskset = measure.task_set(PACKAGE / "cases" / "final", "tasks")
@@ -118,12 +121,21 @@ async def run(
                     concurrency=concurrency,
                     timeout_seconds=limits["time_limit_seconds"],
                     tries=TRIES,
+                    scorer=proper_rule,
                     on_complete=lambda: progress.advance(task),
                 )
             except RuntimeError as exc:
                 raise NoResult(str(exc)) from exc
             for rec in records:
-                attempts[rec["case"]][arm].append({"solved": rec["solved"], "reply": rec["reply"]})
+                entry: dict[str, Any] = {
+                    "solved": rec["solved"],
+                    "reply": rec["reply"],
+                    "reward": rec["reward"],
+                }
+                if "proper_score" in rec:
+                    entry["proper_score"] = rec["proper_score"]
+                    entry["scoring_detail"] = rec.get("scoring_detail")
+                attempts[rec["case"]][arm].append(entry)
     return attempts
 
 
@@ -131,6 +143,7 @@ def result(manifest: dict[str, Any], arms: list[str], attempts: dict[str, Any], 
     """The rerun's result, shaped as the manifest's summary and cases."""
     repeats = manifest["summary"]["repeats"]
     candidate = manifest["summary"]["selected"]["candidate"]
+    scorer_name = manifest.get("setup", {}).get("scorer", "exact")
     solved = {
         arm: {case: sum(a["solved"] for a in by_arm[arm]) for case, by_arm in attempts.items()} for arm in arms
     }
@@ -138,17 +151,59 @@ def result(manifest: dict[str, Any], arms: list[str], attempts: dict[str, Any], 
     selected_arm = arms[-1]
     totals = {arm: sum(solved[arm].values()) for arm in arms}
     difference = totals[selected_arm] - totals["original"]
-    p = (
-        p_value(
-            {case: (n, repeats) for case, n in solved["original"].items()},
-            {case: (n, repeats) for case, n in solved[selected_arm].items()},
+    scoring_block = None
+    if scorer_name in proper_scoring.PROPER_SCORERS and selected_arm != "original":
+        orig_rewards = {case: [float(a.get("reward", 0.0)) for a in by_arm["original"]] for case, by_arm in attempts.items()}
+        sel_rewards = {case: [float(a.get("reward", 0.0)) for a in by_arm[selected_arm]] for case, by_arm in attempts.items()}
+        cal_pairs = [
+            (float(d["probability"]), int(d["outcome"]))
+            for by_arm in attempts.values()
+            for a in by_arm[selected_arm]
+            if (d := a.get("scoring_detail") or {}).get("valid") and d.get("probability") is not None
+        ] if scorer_name == "brier" else None
+        all_valid = all(
+            a.get("proper_score") is not None
+            for by_arm in attempts.values()
+            for arm in ("original", selected_arm)
+            for a in by_arm[arm]
         )
-        if selected_arm != "original"
-        else None
-    )
+        if all_valid:
+            orig_ps = {case: [float(a["proper_score"]) for a in by_arm["original"]] for case, by_arm in attempts.items()}
+            sel_ps = {case: [float(a["proper_score"]) for a in by_arm[selected_arm]] for case, by_arm in attempts.items()}
+            scoring_block = proper_scoring.paired_permutation_test(
+                orig_ps,
+                sel_ps,
+                rule=scorer_name,
+                direction="lower_is_better",
+                calibration_pairs=cal_pairs,
+            )
+            p = scoring_block["p_value"]
+            better = scoring_block["delta"] < 0
+        else:
+            scoring_block = proper_scoring.paired_permutation_test(
+                orig_rewards,
+                sel_rewards,
+                rule=f"{scorer_name}_reward",
+                direction="higher_is_better",
+                calibration_pairs=cal_pairs,
+            )
+            p = scoring_block["p_value"]
+            better = scoring_block["delta"] > 0
+        level = manifest["setup"]["limits"]["chance_level"]
+        verdict_val = "inconclusive" if p >= level else ("improved" if better else "not_improved")
+    else:
+        p = (
+            p_value(
+                {case: (n, repeats) for case, n in solved["original"].items()},
+                {case: (n, repeats) for case, n in solved[selected_arm].items()},
+            )
+            if selected_arm != "original"
+            else None
+        )
+        verdict_val = verdict(candidate, difference, p, manifest["setup"]["limits"]["chance_level"])
     attempts_per_arm = len(attempts) * repeats
 
-    return {
+    out: dict[str, Any] = {
         "model": manifest["setup"]["model"],
         "weights": weights,
         "repeats": repeats,
@@ -156,7 +211,7 @@ def result(manifest: dict[str, Any], arms: list[str], attempts: dict[str, Any], 
         "selected": {"candidate": candidate, "solved": totals[selected_arm], "attempts": attempts_per_arm},
         "difference": difference,
         "p_value": p,
-        "verdict": verdict(candidate, difference, p, manifest["setup"]["limits"]["chance_level"]),
+        "verdict": verdict_val,
         "cases": [
             {
                 "id": case,
@@ -167,6 +222,9 @@ def result(manifest: dict[str, Any], arms: list[str], attempts: dict[str, Any], 
             for case, by_arm in attempts.items()
         ],
     }
+    if scoring_block is not None:
+        out["scoring"] = scoring_block
+    return out
 
 
 def of(totals: dict[str, Any]) -> str:

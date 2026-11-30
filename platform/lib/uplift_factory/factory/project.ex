@@ -41,7 +41,7 @@ defmodule UpliftFactory.Factory.Project do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:skill, :eval, :environment, :model]]
+      constraints: [one_of: [:skill, :eval, :environment, :model, :forecasting]]
 
     attribute :spend_cap_cents, :integer,
       allow_nil?: false,

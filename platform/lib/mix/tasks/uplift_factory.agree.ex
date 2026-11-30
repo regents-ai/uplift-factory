@@ -135,6 +135,15 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     rounds: :integer,
     edit_budget: :integer,
     scorer: :string,
+    baseline_model: :string,
+    candidate_model: :string,
+    horizon: :integer,
+    season_length: :integer,
+    n_origins: :integer,
+    step_size: :integer,
+    cutoff_ratio: :float,
+    improvement_bar: :float,
+    level: :float,
     agreed_by: :string
   ]
 
@@ -181,24 +190,41 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
             "Supply Harbor tasks with mix uplift_factory.supply_tasks #{job.id} <tasks folder>, or generate tasks with --generate, --generate-csv, or --generate-colab <image@sha256:digest>."
           )
         ])
+
+      :forecasting ->
+        follow_forecasting(job.id, actor)
     end
   end
 
-  defp agree(job, :skill, options, actor),
-    do: Factory.agree_skill(job, Map.put(options, :cases, expand(options[:cases])), actor: actor)
+  defp agree(job, :skill, options, actor) do
+    options =
+      case Map.pop(options, :scorer, "exact") do
+        {"exact", opts} -> Map.put(opts, :scorer, :exact)
+        {"brier", opts} -> Map.put(opts, :scorer, :brier)
+        {"crps", opts} -> Map.put(opts, :scorer, :crps)
+        _other -> Mix.raise("--scorer for skills must be exact, brier or crps")
+      end
+
+    Factory.agree_skill(job, Map.put(options, :cases, expand(options[:cases])), actor: actor)
+  end
 
   defp agree(job, :eval, options, actor) do
     options =
       case Map.pop(options, :scorer, "exact") do
         {"exact", opts} -> Map.put(opts, :scorer, :exact)
         {"local-judge", opts} -> Map.put(opts, :scorer, :local_judge)
-        _other -> Mix.raise("--scorer must be exact or local-judge")
+        {"brier", opts} -> Map.put(opts, :scorer, :brier)
+        {"crps", opts} -> Map.put(opts, :scorer, :crps)
+        _other -> Mix.raise("--scorer must be exact, local-judge, brier or crps")
       end
 
     Factory.agree_eval(job, options, actor: actor)
   end
 
   defp agree(job, :model, options, actor), do: Factory.agree_model(job, options, actor: actor)
+
+  defp agree(job, :forecasting, options, actor),
+    do: Factory.agree_forecasting(job, options, actor: actor)
 
   defp agree(job, :environment, options, actor) do
     {count, options} = Map.pop(options, :task_count)
@@ -223,7 +249,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp agreed(%Job{project: project} = job) do
     %{agreed_by: agreed_by, agreed_at: agreed_at} =
-      job.success || job.coverage || job.model_success
+      job.success || job.coverage || job.model_success || job.forecast_terms
 
     [line("Project", "#{project.name} (#{project.kind})"), line("Job", job.id)] ++
       terms(job) ++
@@ -256,9 +282,12 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp terms(%Job{project: %{kind: :eval}, success: success}) do
     scorer =
-      if success.scorer == :local_judge,
-        do: "local model judge (same local Ollama model, temperature 0)",
-        else: "exact match (no judge model)"
+      case success.scorer do
+        :local_judge -> "local model judge (same local Ollama model, temperature 0)"
+        :brier -> "strictly proper Brier score (p - y)^2"
+        :crps -> "strictly proper quantile CRPS"
+        _exact -> "exact match (no judge model)"
+      end
 
     [
       line("A pass", success.statement),
@@ -304,6 +333,48 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       line("Held out", Enum.join(success.held_out_cases, ", ")),
       line("Repeats", "each case asked #{success.repeats} times in every measurement")
     ]
+  end
+
+  defp terms(%Job{project: %{kind: :forecasting}, forecast_terms: terms}) do
+    [
+      line("Success", terms.statement),
+      line("Baseline", terms.baseline_model),
+      line("Candidate", terms.candidate_model),
+      line(
+        "Walk-forward",
+        "horizon #{terms.horizon}, season #{terms.season_length}, #{terms.n_origins} origins (step #{terms.step_size}, cutoff #{terms.cutoff_ratio})"
+      ),
+      line(
+        "Bar",
+        "at least #{percent(terms.improvement_bar)} relative CRPS reduction (DM-HLN p < #{terms.level})"
+      )
+    ]
+  end
+
+  defp follow_forecasting(job_id, actor) do
+    state = Command.wait!(job_id, @wait)
+    job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
+
+    case state do
+      :reported ->
+        step = step(job, :forecast_eval)
+        sc = step.summary["scoring"]
+
+        print([
+          "",
+          ran("Forecast eval", step),
+          line(
+            "CRPS",
+            "#{sc["baseline_score"]} -> #{sc["candidate_score"]} (delta #{sc["delta"]})"
+          ),
+          line("Significance", "DM-HLN = #{sc["dm_stat"]}, #{Measurement.p(sc)}"),
+          line("Verdict", step.summary["verdict"]),
+          line("Report", Enum.find(step.artifacts, &(&1.kind == :report)).path)
+        ])
+
+      _other ->
+        print(["" | Command.stopped(job)])
+    end
   end
 
   defp improver(improver),

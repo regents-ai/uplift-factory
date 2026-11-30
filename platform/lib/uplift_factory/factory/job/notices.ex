@@ -48,6 +48,7 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_training_plan,
     :finish_training,
     :finish_model_final_test,
+    :finish_forecast_eval,
     :mark_delivered,
     :escalate,
     :clear_escalation,

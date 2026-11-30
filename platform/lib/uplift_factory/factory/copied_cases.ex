@@ -89,7 +89,7 @@ defmodule UpliftFactory.Factory.CopiedCases do
 
   defp checkable_answer?(norm) do
     String.length(norm) >= 24 or
-      length(String.split(norm)) >= 4 or
+      Enum.count_until(String.split(norm), 4) == 4 or
       Regex.match?(~r/\d+\.\d+|\d{4,}/, norm) or
       String.contains?(norm, "@")
   end

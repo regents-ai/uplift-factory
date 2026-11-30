@@ -269,6 +269,33 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       ) ++ package(job, final) ++ spend(job)
   end
 
+  defp lines(
+         %Job{state: :reported, project: %{kind: :forecasting} = project, forecast_terms: terms} =
+           job
+       ) do
+    final = step(job, :forecast_eval)
+    sc = final.summary["scoring"]
+    sig = final.summary["signal_contract"]
+
+    [
+      line("Job", "#{job.id}, reported"),
+      line("Success", terms.statement),
+      line("Baseline", terms.baseline_model),
+      line("Candidate", "#{terms.candidate_model} (#{sig["license"]})"),
+      line(
+        "CRPS",
+        "#{sc["baseline_score"]} -> #{sc["candidate_score"]} (delta #{sc["delta"]}, #{Measurement.percent(sc["relative_improvement"])} reduction)"
+      ),
+      line("Significance", "DM-HLN = #{sc["dm_stat"]}, #{Measurement.p(sc)}"),
+      line("Verdict", FinalTest.verdict_words(final.summary["verdict"])),
+      line(
+        "Signal",
+        "#{sig["schema"]} (#{sig["as_of_semantics"]}, split #{sig["split_sha256"]})"
+      ),
+      line("Report", Path.join(project.workspace, report_path(final)))
+    ] ++ package(job, final) ++ spend(job)
+  end
+
   defp lines(%Job{id: id, state: state}),
     do:
       Mix.raise(

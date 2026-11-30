@@ -41,15 +41,24 @@ defmodule UpliftFactory.Factory.ScoringCheck do
   @impl true
   def tool, do: @tool
 
-  # Each set's folder of cases, relative to the workspace.
+  # Each set's folder of cases, relative to the workspace, plus the agreed scorer.
   @impl true
-  def inputs(job),
-    do: Map.new(@sets, &{&1, SkillTerms.folder(job.id, String.to_existing_atom(&1))})
+  def inputs(job) do
+    @sets
+    |> Map.new(&{&1, SkillTerms.folder(job.id, String.to_existing_atom(&1))})
+    |> Map.put("scorer", Atom.to_string(job.success.scorer || :exact))
+  end
 
   @impl true
   def args(inputs, workspace, _dir) do
+    scorer =
+      if inputs["scorer"] in ["brier", "crps"],
+        do: ["--scorer", inputs["scorer"]],
+        else: []
+
     [@tool |> Uv.environment() |> Path.join("score_check.py")] ++
       Enum.flat_map(@sets, &["--set", &1, Path.join(workspace, inputs[&1])]) ++
+      scorer ++
       ["--report", @report]
   end
 

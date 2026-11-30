@@ -110,6 +110,7 @@ defmodule UpliftFactory.Factory.Job do
 
   alias UpliftFactory.Factory.Job.{
     AgreeCoverage,
+    AgreeForecast,
     AgreeModel,
     AgreeSuccess,
     ApproveTraining,
@@ -132,6 +133,7 @@ defmodule UpliftFactory.Factory.Job do
     TakeTasks,
     TaskFolder,
     UsableCases,
+    UsableSeries,
     UsableSource
   }
 
@@ -159,7 +161,8 @@ defmodule UpliftFactory.Factory.Job do
     :training_plan,
     :awaiting_training_approval,
     :training,
-    :model_final_test
+    :model_final_test,
+    :forecast_eval
   ]
 
   # A rerun or prime-rl eval is not under way, since it leaves its job reported, but can be paused.
@@ -226,6 +229,8 @@ defmodule UpliftFactory.Factory.Job do
       transition :approve_training, from: :awaiting_training_approval, to: :training
       transition :finish_training, from: :training, to: :model_final_test
       transition :finish_model_final_test, from: :model_final_test, to: :reported
+      transition :agree_forecasting, from: :awaiting_success, to: :forecast_eval
+      transition :finish_forecast_eval, from: :forecast_eval, to: :reported
 
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
@@ -256,6 +261,8 @@ defmodule UpliftFactory.Factory.Job do
     attribute :model_success, UpliftFactory.Factory.ModelSuccess, public?: true
     # A person's approval of a model job's training, given once its plan is written.
     attribute :training_approval, UpliftFactory.Factory.TrainingApproval, public?: true
+    # A forecasting job's agreed walk-forward evaluation terms, models and horizon.
+    attribute :forecast_terms, UpliftFactory.Factory.ForecastTerms, public?: true
     # External Techtree order id when opened through `OrderBridge` (exact-once unique).
     attribute :external_order_id, :string, public?: true
     # Set once `OrderBridge` delivers this job's verified customer package.
@@ -353,6 +360,15 @@ defmodule UpliftFactory.Factory.Job do
       change {QueueStep, kind: :model_intake}
     end
 
+    # `material` is the folder to take in: holding `description.md` and `series.csv`.
+    create :open_forecasting do
+      accept [:project_id, :external_order_id, :runbook]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :forecasting}, only_when_valid?: true
+      change {OpenIntake, material: "forecasting"}
+      change {QueueStep, kind: :forecast_intake}
+    end
+
     update :finish_intake do
       change transition_state(:awaiting_success)
     end
@@ -378,6 +394,12 @@ defmodule UpliftFactory.Factory.Job do
       argument :repeats, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
       argument :rounds, :integer, allow_nil?: false, default: 1, constraints: [min: 1]
       argument :edit_budget, :integer, allow_nil?: false, default: 4, constraints: [min: 1]
+
+      argument :scorer, :atom,
+        allow_nil?: false,
+        default: :exact,
+        constraints: [one_of: [:exact, :brier, :crps]]
+
       argument :agreed_by, :string, allow_nil?: false
 
       validate attribute_equals(:state, :awaiting_success),
@@ -461,7 +483,7 @@ defmodule UpliftFactory.Factory.Job do
       argument :scorer, :atom,
         allow_nil?: false,
         default: :exact,
-        constraints: [one_of: [:exact, :local_judge]]
+        constraints: [one_of: [:exact, :local_judge, :brier, :crps]]
 
       argument :agreed_by, :string, allow_nil?: false
 
@@ -783,6 +805,47 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    update :agree_forecasting do
+      require_atomic? false
+      argument :statement, :string, allow_nil?: false
+      argument :baseline_model, :string, allow_nil?: false, default: "classical/seasonal-naive"
+      argument :candidate_model, :string, allow_nil?: false, default: "classical/ets-damped"
+      argument :horizon, :integer, allow_nil?: false, default: 7, constraints: [min: 1]
+      argument :season_length, :integer, allow_nil?: false, default: 7, constraints: [min: 1]
+      argument :n_origins, :integer, allow_nil?: false, default: 20, constraints: [min: 2]
+      argument :step_size, :integer, allow_nil?: false, default: 3, constraints: [min: 1]
+
+      argument :cutoff_ratio, :float,
+        allow_nil?: false,
+        default: 0.7,
+        constraints: [min: 0.2, max: 0.9]
+
+      argument :improvement_bar, :float,
+        allow_nil?: false,
+        default: 0.05,
+        constraints: [min: 0.0, max: 1.0]
+
+      argument :level, :float,
+        allow_nil?: false,
+        default: 0.05,
+        constraints: [greater_than: 0.0, less_than: 1.0]
+
+      argument :agreed_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_success),
+        message: "This job is not waiting for its agreement"
+
+      validate {Line, kind: :forecasting}, only_when_valid?: true
+      validate UsableSeries, only_when_valid?: true
+      change transition_state(:forecast_eval), only_when_valid?: true
+      change AgreeForecast, only_when_valid?: true
+      change {QueueStep, kind: :forecast_eval}, only_when_valid?: true
+    end
+
+    update :finish_forecast_eval do
+      change transition_state(:reported)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -836,6 +899,7 @@ defmodule UpliftFactory.Factory.Job do
              :open_environment,
              :open_model,
              :open_model_from_eval,
+             :open_forecasting,
              :agree_skill,
              :revise_cases,
              :agree_eval,
@@ -844,6 +908,7 @@ defmodule UpliftFactory.Factory.Job do
              :supply_tasks,
              :generate_tasks,
              :agree_model,
+             :agree_forecasting,
              :approve_training,
              :rerun,
              :rerun_skill,
@@ -888,6 +953,7 @@ defmodule UpliftFactory.Factory.Job do
              :finish_training_plan,
              :finish_training,
              :finish_model_final_test,
+             :finish_forecast_eval,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)

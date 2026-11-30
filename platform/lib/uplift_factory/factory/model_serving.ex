@@ -44,18 +44,18 @@ defmodule UpliftFactory.Factory.ModelServing do
       {"serve/vllm.sh", vllm_script(repo, revision, prompt_mode, lora_rank, seq_len)},
       {"serve/merge_lora.py", merge_lora_script(repo, revision)},
       {"serve/prime_deploy.toml",
-       prime_deploy_toml(
-         repo,
-         revision,
-         prompt_mode,
-         lora_rank,
-         lora_alpha,
-         seq_len,
-         temperature,
-         top_p,
-         max_tokens,
-         thinking_enabled
-       )},
+       prime_deploy_toml(%{
+         repo: repo,
+         revision: revision,
+         prompt_mode: prompt_mode,
+         lora_rank: lora_rank,
+         lora_alpha: lora_alpha,
+         seq_len: seq_len,
+         temperature: temperature,
+         top_p: top_p,
+         max_tokens: max_tokens,
+         thinking_enabled: thinking_enabled
+       })},
       {"serve/check_prompt_mode.py", check_prompt_mode_script(prompt_mode)}
     ]
   end
@@ -91,12 +91,10 @@ defmodule UpliftFactory.Factory.ModelServing do
       safe_ratio(current_metrics.avg_tokens, proposed_metrics.avg_tokens)
 
     speedup_x =
-      cond do
-        current_metrics.avg_latency_s > 0 and proposed_metrics.avg_latency_s > 0 ->
-          Float.round(current_metrics.avg_latency_s / proposed_metrics.avg_latency_s, 2)
-
-        true ->
-          token_reduction_x
+      if current_metrics.avg_latency_s > 0 and proposed_metrics.avg_latency_s > 0 do
+        Float.round(current_metrics.avg_latency_s / proposed_metrics.avg_latency_s, 2)
+      else
+        token_reduction_x
       end
 
     monthly_savings_usd =
@@ -443,18 +441,18 @@ defmodule UpliftFactory.Factory.ModelServing do
     """
   end
 
-  defp prime_deploy_toml(
-         repo,
-         revision,
-         prompt_mode,
-         lora_rank,
-         lora_alpha,
-         seq_len,
-         temperature,
-         top_p,
-         max_tokens,
-         thinking_enabled
-       ) do
+  defp prime_deploy_toml(%{
+         repo: repo,
+         revision: revision,
+         prompt_mode: prompt_mode,
+         lora_rank: lora_rank,
+         lora_alpha: lora_alpha,
+         seq_len: seq_len,
+         temperature: temperature,
+         top_p: top_p,
+         max_tokens: max_tokens,
+         thinking_enabled: thinking_enabled
+       }) do
     rev_line =
       if is_binary(revision) and revision != "",
         do: "revision = #{toml_string(revision)}\n",

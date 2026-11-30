@@ -81,6 +81,17 @@ defmodule UpliftFactory.Factory.Job.Material do
     end
   end
 
+  # sobelow_skip ["Traversal.FileModule"]
+  defp folder(:forecasting, material) do
+    if File.regular?(Path.join(material, "description.md")) and
+         File.regular?(Path.join(material, "series.csv")),
+       do: :ok,
+       else:
+         {:error,
+          field: :material,
+          message: "Give a forecasting folder that holds description.md and series.csv"}
+  end
+
   defp secrets(material) do
     material
     |> Path.join("**")

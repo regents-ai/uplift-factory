@@ -70,6 +70,8 @@ defmodule UpliftFactory.Factory.Step.Kind do
     EvalPrimeRl,
     EvalRerun,
     FinalTest,
+    ForecastEval,
+    ForecastIntake,
     Improvement,
     Job,
     ModelBaseline,
@@ -112,7 +114,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
     training_package: TrainingPackage,
     training_plan: TrainingPlan,
     training: Training,
-    training_gpu: TrainingGpu
+    training_gpu: TrainingGpu,
+    forecast_intake: ForecastIntake,
+    forecast_eval: ForecastEval
   }
 
   @measures %{

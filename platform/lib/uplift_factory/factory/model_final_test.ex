@@ -89,22 +89,31 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
     trained_from = training.summary["weights"]
     observed = Measurement.model(measurement)
 
-    if is_map(source) and source == trained_from do
-      with %{"model" => model, "weights" => "sha256:" <> hex = digest} when byte_size(hex) == 64 <-
-             observed,
-           %{"model" => ^model, "weights" => ^digest} <- training.summary["served"] do
-        if is_binary(baseline_digest) and digest == baseline_digest do
-          {:error,
-           "The trained model digest is identical to the baseline weights (zero-delta merge)"}
-        else
-          write_report(dir, job, measurement, observed, training)
-        end
-      else
-        _ -> {:error, "The final test did not observe the model weights recorded by training"}
-      end
+    with true <- is_map(source) and source == trained_from,
+         {:ok, _digest} <-
+           verify_observed_weights(observed, training.summary["served"], baseline_digest) do
+      write_report(dir, job, measurement, observed, training)
     else
-      {:error, "Training did not use the model source recorded by the baseline"}
+      false -> {:error, "Training did not use the model source recorded by the baseline"}
+      {:error, reason} -> {:error, reason}
     end
+  end
+
+  defp verify_observed_weights(
+         %{"model" => model, "weights" => "sha256:" <> hex = digest},
+         %{"model" => model, "weights" => digest},
+         baseline_digest
+       )
+       when byte_size(hex) == 64 do
+    if is_binary(baseline_digest) and digest == baseline_digest do
+      {:error, "The trained model digest is identical to the baseline weights (zero-delta merge)"}
+    else
+      {:ok, digest}
+    end
+  end
+
+  defp verify_observed_weights(_observed, _served, _baseline_digest) do
+    {:error, "The final test did not observe the model weights recorded by training"}
   end
 
   # `dir` is the step's own folder, built from the project's checked name and ids.

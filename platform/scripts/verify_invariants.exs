@@ -7,7 +7,9 @@ alias UpliftFactory.Factory.{
   Autopilot,
   CopiedCases,
   CustomerPackage,
+  Forecasting,
   Job,
+  Measurement,
   ModelServing,
   Package,
   SpendJournal
@@ -465,6 +467,211 @@ print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
   assert!.(match?({:error, _}, CustomerPackage.files(model_job, 512)), "Over-limit package must fail in CustomerPackage.files/2")
 
   IO.puts("[PASS] 5. End-to-end uplift-package/2 + hostile package attacks + regents-cli cross-repo contract")
+
+  # ---------------------------------------------------------------------------
+  # 6. Proper Scoring Rules (Brier / CRPS) & Exact Paired Permutation Test
+  # ---------------------------------------------------------------------------
+  assert_eq!.(Measurement.proper_scorer?("brier"), true, "brier proper scorer")
+  assert_eq!.(Measurement.proper_scorer?("crps"), true, "crps proper scorer")
+  assert_eq!.(Measurement.proper_scorer?("exact"), false, "exact not proper scorer")
+
+  brier_args =
+    Measurement.attempt_args(
+      %{"set_kind" => "tasks", "set" => "cases", "case" => "c1", "skill" => nil},
+      %{
+        "runner" => "measure.py",
+        "model" => "m",
+        "ollama" => "http://127.0.0.1:11434",
+        "temperature" => 1.0,
+        "top_p" => 0.95,
+        "max_tokens" => 512,
+        "scorer" => "brier"
+      },
+      tmp_root
+    )
+
+  assert!.("--scorer" in brier_args and "brier" in brier_args, "attempt_args passes --scorer brier")
+
+  base_1x = Map.new(1..10, &{"c#{&1}", [0.30]})
+  cand_1x = Map.new(1..10, &{"c#{&1}", [0.05]})
+  perm_1x = Measurement.paired_permutation_test(base_1x, cand_1x, rule: "brier")
+  assert_eq!.(perm_1x["paired_test"], "exact_sign_flip", "exact sign flip for n<=14")
+  assert!.(abs(perm_1x["p_value"] - 2 / 1024) < 1.0e-12, "exact p-value 2/1024")
+  assert!.(perm_1x["delta"] < 0 and perm_1x["within_chance"] == false, "significant improvement")
+
+  base_100x = Map.new(1..10, &{"c#{&1}", List.duplicate(0.30, 100)})
+  cand_100x = Map.new(1..10, &{"c#{&1}", List.duplicate(0.05, 100)})
+  perm_100x = Measurement.paired_permutation_test(base_100x, cand_100x, rule: "brier")
+  assert!.(abs(perm_100x["p_value"] - perm_1x["p_value"]) < 1.0e-12, "anti-pseudoreplication invariant")
+
+  IO.puts("[PASS] 6. Proper scoring rules (Brier/CRPS) & exact anti-pseudoreplication permutation test")
+
+  # ---------------------------------------------------------------------------
+  # 7. Forecasting License Gate, Autopilot, uplift-package/2 + Customer Rerun + regents-cli
+  # ---------------------------------------------------------------------------
+  for ok_model <- [
+        "classical/seasonal-naive",
+        "classical/ets-damped",
+        "amazon/chronos-bolt-small",
+        "ibm-granite/granite-timeseries-ttm-r2"
+      ] do
+    assert_eq!.(Forecasting.allowed_model?(ok_model), true, "allowed model #{ok_model}")
+  end
+
+  for bad_model <- ["google/timesfm-3.0", "salesforce/moirai-2.0", "vendor/unknown", ""] do
+    assert_eq!.(Forecasting.allowed_model?(bad_model), false, "refused model #{bad_model}")
+  end
+
+  fc_ws = Path.join(tmp_root, "fc_ws")
+  fc_job_id = "33333333-4444-5555-6666-777777777777"
+  fc_step_id = "step-fc-eval-1"
+  fc_step_dir = Path.join([fc_ws, "jobs", fc_job_id, "steps", fc_step_id])
+  File.mkdir_p!(fc_step_dir)
+
+  fc_runner_dir = Path.expand("../../runners/forecasting", __DIR__)
+  fc_sample_dir = Path.expand("../../samples/forecasting", __DIR__)
+  fc_eval_json = Path.join(fc_step_dir, "forecast_eval.json")
+
+  {fc_out, fc_rc} =
+    System.cmd(
+      "uv",
+      [
+        "run",
+        "--frozen",
+        "--offline",
+        "--no-config",
+        "--project",
+        fc_runner_dir,
+        "python",
+        Path.join(fc_runner_dir, "evaluate.py"),
+        "--dataset",
+        fc_sample_dir,
+        "--baseline",
+        "classical/seasonal-naive",
+        "--candidate",
+        "classical/ets-damped",
+        "--horizon",
+        "7",
+        "--season-length",
+        "7",
+        "--n-origins",
+        "24",
+        "--step-size",
+        "3",
+        "--cutoff-ratio",
+        "0.7",
+        "--improvement-bar",
+        "0.1",
+        "--split-dir",
+        Path.join(fc_step_dir, "split"),
+        "--report",
+        fc_eval_json
+      ],
+      stderr_to_stdout: true
+    )
+
+  assert_eq!.(fc_rc, 0, "forecasting evaluate.py failed: #{fc_out}")
+  fc_summary = fc_eval_json |> File.read!() |> Jason.decode!() |> Map.drop(["origins"])
+  assert_eq!.(Forecasting.valid_signal_contract?(fc_summary["signal_contract"]), true, "valid signal_contract")
+
+  fc_mk_art = fn rel, kind ->
+    full = Path.join(fc_ws, rel)
+    bytes = File.read!(full)
+    %{path: rel, sha256: sha256_fn.(bytes), size_bytes: byte_size(bytes), kind: kind}
+  end
+
+  fc_rep_rel = "jobs/#{fc_job_id}/steps/#{fc_step_id}/report.md"
+  File.write!(Path.join(fc_ws, fc_rep_rel), "# Forecasting Report\n\nWalk-forward CRPS improved.\n")
+  fc_rep_art = fc_mk_art.(fc_rep_rel, :report)
+  fc_train_art = fc_mk_art.("jobs/#{fc_job_id}/steps/#{fc_step_id}/split/train-series.csv", :file)
+  fc_held_art = fc_mk_art.("jobs/#{fc_job_id}/steps/#{fc_step_id}/split/held-out.csv", :file)
+
+  fc_job = %Job{
+    id: fc_job_id,
+    state: :reported,
+    runbook: %{auto_deliver: true},
+    project: %{kind: :forecasting, name: "grid-load-forecast", title: "Grid Load Forecast", workspace: fc_ws},
+    forecast_terms: %{
+      statement: "Beat seasonal naive on held-out CRPS",
+      baseline_model: "classical/seasonal-naive",
+      candidate_model: "classical/ets-damped",
+      horizon: 7,
+      season_length: 7,
+      n_origins: 24,
+      step_size: 3,
+      cutoff_ratio: 0.7,
+      improvement_bar: 0.1,
+      level: 0.05
+    },
+    steps: [
+      %{
+        id: fc_step_id,
+        job_id: fc_job_id,
+        kind: :forecast_eval,
+        inserted_at: t0,
+        finished_at: t_end,
+        artifacts: [fc_rep_art, fc_train_art, fc_held_art],
+        summary: fc_summary
+      }
+    ]
+  }
+
+  assert_eq!.(Autopilot.may_deliver?(fc_job), {:ok, :deliver}, "Autopilot approves valid forecasting job")
+
+  bad_lic_job =
+    update_in(fc_job.steps, fn [s] ->
+      [%{s | summary: put_in(s.summary, ["signal_contract", "model"], "google/timesfm-3.0")}]
+    end)
+
+  assert!.(match?({:escalate, _}, Autopilot.may_deliver?(bad_lic_job)), "Autopilot blocks non-commercial license")
+  assert!.(match?({:error, _}, Package.files(bad_lic_job)), "CustomerPackage refuses non-commercial license")
+
+  {:ok, fc_pkg_files} = Package.files(fc_job)
+  fc_pkg_dir = Path.join(tmp_root, Package.name(fc_job))
+  fc_pkg_tgz = Path.join(tmp_root, Package.name(fc_job) <> ".tar.gz")
+  Package.write!(fc_pkg_files, fc_pkg_dir, fc_pkg_tgz, DateTime.to_unix(t_end))
+
+  # Run customer_forecast_test.py directly inside the unpacked customer package!
+  {rerun_out, rerun_rc} =
+    System.cmd(
+      "uv",
+      ["run", "--frozen", "--offline", "--no-config", "python", "customer_forecast_test.py"],
+      cd: Path.join(fc_pkg_dir, "rerun"),
+      stderr_to_stdout: true
+    )
+
+  assert_eq!.(rerun_rc, 0, "Customer forecasting rerun failed: #{rerun_out}")
+  assert!.(String.contains?(rerun_out, "verdict=improved"), "Expected improved customer rerun: #{rerun_out}")
+
+  if File.dir?(regents_cli_src) do
+    fc_cross_py = """
+import hashlib, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from regents_cli.techtree.commands.account import verify_and_inspect_archive
+raw = Path(sys.argv[2]).read_bytes()
+info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
+assert info["sha256_verified"] is True, info
+assert info["schema"] == "uplift-package/2", info
+assert info["line"] == "forecasting", info
+rt = info["rerun_test"]
+assert rt["signal_contract"]["schema"] == "chainagent-signal/1", rt
+assert rt["scoring"]["paired_test"] == "diebold_mariano_hln_hac", rt
+print("FORECASTING_CROSS_REPO_VERIFIED_OK")
+"""
+
+    {fcr_out, fcr_rc} =
+      System.cmd(
+        "uv",
+        ["run", "--project", "/Users/sean/Documents/regent/repos/regents-cli", "python", "-c", fc_cross_py, regents_cli_src, fc_pkg_tgz],
+        stderr_to_stdout: true
+      )
+
+    assert_eq!.(fcr_rc, 0, "Cross-repo forecasting regents-cli check failed: #{fcr_out}")
+    assert!.(String.contains?(fcr_out, "FORECASTING_CROSS_REPO_VERIFIED_OK"), "Missing cross-repo token")
+  end
+
+  IO.puts("[PASS] 7. Forecasting license gate, Autopilot, uplift-package/2, customer rerun & regents-cli cross-check")
   IO.puts("ALL_ELIXIR_INVARIANTS_PASSED")
 after
   File.rm_rf!(tmp_root)

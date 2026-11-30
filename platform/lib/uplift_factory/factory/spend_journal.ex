@@ -184,29 +184,10 @@ defmodule UpliftFactory.Factory.SpendJournal do
   # sobelow_skip ["Traversal.FileModule", "CI.System"]
   defp reap_colab_session(dir, data) do
     colab_present? = not is_nil(System.find_executable("colab"))
-    session = data["session"]
     config_path = safe_config_path(dir, data["config_path"])
+    stop_ok? = stop_colab_session(colab_present?, data["session"], config_path)
 
-    stop_ok? =
-      if colab_present? && is_binary(session) && Regex.match?(@session_re, session) do
-        stop_args =
-          if(config_path, do: ["--config", config_path], else: []) ++ ["stop", "-s", session]
-
-        case System.cmd("colab", stop_args, stderr_to_stdout: true) do
-          {_out, 0} ->
-            true
-
-          {out, _rc} ->
-            lower = String.downcase(out)
-
-            String.contains?(lower, "not found") or String.contains?(lower, "no active") or
-              String.contains?(lower, "no session")
-        end
-      else
-        true
-      end
-
-    if (stop_ok? and config_path) && File.exists?(config_path), do: File.rm(config_path)
+    if stop_ok?, do: remove_config_file(config_path)
 
     balance_after = if colab_present?, do: read_colab_balance(), else: nil
     used = compute_cu_delta(data["balance_before_cu"], balance_after)
@@ -223,6 +204,37 @@ defmodule UpliftFactory.Factory.SpendJournal do
     {:reaped, updated}
   end
 
+  # sobelow_skip ["CI.System"]
+  defp stop_colab_session(true, session, config_path) when is_binary(session) do
+    if Regex.match?(@session_re, session) do
+      stop_args =
+        if(config_path, do: ["--config", config_path], else: []) ++ ["stop", "-s", session]
+
+      case System.cmd("colab", stop_args, stderr_to_stdout: true) do
+        {_out, 0} -> true
+        {out, _rc} -> already_stopped_output?(out)
+      end
+    else
+      true
+    end
+  end
+
+  defp stop_colab_session(_present?, _session, _config_path), do: true
+
+  defp already_stopped_output?(out) do
+    lower = String.downcase(out)
+
+    String.contains?(lower, "not found") or String.contains?(lower, "no active") or
+      String.contains?(lower, "no session")
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp remove_config_file(path) when is_binary(path) do
+    if File.exists?(path), do: File.rm(path)
+  end
+
+  defp remove_config_file(_nil), do: :ok
+
   defp safe_config_path(dir, path) when is_binary(path) do
     expanded_dir = Path.expand(dir)
     expanded_path = Path.expand(path)
@@ -238,21 +250,12 @@ defmodule UpliftFactory.Factory.SpendJournal do
   defp safe_config_path(_dir, _path), do: nil
 
   defp read_colab_balance do
-    case System.cmd("colab", ["usage"], stderr_to_stdout: true) do
-      {out, 0} ->
-        case Regex.run(@balance_re, out) do
-          [_, raw] ->
-            case Float.parse(raw) do
-              {value, ""} -> value
-              _other -> nil
-            end
-
-          _other ->
-            nil
-        end
-
-      _error ->
-        nil
+    with {out, 0} <- System.cmd("colab", ["usage"], stderr_to_stdout: true),
+         [_, raw] <- Regex.run(@balance_re, out),
+         {value, ""} <- Float.parse(raw) do
+      value
+    else
+      _other -> nil
     end
   end
 
