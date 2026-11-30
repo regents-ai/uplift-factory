@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "techtree-cloak-shield-relay"
+version = "0.1.0"
+description = "Cloak-Shield pre-LLM and pre-tool security middleware plugin for NVIDIA NeMo-Relay"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+relay = ["nemo-relay-plugin>=0.7.0"]
+
+[project.scripts]
+cloak-shield-relay = "cloak_shield_relay.worker:run_cli"

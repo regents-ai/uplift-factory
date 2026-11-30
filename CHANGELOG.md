@@ -11700,3 +11700,10 @@ needs his own named go.
 - `formal/check.sh --emit-report PATH` writes a Techtree signing draft after the spend-lease model and its positive and negative controls pass. Adversarial invariant 10 verifies the file hashes, object digests and failure verdicts.
 - Customer packages carry trace conformance in `rerun/test.json` and summarize it in `report.md`.
 - `make live-check` checks the factory's health, release commit and paired agent at `LIVE_URL`. Removed the unused Node type declarations from the platform's dependencies.
+
+## 2026-11-30 — AutoFA preflight, agentskills.io + Hybrid PQ signing, and NeMo-Relay + Cloak-Shield rail
+
+- Added `runners/environment_check/autofa_preflight.py` (NVIDIA/AutoFA v4 cheating taxonomy + hardened `--network none --read-only` Docker sandbox runner) and wired deterministic non-oracle cheating screening into `runners/environment_check/soundness.py`.
+- Added `runners/skill_improvement/agentskills_bundle.py` to export verified Skills in `agentskills.io` / `NVIDIA/skills` layout (`SKILL.md`, `skill-card.md`, `BENCHMARK.md`, `evals/evals.json`, `.claude-plugin/plugin.json`) with fail-closed Hybrid Post-Quantum detached manifest signatures (`ED25519` + NIST FIPS 205 `SLH-DSA-SHA2-128f` via system OpenSSL).
+- Added `runners/eval_build/nemo_relay_import.py` to ingest NVIDIA/NeMo-Relay ATOF JSONL and ATIF v1.7 trajectories into Harbor trial folders, secret-scrubbed eval cases, Everystate TLA+ conformance traces, and Techtree `StateMachineConformanceReport` signing drafts via `everystate_conform.build_state_machine_report`.
+- Added runtime plugin `plugins/nemo-relay-cloak-shield/` (`techtree.cloak_shield`, `nvidia.nemo.relay.worker.v1`) providing two-stage fail-closed deterministic tripwire + loopback-only local `Cloak-Shield` neural classification for NeMo-Relay agents, plus `make check-plugins` and `runners/test_nvidia_integrations.py`.

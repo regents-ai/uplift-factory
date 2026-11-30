@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting release live-check readiness
+.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting release live-check readiness
 help:
 	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
@@ -38,6 +38,9 @@ check-siwa-latest:
 	scripts/check-siwa-latest.sh $(REGENTS_CLI_REV)
 check-contracts:
 	@echo "contracts/ is empty; add a Foundry project there and replace this target with its checks."
+check-plugins:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/nemo-relay-cloak-shield/tests -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_nvidia_integrations.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
 check-dependency-parity:

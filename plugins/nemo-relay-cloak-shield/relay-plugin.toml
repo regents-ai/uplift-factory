@@ -1,0 +1,29 @@
+manifest_version = 1
+
+[plugin]
+id = "techtree.cloak_shield"
+kind = "worker"
+
+[compat]
+relay = ">=0.7.0,<2.0"
+worker_protocol = "nvidia.nemo.relay.worker.v1"
+
+[defaults]
+enabled = true
+
+[capabilities]
+items = ["plugin_worker", "config_schema"]
+
+[config_schema]
+path = "config.schema.json"
+
+[source]
+manifest_root = "."
+artifact = "cloak_shield_relay/worker.py"
+
+[integrity]
+sha256 = "sha256:6622860a60e5c5c28d9d94fdfda7898b682ed02e267efd631038212eac09e31f"
+
+[load]
+runtime = "python"
+entrypoint = "cloak_shield_relay.worker:main"

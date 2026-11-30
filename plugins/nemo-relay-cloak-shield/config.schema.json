@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cloak-Shield NeMo-Relay Worker Plugin Configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["enforce", "observe"],
+      "default": "enforce"
+    },
+    "fail_closed": {
+      "type": "boolean",
+      "default": true
+    },
+    "redact_pii": {
+      "type": "boolean",
+      "default": true
+    },
+    "block_prompt_injection": {
+      "type": "boolean",
+      "default": true
+    },
+    "block_session_exfil": {
+      "type": "boolean",
+      "default": true
+    },
+    "blocked_tools": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "priority": {
+      "type": "integer",
+      "default": 10
+    },
+    "classifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "endpoint_url": { "type": "string", "default": "http://127.0.0.1:11434/v1" },
+        "model": { "type": "string", "default": "cloak-shield-14b" },
+        "timeout_seconds": { "type": "number", "minimum": 0.1, "maximum": 30.0, "default": 3.0 },
+        "allow_remote_endpoint": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

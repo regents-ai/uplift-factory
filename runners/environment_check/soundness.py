@@ -35,6 +35,7 @@ from typing import Any
 from harbor.models.trial.config import AgentConfig
 from harbor.models.trial.result import TrialResult
 
+from autofa_preflight import screen_harbor_dir
 from no_network_docker import Refused
 from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
 
@@ -105,6 +106,13 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
         }
         for name, oracle, nop, task, hashes in results
     ]
+    # Run AutoFA deterministic cheating preflight on non-oracle trials (e.g. nop)
+    # so any reward-file tampering or skip injection is surfaced in the soundness report.
+    report["cheating_preflight"] = screen_harbor_dir(
+        TRIALS,
+        exclude_agents={"oracle"},
+        pass_threshold=bar,
+    )
     return report
 
 
