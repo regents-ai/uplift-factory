@@ -63,6 +63,7 @@ env = dict(os.environ)
 env.pop("UV_SYSTEM_PYTHON", None)
 env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
 env["PYTHONUNBUFFERED"] = "1"
+env["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
 
 if not shutil.which("uv", path=env["PATH"]):
     run(["bash", "-lc", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env)
