@@ -135,9 +135,7 @@ from delta_cli.arch.bundle import check_safetensors
 bdir = Path({str(bundle_dir)!r})
 m = json.loads((bdir / "manifest.json").read_text())
 validate_bundle_manifest(m)
-for art in m["artifacts"]:
-    if art["name"].endswith(".safetensors"):
-        check_safetensors(bdir / art["name"], finite=True)
+check_safetensors(bdir, m["artifacts"], finite=True)
 summary = {{
     "bundle_sha256": bundle_hash(m["artifacts"]),
     "bundle_bytes": sum(a["size_bytes"] for a in m["artifacts"]),
