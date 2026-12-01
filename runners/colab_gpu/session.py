@@ -35,7 +35,16 @@ DEFAULT_CHUNK_MB = 85
 _DNS_SHIM = Path(__file__).resolve().parent / "_dns_shim"
 _BALANCE_RE = re.compile(r"Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units", re.IGNORECASE)
 _RATE_RE = re.compile(r"Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr", re.IGNORECASE)
-_UNAVAILABLE_MARKERS = ("Service Unavailable", "503", "quota", "No backend")
+_UNAVAILABLE_MARKERS = (
+    "Service Unavailable",
+    "503",
+    "quota",
+    "No backend",
+    "Allocation refused",
+    "precondition failed",
+    "capacity limit",
+    "too many active sessions",
+)
 _TRANSIENT_MARKERS = (
     "WebSocketConnectionClosedException",
     "Connection is already closed",
@@ -158,6 +167,8 @@ class ColabSession:
         journal_path: Path | None = None,
         max_cu: float | None = None,
         budget_poll_seconds: float = 120.0,
+        assign_wait_seconds: float = 1800.0,
+        assign_poll_seconds: float = 30.0,
     ) -> None:
         if gpu is not None and gpu not in VALID_GPU_CHOICES:
             raise ColabError(
@@ -173,6 +184,8 @@ class ColabSession:
         self.journal_path = (journal_path or (self.base_dir / SPEND_JOURNAL)).resolve()
         self.max_cu = float(max_cu) if max_cu is not None else None
         self.budget_poll_seconds = max(30.0, float(budget_poll_seconds))
+        self.assign_wait_seconds = max(0.0, float(assign_wait_seconds))
+        self.assign_poll_seconds = max(5.0, float(assign_poll_seconds))
         self.budget_tripped = False
         self.started = False
         self.stopped = False
@@ -248,40 +261,62 @@ class ColabSession:
         )
         cascading = len(gpu_candidates) > 1
         last_error: ColabError | None = None
+        assign_deadline = time.monotonic() + self.assign_wait_seconds
 
-        for gpu_try in gpu_candidates:
-            self.gpu = gpu_try
-            self._write_journal("starting")
-            new_args = ["new", "-s", self.name]
-            if gpu_try is not None:
-                new_args.extend(["--gpu", gpu_try])
-            try:
-                run_colab(
-                    new_args,
-                    config_path=self.config_path,
-                    retries=0 if cascading else 2,
-                )
-                self.started = True
+        while not self.started:
+            for gpu_try in gpu_candidates:
+                self.gpu = gpu_try
+                self._write_journal("starting")
+                new_args = ["new", "-s", self.name]
+                if gpu_try is not None:
+                    new_args.extend(["--gpu", gpu_try])
+                try:
+                    before_try = read_usage()
+                    run_colab(
+                        new_args,
+                        config_path=self.config_path,
+                        retries=0 if cascading else 1,
+                    )
+                    self.started = True
+                    self.started_at = time.monotonic()
+                    self.started_at_iso = _utc_iso()
+                    if before_try["balance_cu"] is not None:
+                        self.balance_before = before_try["balance_cu"]
+                    break
+                except ColabError as error:
+                    last_error = error
+                    if self.config_path.exists():
+                        try:
+                            self.config_path.unlink()
+                        except OSError:
+                            pass
+                    if _is_unavailable(str(error)):
+                        if cascading:
+                            sys.stderr.write(f"Colab GPU {gpu_try} unavailable, trying next tier...\n")
+                            sys.stderr.flush()
+                        continue
+                    self.balance_after = read_usage()["balance_cu"]
+                    self._write_journal("failed_assign")
+                    raise
+
+            if self.started:
                 break
-            except ColabError as error:
-                last_error = error
-                if self.config_path.exists():
-                    try:
-                        self.config_path.unlink()
-                    except OSError:
-                        pass
-                if cascading and _is_unavailable(str(error)):
-                    sys.stderr.write(f"Colab GPU {gpu_try} unavailable, trying next tier...\n")
-                    sys.stderr.flush()
-                    continue
-                self.balance_after = read_usage()["balance_cu"]
-                self._write_journal("failed_assign")
-                raise
+            remaining = assign_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            wait_s = min(self.assign_poll_seconds, remaining)
+            self._write_journal("waiting_slot")
+            sys.stderr.write(
+                f"All Colab GPU slots busy ({last_error}); waiting {wait_s:.0f}s for a free slot ({remaining:.0f}s left)...\n"
+            )
+            sys.stderr.flush()
+            time.sleep(wait_s)
 
         if not self.started:
             self.balance_after = read_usage()["balance_cu"]
             self._write_journal("failed_assign")
-            raise ColabError(f"All Colab GPU tiers unavailable ({', '.join(AUTO_GPU_ORDER)}): {last_error}")
+            tiers = ", ".join(g or "CPU" for g in gpu_candidates)
+            raise ColabError(f"All Colab GPU tiers unavailable ({tiers}): {last_error}")
 
         live = read_usage()
         self.usage_rate_per_hr = live["usage_rate_per_hr"]
