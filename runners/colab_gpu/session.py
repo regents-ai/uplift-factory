@@ -506,15 +506,38 @@ print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
 
             remote_clean = remote_dir.rstrip("/")
             remote_stage = f"{remote_clean}._uf_upload_chunks"
-            self.exec_python(
-                f"from pathlib import Path; Path({remote_stage!r}).mkdir(parents=True, exist_ok=True)",
-                echo=False,
-            )
+
+            def _ensure_stage() -> set[str]:
+                out = self.exec_python(
+                    f"import json; from pathlib import Path; p = Path({remote_stage!r}); "
+                    f"p.mkdir(parents=True, exist_ok=True); "
+                    f"print('UF_PRESENT:' + json.dumps([x.name for x in p.iterdir()]))",
+                    echo=False,
+                )
+                for line in out.splitlines():
+                    if line.startswith("UF_PRESENT:"):
+                        return set(json.loads(line[len("UF_PRESENT:"):]))
+                return set()
+
+            _ensure_stage()
             self.upload(manifest_local, f"{remote_stage}/chunks_manifest.json")
             total_chunks = len(chunks_meta)
             for i, ch in enumerate(chunks_meta, 1):
                 print(f"Uploading {ch['name']} ({i}/{total_chunks}, {ch['size'] / 1e6:.1f} MB)...", flush=True)
-                self.upload(stage_local / ch["name"], f"{remote_stage}/{ch['name']}")
+                for attempt in range(4):
+                    try:
+                        self.upload(stage_local / ch["name"], f"{remote_stage}/{ch['name']}")
+                        break
+                    except ColabError:
+                        if attempt == 3:
+                            raise
+                        time.sleep(4.0 * (attempt + 1))
+                        present = _ensure_stage()
+                        if "chunks_manifest.json" not in present:
+                            self.upload(manifest_local, f"{remote_stage}/chunks_manifest.json")
+                        for prev in chunks_meta[:i - 1]:
+                            if prev["name"] not in present:
+                                self.upload(stage_local / prev["name"], f"{remote_stage}/{prev['name']}")
 
             reassemble_code = f"""
 import hashlib, json, shutil, tarfile
