@@ -167,8 +167,8 @@ class ColabSession:
         journal_path: Path | None = None,
         max_cu: float | None = None,
         budget_poll_seconds: float = 120.0,
-        assign_wait_seconds: float = 1800.0,
-        assign_poll_seconds: float = 30.0,
+        assign_wait_seconds: float = 7200.0,
+        assign_poll_seconds: float = 15.0,
     ) -> None:
         if gpu is not None and gpu not in VALID_GPU_CHOICES:
             raise ColabError(
