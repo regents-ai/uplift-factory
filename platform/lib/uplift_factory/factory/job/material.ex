@@ -92,6 +92,26 @@ defmodule UpliftFactory.Factory.Job.Material do
           message: "Give a forecasting folder that holds description.md and series.csv"}
   end
 
+  # sobelow_skip ["Traversal.FileModule"]
+  defp folder(:model_climb, material) do
+    with true <-
+           File.regular?(Path.join(material, "description.md")) and
+             File.regular?(Path.join(material, "study.json")),
+         [] <- secrets(material) do
+      :ok
+    else
+      false ->
+        {:error,
+         field: :material,
+         message: "Give a Model-Climb study folder that holds description.md and study.json"}
+
+      secrets ->
+        {:error,
+         field: :material,
+         message: "Remove the files that keep secrets first: #{Enum.join(secrets, ", ")}"}
+    end
+  end
+
   defp secrets(material) do
     material
     |> Path.join("**")

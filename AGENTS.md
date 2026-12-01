@@ -234,6 +234,21 @@ follows, what runs and what is planned. Read it first.
   origins with strictly causal `t <= origin_ts` slices using CRPS / WQL / MASE
   and Diebold-Mariano HLN/HAC (`lag = horizon - 1`), and packages as
   `uplift-package/2` with `scoring` and `chainagent-signal/1` `signal_contract`.
+- The Model-Climb line (`:model_climb`: `open_model_climb`, `agree_model_climb`,
+  `finish_model_climb`, steps `ModelClimbIntake`, `ModelClimbLocal` and
+  `ModelClimbGpu` on `:factory_gpu` with `max_attempts: 1`, pinned offline
+  runner `runners/model_climb/`, Colab GPU drivers
+  `runners/colab_gpu/train_nullspace_rlvr.py` and
+  `runners/colab_gpu/pack_arch_bundle.py`, sample
+  `samples/model-climb/deltaleague-toy/`, skill `skills/model-climb/SKILL.md`,
+  operator commands `mix uplift_factory.model_climb_check`,
+  `mix uplift_factory.emit_proof`, and `make toy-model-climb`) enforces pre-GPU
+  parent-hash pinning, train/eval leakage guards, track invariants, live
+  `max_cu` hard brakes + SHA-256 chunked transfers in `ColabSession`, dead-end
+  hypothesis ledgers (`dead_ends.json`), pure-stdlib RFC 8785 + Ed25519
+  `techtree.model-climb.proof.v1alpha1` proofs verified against
+  `Regents.Techtree.ModelClimb.Proof.verify/1`, and `techtree.experiments.v1`
+  catalog entries.
 - `runners/training_plan/plan.py` defaults RL trainer `optimization_dtype` and
   `reduce_dtype` to `"float32"` (`--rl-optimization-dtype float32|bfloat16`) to
   prevent BF16 AdamW LoRA step underflow under `offload = "full"`.

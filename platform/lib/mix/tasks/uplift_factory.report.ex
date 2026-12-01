@@ -296,6 +296,33 @@ defmodule Mix.Tasks.UpliftFactory.Report do
     ] ++ package(job, final) ++ spend(job)
   end
 
+  defp lines(
+         %Job{
+           state: :reported,
+           project: %{kind: :model_climb} = project,
+           model_climb_terms: terms
+         } = job
+       ) do
+    final = Enum.find(job.steps, &(&1.kind in [:model_climb_local, :model_climb_gpu]))
+    ev = final.summary["evaluation"]
+    art = final.summary["artifact"]
+    proof = final.summary["proof"]
+
+    [
+      line("Job", "#{job.id}, reported"),
+      line("Success", terms.statement),
+      line("Track", "#{terms.track} (#{final.summary["study"]["model_config_id"]})"),
+      line("Artifact", "#{art["name"]} (#{art["schema_version"]} / #{art["format"]})"),
+      line(
+        "Score",
+        "#{ev["baseline_score"]} -> #{ev["candidate_score"]} (delta #{ev["delta"]}, p=#{ev["p_value"]})"
+      ),
+      line("Verdict", FinalTest.verdict_words(ev["verdict"])),
+      line("Proof", "#{proof["report_digest"]} (#{proof["schema_version"]})"),
+      line("Report", Path.join(project.workspace, report_path(final)))
+    ] ++ package(job, final) ++ spend(job)
+  end
+
   defp lines(%Job{id: id, state: state}),
     do:
       Mix.raise(

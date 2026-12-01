@@ -144,6 +144,11 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     cutoff_ratio: :float,
     improvement_bar: :float,
     level: :float,
+    track: :string,
+    backend: :string,
+    gpu: :string,
+    max_cu: :float,
+    rollout_max_tokens: :integer,
     agreed_by: :string
   ]
 
@@ -193,6 +198,9 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
       :forecasting ->
         follow_forecasting(job.id, actor)
+
+      :model_climb ->
+        follow_model_climb(job.id, actor)
     end
   end
 
@@ -226,6 +234,20 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
   defp agree(job, :forecasting, options, actor),
     do: Factory.agree_forecasting(job, options, actor: actor)
 
+  defp agree(job, :model_climb, options, actor) do
+    options =
+      options
+      |> parse_enum_opt(
+        :track,
+        %{"weights" => :weights, "architecture" => :architecture},
+        :weights
+      )
+      |> parse_enum_opt(:backend, %{"local" => :local, "colab" => :colab}, :local)
+      |> parse_optional_gpu()
+
+    Factory.agree_model_climb(job, options, actor: actor)
+  end
+
   defp agree(job, :environment, options, actor) do
     {count, options} = Map.pop(options, :task_count)
 
@@ -249,7 +271,8 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
   defp agreed(%Job{project: project} = job) do
     %{agreed_by: agreed_by, agreed_at: agreed_at} =
-      job.success || job.coverage || job.model_success || job.forecast_terms
+      job.success || job.coverage || job.model_success || job.forecast_terms ||
+        job.model_climb_terms
 
     [line("Project", "#{project.name} (#{project.kind})"), line("Job", job.id)] ++
       terms(job) ++
@@ -351,6 +374,21 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     ]
   end
 
+  defp terms(%Job{project: %{kind: :model_climb}, model_climb_terms: terms}) do
+    [
+      line("Success", terms.statement),
+      line("Track", Atom.to_string(terms.track)),
+      line(
+        "Backend",
+        if(terms.gpu,
+          do: "#{terms.backend} (GPU #{terms.gpu}, hard brake #{terms.max_cu} CU)",
+          else: "#{terms.backend} (offline)"
+        )
+      ),
+      line("Bar", ">= #{terms.improvement_bar} (p < #{terms.level})")
+    ]
+  end
+
   defp follow_forecasting(job_id, actor) do
     state = Command.wait!(job_id, @wait)
     job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
@@ -374,6 +412,75 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
       _other ->
         print(["" | Command.stopped(job)])
+    end
+  end
+
+  defp follow_model_climb(job_id, actor) do
+    state = Command.wait!(job_id, @wait)
+    job = Factory.get_job!(job_id, load: [:project, steps: :artifacts], actor: actor)
+
+    case state do
+      :reported ->
+        final =
+          Enum.find(job.steps, &(&1.kind in [:model_climb_local, :model_climb_gpu]))
+
+        ev = final.summary["evaluation"]
+        proof = final.summary["proof"]
+
+        print([
+          "",
+          ran("Model climb", final),
+          line(
+            "Score",
+            "#{ev["baseline_score"]} -> #{ev["candidate_score"]} (delta #{ev["delta"]}, p=#{ev["p_value"]})"
+          ),
+          line("Verdict", "#{ev["verdict"]} (gate #{ev["results"]["release_gate"]})"),
+          line("Proof", proof["report_digest"]),
+          line("Report", Enum.find(final.artifacts, &(&1.kind == :report)).path)
+        ])
+
+      _other ->
+        print(["" | Command.stopped(job)])
+    end
+  end
+
+  defp parse_enum_opt(options, key, mapping, default) do
+    case Map.get(options, key) do
+      nil ->
+        Map.put(options, key, default)
+
+      val when is_binary(val) ->
+        case Map.fetch(mapping, val) do
+          {:ok, atom} -> Map.put(options, key, atom)
+          :error -> Mix.raise("--#{key} must be one of: #{Enum.join(Map.keys(mapping), ", ")}")
+        end
+
+      _other ->
+        options
+    end
+  end
+
+  defp parse_optional_gpu(options) do
+    case Map.get(options, :gpu) do
+      nil ->
+        options
+
+      raw when is_binary(raw) ->
+        mapping = %{
+          "auto" => :auto,
+          "L4" => :L4,
+          "G4" => :G4,
+          "A100" => :A100,
+          "H100" => :H100
+        }
+
+        case Map.fetch(mapping, raw) do
+          {:ok, atom} -> Map.put(options, :gpu, atom)
+          :error -> Mix.raise("--gpu must be one of: auto, L4, G4, A100, H100")
+        end
+
+      _other ->
+        options
     end
   end
 

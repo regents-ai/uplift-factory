@@ -102,6 +102,12 @@ defmodule UpliftFactory.Factory.Package do
   def final_step(%Job{project: %{kind: :model}} = job), do: step(job, :model_final_test)
   def final_step(%Job{project: %{kind: :forecasting}} = job), do: step(job, :forecast_eval)
 
+  def final_step(%Job{project: %{kind: :model_climb}, steps: steps}) do
+    steps
+    |> Enum.filter(&(&1.kind in [:model_climb_local, :model_climb_gpu]))
+    |> Enum.max_by(& &1.finished_at, DateTime, fn -> nil end)
+  end
+
   def final_step(%Job{project: %{kind: :environment}, steps: steps}) do
     steps
     |> Enum.filter(fn step ->
@@ -112,6 +118,7 @@ defmodule UpliftFactory.Factory.Package do
   end
 
   defp limit(%Job{project: %{kind: :model}}), do: 128 * 1024 * 1024
+  defp limit(%Job{project: %{kind: :model_climb}}), do: 256 * 1024 * 1024
   defp limit(_job), do: @most_bytes
 
   defp checked(files, limit) do

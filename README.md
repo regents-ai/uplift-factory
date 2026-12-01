@@ -31,7 +31,8 @@ public sample material ([Toys](#toys)).
 | Models | Approval, local training, weight verification, final test and report: a person approves training with its learning rate (`--backend local`, default); baseline and pre-training verify source weight digests; Hugging Face's TRL 1.18.2 trains a LoRA adapter with PEFT 0.22.0 on the plan's settings and training rows alone, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. Free and with no key | Runs |
 | Models | Training with `prime-rl` v0.11.0 on NVIDIA GPUs (`--backend colab --gpu L4\|G4\|A100\|H100 --mode sft\|rl`): dispatches the training plan (and built Verifiers wheel for RL) to an ephemeral Google Colab GPU via `UpliftFactory.Runner.Colab` in the `:factory_gpu` Oban queue, downloads the trained LoRA adapter + measured Compute Units, merges and serves locally with source-weight verification, and runs the same held-out final test and customer packaging | Runs (SFT verified live end-to-end on Colab NVIDIA L4: `0.63 CU`, `639.0 s` train, `11/11` held-out, packaged; `RLConfig` validated offline) |
 | Forecasting | Intake (`mix uplift_factory.forecast_check`), agreement (`mix uplift_factory.agree`), strict causal walk-forward evaluation (`ForecastEval`), and `uplift-package/2` packaging: validates monotonic ISO-8601 time series and refuses future-leaking columns, enforces a fail-closed commercial license allowlist (`Apache-2.0`, `MIT`, `BSD-3-Clause`; refuses TimesFM 3.x / Moirai), builds an immutable temporal split (`train-series.csv` <= cutoff, `held-out.csv` > cutoff), evaluates CRPS / WQL / MASE and 80% coverage across rolling origins with Diebold-Mariano HLN/HAC significance (`lag = horizon - 1`), and emits `scoring` + `chainagent-signal/1` `signal_contract`. Free, offline, and with no key | Runs (`make toy-forecasting` verified end-to-end in 4 s; 18,327-byte `uplift-package/2` verified with `regents-cli` and offline customer rerun) |
-| Evals, Environments, Models and Forecasting | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Runs (all five lines verified with `mix uplift_factory.package`). See [Package](#package). |
+| Model Climb | Pre-GPU soundness & leakage intake (`mix uplift_factory.model_climb_check`), agreement (`mix uplift_factory.agree --track weights\|architecture --backend local\|colab`), offline paired verification (`ModelClimbLocal`) or CU-capped Colab GPU execution (`ModelClimbGpu` running `train_nullspace_rlvr.py` or `pack_arch_bundle.py` with SHA-256 chunked transfers and `max_cu` hard brake), dead-end hypothesis ledger (`dead_ends.json`), signed RFC 8785 + Ed25519 `techtree.model-climb.proof.v1alpha1` + `techtree.experiments.v1` emission (`mix uplift_factory.emit_proof`), and `uplift-package/2` packaging | Runs (`make toy-model-climb` verified end-to-end in 2 s; pure-stdlib Ed25519 proof verified directly against `Regents.Techtree.ModelClimb.Proof.verify/1`, `Regents.Techtree.Experiments.list/1`, and offline customer rerun) |
+| Evals, Environments, Models, Forecasting and Model Climb | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Runs (all six lines verified with `mix uplift_factory.package`). See [Package](#package). |
 
 The website, sign-in and API this repository started with (from ash-template)
 are unchanged, plus an operator LiveView console mounted at `/admin/factory`
@@ -56,6 +57,7 @@ A project is one customer's job of one kind:
   that tell good work from bad.
 - **Models**: a fine-tuned model, scored against the one it started from.
 - **Forecasting**: a strictly causal walk-forward probabilistic time-series evaluation, scored by CRPS / WQL / MASE with Diebold-Mariano HLN/HAC significance, a fail-closed commercial license allowlist, and a `chainagent-signal/1` contract.
+- **Model Climb**: competition-grade weight-space null-space RLVR (`delta.submission.v1` `dense-diff`) or capacity-packed STE-W8A8 architecture calibration (`delta.submission.v2` bundle), gated by pre-GPU leakage/soundness checks, live Colab CU hard brakes, dead-end hypothesis ledgers, and signed `techtree.model-climb.proof.v1alpha1` attestations.
 
 ## Chain
 
@@ -88,7 +90,8 @@ make toy-evals         # eval check, agreement, review (the office-hours case re
 make toy-environments  # environment check, agreement, the three sample tasks, soundness and baseline on Docker
 make toy-models        # model check, agreement, baseline, plan, approval, local training, final test
 make toy-forecasting   # forecasting intake, agreement, strict causal walk-forward eval, and uplift-package/2
-make toys              # all five, one after another
+make toy-model-climb   # model-climb intake, agreement, paired bootstrap, signed Ed25519 proof, and uplift-package/2
+make toys              # all six, one after another
 ```
 
 Once per machine, before the first run:

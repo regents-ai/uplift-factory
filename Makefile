@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting release live-check readiness
+.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting toy-model-climb release live-check readiness
 help:
 	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
@@ -51,7 +51,7 @@ check-dependency-parity:
 # (mix uplift_factory.toy). One at a time: the Environments toy's tasks run in
 # Docker, and nothing else may start a container meanwhile. What each needs on
 # this machine is in the README's Toys section.
-toys: toy-skills toy-evals toy-environments toy-models toy-forecasting
+toys: toy-skills toy-evals toy-environments toy-models toy-forecasting toy-model-climb
 toy-skills:
 	cd platform && mix uplift_factory.toy skills
 toy-evals:
@@ -62,6 +62,8 @@ toy-models:
 	cd platform && mix uplift_factory.toy models
 toy-forecasting:
 	cd platform && mix uplift_factory.toy forecasting
+toy-model-climb:
+	cd platform && mix uplift_factory.toy model_climb
 # The release checks and builds exactly the committed tree, so every change must
 # be committed first. A failing gate stops it before anything is built.
 release:

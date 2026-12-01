@@ -255,6 +255,34 @@ defmodule UpliftFactory.Factory.Autopilot do
     end
   end
 
+  defp check_line_delivery(:model_climb, steps) do
+    final =
+      steps
+      |> Enum.filter(&(&1.kind in [:model_climb_local, :model_climb_gpu]))
+      |> Enum.max_by(& &1.finished_at, DateTime, fn -> nil end)
+
+    case final do
+      %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
+        cond do
+          Map.has_key?(summary, "error") ->
+            {:escalate, "Model-Climb run recorded an error; blocked auto-delivery"}
+
+          not is_binary(get_in(summary, ["proof", "report_digest"])) ->
+            {:escalate,
+             "Model-Climb job lacks a signed proof report digest; blocked auto-delivery"}
+
+          get_in(summary, ["evaluation", "results", "outcome"]) == "regression" ->
+            {:escalate, "Model-Climb candidate regressed vs pinned parent; blocked auto-delivery"}
+
+          true ->
+            {:ok, :deliver}
+        end
+
+      _other ->
+        {:escalate, "Model-Climb job has no finished climb step; blocked auto-delivery"}
+    end
+  end
+
   defp conformance_gate(summary, label) when is_map(summary) do
     scorer = Map.get(summary, "scorer")
     has_conformance? = Map.has_key?(summary, "conformance")

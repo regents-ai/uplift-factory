@@ -1,0 +1,22 @@
+{
+  "dead_ends": [
+    {
+      "id": "de-4b-int3",
+      "hypothesis": "Quantize 4B base weights to INT3 to fit under the 1.77 GB bundle cap",
+      "metric_delta": "+0.064 bpb vs 2B-FP8",
+      "failure_mode": "Severe quantization collapse and latency regression past the 1.5x cap"
+    },
+    {
+      "id": "de-top32-kl",
+      "hypothesis": "Distill from 4B teacher using top-32 truncated renormalized Forward-KL",
+      "metric_delta": "+0.012 bpb on literature & web",
+      "failure_mode": "Truncated support renormalization causes high-entropy tail collapse"
+    },
+    {
+      "id": "de-dense-ft-1.5m",
+      "hypothesis": "Fine-tune all dense linear weights on 1.5M public tokens",
+      "metric_delta": "+0.003 bpb on 8-domain proxy",
+      "failure_mode": "Small-data linear drift overfits 36T-token pretraining; freeze matrices and calibrate 115 norm/decay scalars instead"
+    }
+  ]
+}

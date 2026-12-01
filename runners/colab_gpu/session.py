@@ -12,12 +12,15 @@ and runs long GPU drivers detached with resilient log streaming (`run_driver`).
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 import uuid
 from pathlib import Path
@@ -27,6 +30,7 @@ VALID_GPUS = ("L4", "G4", "A100", "H100")
 AUTO_GPU_ORDER = ("G4", "H100", "A100", "L4")
 VALID_GPU_CHOICES = (*VALID_GPUS, "auto")
 SPEND_JOURNAL = "spend.json"
+DEFAULT_CHUNK_MB = 85
 
 _DNS_SHIM = Path(__file__).resolve().parent / "_dns_shim"
 _BALANCE_RE = re.compile(r"Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units", re.IGNORECASE)
@@ -50,6 +54,10 @@ _TRANSIENT_MARKERS = (
 
 class ColabError(RuntimeError):
     """A Colab CLI command failed or returned unusable output."""
+
+
+class ColabBudgetExceeded(ColabError):
+    """Raised when a session reaches or would exceed its configured `max_cu` hard brake."""
 
 
 def _is_transient(text: str) -> bool:
@@ -148,17 +156,24 @@ class ColabSession:
         prefix: str = "uf",
         state_dir: Path | None = None,
         journal_path: Path | None = None,
+        max_cu: float | None = None,
+        budget_poll_seconds: float = 120.0,
     ) -> None:
         if gpu is not None and gpu not in VALID_GPU_CHOICES:
             raise ColabError(
                 f"Unsupported Colab GPU {gpu!r}; choose one of {', '.join(VALID_GPU_CHOICES)}"
             )
+        if max_cu is not None and max_cu <= 0:
+            raise ColabError(f"max_cu must be positive, got {max_cu!r}")
         self.requested_gpu = gpu
         self.gpu: str | None = None if gpu == "auto" else gpu
         self.name = f"{prefix}-{uuid.uuid4().hex[:8]}"
         self.base_dir = (state_dir or Path.cwd()).resolve()
         self.config_path = (self.base_dir / f"{self.name}-colab.json").resolve()
         self.journal_path = (journal_path or (self.base_dir / SPEND_JOURNAL)).resolve()
+        self.max_cu = float(max_cu) if max_cu is not None else None
+        self.budget_poll_seconds = max(30.0, float(budget_poll_seconds))
+        self.budget_tripped = False
         self.started = False
         self.stopped = False
         self.started_at: float | None = None
@@ -189,8 +204,30 @@ class ColabSession:
             "balance_after_cu": self.balance_after,
             "usage_rate_per_hr": self.usage_rate_per_hr,
             "compute_units_used": self._compute_used(),
+            "max_cu": self.max_cu,
+            "budget_tripped": self.budget_tripped,
         }
         _atomic_write_json(self.journal_path, payload)
+
+    def check_budget(self) -> float | None:
+        """Checks live Colab CU consumption against `max_cu`. Stops the VM immediately on breach."""
+        if self.max_cu is None or self.balance_before is None:
+            return None
+        live = read_usage()
+        bal = live["balance_cu"]
+        if live["usage_rate_per_hr"] is not None:
+            self.usage_rate_per_hr = live["usage_rate_per_hr"]
+        if bal is None:
+            return None
+        used = round(max(0.0, self.balance_before - bal), 4)
+        if used >= self.max_cu:
+            self.budget_tripped = True
+            self.balance_after = bal
+            self.stop(status_override="budget_stopped")
+            raise ColabBudgetExceeded(
+                f"Colab session {self.name} hit max_cu hard brake ({used:.2f} >= {self.max_cu:.2f} CU); VM stopped."
+            )
+        return used
 
     def _on_signal(self, signum: int, _frame: Any) -> None:
         self.stop()
@@ -259,6 +296,214 @@ class ColabSession:
         local.parent.mkdir(parents=True, exist_ok=True)
         run_colab(["download", "-s", self.name, remote, str(local)], config_path=self.config_path, retries=4)
 
+    def download_chunked(
+        self,
+        remote_dir: str,
+        local_dir: Path,
+        *,
+        chunk_mb: int = DEFAULT_CHUNK_MB,
+        stage_remote: str | None = None,
+        keep_chunks: bool = False,
+    ) -> dict[str, Any]:
+        """Tar-splits `remote_dir` into `chunk_mb` SHA-256-verified chunks on the Colab VM,
+        downloads each chunk with resume & integrity verification, and extracts into `local_dir`.
+        Avoids Jupyter Contents API failures on multi-hundred-MB and GB-scale weight bundles."""
+        if chunk_mb < 1:
+            raise ColabError(f"chunk_mb must be >= 1, got {chunk_mb!r}")
+        local_dir = local_dir.resolve()
+        remote_clean = remote_dir.rstrip("/")
+        stage_dir = stage_remote or f"{remote_clean}._uf_chunks"
+        stage_code = f"""
+import hashlib, json, shutil, subprocess
+from pathlib import Path
+src = Path({remote_clean!r})
+if not src.exists():
+    raise FileNotFoundError(f"Remote artifact missing: {{src}}")
+stage = Path({stage_dir!r})
+if stage.exists():
+    shutil.rmtree(stage)
+stage.mkdir(parents=True, exist_ok=True)
+tar_p = stage / "archive.tar"
+subprocess.run(["tar", "-C", str(src.parent), "-cf", str(tar_p), src.name], check=True)
+subprocess.run(["split", "-b", f"{int(chunk_mb)}m", "-d", "-a", "3", str(tar_p), str(stage / "chunk_")], check=True)
+def sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        while buf := f.read(4 << 20):
+            h.update(buf)
+    return h.hexdigest()
+chunks = sorted(p.name for p in stage.iterdir() if p.name.startswith("chunk_"))
+meta = {{
+    "entry_name": src.name,
+    "tar_size": tar_p.stat().st_size,
+    "tar_sha256": sha256_file(tar_p),
+    "chunks": [
+        {{"name": c, "size": (stage / c).stat().st_size, "sha256": sha256_file(stage / c)}}
+        for c in chunks
+    ],
+}}
+tar_p.unlink(missing_ok=True)
+(stage / "chunks_manifest.json").write_text(json.dumps(meta, indent=2))
+print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
+"""
+        self.exec_python(stage_code, exec_timeout=300, subprocess_timeout=360.0)
+
+        stage_local = local_dir.parent / f".{local_dir.name}._chunks"
+        stage_local.mkdir(parents=True, exist_ok=True)
+        manifest_local = stage_local / "chunks_manifest.json"
+        self.download(f"{stage_dir}/chunks_manifest.json", manifest_local)
+        meta = json.loads(manifest_local.read_text())
+
+        def _sha256(path: Path) -> str:
+            h = hashlib.sha256()
+            with path.open("rb") as fh:
+                while buf := fh.read(4 << 20):
+                    h.update(buf)
+            return h.hexdigest()
+
+        tar_local = stage_local / "archive.tar"
+        h_tar = hashlib.sha256()
+        with tar_local.open("wb") as fout:
+            for ch in meta["chunks"]:
+                cpath = stage_local / ch["name"]
+                if not (
+                    cpath.exists()
+                    and cpath.stat().st_size == ch["size"]
+                    and _sha256(cpath) == ch["sha256"]
+                ):
+                    self.download(f"{stage_dir}/{ch['name']}", cpath)
+                got = _sha256(cpath)
+                if got != ch["sha256"] or cpath.stat().st_size != ch["size"]:
+                    raise ColabError(
+                        f"Chunk integrity mismatch on {ch['name']}: expected {ch['sha256']}, got {got}"
+                    )
+                with cpath.open("rb") as fin:
+                    while buf := fin.read(4 << 20):
+                        fout.write(buf)
+                        h_tar.update(buf)
+
+        if h_tar.hexdigest() != meta["tar_sha256"]:
+            raise ColabError(
+                f"Reassembled archive SHA-256 mismatch: expected {meta['tar_sha256']}, got {h_tar.hexdigest()}"
+            )
+
+        extract_tmp = stage_local / "extracted"
+        if extract_tmp.exists():
+            shutil.rmtree(extract_tmp)
+        extract_tmp.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(tar_local, "r") as tf:
+            tf.extractall(extract_tmp, filter="data")
+
+        extracted_entry = extract_tmp / meta["entry_name"]
+        if not extracted_entry.exists():
+            raise ColabError(f"Expected extracted entry {meta['entry_name']!r} not found")
+        if local_dir.exists():
+            shutil.rmtree(local_dir)
+        local_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(extracted_entry), str(local_dir))
+
+        if not keep_chunks:
+            shutil.rmtree(stage_local, ignore_errors=True)
+        self.exec_python(
+            f"import shutil; shutil.rmtree({stage_dir!r}, ignore_errors=True)",
+            echo=False,
+            exec_timeout=60,
+            subprocess_timeout=90.0,
+        )
+        return meta
+
+    def upload_chunked(
+        self,
+        local_path: Path,
+        remote_dir: str,
+        *,
+        chunk_mb: int = DEFAULT_CHUNK_MB,
+    ) -> dict[str, Any]:
+        """Tar-splits `local_path` into `chunk_mb` SHA-256-verified chunks, uploads them to the
+        Colab VM, verifies every chunk + reassembled tar SHA-256 remotely, and extracts into `remote_dir`."""
+        if chunk_mb < 1:
+            raise ColabError(f"chunk_mb must be >= 1, got {chunk_mb!r}")
+        local_path = local_path.resolve()
+        if not local_path.exists():
+            raise ColabError(f"Local upload path does not exist: {local_path}")
+
+        stage_local = local_path.parent / f".{local_path.name}._uf_upload_chunks"
+        if stage_local.exists():
+            shutil.rmtree(stage_local)
+        stage_local.mkdir(parents=True, exist_ok=True)
+        try:
+            tar_local = stage_local / "archive.tar"
+            with tarfile.open(tar_local, "w") as tf:
+                tf.add(local_path, arcname=local_path.name)
+
+            chunk_bytes = int(chunk_mb) * 1024 * 1024
+            h_tar = hashlib.sha256()
+            chunks_meta: list[dict[str, Any]] = []
+            idx = 0
+            with tar_local.open("rb") as fin:
+                while True:
+                    buf = fin.read(chunk_bytes)
+                    if not buf:
+                        break
+                    cname = f"chunk_{idx:03d}"
+                    (stage_local / cname).write_bytes(buf)
+                    chunks_meta.append(
+                        {
+                            "name": cname,
+                            "size": len(buf),
+                            "sha256": hashlib.sha256(buf).hexdigest(),
+                        }
+                    )
+                    h_tar.update(buf)
+                    idx += 1
+
+            meta = {
+                "entry_name": local_path.name,
+                "tar_size": tar_local.stat().st_size,
+                "tar_sha256": h_tar.hexdigest(),
+                "chunks": chunks_meta,
+            }
+            manifest_local = stage_local / "chunks_manifest.json"
+            manifest_local.write_text(json.dumps(meta, indent=2) + "\n")
+
+            remote_clean = remote_dir.rstrip("/")
+            remote_stage = f"{remote_clean}._uf_upload_chunks"
+            self.exec_python(
+                f"from pathlib import Path; Path({remote_stage!r}).mkdir(parents=True, exist_ok=True)",
+                echo=False,
+            )
+            self.upload(manifest_local, f"{remote_stage}/chunks_manifest.json")
+            for ch in chunks_meta:
+                self.upload(stage_local / ch["name"], f"{remote_stage}/{ch['name']}")
+
+            reassemble_code = f"""
+import hashlib, json, shutil, tarfile
+from pathlib import Path
+stage = Path({remote_stage!r})
+meta = json.loads((stage / "chunks_manifest.json").read_text())
+tar_p = stage / "archive.tar"
+h_tar = hashlib.sha256()
+with tar_p.open("wb") as fout:
+    for ch in meta["chunks"]:
+        data = (stage / ch["name"]).read_bytes()
+        if len(data) != ch["size"] or hashlib.sha256(data).hexdigest() != ch["sha256"]:
+            raise RuntimeError(f"Uploaded chunk corrupted: {{ch['name']}}")
+        fout.write(data)
+        h_tar.update(data)
+if h_tar.hexdigest() != meta["tar_sha256"]:
+    raise RuntimeError("Uploaded archive SHA-256 mismatch")
+dst = Path({remote_clean!r})
+dst.mkdir(parents=True, exist_ok=True)
+with tarfile.open(tar_p, "r") as tf:
+    tf.extractall(dst, filter="data")
+shutil.rmtree(stage, ignore_errors=True)
+print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
+"""
+            self.exec_python(reassemble_code, exec_timeout=300, subprocess_timeout=360.0)
+            return meta
+        finally:
+            shutil.rmtree(stage_local, ignore_errors=True)
+
     def exec_python(
         self,
         code: str,
@@ -320,8 +565,12 @@ print("LAUNCHED_PID", p.pid)
         offset = 0
         tail_lines: list[str] = []
         poll_failures = 0
+        last_budget_check = time.monotonic()
         while True:
             time.sleep(poll_seconds)
+            if self.max_cu is not None and (time.monotonic() - last_budget_check) >= self.budget_poll_seconds:
+                self.check_budget()
+                last_budget_check = time.monotonic()
             poll_code = f"""
 import json, os
 from pathlib import Path
@@ -383,7 +632,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
                 last = tail_lines[-1] if tail_lines else "Remote driver stopped unexpectedly without writing an exit code"
                 raise ColabError(last)
 
-    def stop(self) -> None:
+    def stop(self, *, status_override: str | None = None) -> None:
         stopped_ok = not self.started
         if self.started and not self.stopped:
             proc = run_colab(
@@ -399,7 +648,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
             if proc.returncode == 0 or already_gone:
                 self.stopped = True
                 stopped_ok = True
-                self._write_journal("stopped")
+                self._write_journal(status_override or "stopped")
             else:
                 # Preserve config_path & journal status so Reconciler can retry reaping the VM.
                 self._write_journal("stop_failed")
@@ -433,4 +682,6 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
             "balance_after_cu": self.balance_after,
             "compute_units_used": self._compute_used(),
             "usage_rate_per_hr": self.usage_rate_per_hr,
+            "max_cu": self.max_cu,
+            "budget_tripped": self.budget_tripped,
         }

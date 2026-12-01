@@ -112,6 +112,7 @@ defmodule UpliftFactory.Factory.Job do
     AgreeCoverage,
     AgreeForecast,
     AgreeModel,
+    AgreeModelClimb,
     AgreeSuccess,
     ApproveTraining,
     Cancel,
@@ -134,7 +135,8 @@ defmodule UpliftFactory.Factory.Job do
     TaskFolder,
     UsableCases,
     UsableSeries,
-    UsableSource
+    UsableSource,
+    UsableStudy
   }
 
   @under_way [
@@ -162,7 +164,8 @@ defmodule UpliftFactory.Factory.Job do
     :awaiting_training_approval,
     :training,
     :model_final_test,
-    :forecast_eval
+    :forecast_eval,
+    :model_climb_run
   ]
 
   # A rerun or prime-rl eval is not under way, since it leaves its job reported, but can be paused.
@@ -231,6 +234,8 @@ defmodule UpliftFactory.Factory.Job do
       transition :finish_model_final_test, from: :model_final_test, to: :reported
       transition :agree_forecasting, from: :awaiting_success, to: :forecast_eval
       transition :finish_forecast_eval, from: :forecast_eval, to: :reported
+      transition :agree_model_climb, from: :awaiting_success, to: :model_climb_run
+      transition :finish_model_climb, from: :model_climb_run, to: :reported
 
       transition :fail, from: @under_way, to: :failed
       transition :cancel, from: @under_way, to: :cancelled
@@ -263,6 +268,8 @@ defmodule UpliftFactory.Factory.Job do
     attribute :training_approval, UpliftFactory.Factory.TrainingApproval, public?: true
     # A forecasting job's agreed walk-forward evaluation terms, models and horizon.
     attribute :forecast_terms, UpliftFactory.Factory.ForecastTerms, public?: true
+    # A Model-Climb job's agreed track, backend, budget hard-brake, and bars.
+    attribute :model_climb_terms, UpliftFactory.Factory.ModelClimbTerms, public?: true
     # External Techtree order id when opened through `OrderBridge` (exact-once unique).
     attribute :external_order_id, :string, public?: true
     # Set once `OrderBridge` delivers this job's verified customer package.
@@ -367,6 +374,15 @@ defmodule UpliftFactory.Factory.Job do
       validate {Material, kind: :forecasting}, only_when_valid?: true
       change {OpenIntake, material: "forecasting"}
       change {QueueStep, kind: :forecast_intake}
+    end
+
+    # `material` is the Model-Climb study folder holding `description.md` and `study.json`.
+    create :open_model_climb do
+      accept [:project_id, :external_order_id, :runbook]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :model_climb}, only_when_valid?: true
+      change {OpenIntake, material: "model_climb"}
+      change {QueueStep, kind: :model_climb_intake}
     end
 
     update :finish_intake do
@@ -846,6 +862,65 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    update :agree_model_climb do
+      require_atomic? false
+      argument :statement, :string, allow_nil?: false
+
+      argument :track, :atom,
+        allow_nil?: false,
+        default: :weights,
+        constraints: [one_of: [:weights, :architecture]]
+
+      argument :backend, :atom,
+        allow_nil?: false,
+        default: :local,
+        constraints: [one_of: [:local, :colab]]
+
+      argument :gpu, :atom, constraints: [one_of: [:auto, :L4, :G4, :A100, :H100]]
+
+      argument :max_cu, :float,
+        allow_nil?: false,
+        default: 60.0,
+        constraints: [greater_than: 0.0]
+
+      argument :rollout_max_tokens, :integer,
+        allow_nil?: false,
+        default: 4096,
+        constraints: [min: 512]
+
+      argument :improvement_bar, :float,
+        allow_nil?: false,
+        default: 0.0,
+        constraints: [min: 0.0]
+
+      argument :level, :float,
+        allow_nil?: false,
+        default: 0.05,
+        constraints: [greater_than: 0.0, less_than: 1.0]
+
+      argument :agreed_by, :string, allow_nil?: false
+
+      validate attribute_equals(:state, :awaiting_success),
+        message: "This job is not waiting for its agreement"
+
+      validate {Line, kind: :model_climb}, only_when_valid?: true
+      validate UsableStudy, only_when_valid?: true
+      change transition_state(:model_climb_run), only_when_valid?: true
+      change AgreeModelClimb, only_when_valid?: true
+
+      change {QueueStep, kind: :model_climb_local},
+        where: [argument_equals(:backend, :local)],
+        only_when_valid?: true
+
+      change {QueueStep, kind: :model_climb_gpu},
+        where: [argument_equals(:backend, :colab)],
+        only_when_valid?: true
+    end
+
+    update :finish_model_climb do
+      change transition_state(:reported)
+    end
+
     update :fail do
       change transition_state(:failed)
     end
@@ -900,6 +975,7 @@ defmodule UpliftFactory.Factory.Job do
              :open_model,
              :open_model_from_eval,
              :open_forecasting,
+             :open_model_climb,
              :agree_skill,
              :revise_cases,
              :agree_eval,
@@ -909,6 +985,7 @@ defmodule UpliftFactory.Factory.Job do
              :generate_tasks,
              :agree_model,
              :agree_forecasting,
+             :agree_model_climb,
              :approve_training,
              :rerun,
              :rerun_skill,
@@ -954,6 +1031,7 @@ defmodule UpliftFactory.Factory.Job do
              :finish_training,
              :finish_model_final_test,
              :finish_forecast_eval,
+             :finish_model_climb,
              :fail
            ]) do
       authorize_if actor_attribute_equals(:role, :system)

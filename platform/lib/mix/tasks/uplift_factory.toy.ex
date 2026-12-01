@@ -40,7 +40,7 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Job
 
-  @usage "Usage: mix uplift_factory.toy skills|evals|environments|models|forecasting"
+  @usage "Usage: mix uplift_factory.toy skills|evals|environments|models|forecasting|model_climb"
   @samples Path.expand("../../../../samples", __DIR__)
   @owner [
     "--company",
@@ -53,7 +53,7 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
   @person "Public sample (toy run)"
 
   @impl Mix.Task
-  def run([line]) when line in ~w(skills evals environments models forecasting) do
+  def run([line]) when line in ~w(skills evals environments models forecasting model_climb) do
     started = System.monotonic_time(:second)
     %{project: project, intake: {intake, material, title}, stages: stages} = toy(line)
 
@@ -212,6 +212,32 @@ defmodule Mix.Tasks.UpliftFactory.Toy do
            "0.7",
            "--improvement-bar",
            "0.1",
+           "--agreed-by",
+           @person
+         ], :reported},
+        {"uplift_factory.package", [], :reported}
+      ]
+    }
+
+  defp toy("model_climb"),
+    do: %{
+      project: "toy-deltaleague-model-climb",
+      intake:
+        {"uplift_factory.model_climb_check", "model-climb/deltaleague-toy",
+         "Delta League 1B Architecture Capacity-Packing Sample"},
+      stages: [
+        {"uplift_factory.agree",
+         [
+           "--statement",
+           "Capacity-packed 2B W8A8 FP8 + Hybrid INT6/INT5 + STE-W8A8 beats baseline on 8-domain bits/byte.",
+           "--track",
+           "architecture",
+           "--backend",
+           "local",
+           "--improvement-bar",
+           "0.02",
+           "--level",
+           "0.05",
            "--agreed-by",
            @person
          ], :reported},

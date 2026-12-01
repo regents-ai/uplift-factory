@@ -75,6 +75,9 @@ defmodule UpliftFactory.Factory.Step.Kind do
     Improvement,
     Job,
     ModelBaseline,
+    ModelClimbGpu,
+    ModelClimbIntake,
+    ModelClimbLocal,
     ModelFinalTest,
     ModelIntake,
     Qualify,
@@ -116,7 +119,10 @@ defmodule UpliftFactory.Factory.Step.Kind do
     training: Training,
     training_gpu: TrainingGpu,
     forecast_intake: ForecastIntake,
-    forecast_eval: ForecastEval
+    forecast_eval: ForecastEval,
+    model_climb_intake: ModelClimbIntake,
+    model_climb_local: ModelClimbLocal,
+    model_climb_gpu: ModelClimbGpu
   }
 
   @measures %{

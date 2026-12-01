@@ -65,7 +65,7 @@ defmodule UpliftFactory.MixProject do
       {:ash_ai, "~> 1.5"},
       {:igniter, "== 0.8.5", only: :dev, runtime: false},
       {:usage_rules, "~> 1.3", only: :dev, runtime: false},
-      {:mdex, "== 0.14.6"},
+      {:mdex, "== 0.15.0"},
       # regent_identity pins its own elixir-utils commit; this pin replaces it.
       {:regent_privy,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "privy", override: true},

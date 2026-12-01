@@ -81,6 +81,9 @@ defmodule UpliftFactory.Factory do
       define :open_forecasting, action: :open_forecasting, args: [:project_id, :material]
       define :agree_forecasting, action: :agree_forecasting
       define :finish_forecast_eval, action: :finish_forecast_eval
+      define :open_model_climb, action: :open_model_climb, args: [:project_id, :material]
+      define :agree_model_climb, action: :agree_model_climb
+      define :finish_model_climb, action: :finish_model_climb
       define :fail_job, action: :fail
       define :cancel_job, action: :cancel
       define :pause_job, action: :pause

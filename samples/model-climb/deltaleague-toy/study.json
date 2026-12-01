@@ -1,0 +1,34 @@
+{
+  "title": "1B-Arch Capacity-Packed W8A8 FP8 + Hybrid INT6/INT5 + STE-W8A8 Sample",
+  "track": "architecture",
+  "model_config_id": "1b-arch",
+  "parent_version_id": "cf79ac09-7f65-4e0c-91a3-0123456789ab",
+  "parent_content_hash": "2a258bb92d5e4d6b7ae18387121495877261f6830eb43b17e27bafebc3676eb1",
+  "metric": "bits_per_byte",
+  "direction": "lower_is_better",
+  "bundle_byte_cap": 1769849833,
+  "audit_count": 1000,
+  "audit_tolerance": 1.5,
+  "speed_multiplier_cap": 1.5,
+  "training_sources": [
+    "public-fineweb-edu-train-shard-0001",
+    "public-gutenberg-en-train",
+    "public-code-permissive-train",
+    "public-arxiv-math-train",
+    "public-swe-trajectories-train"
+  ],
+  "eval_suite": {
+    "id": "sample-8domain-proxy-v1",
+    "domains": ["agentic", "code", "documents", "literature", "math", "multilingual", "reasoning", "web"]
+  },
+  "candidate_artifact": {
+    "name": "qwen2b-w8a8-fp8-hybrid65-ste-v2",
+    "format": "bundle",
+    "schema_version": "delta.submission.v2",
+    "size_bytes": 1718998903,
+    "modified_tensors": 115
+  },
+  "limitations": [
+    "Sample verification over 24 paired synthetic multi-domain benchmark items; official competition private-test scoring is authoritative."
+  ]
+}

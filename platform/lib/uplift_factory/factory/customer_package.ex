@@ -14,6 +14,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     Forecasting,
     Job,
     Measurement,
+    ModelClimbLocal,
     ModelServing,
     Package,
     Workspace
@@ -25,6 +26,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py)
   @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
   @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
+  @model_climb ~w(.python-version pyproject.toml uv.lock emit_proof.py customer_model_climb_test.py)
   @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)
   @adapter ~w(adapter_config.json adapter_model.safetensors)
   @plan ~w(sft.toml dataset/train.jsonl)
@@ -412,6 +414,45 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       false ->
         {:error,
          "Cannot package forecasting job: invalid signal_contract or disallowed commercial license"}
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  defp contents(%{project: %{kind: :model_climb}, model_climb_terms: terms} = job, final) do
+    summary = final.summary
+    ev = summary["evaluation"]
+    proof = summary["proof"]
+    art = summary["artifact"]
+
+    with true <- is_map(proof) and is_binary(proof["report_digest"]),
+         {:ok, proof_files} <-
+           outputs(job, final, [
+             {"proof.model-climb.v1alpha1.json", "proof.model-climb.v1alpha1.json"},
+             {"experiment.catalog-entry.json", "experiment.catalog-entry.json"},
+             {"dead_ends.json", "dead_ends.json"},
+             {"deliverable/manifest.json", "deliverable/manifest.json"}
+           ]) do
+      config = %{
+        "kind" => "model_climb",
+        "track" => Atom.to_string(terms.track),
+        "backend" => Atom.to_string(terms.backend),
+        "improvement_bar" => terms.improvement_bar,
+        "level" => terms.level,
+        "study" => summary["study"],
+        "artifact" => art,
+        "evaluation" => Map.drop(ev, ["breakdown_rows"]),
+        "proof" => proof
+      }
+
+      files = proof_files ++ runner(ModelClimbLocal.tool(), @model_climb)
+
+      {:ok, "model_climb", terms.statement, ev["verdict"], files, config, model_climb_readme()}
+    else
+      false ->
+        {:error,
+         "Cannot package Model-Climb job: missing signed techtree.model-climb.proof.v1alpha1"}
 
       {:error, _reason} = error ->
         error
@@ -815,6 +856,26 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     license allowlist (`Apache-2.0`, `MIT`, `BSD-3-Clause`), re-runs the strict
     causal walk-forward CRPS / WQL / MASE and Diebold-Mariano HLN/HAC evaluation
     offline, and writes `result.json`.
+    """
+  end
+
+  defp model_climb_readme do
+    """
+    # Verify the Model-Climb proof and deliverable
+
+    This package holds the signed `techtree.model-climb.proof.v1alpha1` proof
+    (`proof.model-climb.v1alpha1.json`), the `techtree.experiments.v1` catalog
+    entry (`experiment.catalog-entry.json`), the dead-end hypothesis ledger
+    (`dead_ends.json`), the deliverable manifest (`deliverable/manifest.json`),
+    the report, and the offline proof verifier.
+
+    From the `rerun/` folder, run:
+
+        uv run --frozen python customer_model_climb_test.py
+
+    It recomputes every RFC 8785 object digest, checks the sorted manifest
+    inventory, verifies the Ed25519 signature over `payload_digest`, and checks
+    paired outcome arithmetic offline.
     """
   end
 end

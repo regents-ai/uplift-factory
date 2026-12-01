@@ -181,7 +181,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
          } = order
        )
        when is_binary(order_id) and
-              kind in ["skill", "eval", "environment", "model", "forecasting"] do
+              kind in ["skill", "eval", "environment", "model", "forecasting", "model_climb"] do
     actor = %SystemActor{}
 
     case Factory.get_job_by_external_order(order_id, actor: actor) do
@@ -274,6 +274,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
       :environment -> Factory.open_environment(project_id, dir, params, actor: actor)
       :model -> Factory.open_model(project_id, dir, params, actor: actor)
       :forecasting -> Factory.open_forecasting(project_id, dir, params, actor: actor)
+      :model_climb -> Factory.open_model_climb(project_id, dir, params, actor: actor)
     end
   end
 
