@@ -77,16 +77,21 @@ if not vpy.exists():
     run(
         [
             "uv", "pip", "install", "--python", str(vpy),
-            "torch", "safetensors", "transformers", "vllm", "datasets==4.8.5",
+            "vllm",
+            "transformers==5.22.1",
+            "tokenizers==0.23.3",
+            "safetensors==0.8.0",
+            "flash-linear-attention==0.6.0",
+            "datasets==4.8.5",
+            "typer==0.16.0",
+            "httpx==0.28.1",
+            "filelock",
         ],
         env=env,
     )
+    run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
 
-eval_delta = Path("/content/eval312/bin/delta")
-if not eval_delta.exists():
-    run(["uv", "venv", "--python", "3.12", "/content/eval312"], env=env)
-    run(["uv", "pip", "install", "--python", "/content/eval312/bin/python", str(dl_dir)], env=env)
-
+eval_delta = Path("/content/vllm312/bin/delta")
 env["PYTHONPATH"] = f"{dl_dir}:{env.get('PYTHONPATH', '')}"
 
 recipe_dir = WORK / "recipe"
@@ -202,7 +207,7 @@ def run_arch_pack(args: argparse.Namespace) -> dict[str, Any]:
         )
         session.upload(study_dir / "study.json", f"{work_remote}/study.json")
         session.upload(meta_local, f"{work_remote}/meta.json")
-        session.upload_chunked(recipe_dir, f"{work_remote}/recipe_upload")
+        session.upload_chunked(recipe_dir, f"{work_remote}/recipe_upload", chunk_mb=50)
         session.exec_python(
             f"import shutil; from pathlib import Path; "
             f"dst = Path({work_remote + '/recipe'!r}); "
@@ -216,7 +221,8 @@ def run_arch_pack(args: argparse.Namespace) -> dict[str, Any]:
         session.download_chunked(f"{work_remote}/outputs/deliverable", deliverable_local)
         session.download(f"{work_remote}/outputs/recipe_result.json", out_dir / "recipe_result.json")
         session.download(f"{work_remote}/outputs/bundle_meta.json", out_dir / "bundle_meta.json")
-        colab_telemetry = session.telemetry()
+
+    colab_telemetry = session.telemetry()
 
     manifest = json.loads((deliverable_local / "manifest.json").read_text(encoding="utf-8"))
     for art in manifest["artifacts"]:
@@ -266,6 +272,8 @@ def run_arch_pack(args: argparse.Namespace) -> dict[str, Any]:
         "dead_ends": dead_ends,
         "colab": colab_telemetry,
     }
+    if recipe_res.get("efficiency_summary"):
+        run_summary["efficiency_summary"] = recipe_res["efficiency_summary"]
 
     proof = build_model_climb_proof(run_summary, key_path=args.key)
     (out_dir / "proof.model-climb.v1alpha1.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")

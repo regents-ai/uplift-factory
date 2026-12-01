@@ -177,6 +177,7 @@ class ColabSession:
         self.started = False
         self.stopped = False
         self.started_at: float | None = None
+        self.stopped_at: float | None = None
         self.started_at_iso: str | None = None
         self.balance_before: float | None = None
         self.balance_after: float | None = None
@@ -348,7 +349,7 @@ print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
 """
         self.exec_python(stage_code, exec_timeout=300, subprocess_timeout=360.0)
 
-        stage_local = local_dir.parent / f".{local_dir.name}._chunks"
+        stage_local = self.base_dir / f".{local_dir.name}._chunks"
         stage_local.mkdir(parents=True, exist_ok=True)
         manifest_local = stage_local / "chunks_manifest.json"
         self.download(f"{stage_dir}/chunks_manifest.json", manifest_local)
@@ -363,14 +364,16 @@ print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
 
         tar_local = stage_local / "archive.tar"
         h_tar = hashlib.sha256()
+        total_chunks = len(meta["chunks"])
         with tar_local.open("wb") as fout:
-            for ch in meta["chunks"]:
+            for i, ch in enumerate(meta["chunks"], 1):
                 cpath = stage_local / ch["name"]
                 if not (
                     cpath.exists()
                     and cpath.stat().st_size == ch["size"]
                     and _sha256(cpath) == ch["sha256"]
                 ):
+                    print(f"Downloading {ch['name']} ({i}/{total_chunks}, {ch['size'] / 1e6:.1f} MB)...", flush=True)
                     self.download(f"{stage_dir}/{ch['name']}", cpath)
                 got = _sha256(cpath)
                 if got != ch["sha256"] or cpath.stat().st_size != ch["size"]:
@@ -427,13 +430,13 @@ print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
         if not local_path.exists():
             raise ColabError(f"Local upload path does not exist: {local_path}")
 
-        stage_local = local_path.parent / f".{local_path.name}._uf_upload_chunks"
+        stage_local = self.base_dir / f".{local_path.name}._uf_upload_chunks"
         if stage_local.exists():
             shutil.rmtree(stage_local)
         stage_local.mkdir(parents=True, exist_ok=True)
         try:
             tar_local = stage_local / "archive.tar"
-            with tarfile.open(tar_local, "w") as tf:
+            with tarfile.open(tar_local, "w", dereference=True) as tf:
                 tf.add(local_path, arcname=local_path.name)
 
             chunk_bytes = int(chunk_mb) * 1024 * 1024
@@ -473,7 +476,9 @@ print("UF_CHUNKS_READY", len(chunks), meta["tar_size"])
                 echo=False,
             )
             self.upload(manifest_local, f"{remote_stage}/chunks_manifest.json")
-            for ch in chunks_meta:
+            total_chunks = len(chunks_meta)
+            for i, ch in enumerate(chunks_meta, 1):
+                print(f"Uploading {ch['name']} ({i}/{total_chunks}, {ch['size'] / 1e6:.1f} MB)...", flush=True)
                 self.upload(stage_local / ch["name"], f"{remote_stage}/{ch['name']}")
 
             reassemble_code = f"""
@@ -647,6 +652,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
             already_gone = "not found" in combined or "no active" in combined or "no session" in combined
             if proc.returncode == 0 or already_gone:
                 self.stopped = True
+                self.stopped_at = time.monotonic()
                 stopped_ok = True
                 self._write_journal(status_override or "stopped")
             else:
@@ -672,7 +678,8 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
                 signal.signal(signal.SIGINT, self._prev_sigint)
 
     def telemetry(self) -> dict[str, Any]:
-        elapsed = round(time.monotonic() - self.started_at, 1) if self.started_at else 0.0
+        end_t = self.stopped_at if self.stopped_at is not None else time.monotonic()
+        elapsed = round(end_t - self.started_at, 1) if self.started_at else 0.0
         return {
             "session": self.name,
             "requested_gpu": self.requested_gpu or "CPU",

@@ -84,11 +84,21 @@ if not vpy.exists():
     run(
         [
             "uv", "pip", "install", "--python", str(vpy),
-            "torch", "safetensors", "transformers", "vllm", "pyarrow",
-            "wasmtime==50.0.1", "datasets==4.8.5",
+            "vllm",
+            "transformers==5.22.1",
+            "tokenizers==0.23.3",
+            "safetensors==0.8.0",
+            "flash-linear-attention==0.6.0",
+            "pyarrow",
+            "wasmtime==50.0.1",
+            "datasets==4.8.5",
+            "typer==0.16.0",
+            "httpx==0.28.1",
+            "filelock",
         ],
         env=env,
     )
+    run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
 
 eval_delta = Path("/content/eval312/bin/delta")
 if not eval_delta.exists():
@@ -271,7 +281,7 @@ def run_nullspace_rlvr(args: argparse.Namespace) -> dict[str, Any]:
         )
         session.upload(study_dir / "study.json", f"{work_remote}/study.json")
         session.upload(meta_local, f"{work_remote}/meta.json")
-        session.upload_chunked(recipe_dir, f"{work_remote}/recipe_upload")
+        session.upload_chunked(recipe_dir, f"{work_remote}/recipe_upload", chunk_mb=50)
         session.exec_python(
             f"import shutil; from pathlib import Path; "
             f"dst = Path({work_remote + '/recipe'!r}); "
@@ -286,7 +296,8 @@ def run_nullspace_rlvr(args: argparse.Namespace) -> dict[str, Any]:
         session.download_chunked(f"{work_remote}/outputs/deliverable", deliverable_local)
         session.download(f"{work_remote}/outputs/recipe_result.json", out_dir / "recipe_result.json")
         session.download(f"{work_remote}/outputs/patch_meta.json", out_dir / "patch_meta.json")
-        colab_telemetry = session.telemetry()
+
+    colab_telemetry = session.telemetry()
 
     # Re-verify downloaded deliverable manifest SHA-256 locally
     manifest = json.loads((deliverable_local / "manifest.json").read_text(encoding="utf-8"))
