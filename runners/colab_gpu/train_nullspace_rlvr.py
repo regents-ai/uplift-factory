@@ -66,7 +66,7 @@ print(f"GPU: {gpu_raw}", flush=True)
 
 env = dict(os.environ)
 env.pop("UV_SYSTEM_PYTHON", None)
-env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
+env["PATH"] = f"/content/vllm312/bin:/usr/local/cuda/bin:{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
 env["PYTHONUNBUFFERED"] = "1"
 env["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
 
@@ -85,6 +85,7 @@ if not vpy.exists():
         [
             "uv", "pip", "install", "--python", str(vpy),
             "vllm",
+            "ninja",
             "transformers==5.22.1",
             "tokenizers==0.23.3",
             "safetensors==0.8.0",
