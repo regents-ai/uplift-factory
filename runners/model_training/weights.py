@@ -7,6 +7,7 @@ them (`hf download <repo> --revision <revision>`); nothing here downloads.
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 from huggingface_hub import snapshot_download
@@ -59,8 +60,12 @@ def model_settings(repo: str) -> dict:
         }
     if "qwen3" in lower:
         return {
-            "renderer": "qwen3",
-            "parser": "qwen3",
+            "renderer": None,
+            "parser": None,
+            "template": (
+                "{{range .Messages}}<|im_start|>{{.Role}}\n{{.Content}}<|im_end|>\n{{end}}"
+                "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            ),
             "chat_template_kwargs": {"enable_thinking": False},
         }
     return {
@@ -68,6 +73,11 @@ def model_settings(repo: str) -> dict:
         "parser": None,
         "chat_template_kwargs": {},
     }
+
+
+def managed_revision(repo: str) -> str | None:
+    tiers = json.loads(Path(__file__).with_name("managed_tiers.json").read_bytes())
+    return next((cfg["revision"] for cfg in tiers.values() if cfg["candidate_weights"] == repo), None)
 
 
 def snapshot(repo: str, revision: str | None = None) -> Path:
@@ -107,7 +117,7 @@ def _checked_file(folder: Path, blobs: Path, shared_blobs: Path, name: str) -> P
 def source(repo: str, revision: str | None = None) -> tuple[dict[str, Path], dict]:
     """Resolve snapshot inputs from the local HF cache with full path-safety and SHA-256 verification."""
     pin = MODELS.get(repo)
-    target_rev = pin["revision"] if pin is not None else revision
+    target_rev = pin["revision"] if pin is not None else (revision or managed_revision(repo))
     folder = snapshot(repo, revision=target_rev).resolve()
     cache_name = "models--" + repo.replace("/", "--")
     if (folder.parent.name, folder.parents[1].name) != ("snapshots", cache_name) or (

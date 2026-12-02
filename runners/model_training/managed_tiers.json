@@ -1,0 +1,14 @@
+{
+  "standard": {
+    "candidate_model": "uplift/nemotron-3-nano-4b:bf16",
+    "candidate_weights": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f",
+    "gpu": "L4"
+  },
+  "moe": {
+    "candidate_model": "uplift/qwen3-30b-a3b:bf16",
+    "candidate_weights": "Qwen/Qwen3-30B-A3B",
+    "revision": "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39",
+    "gpu": "H100"
+  }
+}

@@ -44,6 +44,7 @@ defmodule UpliftFactory.Runner.Colab do
         [
           "-p",
           sandbox(Keyword.get(options, :ports, [])) <>
+            docker_socket_access(tool.network) <>
             files(dir, Keyword.get(options, :reads, [])),
           uv_bin,
           "run",
@@ -56,7 +57,7 @@ defmodule UpliftFactory.Runner.Colab do
           tool.command | args
         ],
         cd: dir,
-        env: env(Keyword.get(options, :env, []), colab_bin, uv_bin),
+        env: env(Keyword.get(options, :env, []), colab_bin, uv_bin, tool.network),
         stderr_to_stdout: true,
         timeout: tool.time_limit,
         delay_to_sigkill: @stop_within
@@ -89,7 +90,15 @@ defmodule UpliftFactory.Runner.Colab do
   defp executable(name),
     do: System.find_executable(name) || raise("#{name} is not on this machine's PATH")
 
-  defp env(allowed_env, colab_bin, uv_bin) do
+  defp docker_socket_access(:containers),
+    do: ~s|(allow network-outbound (remote unix-socket (path-literal #{quoted(socket())})))|
+
+  defp docker_socket_access(_network), do: ""
+
+  defp socket,
+    do: Application.fetch_env!(:uplift_factory, :factory_docker) |> Keyword.fetch!(:socket)
+
+  defp env(allowed_env, colab_bin, uv_bin, network) do
     parent = System.get_env()
 
     path =
@@ -101,6 +110,15 @@ defmodule UpliftFactory.Runner.Colab do
       parent
       |> Map.take(allowed_env)
       |> Map.merge(%{"PATH" => path, "HOME" => System.user_home!()})
+
+    kept =
+      if network == :containers,
+        do:
+          Map.merge(kept, %{
+            "PATH" => Path.dirname(executable("docker")) <> ":" <> path,
+            "DOCKER_HOST" => "unix://" <> socket()
+          }),
+        else: kept
 
     removed = for {name, _value} <- parent, not Map.has_key?(kept, name), do: {name, nil}
     removed ++ Map.to_list(kept)

@@ -334,3 +334,11 @@ end
 if policy = System.get_env("UPLIFT_FACTORY_SKILLS_COLAB_POLICY") do
   config :uplift_factory, :skills_colab_policy, Jason.decode!(policy)
 end
+
+if image = System.get_env("UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE") do
+  config :uplift_factory, :managed_harbor_image, image
+end
+
+if policies = System.get_env("UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES") do
+  config :uplift_factory, :managed_model_colab_policies, Jason.decode!(policies)
+end

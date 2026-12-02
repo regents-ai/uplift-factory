@@ -88,7 +88,7 @@ defmodule UpliftFactory.Factory.Package do
       with {:ok, files} <- CustomerPackage.files(job, @most_bytes),
            do: checked(files, @most_bytes)
     else
-      contents = job |> contents() |> Enum.sort()
+      contents = Enum.sort(order_receipt(job) ++ contents(job))
       checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
     end
   end
@@ -101,6 +101,17 @@ defmodule UpliftFactory.Factory.Package do
 
   def files(%Job{id: id, state: state}),
     do: {:error, "Job #{id} is #{state}: only a reported job has a package"}
+
+  @doc false
+  def order_receipt(%{
+        id: id,
+        external_order_id: order,
+        runbook: %{manual_started_at: %DateTime{}}
+      })
+      when is_binary(order),
+      do: [{"rerun/order.json", Jason.encode!(%{order_id: order, job_id: id})}]
+
+  def order_receipt(_job), do: []
 
   @doc "The step that wrote the report and keeps the package's record."
   def final_step(%Job{project: %{kind: :skill}} = job),

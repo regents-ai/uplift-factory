@@ -24,10 +24,10 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   alias UpliftFactory.Runner.Uv
 
   @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py)
-  @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
+  @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py autofa_preflight.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
   @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
   @model_climb ~w(.python-version pyproject.toml uv.lock emit_proof.py customer_model_climb_test.py)
-  @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py customer_adapter.py)
+  @local_training ~w(.python-version pyproject.toml uv.lock serve.py weights.py managed_tiers.json customer_adapter.py)
   @adapter ~w(adapter_config.json adapter_model.safetensors)
   @plan ~w(sft.toml dataset/train.jsonl)
   @rl_plan_candidates ~w(rl.toml sft.toml dataset/train.jsonl)
@@ -46,7 +46,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          base_files = [
            {"rerun/README.md", instructions},
            {"rerun/test.json", Jason.encode!(config, pretty: true) <> "\n"}
-           | generated_files
+           | Package.order_receipt(job) ++ generated_files
          ],
          base_bytes = Enum.reduce(base_files, 0, fn {_p, b}, acc -> acc + byte_size(b) end),
          true <- base_bytes <= limit,
@@ -58,6 +58,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       files =
         (base_files ++ loaded)
         |> Enum.map(&append_conformance_note(&1, receipt))
+        |> Enum.map(&append_search_cost(&1, job))
         |> Enum.sort()
 
       manifest = %{
@@ -89,6 +90,46 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       {:error, _reason} = error -> error
     end
   end
+
+  defp append_search_cost({"report.md", text} = entry, job) do
+    search =
+      Enum.find(
+        job.steps,
+        &(&1.kind in [:managed_search, :training_gpu] and is_binary(&1.summary["stop_reason"]))
+      )
+
+    if search do
+      s = search.summary
+
+      reason =
+        case s["stop_reason"] do
+          "plateau" ->
+            "The next trial did not improve the working score."
+
+          "budget_limit" ->
+            "The remaining allowance could no longer cover a complete personal Colab session."
+
+          _ ->
+            String.replace(s["stop_reason"], "_", " ") <> "."
+        end
+
+      observed =
+        get_in(s, ["rounds", Access.at(-1), "observations", Access.at(0), "accepted_controls"])
+
+      controls =
+        if is_integer(observed),
+          do: " The scorer verified #{observed} additional negative controls.",
+          else: ""
+
+      {"report.md",
+       text <>
+         "\n## Search and compute\n\n#{reason}#{controls} The search completed #{length(s["rounds"] || [])} trials. The factory accounted for #{s["accounted_cents"]} cents against the approved #{s["cap_cents"]}-cent compute cap. Its largest reservation, including already accounted costs, was #{s["reserved_cents"]} cents.\n"}
+    else
+      entry
+    end
+  end
+
+  defp append_search_cost(entry, _job), do: entry
 
   defp append_conformance_note({"report.md", bytes}, receipt) when is_map(receipt),
     do: {"report.md", bytes <> "\n" <> Measurement.conformance_line(receipt) <> "\n"}
@@ -309,12 +350,14 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          {:ok, built} <-
            outputs(job, build, Enum.map(paths, &{"eval/source/#{&1}", Path.join(source, &1)})),
          :ok <- check_eval_cases(proof, built),
-         {:ok, zipped} <- outputs(job, build, [{"eval/#{Path.basename(wheel)}", wheel}]) do
+         {:ok, zipped} <- outputs(job, build, [{"eval/#{Path.basename(wheel)}", wheel}]),
+         {:ok, controls} <- eval_controls(job) do
       scorer = summary["scorer"] || Atom.to_string(job.success.scorer || :exact)
 
       config =
         %{
           "kind" => "eval",
+          "measured" => Map.new(summary["results"], fn row -> {row["task"], row["model"]} end),
           "cases" => cases,
           "repeats" => job.success.repeats,
           "pass_bar" => summary["pass_bar"],
@@ -325,7 +368,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         |> maybe_put_judge_rubric(scorer, job.success.statement)
 
       verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
-      files = built ++ zipped ++ runner(Measurement.tool(), @measure)
+      files = built ++ zipped ++ controls ++ runner(Measurement.tool(), @measure)
       {:ok, "evals", job.success.statement, verdict, files, config, eval_readme()}
     end
   end
@@ -337,9 +380,20 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     task_root = soundness.inputs["tasks"]
     baseline = if final.kind == :environment_baseline, do: final.summary
 
-    with {:ok, files} <- task_files(workspace, task_root, sound, soundness.summary, baseline) do
+    diagnostic = diagnostic_tasks(job, baseline, soundness.summary)
+
+    with {:ok, files} <- task_files(workspace, task_root, sound, soundness.summary, baseline),
+         {:ok, failed} <- task_files(workspace, task_root, diagnostic, soundness.summary, nil) do
+      failed =
+        Enum.map(failed, fn {dest, root, path, hash} ->
+          {String.replace_prefix(dest, "tasks/", "rerun/diagnostic-tasks/"), root, path, hash}
+        end)
+
       config = %{
         "kind" => "environment",
+        "required_tasks" => soundness.summary["wanted"],
+        "soundness" =>
+          Enum.map(soundness.summary["tasks"], &Map.take(&1, ~w(task oracle nop sound))),
         "tasks" => sound,
         "sound_bar" => job.coverage.sound_bar,
         "images" =>
@@ -358,7 +412,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
       verdict = if baseline, do: "completed", else: "insufficient_tasks"
 
-      sources = files ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
+      config =
+        if diagnostic == [], do: config, else: Map.put(config, "diagnostic_tasks", diagnostic)
+
+      sources =
+        files ++ failed ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
 
       {:ok, "environments", job.coverage.statement, verdict, sources, config,
        environment_readme(sound)}
@@ -391,6 +449,15 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
       config = %{
         "kind" => "model",
+        "held_out_result" => %{
+          "solved" =>
+            Map.new(final.summary["results"], fn row ->
+              {row["task"], %{"before" => row["before"], "after" => row["trained"]}}
+            end),
+          "training_bar" => final.summary["training_bar"],
+          "p_value" => hd(final.summary["comparisons"])["p_value"],
+          "level" => Measurement.level()
+        },
         "cases" => cases,
         "repeats" => job.model_success.repeats,
         "inference_prompt_mode" => prompt_mode,
@@ -535,6 +602,13 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
   defp case_proof(_step, _ids, _set, _folder),
     do: {:error, "This measurement has no recorded attempt inputs to verify"}
+
+  defp eval_controls(job) do
+    case step(job, :managed_search) do
+      nil -> {:ok, []}
+      search -> outputs(job, search, [{"eval/accepted-controls.json", "accepted-controls.json"}])
+    end
+  end
 
   defp case_path(folder, id), do: Path.join(folder, id <> ".json")
 
@@ -745,6 +819,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       _ -> :error
     end
   end
+
+  defp diagnostic_tasks(%{runbook: %{managed_offer: "environments-pilot-v3"}}, nil, summary),
+    do: Enum.map(summary["tasks"], & &1["task"]) -- summary["sound_tasks"]
+
+  defp diagnostic_tasks(_job, _baseline, _summary), do: []
 
   defp task_files(root, path, tasks, soundness, baseline) do
     checked = task_hashes(soundness)

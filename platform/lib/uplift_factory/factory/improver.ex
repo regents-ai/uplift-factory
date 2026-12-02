@@ -227,8 +227,12 @@ defmodule UpliftFactory.Factory.Improver do
   def allowance(%{inputs: %{"improver" => _improver}, allowance_cents: cents}),
     do: ["--allowance-cents", Decimal.to_string(cents, :normal), "--spend-record", @record]
 
-  def allowance(%{kind: :skill_colab, allowance_cents: cents}),
-    do: ["--allowance-cents", cents |> Decimal.round(0, :floor) |> Decimal.to_string(:normal)]
+  def allowance(%{inputs: %{"lane" => "model"}, allowance_cents: cents}),
+    do: ["--allowance-cents", Integer.to_string(Decimal.to_integer(cents))]
+
+  def allowance(%{kind: kind, allowance_cents: cents})
+      when kind in [:skill_colab, :managed_search],
+      do: ["--allowance-cents", cents |> Decimal.round(0, :floor) |> Decimal.to_string(:normal)]
 
   def allowance(_step), do: []
 
@@ -298,6 +302,8 @@ defmodule UpliftFactory.Factory.Improver do
   other step's, nothing.
   """
   @spec runs_with(map()) :: keyword()
+  def runs_with(%{"lane" => "model"}), do: [env: ["HF_HUB_CACHE"]]
+
   def runs_with(%{"improver" => %{"address" => address, "key_env" => key_env}}),
     do: [env: List.wrap(key_env), ports: [URI.parse(address).port]]
 

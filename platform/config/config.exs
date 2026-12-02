@@ -106,6 +106,7 @@ config :uplift_factory, :factory_prices, %{
   "nemotron-3-nano:4b" => %{prompt: "0", completion: "0"},
   "nemotron-3-nano:30b" => %{prompt: "0", completion: "0"},
   "uplift/nemotron-3-nano-4b:bf16" => %{prompt: "0", completion: "0"},
+  "uplift/qwen3-30b-a3b:bf16" => %{prompt: "0", completion: "0"},
   "qwen3:4b" => %{prompt: "0", completion: "0"},
   "qwen3:8b" => %{prompt: "0", completion: "0"},
   "qwen3:14b" => %{prompt: "0", completion: "0"},

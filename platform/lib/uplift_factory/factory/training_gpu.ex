@@ -38,21 +38,38 @@ defmodule UpliftFactory.Factory.TrainingGpu do
   @impl true
   def tool, do: @tool
 
+  def tool(%{"lane" => "model"}),
+    do: %{UpliftFactory.Factory.SkillColab.tool() | name: "managed-colab-model"}
+
+  def tool(_inputs), do: @tool
+
   @doc "Estimated max Colab GPU spend in cents for this training step."
   @spec estimate(map()) :: Decimal.t()
+  def estimate(%{"lane" => "model"} = inputs),
+    do: UpliftFactory.Factory.SkillColab.estimate(inputs)
+
   def estimate(inputs), do: SpendJournal.colab_estimate(inputs["gpu"], @tool.time_limit)
 
   @doc "Minimum Colab GPU allowance in cents required to start training."
   @spec minimum(map()) :: Decimal.t()
+  def minimum(%{"lane" => "model"}), do: Decimal.new(0)
   def minimum(inputs), do: SpendJournal.colab_minimum(inputs["gpu"])
 
   @doc "Actual Colab GPU cost in cents from recorded compute-unit telemetry."
   @spec cost(map(), map()) :: Decimal.t()
+  def cost(%{"lane" => "model"} = inputs, summary),
+    do: UpliftFactory.Factory.SkillColab.cost(inputs, summary)
+
   def cost(_inputs, summary), do: SpendJournal.colab_cost(summary)
 
   @doc "Reads the Colab write-ahead spend journal in `dir`."
   @spec recorded(Path.t()) :: map()
-  def recorded(dir), do: SpendJournal.colab_recorded(dir)
+  def recorded(dir) do
+    case UpliftFactory.Factory.SkillColab.recorded(dir) do
+      %{"accounted_cents" => _} = s -> s
+      _ -> SpendJournal.colab_recorded(dir)
+    end
+  end
 
   @impl true
   def inputs(job) do
@@ -62,7 +79,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
     baseline = Enum.find(steps, &(&1.kind == :model_baseline))
     approval = job.training_approval
 
-    %{
+    inputs = %{
       "plan" => Path.join(Run.folder(plan), Path.dirname(plan.summary["plan"]["settings"])),
       "training_wheel" => Path.join(Run.folder(package), package.summary["wheel"]),
       "env_id" => package.summary["package"],
@@ -73,9 +90,33 @@ defmodule UpliftFactory.Factory.TrainingGpu do
       "model" => "uplift/#{project.name}:#{job.id}",
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
     }
+
+    if job.runbook && job.runbook.managed_offer == "models-pilot-v3" do
+      gpu = inputs["gpu"]
+      policies = Application.get_env(:uplift_factory, :managed_model_colab_policies, %{})
+
+      Map.merge(inputs, %{
+        "lane" => "model",
+        "gpu" => gpu,
+        "policy" => Map.get(policies, gpu, %{}),
+        "rows" => Path.join(Run.folder(plan), plan.summary["plan"]["dataset"]),
+        "cap_cents" => job.runbook.max_gpu_cents,
+        "job_id" => job.id,
+        "model_training_runner" => Uv.environment(Training.tool())
+      })
+    else
+      inputs
+    end
   end
 
   @impl true
+  # sobelow_skip ["Traversal.FileModule"]
+  def args(%{"lane" => "model"} = inputs, workspace, dir) do
+    path = Path.join(dir, ".spec.json")
+    File.write!(path, Jason.encode!(Map.update!(inputs, "rows", &Path.join(workspace, &1))))
+    [Path.join(Uv.environment(@tool), "skills_loop.py"), "--spec", path]
+  end
+
   def args(inputs, workspace, _dir) do
     rl_args =
       if inputs["mode"] == "rl" do
@@ -123,18 +164,28 @@ defmodule UpliftFactory.Factory.TrainingGpu do
   # sobelow_skip ["Traversal.FileModule"]
   @impl true
   def report(dir, job, output) do
-    case File.read(Path.join(dir, @report)) do
-      {:ok, json} -> verified_report(job, Jason.decode!(json))
-      {:error, :enoent} -> {:error, Kind.last_line(output, @tool)}
+    managed = job.runbook && job.runbook.managed_offer == "models-pilot-v3"
+    report = if managed, do: "improvement.json", else: @report
+
+    case File.read(Path.join(dir, report)) do
+      {:ok, json} ->
+        summary = Jason.decode!(json)
+
+        if managed and is_binary(summary["error"]),
+          do: {:ok, summary, report},
+          else: verified_report(job, summary, report)
+
+      {:error, :enoent} ->
+        {:error, Kind.last_line(output, @tool)}
     end
   end
 
-  defp verified_report(job, summary) do
+  defp verified_report(job, summary, report) do
     baseline = Enum.find(job.steps, &(&1.kind == :model_baseline))
     weights = summary["weights"]
 
     case baseline.summary["model_source"]["source"] do
-      %{} = source when source == weights -> {:ok, summary, @report}
+      %{} = source when source == weights -> {:ok, summary, report}
       _ -> {:error, "Training did not report the source weights recorded by the baseline"}
     end
   end

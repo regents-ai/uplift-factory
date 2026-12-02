@@ -294,6 +294,10 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
       loss_sentence <> colab_sentence
   end
 
+  defp training_limit(%{"backend" => "managed_colab_peft"} = run),
+    do:
+      "Training used PEFT on #{run["machine"]["chip"]}. Trials were selected on validation rows withheld from fitting, drawn solely from the training split. The search stopped at #{run["stop_reason"]}. Its accounted cost was #{run["accounted_cents"]} cents against a #{run["cap_cents"]}-cent cap."
+
   defp training_limit(%{"backend" => "colab", "machine" => %{"chip" => chip}}),
     do:
       "This run trained with Prime Intellect's prime-rl on an ephemeral Colab #{chip} GPU; longer schedules or different hyperparameters can give a different result."
@@ -447,6 +451,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
       {"Datasets", "datasets"},
       {"PyTorch", "torch"}
     ]
+    |> Enum.filter(fn {_name, package} -> Map.has_key?(versions, package) end)
     |> Enum.map_join(", ", fn {name, package} -> "#{name} #{versions[package]}" end)
   end
 

@@ -81,6 +81,30 @@ defmodule UpliftFactory.Factory.Autopilot do
   def may_deliver?(
         %{
           state: :reported,
+          project: %{kind: kind},
+          runbook: %{managed_offer: offer, manual_started_at: %DateTime{}}
+        } = job
+      )
+      when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting] do
+    expected = %{
+      eval: [:eval_baseline],
+      environment: [:soundness, :environment_baseline],
+      model: [:model_final_test],
+      forecasting: [:forecast_eval]
+    }
+
+    if Enum.any?(
+         job.steps,
+         &(&1.kind in Map.fetch!(expected, kind) and not is_nil(&1.finished_at) and
+             is_map(&1.summary) and not Map.has_key?(&1.summary, "error"))
+       ),
+       do: {:ok, :deliver},
+       else: {:escalate, "The managed order has no completed lane report."}
+  end
+
+  def may_deliver?(
+        %{
+          state: :reported,
           project: %{kind: :skill},
           runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
         } = job
@@ -102,6 +126,16 @@ defmodule UpliftFactory.Factory.Autopilot do
       do: {:ok, :deliver},
       else: {:escalate, "Skills pilot has no completed report"}
   end
+
+  def may_deliver?(
+        %{
+          state: :reported,
+          project: %{kind: kind},
+          runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
+        } = job
+      )
+      when kind in [:eval, :environment, :model, :forecasting],
+      do: check_line_delivery(kind, job.steps)
 
   def may_deliver?(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do
     check_line_delivery(kind, job.steps)
@@ -130,6 +164,98 @@ defmodule UpliftFactory.Factory.Autopilot do
     case Factory.get_job(job_id, load: [:steps, project: :committed_cents], actor: actor) do
       {:ok, job} -> evaluate(job, actor)
       {:error, _not_found} -> :ok
+    end
+  end
+
+  defp evaluate(
+         %{state: :awaiting_success, runbook: %{managed_offer: "models-pilot-v3"}} = job,
+         actor
+       ) do
+    qualified = Enum.any?(job.steps, &(&1.kind == :qualify and &1.summary["fit"] == true))
+
+    with true <- qualified,
+         {:ok, tier} <- UpliftFactory.Factory.ManagedModels.terms(job.runbook.model_tier) do
+      terms =
+        tier
+        |> Map.take([
+          :candidate_model,
+          :candidate_weights,
+          :reference_model,
+          :training_bar,
+          :replacement_bar
+        ])
+        |> Map.merge(%{
+          statement: job.runbook.order_success,
+          held_out: 1 / 3,
+          repeats: 3,
+          agreed_by: "Founder confirmed paid order"
+        })
+
+      advanced(Factory.agree_model(job, terms, actor: actor))
+    else
+      _ -> advanced(Factory.fail_job(job, actor: actor))
+    end
+  end
+
+  defp evaluate(
+         %{state: :awaiting_training_approval, runbook: %{managed_offer: "models-pilot-v3"}} = job,
+         actor
+       ) do
+    with {:ok, tier} <- UpliftFactory.Factory.ManagedModels.terms(job.runbook.model_tier),
+         %{summary: %{"model_source" => %{"source" => source}}} <-
+           Enum.find(job.steps, &(&1.kind == :model_baseline)),
+         true <-
+           source["revision"] == tier.revision and source["repository"] == tier.candidate_weights do
+      advanced(
+        Factory.approve_training(
+          job,
+          %{
+            learning_rate: job.runbook.default_learning_rate,
+            backend: :colab,
+            gpu: tier.gpu,
+            mode: :sft,
+            approved_by: "Founder confirmed paid order"
+          },
+          actor: actor
+        )
+      )
+    else
+      _ -> advanced(Factory.fail_job(job, actor: actor))
+    end
+  end
+
+  defp evaluate(
+         %{
+           state: :awaiting_success,
+           runbook: %{managed_offer: offer, manual_started_at: %DateTime{}},
+           project: %{kind: kind}
+         } = job,
+         actor
+       )
+       when is_binary(offer) and kind in [:eval, :environment, :forecasting] do
+    search = Enum.find(job.steps, &(&1.kind == :managed_search and &1.finished_at))
+
+    result =
+      if search,
+        do: managed_agreement(job, search, actor),
+        else: Factory.start_managed_search(job, actor: actor)
+
+    advanced(result)
+  end
+
+  defp evaluate(
+         %{state: :awaiting_tasks, runbook: %{managed_offer: "environments-pilot-v3"}} = job,
+         actor
+       ) do
+    search = Enum.find(job.steps, &(&1.kind == :managed_search))
+
+    if Enum.any?(job.steps, &(&1.kind in [:task_check, :soundness])) do
+      advanced(Factory.fail_job(job, actor: actor))
+    else
+      path =
+        Path.join([job.project.workspace, UpliftFactory.Factory.Step.Run.folder(search), "tasks"])
+
+      advanced(Factory.supply_tasks(job, path, actor: actor))
     end
   end
 
@@ -241,6 +367,33 @@ defmodule UpliftFactory.Factory.Autopilot do
   end
 
   defp evaluate(_job, _actor), do: :ok
+
+  defp managed_agreement(job, search, actor) do
+    agreed = %{statement: job.runbook.order_success, agreed_by: "Founder confirmed paid order"}
+
+    case job.project.kind do
+      :eval ->
+        Factory.agree_eval(job, Map.merge(agreed, %{pass_bar: 0.75, repeats: 3}), actor: actor)
+
+      :environment ->
+        Factory.agree_environment(job, Map.merge(agreed, %{tasks: 1, sound_bar: 1.0, repeats: 1}),
+          actor: actor
+        )
+
+      :forecasting ->
+        Factory.agree_forecasting(
+          job,
+          Map.merge(agreed, %{
+            candidate_model: search.summary["winner"]["candidate_model"],
+            cutoff_ratio: 0.8
+          }),
+          actor: actor
+        )
+    end
+  end
+
+  defp advanced({:ok, _job}), do: :ok
+  defp advanced({:error, reason}), do: {:error, reason}
 
   defp enqueue_delivery(job_id, order_id) do
     if OrderBridge.enabled?() do

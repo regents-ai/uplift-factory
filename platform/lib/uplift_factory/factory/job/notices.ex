@@ -21,6 +21,8 @@ defmodule UpliftFactory.Factory.Job.Notices do
 
   @events [
     :finish_intake,
+    :finish_managed_search,
+    :agree_environment,
     :finish_scoring_check,
     :refuse_cases,
     :report_skill_baseline,
@@ -90,6 +92,10 @@ defmodule UpliftFactory.Factory.Job.Notices do
     )
     |> Oban.insert()
   end
+
+  defp maybe_enqueue_autopilot(%{state: state, runbook: %{managed_offer: offer}} = job)
+       when state in [:awaiting_success, :awaiting_tasks] and is_binary(offer),
+       do: enqueue_autopilot(job)
 
   defp maybe_enqueue_autopilot(
          %{state: :awaiting_success, runbook: %{skills_pilot_success: statement}} = job

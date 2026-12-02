@@ -58,6 +58,25 @@ the factory starts a further session only when its whole lifetime fits in the
 remaining allowance. Separate selection and final cases determine the customer verdict.
 A restarted worker resumes a confirmed session within its original deadline. It never repeats an uncertain allocation.
 
+All five managed lanes require the same founder start and private handoff. Each
+uses the approved compute allowance. Evals accepts controls whose proposed
+incorrect answer the reference scorer rejects. Environments keeps tasks whose
+known solution succeeds and no-op fails in an offline Harbor container.
+Forecasting compares working-window CRPS, then evaluates the selected forecaster
+against the original on later history. Models reserves the invoiced tier's named
+GPU, trains LoRA checkpoints on the fit portion of the training split and
+selects by validation loss. The final paired comparison uses cases withheld
+from both fitting and selection. Customer reports and optional traces record
+the reason the search ended and its accounted cost.
+
+The maximum approved allowances are $10 for Skills, $30 for Evals, $75 for
+Environments, $60 for standard Models, $250 for MoE Models and $50 for
+Forecasting. The Models tiers use separate L4 and H100 personal-credit rate
+certificates under `UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES`, keyed by exact GPU
+name. Each entry adds the matching `gpu` to the policy fields below. Set
+`UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE` to a locally installed image pinned by
+digest when using a different offline Harbor image.
+
 Before allocation the operator supplies `UPLIFT_FACTORY_SKILLS_COLAB_POLICY`,
 a JSON object with `tier`, `source`, `valid_until` (UTC timestamp),
 `lifetime_seconds`, `max_cents_per_hour` and `work_seconds`. Record evidence

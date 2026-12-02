@@ -51,9 +51,17 @@ defmodule UpliftFactory.Factory.SkillColab do
   def recorded(dir) do
     with {:ok, bytes} <- File.read(Path.join(dir, "spend.json")),
          {:ok, result} <- Jason.decode(bytes),
-         do: Map.drop(result, ["best", "best_score", "pending"]),
+         do: interrupted_receipt(Map.drop(result, ["best", "best_score", "pending"])),
          else: (_ -> %{})
   end
+
+  def interrupted_receipt(%{"accounted_cents" => cents} = summary) when is_integer(cents) do
+    if is_binary(summary["stop_reason"]),
+      do: summary,
+      else: Map.put(summary, "stop_reason", "interrupted")
+  end
+
+  def interrupted_receipt(summary), do: summary
 
   @impl true
   # sobelow_skip ["Traversal.FileModule"]

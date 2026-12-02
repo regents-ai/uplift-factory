@@ -4,82 +4,125 @@ defmodule UpliftFactory.Factory.SkillTrace do
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory.Attempt
 
+  @lanes %{
+    eval: "evals",
+    environment: "environments",
+    model: "models",
+    forecasting: "forecasting"
+  }
+  @reruns [:skill_rerun, :eval_rerun]
+
   def for_stage(%{runbook: %{manual_started_at: %DateTime{}}} = job) do
     id = job.id
 
     attempts =
       Attempt
-      |> Ash.Query.filter(job_id == ^id and step.kind != :skill_rerun)
+      |> Ash.Query.filter(job_id == ^id and step.kind not in ^@reruns)
       |> Ash.Query.sort([:inserted_at, :id])
       |> Ash.read!(actor: %System{})
 
     steps =
       job.steps
-      |> Enum.reject(&(&1.kind == :skill_rerun))
+      |> Enum.reject(&(&1.kind in @reruns))
       |> Enum.sort_by(&{DateTime.to_unix(&1.inserted_at, :microsecond), &1.id})
 
-    run = Enum.find(steps, &(&1.kind == :skill_colab))
+    summary = summary(job)
 
-    summary =
-      cond do
-        run ->
-          run.summary
-
-        Enum.any?(steps, &(&1.kind == :final_test)) ->
-          %{"stop_reason" => "legacy_local_revision_complete"}
-
-        true ->
-          %{"stop_reason" => "starting_skill_at_least_90_percent"}
-      end
-
-    budget = %{
-      cap_cents: job.runbook.max_gpu_cents,
-      reserved_cents: summary["reserved_cents"] || 0,
-      accounted_cents: summary["accounted_cents"] || 0,
-      stop_reason: summary["stop_reason"]
-    }
+    schema =
+      if job.project.kind == :skill,
+        do: %{schema: "skills-run-trace/1"},
+        else: %{schema: "factory-run-trace/1", line: Map.fetch!(@lanes, job.project.kind)}
 
     trace =
-      Jason.encode!(%{
-        schema: "skills-run-trace/1",
-        job_id: id,
-        order_id: job.external_order_id,
-        steps: Enum.map(steps, &row(&1, [:id, :kind, :started_at, :finished_at])),
-        attempts:
-          Enum.map(
-            attempts,
-            &row(&1, [
-              :step_id,
-              :case_set,
-              :case_id,
-              :arm,
-              :repeat,
-              :outcome,
-              :score,
-              :started_at,
-              :finished_at
-            ])
-          ),
-        rounds: summary["rounds"] || [],
-        budget:
-          Map.merge(
-            budget,
-            Map.take(summary, [
-              "session_seconds",
-              "max_cents_per_hour",
-              "max_lifetime_seconds",
-              "sessions",
-              "restarts"
-            ])
-          )
-      })
+      Jason.encode!(
+        Map.merge(schema, %{
+          job_id: id,
+          order_id: job.external_order_id,
+          steps: Enum.map(steps, &row(&1, [:id, :kind, :started_at, :finished_at])),
+          attempts:
+            Enum.map(
+              attempts,
+              &row(&1, [
+                :step_id,
+                :case_set,
+                :case_id,
+                :arm,
+                :repeat,
+                :outcome,
+                :score,
+                :started_at,
+                :finished_at
+              ])
+            ),
+          rounds: Enum.map(summary["rounds"] || [], &safe_round(&1, job.project.kind)),
+          budget: budget(job, summary)
+        })
+      )
 
     if byte_size(trace) <= 2 * 1024 * 1024,
       do: {:ok, %{trace: trace}},
-      else: {:error, :trace_exceeds_private_stage_limit}
+      else: {:ok, %{trace_unavailable: "complete_trace_exceeds_size_limit"}}
   end
 
   def for_stage(_job), do: {:ok, %{}}
+
+  def failure_budget(job), do: budget(job, summary(job))
+
+  defp summary(job) do
+    run = Enum.find(job.steps, &(&1.kind in [:skill_colab, :managed_search, :training_gpu]))
+
+    receipt = run && UpliftFactory.Factory.SkillColab.interrupted_receipt(run.summary)
+
+    cond do
+      receipt && is_binary(receipt["stop_reason"]) ->
+        receipt
+
+      job.state in [:failed, :cancelled] ->
+        %{"stop_reason" => "job_failed"}
+
+      Enum.any?(job.steps, &(&1.kind == :final_test)) ->
+        %{"stop_reason" => "legacy_local_revision_complete"}
+
+      job.project.kind == :skill ->
+        %{"stop_reason" => "starting_skill_at_least_90_percent"}
+
+      true ->
+        %{"stop_reason" => "legacy_local_revision_complete"}
+    end
+  end
+
+  defp budget(job, summary) do
+    summary
+    |> Map.take(~w(session_seconds max_cents_per_hour max_lifetime_seconds sessions restarts))
+    |> Map.merge(%{
+      "cap_cents" => job.runbook.max_gpu_cents,
+      "reserved_cents" => summary["reserved_cents"] || 0,
+      "accounted_cents" => summary["accounted_cents"] || 0,
+      "stop_reason" => summary["stop_reason"]
+    })
+  end
+
+  # Only factory-defined fields cross the private stage boundary. A scoring tool
+  # cannot introduce raw prompts, generated code, environment, or arbitrary text.
+  defp safe_round(item, kind) do
+    keys =
+      if kind == :skill,
+        do: ~w(round kept started_at finished_at solved attempts),
+        else: ~w(round kept started_at finished_at metric observed_score)
+
+    observations =
+      Enum.map(item["observations"] || [], fn o ->
+        if kind == :skill,
+          do: Map.take(o, ~w(case_id repeat score)),
+          else:
+            Map.take(
+              o,
+              ~w(accepted_controls submitted_cases sound_tasks proposed_tasks crps wql mase coverage_80 origins nll base_nll validation_cases training_cases)
+            )
+      end)
+
+    item |> Map.take(keys) |> Map.put("observations", observations)
+  end
 
   defp row(record, keys),
     do: record |> Map.take(keys) |> Map.put(:cost_cents, Decimal.to_float(record.cost_cents))

@@ -45,7 +45,7 @@ defmodule UpliftFactory.Factory.Step do
 
   alias UpliftFactory.Factory.Step.{Complete, Fail, Reserve, Start}
 
-  @gpu_kinds [:eval_prime_rl, :training_gpu, :model_climb_gpu, :skill_colab]
+  @gpu_kinds [:eval_prime_rl, :training_gpu, :model_climb_gpu, :skill_colab, :managed_search]
   @all_kinds [
     :skill_check,
     :scoring_check,
@@ -53,6 +53,7 @@ defmodule UpliftFactory.Factory.Step do
     :rewrite,
     :improvement,
     :skill_colab,
+    :managed_search,
     :selection,
     :final_test,
     :skill_rerun,
@@ -153,9 +154,16 @@ defmodule UpliftFactory.Factory.Step do
       change run_oban_trigger(:run), where: [attribute_in(:kind, @local_kinds)]
 
       change run_oban_trigger(:run_gpu),
-        where: [attribute_in(:kind, @gpu_kinds -- [:skill_colab])]
+        where: [
+          attribute_in(:kind, @gpu_kinds -- [:skill_colab, :managed_search]),
+          attribute_does_not_equal(:tool, "managed-colab-model")
+        ]
 
-      change run_oban_trigger(:run_skill_colab), where: [attribute_equals(:kind, :skill_colab)]
+      change run_oban_trigger(:run_skill_colab),
+        where: [attribute_equals(:tool, "managed-colab-model")]
+
+      change run_oban_trigger(:run_skill_colab),
+        where: [attribute_in(:kind, [:skill_colab, :managed_search])]
     end
 
     update :run do
@@ -204,7 +212,7 @@ defmodule UpliftFactory.Factory.Step do
         where expr(
                 is_nil(started_at) and is_nil(finished_at) and is_nil(job.paused_at) and
                   job.state not in [:cancelled, :failed] and kind in ^@gpu_kinds and
-                  kind != :skill_colab
+                  kind not in [:skill_colab, :managed_search] and tool != "managed-colab-model"
               )
 
         extra_args &%{job_id: &1.job_id}
@@ -222,7 +230,9 @@ defmodule UpliftFactory.Factory.Step do
         action :run
 
         where expr(
-                kind == :skill_colab and is_nil(finished_at) and is_nil(job.paused_at) and
+                (kind in [:skill_colab, :managed_search] or tool == "managed-colab-model") and
+                  is_nil(finished_at) and
+                  is_nil(job.paused_at) and
                   job.state not in [:cancelled, :failed]
               )
 

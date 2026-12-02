@@ -44,6 +44,29 @@ def match_weights(address: str, model: str, expected: str) -> None:
         raise ValueError(f"{model} does not have the recorded digest {expected}")
 
 
+def replay_controls(source: Path, case_ids: list[str]) -> None:
+    """Check Colab's proposed incorrect answers against the shipped exact scorer."""
+    controls = source.parent / "accepted-controls.json"
+    if not controls.exists():
+        return
+    cases = {
+        file.stem: json.loads(file.read_bytes())["answer"]
+        for file in (source / "src").glob("*/cases/*.json")
+    }
+    from skill_tasks import reward
+
+    rows = json.loads(controls.read_bytes())
+    seen = set()
+    for row in rows:
+        case_id = row["case_id"]
+        answer = cases[case_id]
+        if (case_id in seen or case_id not in case_ids or answer != row["answer"]
+                or not row["control"].strip() or reward(row["control"], answer)):
+            raise ValueError("A proposed incorrect answer failed replay against its case")
+        seen.add(case_id)
+    print(f"Reproduced rejection of {len(seen)} proposed incorrect answers.")
+
+
 def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     os.environ.setdefault("OLLAMA_API_KEY", "ollama")
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -53,6 +76,8 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
 
     diagnostic = config["kind"] == "skills_baseline"
     work = HERE / "qualification" if diagnostic else PACKAGE / ("eval/source" if config["kind"] == "eval" else "cases/held-out")
+    if config["kind"] == "eval":
+        replay_controls(work, config["cases"])
     kind = "environment" if config["kind"] == "eval" else "tasks"
     taskset = measure.task_set(work, kind)
     settings = config["settings"]
@@ -94,6 +119,24 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     attempts = len(config["cases"]) * config["repeats"]
     summary = {model: {"solved": solved, "attempts": attempts} for model, solved in counts.items()}
     payload: dict = {"scores": summary, "results": results}
+    if config["kind"] == "model" and "held_out_result" in config:
+        before, after = [model["name"] for model in config["models"]]
+        grouped = {name: {case: [0, 0] for case in config["cases"]} for name in (before, after)}
+        for row in results:
+            pair = grouped[row["model"]][row["case"]]
+            pair[0] += int(row["solved"])
+            pair[1] += 1
+        p = proper_scoring.cmh_p_value(grouped[before], grouped[after])
+        gain = (counts[after] - counts[before]) / attempts
+        terms = config["held_out_result"]
+        if p >= terms["level"]:
+            verdict = "inconclusive"
+        elif gain >= terms["training_bar"]:
+            verdict = "improved"
+        else:
+            verdict = "not_improved"
+        payload["held_out_result"] = {"gain": gain, "p_value": p, "verdict": verdict}
+        print(f"Held-out result: {verdict} (gain {gain:.1%}, p={p:.4g}).")
     if diagnostic:
         solved = counts[config["models"][0]["name"]]
         payload["qualification"] = {**config["qualification"], "solved": solved, "attempts": attempts}
@@ -166,8 +209,21 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
 
 
 def harbor(config: dict, address: str) -> None:
+    if diagnostic := config.get("diagnostic_tasks"):
+        with tempfile.TemporaryDirectory(prefix="techtree-harbor-diagnostic-") as scratch:
+            report = HERE / "diagnostic-soundness.json"
+            run("soundness.py", ["--tasks", str(HERE / "diagnostic-tasks"), "--sound-bar",
+                str(config["sound_bar"]), "--report", str(report)], directory=Path(scratch))
+            result = json.loads(report.read_text())
+            expected = {item["task"]: (item["oracle"], item["nop"], item["sound"])
+                        for item in config["soundness"] if item["task"] in diagnostic}
+            actual = {item["task"]: (item["oracle"], item["nop"], item["sound"])
+                      for item in result["tasks"]}
+            if result["refused"] or expected.keys() != set(diagnostic) or actual != expected:
+                raise ValueError("The repeated diagnostic differed from the recorded controls")
+            print(f"Reproduced the recorded oracle and no-op outcomes for {len(actual)} diagnostic tasks.")
     if not config["tasks"]:
-        print("There are no sound tasks to rerun.")
+        print("There are no accepted tasks to rerun.")
         return
     with tempfile.TemporaryDirectory(prefix="techtree-harbor-") as scratch:
         directory = Path(scratch)

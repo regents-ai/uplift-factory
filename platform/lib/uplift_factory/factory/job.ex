@@ -140,6 +140,7 @@ defmodule UpliftFactory.Factory.Job do
   }
 
   @under_way [
+    :managed_search,
     :intake,
     :awaiting_success,
     :scoring_check,
@@ -191,6 +192,8 @@ defmodule UpliftFactory.Factory.Job do
       transition :refuse_cases, from: :scoring_check, to: :awaiting_cases
       transition :revise_cases, from: :awaiting_cases, to: :scoring_check
       transition :report_skill_baseline, from: :baseline, to: :reported
+      transition :start_managed_search, from: :awaiting_success, to: :managed_search
+      transition :finish_managed_search, from: :managed_search, to: :awaiting_success
       transition :start_skill_colab, from: :baseline, to: :improvement
       transition :finish_baseline, from: :baseline, to: :rewrite
       transition :finish_rewrite, from: :rewrite, to: :improvement
@@ -463,6 +466,16 @@ defmodule UpliftFactory.Factory.Job do
 
     update :report_skill_baseline do
       change transition_state(:reported)
+    end
+
+    update :start_managed_search do
+      require_atomic? false
+      change transition_state(:managed_search)
+      change {QueueStep, kind: :managed_search}
+    end
+
+    update :finish_managed_search do
+      change transition_state(:awaiting_success)
     end
 
     update :start_skill_colab do
@@ -1037,6 +1050,8 @@ defmodule UpliftFactory.Factory.Job do
              :refuse_cases,
              :report_skill_baseline,
              :start_skill_colab,
+             :start_managed_search,
+             :finish_managed_search,
              :finish_baseline,
              :finish_rewrite,
              :finish_improvement,

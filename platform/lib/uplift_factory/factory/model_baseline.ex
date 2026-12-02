@@ -91,7 +91,7 @@ defmodule UpliftFactory.Factory.ModelBaseline do
       @source
     ]
 
-    case tool.runner.run(tool, args, dir, []) do
+    case tool.runner.run(tool, args, dir, env: ["HF_HUB_CACHE"]) do
       %{exit_status: 0} -> read_source(inputs, dir)
       %{exit_status: :timeout} -> {:error, Kind.timed_out(tool)}
       %{output: output} -> {:error, Kind.last_line(output, tool)}

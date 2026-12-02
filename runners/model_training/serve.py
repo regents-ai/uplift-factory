@@ -140,6 +140,8 @@ def serve(ollama: str, name: str, paths: dict[str, Path], proof: dict, tensors: 
         },
         "stream": False,
     }
+    if model.get("template"):
+        body["template"] = model["template"]
     if model.get("renderer"):
         body["renderer"] = model["renderer"]
     if model.get("parser"):

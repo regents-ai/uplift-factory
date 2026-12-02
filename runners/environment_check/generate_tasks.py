@@ -168,7 +168,7 @@ def has_service_word(text: str) -> bool:
     return any(word in lower for word in SERVICE_WORDS)
 
 
-def write_tasks(raw_tasks: list[dict], image: str, wanted: int, tasks_dir: Path) -> list[str]:
+def write_tasks(raw_tasks: list[dict], image: str, wanted: int, tasks_dir: Path, *, workdir: str = "/app") -> list[str]:
     if len(raw_tasks) < wanted:
         raise Refused(f"Model proposed {len(raw_tasks)} tasks, fewer than the agreed {wanted}")
 
@@ -213,7 +213,7 @@ def write_tasks(raw_tasks: list[dict], image: str, wanted: int, tasks_dir: Path)
             f'[task]\nname = "techtree/env-{raw_id}"\ndescription = "{description[:200]}"\n\n'
             "[verifier]\ntimeout_sec = 60.0\n\n"
             "[agent]\ntimeout_sec = 300.0\n\n"
-            f'[environment]\ndocker_image = "{image}"\nworkdir = "/app"\n'
+            f'[environment]\ndocker_image = "{image}"\nworkdir = "{workdir}"\n'
             'network_mode = "no-network"\ncpus = 1\nmemory_mb = 1024\n',
             encoding="utf-8",
         )

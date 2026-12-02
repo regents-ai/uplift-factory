@@ -33,10 +33,22 @@ defmodule UpliftFactory.Factory.Job.Resume do
 
       measuring = MapSet.new(attempts, & &1.step_id)
       {planned, unplanned} = Enum.split_with(steps, & &1.plan)
-      {gpu, local} = Enum.split_with(unplanned, &(&1.kind in [:eval_prime_rl, :training_gpu]))
+
+      {managed, remaining} =
+        Enum.split_with(
+          unplanned,
+          &(&1.kind in [:skill_colab, :managed_search] or &1.tool == "managed-colab-model")
+        )
+
+      {gpu, local} =
+        Enum.split_with(
+          remaining,
+          &(&1.kind in [:eval_prime_rl, :training_gpu, :model_climb_gpu])
+        )
 
       AshOban.run_triggers(local, :run)
       AshOban.run_triggers(gpu, :run_gpu)
+      AshOban.run_triggers(managed, :run_skill_colab)
       AshOban.run_triggers(Enum.reject(planned, &MapSet.member?(measuring, &1.id)), :complete)
       AshOban.run_triggers(Enum.filter(attempts, &(&1.state == :queued)), :start)
       AshOban.run_triggers(Enum.filter(attempts, &(&1.state == :running)), :run)

@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -41,6 +40,7 @@ from rich.table import Table
 
 import measure
 import proper_scoring
+from proper_scoring import cmh_p_value as p_value
 
 PACKAGE = Path(__file__).resolve().parent.parent
 RESULT = Path(__file__).resolve().parent / "result.json"
@@ -54,23 +54,6 @@ console = Console()
 
 class NoResult(Exception):
     """An attempt had no result after every try."""
-
-
-def p_value(a: dict[str, tuple[int, int]], b: dict[str, tuple[int, int]]) -> float:
-    """The Cochran-Mantel-Haenszel test of `a` against `b`, each case's solved attempts
-    and attempts by case: how likely a difference at least this large is when asking
-    again alone makes it. The same test as ours, line for line."""
-    deviation = variance = 0.0
-    for case, (solved_a, n_a) in a.items():
-        solved_b, n_b = b[case]
-        total = n_a + n_b
-        solved = solved_a + solved_b
-        deviation += solved_b - n_b * solved / total
-        variance += n_a * n_b * solved * (total - solved) / (total * total * (total - 1))
-    if variance == 0:
-        return 1.0
-    z = max(abs(deviation) - 0.5, 0.0) / math.sqrt(variance)
-    return math.erfc(z / math.sqrt(2))
 
 
 def verdict(selected: str, difference: int, p: float | None, level: float) -> str:

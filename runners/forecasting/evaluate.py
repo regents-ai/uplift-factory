@@ -392,6 +392,16 @@ def load_series(dataset_dir: Path) -> tuple[dict[str, list[tuple[datetime, str, 
     return by_series, check["freq"], check["dataset_sha256"]
 
 
+def training_cutoff(length: int, cutoff_ratio: float, horizon: int) -> int:
+    """Last training index shared by the search and final walk-forward split."""
+    if not 0.2 <= cutoff_ratio <= 0.9 or horizon < 1:
+        raise ValueError("Invalid forecast cutoff or horizon")
+    index = max(10, min(length - horizon - 1, int(length * cutoff_ratio) - 1))
+    if index + horizon >= length:
+        raise ValueError(f"Series of {length} points is too short for horizon {horizon}")
+    return index
+
+
 def write_temporal_split(
     by_series: dict[str, list[tuple[datetime, str, float]]],
     cutoff_ratio: float,
@@ -412,10 +422,7 @@ def write_temporal_split(
 
     for sid, rows in sorted(by_series.items()):
         n = len(rows)
-        cutoff_idx = int(n * cutoff_ratio) - 1
-        cutoff_idx = max(10, min(n - horizon - 1, cutoff_idx))
-        if cutoff_idx < 0 or cutoff_idx + horizon >= n:
-            raise ValueError(f"Series {sid!r} (len={n}) too short for horizon={horizon} and cutoff_ratio={cutoff_ratio}")
+        cutoff_idx = training_cutoff(n, cutoff_ratio, horizon)
         max_train_ts = rows[cutoff_idx][0]
         min_held_ts = rows[cutoff_idx + 1][0]
         if max_train_ts >= min_held_ts:
