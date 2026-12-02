@@ -45,6 +45,7 @@ defmodule UpliftFactory.Factory.FinalTest do
   alias UpliftFactory.Factory.{
     Attempt,
     Improver,
+    ManagedSearch,
     Measurement,
     Selection,
     Sizing,
@@ -310,14 +311,7 @@ defmodule UpliftFactory.Factory.FinalTest do
          %{runbook: %{skills_pilot_offer: "skills-pilot-v3", manual_started_at: %DateTime{}}} =
            job
        ) do
-    summary = step(job, :skill_colab).summary
-
-    reason =
-      if summary["stop_reason"] == "plateau",
-        do: "the next revision did not solve more attempts",
-        else: "the remaining allowance could not cover another full session"
-
-    "Colab tried #{length(summary["rounds"])} rounds on the working cases. Revision stopped because #{reason}."
+    ManagedSearch.conclusion(step(job, :skill_colab).summary)
   end
 
   defp revisions(job),

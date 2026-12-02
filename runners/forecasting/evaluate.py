@@ -196,7 +196,7 @@ def _solve_linear_system(a_mat: list[list[float]], b_vec: list[float]) -> list[f
 
 
 def forecast_ar_ridge(
-    history: list[float], horizon: int, season_length: int, quantiles: tuple[float, ...]
+    history: list[float], horizon: int, season_length: int, quantiles: tuple[float, ...], *, penalty: float = 1.0
 ) -> list[dict[float, float]]:
     """Causal ridge-regularized seasonal AR forecaster fit strictly on `history`."""
     n = len(history)
@@ -218,7 +218,7 @@ def forecast_ar_ridge(
             for j in range(k):
                 xtx[i][j] += feats[i] * feats[j]
     for i in range(1, k):
-        xtx[i][i] += 1.0  # L2 ridge regularization on lag weights
+        xtx[i][i] += penalty  # L2 ridge regularization on lag weights
     weights = _solve_linear_system(xtx, xty)
     residuals = [y - sum(w * f for w, f in zip(weights, feats)) for feats, y in rows_xy]
     residuals.sort()
@@ -500,6 +500,11 @@ def predict_builtin(model_id: str, history: list[float], horizon: int, season_le
         return forecast_seasonal_naive(history, horizon, season_length, QUANTILES)
     if model_id == "classical/ets-damped":
         return forecast_ets_damped(history, horizon, season_length, QUANTILES)
+    if model_id == "classical/ets-damped-recent":
+        recent = history[-max(32, 6 * season_length, 4 * horizon) :]
+        return forecast_ets_damped(recent, horizon, season_length, QUANTILES)
+    if model_id == "classical/ar-ridge-strong":
+        return forecast_ar_ridge(history, horizon, season_length, QUANTILES, penalty=10.0)
     if model_id == "classical/ar-ridge":
         return forecast_ar_ridge(history, horizon, season_length, QUANTILES)
     raise ValueError(

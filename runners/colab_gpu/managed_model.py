@@ -19,20 +19,22 @@ def prepare(spec):
 
 
 def last_result(output, marker):
-    return next(
-        line[len(marker) :]
-        for line in reversed(output.splitlines())
-        if line.startswith(marker)
-    )
+    for line in reversed(output.splitlines()):
+        if line.startswith(marker):
+            return line[len(marker) :]
+    raise ValueError("The training runtime returned no complete result")
 
 
-def run_round(spec, best, number, execute):
+def run_round(spec, best, number, execute, trial):
     rows = [json.loads(line) for line in Path(spec["rows"]).read_text().splitlines()]
     payload = {
         "source": spec["source"],
         "rows": rows,
+        "family": trial["family"],
         "round": number,
-        "learning_rate": spec["learning_rate"],
+        "passes": 1 + (trial["family_attempt"] - 1) // 2,
+        "learning_rate": spec["learning_rate"]
+        * (0.5 if trial["variant"].endswith("half_rate") else 1),
     }
     # Only the plan's training rows and the frozen, verified source manifest are sent.
     response = execute(
@@ -73,6 +75,17 @@ with (Path('.uplift-model-round') / {filename!r}).open('rb') as data:
         candidate = dict(info, round=number)
     return {
         "candidate": candidate,
+        "proposal": {
+            "source_weights": spec["source"],
+            "variant": trial["variant"],
+            "fit_rows_sha256": hashlib.sha256(
+                Path(spec["rows"]).read_bytes()
+            ).hexdigest(),
+            "passes": payload["passes"],
+            "target_modules": info["target_modules"],
+            "learning_rate": payload["learning_rate"],
+            "measurement": info,
+        },
         "score": score,
         "observations": [
             {
@@ -111,7 +124,12 @@ def export(spec, best, directory):
         "versions": best["versions"],
         "machine": best["machine"],
         "weights": served["weights"],
-        "lora": {"rank": 8, "alpha": 16, "dropout": 0.0},
+        "lora": {
+            "rank": 8,
+            "alpha": 16,
+            "dropout": 0.0,
+            "target_modules": best.get("target_modules", "all-linear"),
+        },
         "optimizer": {
             "name": "AdamW",
             "learning_rate": best["learning_rate"],

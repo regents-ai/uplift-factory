@@ -4,7 +4,7 @@ defmodule UpliftFactory.Factory.SkillColab do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{CopiedCases, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{AttemptNotes, CopiedCases, SkillTerms, Workspace}
   alias UpliftFactory.Runner.{Colab, Tool, Uv}
 
   @impl true
@@ -31,6 +31,7 @@ defmodule UpliftFactory.Factory.SkillColab do
       "model" => ollama[:model],
       "ollama" => ollama[:address],
       "job_id" => job.id,
+      "order_id" => job.external_order_id,
       "cap_cents" => job.runbook.max_gpu_cents,
       "repeats" => job.success.repeats,
       "policy" => Application.get_env(:uplift_factory, :skills_colab_policy, %{}),
@@ -51,7 +52,11 @@ defmodule UpliftFactory.Factory.SkillColab do
   def recorded(dir) do
     with {:ok, bytes} <- File.read(Path.join(dir, "spend.json")),
          {:ok, result} <- Jason.decode(bytes),
-         do: interrupted_receipt(Map.drop(result, ["best", "best_score", "pending"])),
+         do:
+           result
+           |> Map.drop(["best", "best_score", "pending"])
+           |> interrupted_receipt()
+           |> AttemptNotes.attach(dir),
          else: (_ -> %{})
   end
 
@@ -68,6 +73,7 @@ defmodule UpliftFactory.Factory.SkillColab do
   def args(inputs, workspace, dir) do
     spec =
       inputs
+      |> AttemptNotes.bind_order()
       |> Map.update!("skill", &Path.join(workspace, &1))
       |> Map.update!("tasks", &Path.join(workspace, &1))
 
@@ -86,7 +92,7 @@ defmodule UpliftFactory.Factory.SkillColab do
           do: summary,
           else: Map.put(summary, "copied", CopiedCases.copied(job, Path.join(dir, "candidate")))
 
-      {:ok, summary, "improvement.json"}
+      {:ok, AttemptNotes.attach(summary, dir), "improvement.json"}
     else
       _error -> {:error, "Colab did not finish a readable report."}
     end

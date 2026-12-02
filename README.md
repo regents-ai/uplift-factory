@@ -52,8 +52,10 @@ own JSON file with the text fields `prompt`, `answer` and a distinct `wrong`.
 The original is tested three times on each working case. At 90% or higher
 the factory prepares a rerunnable diagnostic for founder review with zero Colab
 spend. Below 90%, a personal Colab T4 proposes revisions using the working
-cases. The local model tests each proposal. Only a higher working score is
-kept. A flat or worse round ends revision. If a session reaches its work deadline,
+cases. The local model tests proposals that clarify the decision rules and
+proposals that address exceptions. A higher working score becomes the new
+best. The approaches alternate. A plateau requires two more attempts with
+each approach since the last gain, subject to the remaining allowance. If a session reaches its work deadline,
 the factory starts a further session only when its whole lifetime fits in the
 remaining allowance. Separate selection and final cases determine the customer verdict.
 A restarted worker resumes a confirmed session within its original deadline. It never repeats an uncertain allocation.
@@ -66,8 +68,15 @@ Forecasting compares working-window CRPS, then evaluates the selected forecaster
 against the original on later history. Models reserves the invoiced tier's named
 GPU, trains LoRA checkpoints on the fit portion of the training split and
 selects by validation loss. The final paired comparison uses cases withheld
-from both fitting and selection. Customer reports and optional traces record
-the reason the search ended and its accounted cost.
+from both fitting and selection. The same rotation applies in every lane.
+Forecasting finishes when it has tested every configured variant. The order's
+private experiment notes link each proposed change to its working measurement
+and record whether the factory kept it. The customer report states how many
+trials ran, why the search ended, and its accounted cost. The founder can
+include the supporting trace when releasing the report. Plans are written before
+measurement, so an interrupted attempt shows its hypothesis and test with no
+invented score. Keep and discard records reference the exact private inputs and
+candidate evidence by SHA-256. Raw candidates stay in the factory workspace.
 
 The maximum approved allowances are $10 for Skills, $30 for Evals, $75 for
 Environments, $60 for standard Models, $250 for MoE Models and $50 for

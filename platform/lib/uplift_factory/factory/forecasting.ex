@@ -29,6 +29,16 @@ defmodule UpliftFactory.Factory.Forecasting do
       "family" => "classical",
       "weights_sha256" => "deterministic:classical/ar-ridge/v1"
     },
+    "classical/ets-damped-recent" => %{
+      "license" => "BSD-3-Clause",
+      "family" => "classical",
+      "weights_sha256" => "deterministic:classical/ets-damped-recent/v1"
+    },
+    "classical/ar-ridge-strong" => %{
+      "license" => "BSD-3-Clause",
+      "family" => "classical",
+      "weights_sha256" => "deterministic:classical/ar-ridge-strong/v1"
+    },
     "amazon/chronos-bolt-tiny" => %{"license" => "Apache-2.0", "family" => "foundation"},
     "amazon/chronos-bolt-mini" => %{"license" => "Apache-2.0", "family" => "foundation"},
     "amazon/chronos-bolt-small" => %{"license" => "Apache-2.0", "family" => "foundation"},

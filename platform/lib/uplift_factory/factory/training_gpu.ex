@@ -102,6 +102,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
         "rows" => Path.join(Run.folder(plan), plan.summary["plan"]["dataset"]),
         "cap_cents" => job.runbook.max_gpu_cents,
         "job_id" => job.id,
+        "order_id" => job.external_order_id,
         "model_training_runner" => Uv.environment(Training.tool())
       })
     else
@@ -113,7 +114,16 @@ defmodule UpliftFactory.Factory.TrainingGpu do
   # sobelow_skip ["Traversal.FileModule"]
   def args(%{"lane" => "model"} = inputs, workspace, dir) do
     path = Path.join(dir, ".spec.json")
-    File.write!(path, Jason.encode!(Map.update!(inputs, "rows", &Path.join(workspace, &1))))
+
+    File.write!(
+      path,
+      Jason.encode!(
+        inputs
+        |> UpliftFactory.Factory.AttemptNotes.bind_order()
+        |> Map.update!("rows", &Path.join(workspace, &1))
+      )
+    )
+
     [Path.join(Uv.environment(@tool), "skills_loop.py"), "--spec", path]
   end
 
@@ -170,6 +180,9 @@ defmodule UpliftFactory.Factory.TrainingGpu do
     case File.read(Path.join(dir, report)) do
       {:ok, json} ->
         summary = Jason.decode!(json)
+
+        summary =
+          if managed, do: UpliftFactory.Factory.AttemptNotes.attach(summary, dir), else: summary
 
         if managed and is_binary(summary["error"]),
           do: {:ok, summary, report},

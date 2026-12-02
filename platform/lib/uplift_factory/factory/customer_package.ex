@@ -13,6 +13,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     ForecastEval,
     Forecasting,
     Job,
+    ManagedSearch,
     Measurement,
     ModelClimbLocal,
     ModelServing,
@@ -101,35 +102,28 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     if search do
       s = search.summary
 
-      reason =
-        case s["stop_reason"] do
-          "plateau" ->
-            "The next trial did not improve the working score."
-
-          "budget_limit" ->
-            "The remaining allowance could no longer cover a complete personal Colab session."
-
-          _ ->
-            String.replace(s["stop_reason"], "_", " ") <> "."
-        end
-
-      observed =
-        get_in(s, ["rounds", Access.at(-1), "observations", Access.at(0), "accepted_controls"])
-
-      controls =
-        if is_integer(observed),
-          do: " The scorer verified #{observed} additional negative controls.",
-          else: ""
+      controls = control_result(job.project.kind, s["rounds"] || [])
 
       {"report.md",
        text <>
-         "\n## Search and compute\n\n#{reason}#{controls} The search completed #{length(s["rounds"] || [])} trials. The factory accounted for #{s["accounted_cents"]} cents against the approved #{s["cap_cents"]}-cent compute cap. Its largest reservation, including already accounted costs, was #{s["reserved_cents"]} cents.\n"}
+         "\n## Search and compute\n\n#{ManagedSearch.conclusion(s)}#{controls} The factory accounted for #{s["accounted_cents"]} cents against the approved #{s["cap_cents"]}-cent compute cap. Its largest reservation, including already accounted costs, was #{s["reserved_cents"]} cents.\n"}
     else
       entry
     end
   end
 
   defp append_search_cost(entry, _job), do: entry
+
+  defp control_result(:eval, rounds) do
+    counts =
+      for trial <- rounds,
+          %{"accepted_controls" => n} when is_integer(n) <- trial["observations"] || [],
+          do: n
+
+    " The scorer verified #{Enum.max(counts, fn -> 0 end)} additional negative controls."
+  end
+
+  defp control_result(_, _), do: ""
 
   defp append_conformance_note({"report.md", bytes}, receipt) when is_map(receipt),
     do: {"report.md", bytes <> "\n" <> Measurement.conformance_line(receipt) <> "\n"}

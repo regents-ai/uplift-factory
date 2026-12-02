@@ -8,6 +8,40 @@ defmodule UpliftFactory.Factory.ManagedSearch do
 
   @folders %{eval: "eval", environment: "source", forecasting: "forecasting"}
 
+  @stop_reasons %{
+    "plateau" => "Each approach went two attempts without a verified gain on the working data.",
+    "approaches_exhausted" => "All scheduled variants were tried.",
+    "budget_limit" => "The remaining allowance could not cover another full session.",
+    "insufficient_cap" => "The allowance could not cover a full session.",
+    "uncertified_rate" => "The factory could not verify the maximum cost of a session.",
+    "interrupted" => "The run ended after an interruption.",
+    "unconfirmed_stop" => "The provider could not confirm release of the session.",
+    "runtime_failed" => "The compute session failed."
+  }
+
+  @doc "Describes the recorded search and its stopping reason in the customer report."
+  def conclusion(summary) do
+    rounds = summary["rounds"] || []
+    families = for %{"family" => name} <- rounds, uniq: true, do: name
+
+    trials =
+      case rounds do
+        [_] -> "1 trial"
+        _ -> "#{length(rounds)} trials"
+      end
+
+    "The factory completed #{trials}#{coverage(families)}. #{stopping(summary["stop_reason"], families)}"
+  end
+
+  defp coverage([]), do: ""
+  defp coverage([_]), do: " using one approach"
+  defp coverage(families), do: " using #{length(families)} approaches"
+
+  defp stopping("plateau", []), do: "The last trial did not improve the working score."
+
+  defp stopping(reason, _),
+    do: Map.get(@stop_reasons, reason, "The recorded reason was #{reason}.")
+
   @impl true
   def tool, do: %{SkillColab.tool() | name: "managed-colab-search"}
 
@@ -34,6 +68,7 @@ defmodule UpliftFactory.Factory.ManagedSearch do
       "source" => Workspace.intake(job.id, Map.fetch!(@folders, project.kind)),
       "cap_cents" => job.runbook.max_gpu_cents,
       "job_id" => job.id,
+      "order_id" => job.external_order_id,
       "success" => job.runbook.order_success,
       "policy" => Application.get_env(:uplift_factory, :skills_colab_policy, %{}),
       "horizon" => 7,
@@ -60,7 +95,11 @@ defmodule UpliftFactory.Factory.ManagedSearch do
   @impl true
   # sobelow_skip ["Traversal.FileModule"]
   def args(inputs, workspace, dir) do
-    spec = Map.update!(inputs, "source", &Path.join(workspace, &1))
+    spec =
+      inputs
+      |> UpliftFactory.Factory.AttemptNotes.bind_order()
+      |> Map.update!("source", &Path.join(workspace, &1))
+
     path = Path.join(dir, ".spec.json")
     File.write!(path, Jason.encode!(spec))
     [Path.join(Uv.environment(tool()), "skills_loop.py"), "--spec", path]
@@ -71,7 +110,7 @@ defmodule UpliftFactory.Factory.ManagedSearch do
   def report(dir, _job, _output) do
     with {:ok, bytes} <- File.read(Path.join(dir, "improvement.json")),
          {:ok, summary} <- Jason.decode(bytes) do
-      {:ok, summary, "improvement.json"}
+      {:ok, UpliftFactory.Factory.AttemptNotes.attach(summary, dir), "improvement.json"}
     else
       _ -> {:error, "The managed search did not finish a readable report."}
     end

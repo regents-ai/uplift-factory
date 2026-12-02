@@ -57,11 +57,14 @@ defmodule UpliftFactory.Factory.SkillTrace do
           rounds: Enum.map(summary["rounds"] || [], &safe_round(&1, job.project.kind)),
           budget: budget(job, summary)
         })
+        |> Map.merge(Map.take(summary, ["attempt_notes"]))
       )
 
-    if byte_size(trace) <= 2 * 1024 * 1024,
-      do: {:ok, %{trace: trace}},
-      else: {:ok, %{trace_unavailable: "complete_trace_exceeds_size_limit"}}
+    cond do
+      summary["attempt_notes_invalid"] -> {:ok, %{trace_unavailable: "attempt_evidence_mismatch"}}
+      byte_size(trace) <= 2 * 1024 * 1024 -> {:ok, %{trace: trace}}
+      true -> {:ok, %{trace_unavailable: "complete_trace_exceeds_size_limit"}}
+    end
   end
 
   def for_stage(_job), do: {:ok, %{}}
@@ -121,7 +124,9 @@ defmodule UpliftFactory.Factory.SkillTrace do
             )
       end)
 
-    item |> Map.take(keys) |> Map.put("observations", observations)
+    item
+    |> Map.take(keys ++ ~w(family family_attempt variant score_before note))
+    |> Map.put("observations", observations)
   end
 
   defp row(record, keys),

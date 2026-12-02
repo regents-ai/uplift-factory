@@ -11720,3 +11720,7 @@ needs his own named go.
 ## 2026-12-02 — Prepaid Skills pilot
 
 - Resume paid claims and deliveries after a lost response. Measure the starting Skill on the working split before revising it. At 90% or higher, deliver a rerunnable diagnostic. Below 90%, deliver the held-out comparison and its rerun. Terminal failures are reported separately for full refunds.
+
+## 2026-12-02 — Multiple approaches in factory experiments
+
+All five managed lanes try two approaches and record the hypothesis, working measurement, and decision for each attempt. A stalled approach yields to the next one within the approved compute allowance. The delivered report identifies why the search ended.

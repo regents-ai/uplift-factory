@@ -11,7 +11,12 @@ sys.path.insert(0, str(FORECASTING))
 import evaluate
 
 BASELINE = "classical/seasonal-naive"
-CANDIDATES = ("classical/ets-damped", "classical/ar-ridge")
+CANDIDATES = {
+    "full_history": "classical/ets-damped",
+    "recent_history": "classical/ets-damped-recent",
+    "standard_penalty": "classical/ar-ridge",
+    "strong_penalty": "classical/ar-ridge-strong",
+}
 MODULES = ("intake_check.py", "license_gate.py", "evaluate.py")
 
 
@@ -62,20 +67,8 @@ def prepare(spec):
     return observation(BASELINE, report["scoring"])
 
 
-def run_round(spec, best, round_number, execute):
-    if round_number < 1:
-        raise ValueError("Forecast rounds start at one")
-    # Re-score the incumbent locally only when no untried family remains.
-    if round_number > len(CANDIDATES):
-        model = best["candidate_model"]
-        with TemporaryDirectory() as scratch:
-            report = evaluate.evaluate_walk_forward(
-                dataset_dir=Path(spec["working_dir"]), split_dir=Path(scratch),
-                candidate_model=model, **parameters(spec)
-            )
-        return observation(model, report["scoring"])
-
-    model = CANDIDATES[round_number - 1]
+def run_round(spec, best, round_number, execute, trial):
+    model = CANDIDATES[trial["variant"]]
     estimator_files = {name: (FORECASTING / name).read_text(encoding="utf-8") for name in MODULES}
     csv_text = (Path(spec["working_dir"]) / "series.csv").read_text(encoding="utf-8")
     # Run the same trusted scorer used by the customer package in an isolated
@@ -102,5 +95,12 @@ with tempfile.TemporaryDirectory() as directory:
     result = execute(code)
     for line in result.splitlines():
         if line.startswith("FACTORY_FORECAST_RESULT "):
-            return observation(model, json.loads(line.removeprefix("FACTORY_FORECAST_RESULT ")))
+            scoring = json.loads(line.removeprefix("FACTORY_FORECAST_RESULT "))
+            result = observation(model, scoring)
+            result["proposal"] = {
+                "model": model,
+                "parameters": parameters(spec),
+                "scoring": scoring,
+            }
+            return result
     raise ValueError("Colab did not return a working-window forecast score")

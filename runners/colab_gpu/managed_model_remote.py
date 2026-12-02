@@ -11,6 +11,18 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 
+def projection_targets(model_type, family):
+    if family == "attention_lora":
+        return ["q_proj", "v_proj"]
+    attention = ["q_proj", "k_proj", "v_proj", "o_proj"]
+    # For the pinned MoE, listing an expert projection suffix would make PEFT
+    # wrap the fused expert parameter bank. Attention stays bounded and trainable.
+    if model_type == "qwen3_moe":
+        return attention
+    # On dense and hybrid architectures, omit fused state-space projections.
+    return attention + ["up_proj", "down_proj", "gate_proj"]
+
+
 # The controller prepends FACTORY_MODEL_INPUT as one literal data assignment.
 def train(payload, device="cuda"):
     from huggingface_hub import snapshot_download
@@ -77,18 +89,20 @@ def train(payload, device="cuda"):
     validation = [tokens(r) for r in rows[:n_val]]
     fitting = [tokens(r) for r in rows[n_val:]]
 
-    def evaluate(model):
+    def validation_losses(model):
         model.eval()
         with torch.no_grad():
-            return sum(model(**r).loss.item() for r in validation) / len(validation)
+            return [model(**r).loss.item() for r in validation]
 
-    baseline_loss = evaluate(model)
+    original_losses = validation_losses(model)
+    baseline_loss = sum(original_losses) / len(original_losses)
+    targets = projection_targets(model.config.model_type, payload["family"])
     config = LoraConfig(
         r=8,
         lora_alpha=16,
         lora_dropout=0.0,
         bias="none",
-        target_modules="all-linear",
+        target_modules=targets,
         task_type="CAUSAL_LM",
     )
     model = get_peft_model(model, config)
@@ -100,7 +114,7 @@ def train(payload, device="cuda"):
     )
     started = time.monotonic()
     losses = []
-    for _ in range(payload["round"]):
+    for _ in range(payload["passes"]):
         for row in fitting:
             optimizer.zero_grad()
             loss = model(**row).loss
@@ -109,7 +123,8 @@ def train(payload, device="cuda"):
             loss.backward()
             optimizer.step()
             losses.append(loss.item())
-    trained_loss = evaluate(model)
+    measured_losses = validation_losses(model)
+    trained_loss = sum(measured_losses) / len(measured_losses)
     output = Path(".uplift-model-round")
     model.save_pretrained(output, safe_serialization=True)
     files = {}
@@ -121,6 +136,9 @@ def train(payload, device="cuda"):
             ]
     return {
         "validation_nll": trained_loss,
+        "validation_losses": measured_losses,
+        "base_validation_losses": original_losses,
+        "target_modules": targets,
         "base_nll": baseline_loss,
         "validation_cases": n_val,
         "training_cases": len(fitting),
@@ -163,4 +181,4 @@ if "FACTORY_MODEL_INPUT" in globals():
             ],
             check=True,
         )
-    print("FACTORY_MODEL_RESULT " + json.dumps(train(FACTORY_MODEL_INPUT)))
+    print("FACTORY_MODEL_RESULT " + json.dumps(train(FACTORY_MODEL_INPUT)))  # noqa: F821 (controller-supplied literal)
