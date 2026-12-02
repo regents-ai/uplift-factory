@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 VALID_GPUS = ("L4", "G4", "A100", "H100")
-AUTO_GPU_ORDER = ("G4", "H100", "A100", "L4")
+AUTO_GPU_ORDER = ("G4", "H100", "L4", "A100")
 VALID_GPU_CHOICES = (*VALID_GPUS, "auto")
 SPEND_JOURNAL = "spend.json"
 DEFAULT_CHUNK_MB = 85
@@ -597,6 +597,10 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
         remote_rc = f"{work_dir}/driver.rc"
         remote_pid = f"{work_dir}/driver.pid"
 
+        self.exec_python(
+            f"from pathlib import Path; Path({work_dir!r}).mkdir(parents=True, exist_ok=True)",
+            echo=False,
+        )
         self.upload(script_path, remote_script)
         launch_code = f"""
 import os, subprocess, sys
