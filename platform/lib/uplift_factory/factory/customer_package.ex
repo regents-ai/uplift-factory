@@ -242,6 +242,55 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     end
   end
 
+  defp contents(%{project: %{kind: :skill}} = job, %{kind: :baseline, summary: summary} = final) do
+    receipt = Map.fetch!(summary, "qualification")
+    relative = UpliftFactory.Factory.SkillTerms.folder(job.id, :working)
+    original = Path.join(job.project.workspace, Workspace.intake(job.id, "skill"))
+
+    config = %{
+      "kind" => "skills_baseline",
+      "qualification" => receipt,
+      "cases" => receipt["case_ids"],
+      "repeats" => job.success.repeats,
+      "scorer" => "exact",
+      "settings" => measurement_settings(summary),
+      "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
+    }
+
+    instructions = """
+    # Repeat the original Skill diagnostic
+
+    Install uv and Ollama, then load the recorded model with `ollama pull #{summary["model"]}`.
+    From this folder run `uv run --frozen python customer_test.py`. For a different local Ollama port, add `--port PORT`.
+    The command checks the model digest, repeats the working cases with your original Skill, and writes the score and replies to result.json.
+    """
+
+    with {:ok, proof} <- case_proof(final, receipt["case_ids"], "working", relative),
+         [digest] when is_binary(digest) <-
+           final.attempts
+           |> Enum.filter(&(&1.arm == "with_skill"))
+           |> Enum.map(& &1.inputs["skill_sha256"])
+           |> Enum.uniq() do
+      companions =
+        for path <- Workspace.files(original) -- ["SKILL.md"],
+            do: {"original/#{path}", original, path, nil}
+
+      skill = [{"original/SKILL.md", original, "SKILL.md", %{sha256: digest}} | companions]
+
+      cases =
+        Enum.map(proof, fn {path, sha} ->
+          {"rerun/qualification/#{Path.basename(path)}", job.project.workspace, path,
+           %{sha256: sha}}
+        end)
+
+      {:ok, "skills", job.success.statement, "not_improved",
+       skill ++ cases ++ runner(Measurement.tool(), @measure), config, instructions}
+    else
+      {:error, _} = error -> error
+      _ -> {:error, "The measured original Skill has no consistent input fingerprint"}
+    end
+  end
+
   defp contents(%{project: %{kind: :eval}} = job, final) do
     build = step(job, :eval_build)
     summary = final.summary

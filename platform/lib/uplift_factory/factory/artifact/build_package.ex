@@ -28,7 +28,7 @@ defmodule UpliftFactory.Factory.Artifact.BuildPackage do
       Ash.Query.filter(
         Attempt,
         latest and state == :finished and outcome in [:passed, :failed] and
-          step.kind in [:eval_baseline, :model_baseline, :model_final_test]
+          step.kind in [:baseline, :eval_baseline, :model_baseline, :model_final_test]
       )
 
     with {:ok, job} <-

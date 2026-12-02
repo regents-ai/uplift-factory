@@ -35,7 +35,15 @@ defmodule UpliftFactory.Factory.Job.OpenIntake do
 
     File.mkdir_p!(Path.dirname(copy))
     File.cp_r!(Ash.Changeset.get_argument(changeset, :material), copy)
-    Ash.Changeset.put_context(changeset, :job_dir, Path.join([workspace, "jobs", job_id]))
+    job_dir = Path.join([workspace, "jobs", job_id])
+    runbook = Ash.Changeset.get_attribute(changeset, :runbook)
+
+    # Hold all cases outside the Skill before its first step can read or package it.
+    if material == "skill" and match?(%{skills_pilot_success: s} when is_binary(s), runbook) do
+      File.rename!(Path.join(copy, "cases"), Path.join([job_dir, "intake", "pilot-cases"]))
+    end
+
+    Ash.Changeset.put_context(changeset, :job_dir, job_dir)
   end
 
   defp remove_unsaved(%{context: %{job_dir: job_dir}}, {:error, _error} = result) do

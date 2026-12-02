@@ -51,7 +51,8 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     import measure
     import proper_scoring
 
-    work = PACKAGE / ("eval/source" if config["kind"] == "eval" else "cases/held-out")
+    diagnostic = config["kind"] == "skills_baseline"
+    work = HERE / "qualification" if diagnostic else PACKAGE / ("eval/source" if config["kind"] == "eval" else "cases/held-out")
     kind = "environment" if config["kind"] == "eval" else "tasks"
     taskset = measure.task_set(work, kind)
     settings = config["settings"]
@@ -71,7 +72,7 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
                 taskset=taskset,
                 cases=config["cases"],
                 repeats=config["repeats"],
-                skill=None,
+                skill=PACKAGE / "original" if diagnostic else None,
                 ollama=address,
                 model=model["name"],
                 digest=model["weights"],
@@ -93,6 +94,11 @@ def questions(config: dict, address: str, *, concurrency: int = 4) -> None:
     attempts = len(config["cases"]) * config["repeats"]
     summary = {model: {"solved": solved, "attempts": attempts} for model, solved in counts.items()}
     payload: dict = {"scores": summary, "results": results}
+    if diagnostic:
+        solved = counts[config["models"][0]["name"]]
+        payload["qualification"] = {**config["qualification"], "solved": solved, "attempts": attempts}
+        payload["saturated"] = solved * 10 >= attempts * 9
+        print(f"Original Skill on the working split: {solved}/{attempts} attempts correct.")
     if proper_rule in proper_scoring.PROPER_SCORERS:
         by_model_case: dict[str, dict[str, list[float]]] = {}
         cal_pairs: dict[str, list[tuple[float, int]]] = {}

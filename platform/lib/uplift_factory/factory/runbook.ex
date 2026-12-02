@@ -21,6 +21,10 @@ defmodule UpliftFactory.Factory.Runbook do
       public?: true,
       constraints: [one_of: [:supervised, :auto]]
 
+    # Present only for the customer-accepted Skills report offer, from the site.
+    attribute :skills_pilot_offer, :string, public?: true
+    attribute :skills_pilot_success, :string, public?: true
+
     attribute :auto_deliver, :boolean,
       allow_nil?: false,
       default: false,

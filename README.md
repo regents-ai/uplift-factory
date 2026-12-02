@@ -42,6 +42,21 @@ optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert
 unless `UPLIFT_FACTORY_SITE_URL` is configured). Operators can drive the entire
 factory from either the CLI or `/admin/factory`.
 
+The prepaid Skills pilot starts after Techtree verifies the $149 payment for
+`skills-pilot-v2`. The uploaded archive holds `SKILL.md` beside `cases/`,
+optionally inside one enclosing folder. At least three JSON files with distinct
+prompts are required. Each holds three text fields: `prompt`, its exact
+`answer`, and a distinct `wrong` answer.
+
+The original Skill is measured on the working split, about half the customer's
+cases, with three attempts per case. A correct share of 90% or higher delivers
+a diagnostic and its rerun before any revision is made. Otherwise the factory
+revises the Skill, selects on separate cases, and compares on held-out cases.
+The customer keeps the original unless the held-out comparison demonstrates
+improvement. A saturated, inconclusive or unimproved report earns a $129 refund,
+leaving the $20 diagnostic fee. A terminal failure without a report earns a
+full refund. Techtree handles refunds and verifies replayed delivery.
+
 The Models final test reports a verdict only when its attempts observe the
 trained model and weight digest recorded by the training step. A different
 digest under the same model name fails the job.

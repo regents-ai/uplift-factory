@@ -329,6 +329,12 @@ follows, what runs and what is planned. Read it first.
      orders 1-to-1 on `Job.external_order_id` (`unique_external_order_id`) with
      durable `<workspaces>/_orders/` claim staging, exact-once `delivered_at`,
      and 5-minute orphan Colab VM reaping + undelivered-order retries.
+     The prepaid `skills-pilot-v2` offer is claimed only from paid or running
+     orders. Keep uploaded cases outside the Skill. Test the original on the
+     working split first. At 90% or higher by exact counts, deliver its
+     repeatable baseline diagnostic before revising. Below that threshold,
+     deliver the held-out report even if the original should be kept. A
+     terminal job with no report notifies the site's failure endpoint.
   3. `UpliftFactory.Factory.Runbook` + `UpliftFactory.Factory.Autopilot`:
      embedded per-job policy (`:supervised` default, or `:auto` within
      `max_gpu_cents` and hard invariants — zero unusable intake cases, zero

@@ -83,44 +83,19 @@ defmodule Mix.Tasks.UpliftFactory.Report do
   defp header(project),
     do: [line("Project", "#{project.name} (#{project.kind})") | Command.owner_lines(project)]
 
-  defp lines(
-         %Job{
-           state: :reported,
-           project: %{kind: :skill} = project,
-           success: success,
-           skill_terms: terms
-         } = job
-       ) do
-    final = step(job, :final_test)
-    %{summary: summary} = final
-    selected = summary["selected"]
+  defp lines(%Job{state: :reported, project: %{kind: :skill}} = job) do
+    case UpliftFactory.Factory.Package.final_step(job) do
+      %{kind: :baseline, summary: %{"qualification" => receipt}} = baseline ->
+        [
+          line("Job", "#{job.id}, reported"),
+          line("Original", "#{receipt["solved"]} of #{receipt["attempts"]} working attempts"),
+          line("Verdict", "Starting Skill reached the 90% stopping point"),
+          line("Report", Path.join(job.project.workspace, report_path(baseline)))
+        ] ++ package(job, baseline) ++ spend(job)
 
-    [
-      line("Job", "#{job.id}, reported"),
-      line("Success", success.statement),
-      line("Repeats", "each case asked #{success.repeats} times in every measurement"),
-      line(
-        "Split",
-        "#{length(terms.working)} working, #{length(terms.selection)} selection, #{length(terms.final)} final cases, sha256 #{terms.split_sha256}"
-      ),
-      line("Revisions", Integer.to_string(length(job.case_revisions))),
-      line("Original", FinalTest.solved(summary, "original") <> " at the final cases")
-    ] ++
-      selected(summary, selected) ++
-      [
-        line("Verdict", FinalTest.verdict_words(summary["verdict"])),
-        line(
-          "Pass bar",
-          "#{Measurement.percent(summary["pass_bar"])}, #{met(summary["pass_bar_met"])}"
-        ),
-        line("Report", Path.join(project.workspace, report_path(final))),
-        line(
-          "Skill",
-          Path.join([project.workspace, step(job, :selection).summary["skill"], "SKILL.md"])
-        )
-      ] ++
-      package(job, final) ++
-      [line("Next", FinalTest.next())] ++ spend(job)
+      final ->
+        final_skill_lines(job, final)
+    end
   end
 
   defp lines(%Job{state: :reported, project: %{kind: :eval} = project, success: success} = job) do
@@ -328,6 +303,41 @@ defmodule Mix.Tasks.UpliftFactory.Report do
       Mix.raise(
         "Job #{id} is #{state}: only a reported job, or a model job waiting for training approval, has a report."
       )
+
+  defp final_skill_lines(
+         %Job{project: project, success: success, skill_terms: terms} = job,
+         final
+       ) do
+    %{summary: summary} = final
+    selected = summary["selected"]
+
+    [
+      line("Job", "#{job.id}, reported"),
+      line("Success", success.statement),
+      line("Repeats", "each case asked #{success.repeats} times in every measurement"),
+      line(
+        "Split",
+        "#{length(terms.working)} working, #{length(terms.selection)} selection, #{length(terms.final)} final cases, sha256 #{terms.split_sha256}"
+      ),
+      line("Revisions", Integer.to_string(length(job.case_revisions))),
+      line("Original", FinalTest.solved(summary, "original") <> " at the final cases")
+    ] ++
+      selected(summary, selected) ++
+      [
+        line("Verdict", FinalTest.verdict_words(summary["verdict"])),
+        line(
+          "Pass bar",
+          "#{Measurement.percent(summary["pass_bar"])}, #{met(summary["pass_bar_met"])}"
+        ),
+        line("Report", Path.join(project.workspace, report_path(final))),
+        line(
+          "Skill",
+          Path.join([project.workspace, step(job, :selection).summary["skill"], "SKILL.md"])
+        )
+      ] ++
+      package(job, final) ++
+      [line("Next", FinalTest.next())] ++ spend(job)
+  end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
 

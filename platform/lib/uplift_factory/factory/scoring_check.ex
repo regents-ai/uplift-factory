@@ -85,8 +85,14 @@ defmodule UpliftFactory.Factory.ScoringCheck do
   @impl true
   def finish(job) do
     case failing(job) do
-      [] -> Factory.finish_scoring_check!(job, actor: %System{})
-      _failing -> Factory.refuse_cases!(job, actor: %System{})
+      [] ->
+        Factory.finish_scoring_check!(job, actor: %System{})
+
+      _failing when job.runbook.skills_pilot_offer == "skills-pilot-v2" ->
+        Factory.fail_job!(job, actor: %System{})
+
+      _failing ->
+        Factory.refuse_cases!(job, actor: %System{})
     end
   end
 

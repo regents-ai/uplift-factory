@@ -264,7 +264,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     ## Verdict
 
-    **#{verdict_words(final["verdict"])}.** #{reading(final, selected, step(job, :selection).summary)}
+    **#{verdict_words(final["verdict"])}.** #{reading(final, selected, step(job, :selection).summary)}#{pilot_recommendation(job, final)}
 
     #{met(final)}
 
@@ -474,6 +474,13 @@ defmodule UpliftFactory.Factory.FinalTest do
   # A share as a number of times in 100, to a tenth: "3.2", "5".
   defp in_100(share),
     do: (share * 100.0) |> :erlang.float_to_binary(decimals: 1) |> String.trim_trailing(".0")
+
+  defp pilot_recommendation(%{runbook: %{skills_pilot_success: success}}, %{"verdict" => verdict})
+       when is_binary(success) and verdict in ["inconclusive", "not_improved"],
+       do:
+         " Keep using your original Skill. The selected folder is included to reproduce the test."
+
+  defp pilot_recommendation(_, _), do: ""
 
   defp reading(%{"verdict" => "not_improved"}, "original", selection),
     do: "#{capitalise(why_kept(selection))}, so your original was kept and nothing improved."

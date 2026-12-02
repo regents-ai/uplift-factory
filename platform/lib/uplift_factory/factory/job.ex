@@ -190,6 +190,7 @@ defmodule UpliftFactory.Factory.Job do
       transition :finish_scoring_check, from: :scoring_check, to: :baseline
       transition :refuse_cases, from: :scoring_check, to: :awaiting_cases
       transition :revise_cases, from: :awaiting_cases, to: :scoring_check
+      transition :report_skill_baseline, from: :baseline, to: :reported
       transition :finish_baseline, from: :baseline, to: :rewrite
       transition :finish_rewrite, from: :rewrite, to: :improvement
       transition :finish_improvement, from: :improvement, to: :selection
@@ -459,6 +460,10 @@ defmodule UpliftFactory.Factory.Job do
       change ReviseCases, only_when_valid?: true
     end
 
+    update :report_skill_baseline do
+      change transition_state(:reported)
+    end
+
     update :finish_baseline do
       require_atomic? false
       change transition_state(:rewrite)
@@ -558,6 +563,22 @@ defmodule UpliftFactory.Factory.Job do
       argument :model, :string, allow_nil?: false
 
       validate {Line, kind: :skill}
+
+      validate fn
+        %{data: %{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job}, context ->
+          %{steps: steps} = Ash.load!(job, :steps, actor: context.actor)
+
+          if Enum.any?(steps, &(&1.kind == :selection)),
+            do: :ok,
+            else:
+              {:error,
+               message:
+                 "Repeat the starting Skill diagnostic using the package's rerun/customer_test.py"}
+
+        _changeset, _context ->
+          :ok
+      end
+
       change transition_state(:rerun), only_when_valid?: true
       change {QueueStep, kind: :skill_rerun, arguments: [:model]}, only_when_valid?: true
     end
@@ -1006,6 +1027,7 @@ defmodule UpliftFactory.Factory.Job do
              :finish_intake,
              :finish_scoring_check,
              :refuse_cases,
+             :report_skill_baseline,
              :finish_baseline,
              :finish_rewrite,
              :finish_improvement,

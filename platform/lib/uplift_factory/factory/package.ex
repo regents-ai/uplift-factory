@@ -83,8 +83,13 @@ defmodule UpliftFactory.Factory.Package do
   # sobelow_skip ["Traversal.FileModule"]
   @spec files(Job.t()) :: {:ok, [{Path.t(), binary()}]} | {:error, String.t()}
   def files(%Job{state: :reported, project: %{kind: :skill}} = job) do
-    contents = job |> contents() |> Enum.sort()
-    checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
+    if final_step(job).kind == :baseline do
+      with {:ok, files} <- CustomerPackage.files(job, @most_bytes),
+           do: checked(files, @most_bytes)
+    else
+      contents = job |> contents() |> Enum.sort()
+      checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
+    end
   end
 
   def files(%Job{state: :reported} = job) do
@@ -97,7 +102,9 @@ defmodule UpliftFactory.Factory.Package do
     do: {:error, "Job #{id} is #{state}: only a reported job has a package"}
 
   @doc "The step that wrote the report and keeps the package's record."
-  def final_step(%Job{project: %{kind: :skill}} = job), do: step(job, :final_test)
+  def final_step(%Job{project: %{kind: :skill}} = job),
+    do: step(job, :final_test) || step(job, :baseline)
+
   def final_step(%Job{project: %{kind: :eval}} = job), do: step(job, :eval_baseline)
   def final_step(%Job{project: %{kind: :model}} = job), do: step(job, :model_final_test)
   def final_step(%Job{project: %{kind: :forecasting}} = job), do: step(job, :forecast_eval)
@@ -172,7 +179,15 @@ defmodule UpliftFactory.Factory.Package do
     report = Enum.find(final.artifacts, &(&1.kind == :report))
     runners = Uv.environment(Measurement.tool())
 
-    copied("original", Path.join(workspace, Workspace.intake(job.id, "skill"))) ++
+    qualification = step(job, :baseline).summary["qualification"]
+
+    receipt =
+      if qualification,
+        do: [{"rerun/qualification.json", Jason.encode!(qualification, pretty: true) <> "\n"}],
+        else: []
+
+    receipt ++
+      copied("original", Path.join(workspace, Workspace.intake(job.id, "skill"))) ++
       copied("selected", Path.join(workspace, step(job, :selection).summary["skill"])) ++
       copied("cases/final", Path.join(workspace, SkillTerms.folder(job.id, :final))) ++
       [

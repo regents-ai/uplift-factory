@@ -68,14 +68,66 @@ defmodule UpliftFactory.Factory.Baseline do
     }
   end
 
-  # The report names no paths: cases by their ids, and the model's replies.
+  # The fixed report filename is under the step directory supplied by Step.Complete.
+  # sobelow_skip ["Traversal.FileModule"]
   @impl true
-  def report(dir, _job, measurement) do
+  def report(dir, job, measurement) do
     measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
     Measurement.write!(dir, @report, measured)
-    {:ok, Measurement.summary(measured), @report}
+    summary = Measurement.summary(measured)
+
+    if match?(%{skills_pilot_offer: "skills-pilot-v2"}, job.runbook) do
+      counts = summary["arms"]["with_skill"]["working"]
+
+      receipt = %{
+        "scope" => "working",
+        "case_ids" => job.skill_terms.working,
+        "solved" => counts["solved"],
+        "attempts" => counts["attempts"],
+        "threshold_percent" => 90
+      }
+
+      summary = Map.put(summary, "qualification", receipt)
+
+      if saturated?(receipt) do
+        report = """
+        # #{job.project.title}
+
+        ## Starting Skill diagnostic
+
+        Your original Skill answered #{receipt["solved"]} of #{receipt["attempts"]} attempts correctly on the working split using #{summary["model"]}. At most #{receipt["attempts"] - receipt["solved"]} more of those attempts could have been solved. The agreed stopping point was 90%. No revision or final comparison ran. Keep using your original Skill.
+
+        We tested each of these #{length(receipt["case_ids"])} working cases #{job.success.repeats} times using exact-answer scoring: #{Enum.join(receipt["case_ids"], ", ")}. The selection and final cases were held back.
+
+        The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.
+        """
+
+        File.write!(Path.join(dir, "report.md"), report)
+        {:ok, summary, "report.md"}
+      else
+        {:ok, summary, @report}
+      end
+    else
+      {:ok, summary, @report}
+    end
   end
 
   @impl true
+  def finish(%{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job) do
+    %{steps: steps} = Factory.get_job!(job.id, load: :steps, actor: %System{})
+    baseline = Enum.find(steps, &(&1.kind == :baseline))
+
+    if saturated?(baseline.summary["qualification"]),
+      do: Factory.report_skill_baseline!(job, actor: %System{}),
+      else: Factory.finish_baseline!(job, actor: %System{})
+  end
+
   def finish(job), do: Factory.finish_baseline!(job, actor: %System{})
+
+  @doc "Whether the original solved at least 90% of its qualification attempts."
+  def saturated?(%{"solved" => solved, "attempts" => attempts})
+      when is_integer(solved) and is_integer(attempts) and attempts > 0,
+      do: solved * 10 >= attempts * 9
+
+  def saturated?(_), do: false
 end

@@ -78,11 +78,38 @@ defmodule UpliftFactory.Factory.Autopilot do
   def may_deliver?(%{escalation_reason: reason}) when is_binary(reason),
     do: {:escalate, reason}
 
+  def may_deliver?(
+        %{
+          state: :reported,
+          project: %{kind: :skill},
+          runbook: %{auto_deliver: true, skills_pilot_success: statement}
+        } = job
+      )
+      when is_binary(statement) do
+    if completed_pilot_report?(job.steps),
+      do: {:ok, :deliver},
+      else: {:escalate, "Skills pilot has no completed report"}
+  end
+
   def may_deliver?(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do
     check_line_delivery(kind, job.steps)
   end
 
   def may_deliver?(_job), do: {:hold, :manual}
+
+  @doc "Whether a pilot has a completed diagnostic or held-out comparison."
+  def completed_pilot_report?(steps) do
+    Enum.any?(steps, fn
+      %{kind: :final_test, finished_at: %DateTime{}, summary: %{"verdict" => v}} ->
+        v in ["improved", "not_improved", "inconclusive"]
+
+      %{kind: :baseline, finished_at: %DateTime{}, summary: %{"qualification" => receipt}} ->
+        UpliftFactory.Factory.Baseline.saturated?(receipt)
+
+      _other ->
+        false
+    end)
+  end
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"job_id" => job_id}}) do
@@ -91,6 +118,43 @@ defmodule UpliftFactory.Factory.Autopilot do
     case Factory.get_job(job_id, load: [:steps, project: :committed_cents], actor: actor) do
       {:ok, job} -> evaluate(job, actor)
       {:error, _not_found} -> :ok
+    end
+  end
+
+  defp evaluate(
+         %{
+           state: :awaiting_success,
+           escalation_reason: nil,
+           project: %{kind: :skill},
+           runbook: %{mode: :auto, skills_pilot_success: statement}
+         } = job,
+         actor
+       )
+       when is_binary(statement) do
+    terms = %{
+      statement: statement,
+      cases: Path.join([job.project.workspace, "jobs", job.id, "intake", "pilot-cases"]),
+      selection: 0.25,
+      final: 0.25,
+      pass_bar: 0.75,
+      repeats: 3,
+      agreed_by: "Customer purchased Skills pilot"
+    }
+
+    case Factory.agree_skill(job, terms, actor: actor) do
+      {:ok, _agreed} ->
+        :ok
+
+      {:error, %Ash.Error.Invalid{errors: errors} = error} ->
+        if errors != [] and Enum.all?(errors, &(Map.get(&1, :field) in [:cases, :final])) do
+          Factory.fail_job!(job, actor: actor)
+          :ok
+        else
+          {:error, error}
+        end
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -150,23 +214,32 @@ defmodule UpliftFactory.Factory.Autopilot do
        when is_binary(order_id) do
     case may_deliver?(job) do
       {:ok, :deliver} ->
-        if OrderBridge.enabled?() do
-          OrderBridge.enqueue_delivery(job.id, order_id)
-        end
+        enqueue_delivery(job.id, order_id)
 
       {:escalate, reason} ->
         if is_nil(job.escalation_reason) do
           Factory.escalate_job!(job, reason, actor: actor)
         end
 
+        :ok
+
       {:hold, :manual} ->
         :ok
     end
-
-    :ok
   end
 
   defp evaluate(_job, _actor), do: :ok
+
+  defp enqueue_delivery(job_id, order_id) do
+    if OrderBridge.enabled?() do
+      case OrderBridge.enqueue_delivery(job_id, order_id) do
+        {:ok, _job} -> :ok
+        {:error, reason} -> {:error, reason}
+      end
+    else
+      :ok
+    end
+  end
 
   defp check_line_delivery(:environment, steps) do
     soundness = latest_step(steps, :soundness)

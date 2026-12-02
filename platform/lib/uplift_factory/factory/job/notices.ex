@@ -23,6 +23,7 @@ defmodule UpliftFactory.Factory.Job.Notices do
     :finish_intake,
     :finish_scoring_check,
     :refuse_cases,
+    :report_skill_baseline,
     :finish_baseline,
     :finish_rewrite,
     :finish_improvement,
@@ -74,6 +75,27 @@ defmodule UpliftFactory.Factory.Job.Notices do
 
   def notify(_notification), do: :ok
 
+  @doc "Queues automation for a transition or an interrupted order."
+  def enqueue_autopilot(job) do
+    %{"job_id" => job.id, "state" => Atom.to_string(job.state)}
+    |> Oban.Job.new(
+      worker: "UpliftFactory.Factory.Autopilot",
+      queue: :factory,
+      max_attempts: 3,
+      unique: [
+        period: 120,
+        keys: [:job_id, :state],
+        states: [:available, :scheduled, :executing, :retryable]
+      ]
+    )
+    |> Oban.insert()
+  end
+
+  defp maybe_enqueue_autopilot(
+         %{state: :awaiting_success, runbook: %{skills_pilot_success: statement}} = job
+       )
+       when is_binary(statement), do: enqueue_autopilot(job)
+
   defp maybe_enqueue_autopilot(%{state: state} = job) when state in @autopilot_states do
     auto? = match?(%{runbook: %{mode: :auto}, escalation_reason: nil}, job)
 
@@ -82,19 +104,7 @@ defmodule UpliftFactory.Factory.Job.Notices do
         is_nil(job.escalation_reason)
 
     if auto? or pending_order_delivery? do
-      _ =
-        %{"job_id" => job.id, "state" => Atom.to_string(state)}
-        |> Oban.Job.new(
-          worker: "UpliftFactory.Factory.Autopilot",
-          queue: :factory,
-          max_attempts: 3,
-          unique: [
-            period: 120,
-            keys: [:job_id, :state],
-            states: [:available, :scheduled, :retryable]
-          ]
-        )
-        |> Oban.insert()
+      enqueue_autopilot(job)
     end
   end
 

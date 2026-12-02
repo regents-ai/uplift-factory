@@ -18,7 +18,9 @@ defmodule UpliftFactory.Factory.OrderBridge do
      spawn duplicate jobs. Unpacks claimed archives durably under
      `<workspaces>/_orders/<slug>` with a `.claimed` marker so a crash between
      `POST /claim` and `open_line` recovers without double-claiming or silently
-     orphaning paid orders. Any ingest error is returned to Oban for retry.
+     orphaning paid orders. Paid and running Skills pilots are discoverable
+     by their offer. A durable Oban job is inserted before the replayable claim.
+     Any ingest error is returned to Oban for retry.
   2. `deliver_job/2`: idempotent via `job.delivered_at`; enforces
      `Runbook.may_deliver?/1` when `auto: true`, builds the verified
      `uplift-package/2` archive via `Factory.build_package/2`, posts archive +
@@ -64,6 +66,10 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"action" => "claim_pilot", "order" => order}}) do
+    with {:ok, cfg} <- fetch_config(), do: ingest_order(cfg, order)
+  end
+
   def perform(%Oban.Job{
         args: %{"action" => "deliver", "job_id" => job_id, "order_id" => order_id}
       }) do
@@ -82,14 +88,41 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  @doc "Fetches paid orders from the configured Techtree site and opens exact-once local factory jobs."
+  @doc "Takes in paid orders and paid Skills pilots from the configured site."
   @spec claim_paid_orders() :: :ok | {:error, term()}
   def claim_paid_orders do
     with {:ok, cfg} <- fetch_config(),
-         {:ok, %{status: 200, body: %{"orders" => orders}}} when is_list(orders) <-
-           request(:get, cfg, "#{cfg.path_prefix}?state=paid") do
-      ingest_all(cfg, orders)
-    else
+         {:ok, paid} <- list_orders(cfg, "paid"),
+         {:ok, running} <- list_orders(cfg, "running") do
+      {pilots, ordinary} = Enum.split_with(paid, &pilot?/1)
+      pilot_orders = pilots ++ Enum.filter(running, &pilot?/1)
+      results = Enum.map(pilot_orders, &queue_pilot/1)
+      ordinary_result = ingest_all(cfg, ordinary)
+      Enum.find(results, ordinary_result, &match?({:error, _}, &1))
+    end
+  end
+
+  defp pilot?(%{"kind" => "skill", "offer" => "skills-pilot-v2"}), do: true
+  defp pilot?(_order), do: false
+
+  defp queue_pilot(order) do
+    args = %{"action" => "claim_pilot", "order_id" => order["id"], "order" => order}
+
+    unique = [
+      period: :infinity,
+      keys: [:action, :order_id],
+      states: [:available, :scheduled, :executing, :retryable]
+    ]
+
+    case Oban.insert(new(args, unique: unique)) do
+      {:ok, _job} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp list_orders(cfg, state) do
+    case request(:get, cfg, "#{cfg.path_prefix}?state=#{state}") do
+      {:ok, %{status: 200, body: %{"orders" => orders}}} when is_list(orders) -> {:ok, orders}
       {:ok, %{status: status}} -> {:error, "site returned HTTP #{status}"}
       {:error, reason} -> {:error, reason}
     end
@@ -108,6 +141,9 @@ defmodule UpliftFactory.Factory.OrderBridge do
       do_deliver(cfg, job, order_id, actor)
     end
   end
+
+  defp do_deliver(_cfg, %{external_order_id: job_order}, order_id, _actor)
+       when job_order != order_id, do: {:error, :order_does_not_match_job}
 
   defp do_deliver(_cfg, %{delivered_at: %DateTime{}}, _order_id, _actor), do: :ok
 
@@ -184,16 +220,54 @@ defmodule UpliftFactory.Factory.OrderBridge do
               kind in ["skill", "eval", "environment", "model", "forecasting", "model_climb"] do
     actor = %SystemActor{}
 
-    case Factory.get_job_by_external_order(order_id, actor: actor) do
+    case Factory.get_job_by_external_order(order_id, actor: actor, not_found_error?: false) do
+      {:ok, nil} ->
+        open_claimed_order(cfg, order, actor)
+
+      {:ok, %{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job} ->
+        resume_pilot(cfg, job)
+
       {:ok, _existing} ->
         :ok
 
-      {:error, _not_found} ->
-        open_claimed_order(cfg, order, actor)
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp ingest_order(_cfg, other), do: {:error, {:invalid_order_payload, other}}
+  defp ingest_order(_cfg, _other), do: {:error, :invalid_order_payload}
+
+  defp resume_pilot(cfg, %{state: :awaiting_cases} = job) do
+    with {:ok, failed} <- Factory.fail_job(job, actor: %SystemActor{}),
+         do: notify_failed(cfg, failed)
+  end
+
+  defp resume_pilot(cfg, %{delivered_at: nil, state: state} = job)
+       when state in [:failed, :cancelled] do
+    with {:ok, job} <- Ash.load(job, :steps, actor: %SystemActor{}) do
+      if Autopilot.completed_pilot_report?(job.steps), do: :ok, else: notify_failed(cfg, job)
+    end
+  end
+
+  defp resume_pilot(_cfg, %{state: state, escalation_reason: nil, delivered_at: nil} = job)
+       when state in [:awaiting_success, :reported] do
+    case UpliftFactory.Factory.Job.Notices.enqueue_autopilot(job) do
+      {:ok, _queued} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp resume_pilot(_cfg, _job), do: :ok
+
+  defp notify_failed(cfg, job) do
+    case request(:post, cfg, "#{cfg.path_prefix}/#{job.external_order_id}/fail",
+           json: %{job_id: job.id}
+         ) do
+      {:ok, %{status: status}} when status in 200..299 -> :ok
+      {:ok, %{status: status}} -> {:error, "failure notification returned HTTP #{status}"}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
   # sobelow_skip ["Traversal.FileModule"]
   defp open_claimed_order(
@@ -209,12 +283,13 @@ defmodule UpliftFactory.Factory.OrderBridge do
          actor
        ) do
     kind_atom = String.to_existing_atom(kind)
-    runbook = parse_runbook(order["runbook"])
 
-    with {:ok, staging_root, material_dir} <- claim_or_reuse_staging(cfg, order_id),
+    with {:ok, runbook} <- order_runbook(order),
+         {:ok, staging_root, material_dir} <- claim_or_reuse_staging(cfg, order_id),
+         :ok <- check_pilot_material(runbook, material_dir),
          {:ok, project} <-
            Factory.open_project(
-             name,
+             if(runbook[:skills_pilot_success], do: "pilot-#{order_id}", else: name),
              kind_atom,
              %{title: title, customer: customer, spend_cap_cents: quote_cents},
              actor: actor
@@ -277,6 +352,26 @@ defmodule UpliftFactory.Factory.OrderBridge do
       :model_climb -> Factory.open_model_climb(project_id, dir, params, actor: actor)
     end
   end
+
+  defp order_runbook(%{"kind" => "skill", "offer" => "skills-pilot-v2", "success" => success})
+       when is_binary(success) and success != "",
+       do:
+         {:ok,
+          %{
+            mode: :auto,
+            auto_deliver: true,
+            skills_pilot_success: success,
+            skills_pilot_offer: "skills-pilot-v2"
+          }}
+
+  defp order_runbook(%{"offer" => "skills-pilot-v2"}), do: {:error, :invalid_pilot_agreement}
+  defp order_runbook(order), do: {:ok, parse_runbook(order["runbook"])}
+
+  defp check_pilot_material(%{skills_pilot_success: _}, dir) do
+    if File.dir?(Path.join(dir, "cases")), do: :ok, else: {:error, :missing_pilot_cases}
+  end
+
+  defp check_pilot_material(_, _), do: :ok
 
   defp parse_runbook(%{} = raw) do
     %{
