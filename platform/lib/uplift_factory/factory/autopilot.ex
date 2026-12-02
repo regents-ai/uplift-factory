@@ -82,6 +82,18 @@ defmodule UpliftFactory.Factory.Autopilot do
         %{
           state: :reported,
           project: %{kind: :skill},
+          runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
+        } = job
+      ) do
+    if completed_pilot_report?(job.steps),
+      do: {:ok, :deliver},
+      else: {:escalate, "The pilot has no completed report to stage."}
+  end
+
+  def may_deliver?(
+        %{
+          state: :reported,
+          project: %{kind: :skill},
           runbook: %{auto_deliver: true, skills_pilot_success: statement}
         } = job
       )

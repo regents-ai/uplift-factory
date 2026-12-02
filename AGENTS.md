@@ -329,12 +329,14 @@ follows, what runs and what is planned. Read it first.
      orders 1-to-1 on `Job.external_order_id` (`unique_external_order_id`) with
      durable `<workspaces>/_orders/` claim staging, exact-once `delivered_at`,
      and 5-minute orphan Colab VM reaping + undelivered-order retries.
-     The prepaid `skills-pilot-v2` offer is claimed only from paid or running
-     orders. Keep uploaded cases outside the Skill. Test the original on the
-     working split first. At 90% or higher by exact counts, deliver its
-     repeatable baseline diagnostic before revising. Below that threshold,
-     deliver the held-out report even if the original should be kept. A
-     terminal job with no report notifies the site's failure endpoint.
+     New v2 and v3 Skills pilot jobs require a verified payment, explicit
+     founder start and matching approved COGS in both site fields. Keep the
+     original, working, selection and final materials separate. At a working
+     baseline of at least 90%, stage a rerunnable diagnostic without Colab.
+     Otherwise v2 uses its agreed local procedure. V3 uses `SkillColab` on the GPU queue and the personal T4 certificate
+     described in README. Reserve each whole session before allocation. Upload the
+     package and allowlisted job trace to private staging and verify the site's
+     acknowledgement before recording delivery. The site owns release and refunds.
   3. `UpliftFactory.Factory.Runbook` + `UpliftFactory.Factory.Autopilot`:
      embedded per-job policy (`:supervised` default, or `:auto` within
      `max_gpu_cents` and hard invariants — zero unusable intake cases, zero

@@ -227,6 +227,9 @@ defmodule UpliftFactory.Factory.Improver do
   def allowance(%{inputs: %{"improver" => _improver}, allowance_cents: cents}),
     do: ["--allowance-cents", Decimal.to_string(cents, :normal), "--spend-record", @record]
 
+  def allowance(%{kind: :skill_colab, allowance_cents: cents}),
+    do: ["--allowance-cents", cents |> Decimal.round(0, :floor) |> Decimal.to_string(:normal)]
+
   def allowance(_step), do: []
 
   @doc "The file in an improving step's folder that records its improver's requests."

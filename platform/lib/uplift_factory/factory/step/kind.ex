@@ -105,6 +105,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     scoring_check: ScoringCheck,
     rewrite: Rewrite,
     improvement: Improvement,
+    skill_colab: UpliftFactory.Factory.SkillColab,
     case_check: CaseCheck,
     eval_build: EvalBuild,
     eval_prime_rl: EvalPrimeRl,

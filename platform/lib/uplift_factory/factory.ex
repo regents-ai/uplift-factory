@@ -39,6 +39,7 @@ defmodule UpliftFactory.Factory do
       define :refuse_cases, action: :refuse_cases
       define :revise_cases, action: :revise_cases
       define :report_skill_baseline, action: :report_skill_baseline
+      define :start_skill_colab, action: :start_skill_colab
       define :finish_baseline, action: :finish_baseline
       define :finish_rewrite, action: :finish_rewrite
       define :finish_improvement, action: :finish_improvement

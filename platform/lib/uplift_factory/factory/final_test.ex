@@ -156,6 +156,7 @@ defmodule UpliftFactory.Factory.FinalTest do
   @doc ~S|What a candidate is called in a report: "SkillOpt revision".|
   @spec label(String.t()) :: String.t()
   def label("original"), do: "Original Skill"
+  def label("colab"), do: "Colab revision"
   def label("rewrite"), do: "Plain rewrite"
   def label("skillopt"), do: "SkillOpt revision"
 
@@ -244,9 +245,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     1. #{checked(job.case_revisions)}
     2. #{baseline(step(job, :baseline).summary)}
-    3. Two revisions, both made from the working cases alone:
-       - #{rewritten(step(job, :rewrite).summary)}
-       - #{improved(step(job, :improvement))}
+    3. #{revisions(job)}
     4. #{selection(step(job, :selection).summary)}
     5. #{final_measured(selected, cases)}
 
@@ -307,6 +306,24 @@ defmodule UpliftFactory.Factory.FinalTest do
       "Starting point. On the working cases, the model solved #{Measurement.solved(summary, "without_skill", "working")} without your Skill " <>
         "and #{Measurement.solved(summary, "with_skill", "working")} with it."
 
+  defp revisions(
+         %{runbook: %{skills_pilot_offer: "skills-pilot-v3", manual_started_at: %DateTime{}}} =
+           job
+       ) do
+    summary = step(job, :skill_colab).summary
+
+    reason =
+      if summary["stop_reason"] == "plateau",
+        do: "the next revision did not solve more attempts",
+        else: "the remaining allowance could not cover another full session"
+
+    "Colab tried #{length(summary["rounds"])} rounds on the working cases. Revision stopped because #{reason}."
+  end
+
+  defp revisions(job),
+    do:
+      "Two revisions on the working cases: #{rewritten(step(job, :rewrite).summary)} #{improved(step(job, :improvement))}"
+
   defp rewritten(summary) do
     "A plain rewrite: #{Improver.named(summary["improver"])}, asked once to rewrite the Skill, with #{count(length(summary["failures"]), "working case", "working cases")} the tested model got wrong in view. " <>
       if(summary["changed"], do: "It changed the Skill.", else: "It left the Skill as it was.") <>
@@ -359,6 +376,9 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   # Why the selection kept the original: the revisions it tested solved no
   # more attempts than the original, and the others were set aside.
+  defp why_kept(%{"candidates" => ["original"], "refused" => ["colab"]}),
+    do: "the Colab run yielded no eligible revision for the selection test"
+
   defp why_kept(%{"candidates" => candidates, "refused" => refused}) do
     tested = candidates -- ["original"]
 
@@ -375,6 +395,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   # What a candidate is called inside a sentence.
   defp named("original"), do: "original Skill"
+  defp named("colab"), do: "Colab revision"
   defp named("rewrite"), do: "plain rewrite"
   defp named("skillopt"), do: "SkillOpt revision"
 
@@ -514,6 +535,17 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     "The #{named(selected)} #{verdict} the pass bar of #{percent(pass_bar)}: " <>
       "it solved #{solved(final, selected)} at the final cases."
+  end
+
+  defp cost(
+         _spent,
+         _model,
+         %{runbook: %{skills_pilot_offer: "skills-pilot-v3", manual_started_at: %DateTime{}}} =
+           job
+       ) do
+    s = step(job, :skill_colab).summary
+
+    "The approved compute allowance was #{s["cap_cents"]} cents. The largest commitment including a full session reserve was #{s["reserved_cents"]} cents. The run accounted for #{s["accounted_cents"]} cents at the maximum rate, rounding up and retaining the full reserve whenever the elapsed time was uncertain."
   end
 
   defp cost(%{attempts: attempts, retries: retries, cents: cents}, model, job) do

@@ -63,6 +63,7 @@ defmodule UpliftFactory.Factory.Package do
     "skillevaluator" => {"SkillEvaluator", "NVIDIA"},
     "verifiers" => {"Verifiers", "Prime Intellect"},
     "uplift-factory-skill-improvement" => {"Plain rewrite", "Techtree"},
+    "personal-colab-skills" => {"Personal Colab Skills revision", "Techtree"},
     "skillopt" => {"SkillOpt", "Microsoft"}
   }
 

@@ -328,3 +328,9 @@ if config_env() == :prod do
     }
   end
 end
+
+# The operator certifies this personal account's T4 maximum billable lifetime,
+# all-in maximum rate and expiry. An absent certificate permits no allocation.
+if policy = System.get_env("UPLIFT_FACTORY_SKILLS_COLAB_POLICY") do
+  config :uplift_factory, :skills_colab_policy, Jason.decode!(policy)
+end

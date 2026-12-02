@@ -76,7 +76,10 @@ defmodule UpliftFactory.Factory.Baseline do
     Measurement.write!(dir, @report, measured)
     summary = Measurement.summary(measured)
 
-    if match?(%{skills_pilot_offer: "skills-pilot-v2"}, job.runbook) do
+    if match?(
+         %{skills_pilot_offer: offer} when offer in ["skills-pilot-v2", "skills-pilot-v3"],
+         job.runbook
+       ) do
       counts = summary["arms"]["with_skill"]["working"]
 
       receipt = %{
@@ -102,7 +105,7 @@ defmodule UpliftFactory.Factory.Baseline do
         The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.
         """
 
-        File.write!(Path.join(dir, "report.md"), report)
+        File.write!(Path.join(dir, "report.md"), report <> budget_note(job.runbook))
         {:ok, summary, "report.md"}
       else
         {:ok, summary, @report}
@@ -112,14 +115,28 @@ defmodule UpliftFactory.Factory.Baseline do
     end
   end
 
+  defp budget_note(%{manual_started_at: %DateTime{}, max_gpu_cents: cap}),
+    do:
+      "\nThe working score reached the agreed stopping point. Colab used 0 cents of the #{cap}-cent compute allowance.\n"
+
+  defp budget_note(_runbook), do: ""
+
   @impl true
-  def finish(%{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job) do
+  def finish(%{runbook: %{skills_pilot_offer: offer}} = job)
+      when offer in ["skills-pilot-v2", "skills-pilot-v3"] do
     %{steps: steps} = Factory.get_job!(job.id, load: :steps, actor: %System{})
     baseline = Enum.find(steps, &(&1.kind == :baseline))
 
-    if saturated?(baseline.summary["qualification"]),
-      do: Factory.report_skill_baseline!(job, actor: %System{}),
-      else: Factory.finish_baseline!(job, actor: %System{})
+    cond do
+      saturated?(baseline.summary["qualification"]) ->
+        Factory.report_skill_baseline!(job, actor: %System{})
+
+      job.runbook.skills_pilot_offer == "skills-pilot-v3" and job.runbook.manual_started_at ->
+        Factory.start_skill_colab!(job, actor: %System{})
+
+      true ->
+        Factory.finish_baseline!(job, actor: %System{})
+    end
   end
 
   def finish(job), do: Factory.finish_baseline!(job, actor: %System{})

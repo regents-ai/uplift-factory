@@ -191,6 +191,7 @@ defmodule UpliftFactory.Factory.Job do
       transition :refuse_cases, from: :scoring_check, to: :awaiting_cases
       transition :revise_cases, from: :awaiting_cases, to: :scoring_check
       transition :report_skill_baseline, from: :baseline, to: :reported
+      transition :start_skill_colab, from: :baseline, to: :improvement
       transition :finish_baseline, from: :baseline, to: :rewrite
       transition :finish_rewrite, from: :rewrite, to: :improvement
       transition :finish_improvement, from: :improvement, to: :selection
@@ -464,6 +465,12 @@ defmodule UpliftFactory.Factory.Job do
       change transition_state(:reported)
     end
 
+    update :start_skill_colab do
+      require_atomic? false
+      change transition_state(:improvement)
+      change {QueueStep, kind: :skill_colab}
+    end
+
     update :finish_baseline do
       require_atomic? false
       change transition_state(:rewrite)
@@ -565,7 +572,8 @@ defmodule UpliftFactory.Factory.Job do
       validate {Line, kind: :skill}
 
       validate fn
-        %{data: %{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job}, context ->
+        %{data: %{runbook: %{skills_pilot_offer: offer}} = job}, context
+        when offer in ["skills-pilot-v2", "skills-pilot-v3"] ->
           %{steps: steps} = Ash.load!(job, :steps, actor: context.actor)
 
           if Enum.any?(steps, &(&1.kind == :selection)),
@@ -1028,6 +1036,7 @@ defmodule UpliftFactory.Factory.Job do
              :finish_scoring_check,
              :refuse_cases,
              :report_skill_baseline,
+             :start_skill_colab,
              :finish_baseline,
              :finish_rewrite,
              :finish_improvement,

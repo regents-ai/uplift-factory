@@ -88,7 +88,7 @@ defmodule UpliftFactory.Factory.ScoringCheck do
       [] ->
         Factory.finish_scoring_check!(job, actor: %System{})
 
-      _failing when job.runbook.skills_pilot_offer == "skills-pilot-v2" ->
+      _failing when job.runbook.skills_pilot_offer in ["skills-pilot-v2", "skills-pilot-v3"] ->
         Factory.fail_job!(job, actor: %System{})
 
       _failing ->

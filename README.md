@@ -42,20 +42,41 @@ optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert
 unless `UPLIFT_FACTORY_SITE_URL` is configured). Operators can drive the entire
 factory from either the CLI or `/admin/factory`.
 
-The prepaid Skills pilot starts after Techtree verifies the $149 payment for
-`skills-pilot-v2`. The uploaded archive holds `SKILL.md` beside `cases/`,
-optionally inside one enclosing folder. At least three JSON files with distinct
-prompts are required. Each holds three text fields: `prompt`, its exact
-`answer`, and a distinct `wrong` answer.
+The managed Skills pilot (`skills-pilot-v3`) starts when Techtree has verified
+the $149 payment and the founder explicitly starts the order with a compute
+allowance of 1–1,000 cents. Unclaimed v2 pilots follow the same start process and retain their original local revision procedure.
+Put `SKILL.md` beside `cases/` in the uploaded archive, optionally inside a
+single enclosing folder. Provide at least three distinct prompts, each in its
+own JSON file with the text fields `prompt`, `answer` and a distinct `wrong`.
 
-The original Skill is measured on the working split, about half the customer's
-cases, with three attempts per case. A correct share of 90% or higher delivers
-a diagnostic and its rerun before any revision is made. Otherwise the factory
-revises the Skill, selects on separate cases, and compares on held-out cases.
-The customer keeps the original unless the held-out comparison demonstrates
-improvement. A saturated, inconclusive or unimproved report earns a $129 refund,
-leaving the $20 diagnostic fee. A terminal failure without a report earns a
-full refund. Techtree handles refunds and verifies replayed delivery.
+The original is tested three times on each working case. At 90% or higher
+the factory prepares a rerunnable diagnostic for founder review with zero Colab
+spend. Below 90%, a personal Colab T4 proposes revisions using the working
+cases. The local model tests each proposal. Only a higher working score is
+kept. A flat or worse round ends revision. If a session reaches its work deadline,
+the factory starts a further session only when its whole lifetime fits in the
+remaining allowance. Separate selection and final cases determine the customer verdict.
+A restarted worker resumes a confirmed session within its original deadline. It never repeats an uncertain allocation.
+
+Before allocation the operator supplies `UPLIFT_FACTORY_SKILLS_COLAB_POLICY`,
+a JSON object with `tier`, `source`, `valid_until` (UTC timestamp),
+`lifetime_seconds`, `max_cents_per_hour` and `work_seconds`. Record evidence
+for the current personal account's maximum **billable** T4 lifetime and maximum
+all-in rate, including billing increments. The deadline must cover the full
+lifetime after allocation. A historical average or the shared account balance
+cannot establish either limit. If the evidence is unavailable, leave the policy
+unset. The factory then requests no GPU. Google does not publish fixed limits
+for every personal account. [Colab resource limits](https://research.google.com/colaboratory/faq.html).
+
+The factory reserves the full possible session cost before allocation and
+arms a separate termination timer on the VM. Once Colab confirms release, the
+factory accounts for that session's elapsed time at the maximum rate, rounding
+up to whole minutes and cents. An uncertain release retains the full reserve.
+The operator sees the stop reason and budget in the result. Techtree stores
+the package and its separate customer-safe trace privately until the founder
+chooses what to share. A saturated, inconclusive or unimproved report qualifies
+for a $129 refund, leaving the $20 diagnostic fee. A terminal failure without
+a report qualifies for a full refund. Techtree handles those payments.
 
 The Models final test reports a verdict only when its attempts observe the
 trained model and weight digest recorded by the training step. A different

@@ -46,7 +46,7 @@ PACKAGE = Path(__file__).resolve().parent.parent
 RESULT = Path(__file__).resolve().parent / "result.json"
 OLLAMA = "http://127.0.0.1:11434"
 TRIES = 3
-LABELS = {"original": "Original Skill", "rewrite": "Plain rewrite", "skillopt": "SkillOpt revision"}
+LABELS = {"colab": "Colab revision", "original": "Original Skill", "rewrite": "Plain rewrite", "skillopt": "SkillOpt revision"}
 VERDICTS = {"improved": "Improved", "inconclusive": "Inconclusive", "not_improved": "Not improved"}
 
 console = Console()

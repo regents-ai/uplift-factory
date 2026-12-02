@@ -134,12 +134,20 @@ defmodule UpliftFactory.Factory.Selection do
   def skill("rewrite", _job_id, steps),
     do: Path.join(Run.folder(step(steps, :rewrite)), Rewrite.folder())
 
+  def skill("colab", _job_id, steps),
+    do: Path.join(Run.folder(step(steps, :skill_colab)), Improvement.candidate())
+
   def skill("skillopt", _job_id, steps),
     do: Path.join(Run.folder(step(steps, :improvement)), Improvement.candidate())
 
   defp step(steps, kind), do: Enum.find(steps, &(&1.kind == kind))
 
   # A revision that copied the working cases is not a candidate.
+  defp refused?("colab", steps) do
+    summary = step(steps, :skill_colab).summary
+    summary["changed"] == false or CopiedCases.refused?(summary)
+  end
+
   defp refused?("original", _steps), do: false
   defp refused?("rewrite", steps), do: CopiedCases.refused?(step(steps, :rewrite).summary)
 

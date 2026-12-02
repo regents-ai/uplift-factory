@@ -98,7 +98,8 @@ defmodule UpliftFactory.Factory.Step.Run do
   # Colab runtime first and reconcile actual spend into the failed step.
   # sobelow_skip ["Traversal.FileModule"]
   defp run(step, kind, job, workspace, dir) do
-    if step.costs_money and File.exists?(Path.join(dir, SpendJournal.record())) do
+    if step.kind != :skill_colab and step.costs_money and
+         File.exists?(Path.join(dir, SpendJournal.record())) do
       _ = SpendJournal.reap_orphan_colab(dir)
       ran = %{started_at: nil, exit_status: nil, files: Workspace.files(dir)}
       {:ok, failed(step, ran, @again, dir)}
@@ -109,7 +110,7 @@ defmodule UpliftFactory.Factory.Step.Run do
 
   # sobelow_skip ["Traversal.FileModule"]
   defp run_tool(%{costs_money: paid} = step, kind, job, workspace, dir) do
-    File.rm_rf!(dir)
+    if step.kind != :skill_colab, do: File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
     base_tool =
@@ -122,6 +123,12 @@ defmodule UpliftFactory.Factory.Step.Run do
     args = kind.args(step.inputs, workspace, dir) ++ Improver.allowance(step)
     result = tool.runner.run(tool, args, dir, options)
     result = %{result | output: Workspace.relative(result.output, workspace)}
+
+    result =
+      if step.kind == :skill_colab,
+        do: %{result | files: Enum.reject(result.files, &String.starts_with?(&1, "."))},
+        else: result
+
     File.write!(Path.join(dir, @output), result.output)
 
     ran = %{

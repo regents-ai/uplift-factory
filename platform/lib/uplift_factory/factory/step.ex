@@ -45,13 +45,14 @@ defmodule UpliftFactory.Factory.Step do
 
   alias UpliftFactory.Factory.Step.{Complete, Fail, Reserve, Start}
 
-  @gpu_kinds [:eval_prime_rl, :training_gpu, :model_climb_gpu]
+  @gpu_kinds [:eval_prime_rl, :training_gpu, :model_climb_gpu, :skill_colab]
   @all_kinds [
     :skill_check,
     :scoring_check,
     :baseline,
     :rewrite,
     :improvement,
+    :skill_colab,
     :selection,
     :final_test,
     :skill_rerun,
@@ -150,7 +151,11 @@ defmodule UpliftFactory.Factory.Step do
 
       change Reserve, where: [attribute_equals(:costs_money, true)]
       change run_oban_trigger(:run), where: [attribute_in(:kind, @local_kinds)]
-      change run_oban_trigger(:run_gpu), where: [attribute_in(:kind, @gpu_kinds)]
+
+      change run_oban_trigger(:run_gpu),
+        where: [attribute_in(:kind, @gpu_kinds -- [:skill_colab])]
+
+      change run_oban_trigger(:run_skill_colab), where: [attribute_equals(:kind, :skill_colab)]
     end
 
     update :run do
@@ -198,7 +203,8 @@ defmodule UpliftFactory.Factory.Step do
 
         where expr(
                 is_nil(started_at) and is_nil(finished_at) and is_nil(job.paused_at) and
-                  job.state not in [:cancelled, :failed] and kind in ^@gpu_kinds
+                  job.state not in [:cancelled, :failed] and kind in ^@gpu_kinds and
+                  kind != :skill_colab
               )
 
         extra_args &%{job_id: &1.job_id}
@@ -210,6 +216,25 @@ defmodule UpliftFactory.Factory.Step do
         scheduler_cron false
         default_actor %UpliftFactory.Actors.System{}
         worker_module_name UpliftFactory.Factory.Step.Workers.RunGpu
+      end
+
+      trigger :run_skill_colab do
+        action :run
+
+        where expr(
+                kind == :skill_colab and is_nil(finished_at) and is_nil(job.paused_at) and
+                  job.state not in [:cancelled, :failed]
+              )
+
+        extra_args &%{job_id: &1.job_id}
+        queue :factory_gpu
+        max_attempts 3
+        on_error :fail
+        on_error_fails_job? true
+        lock_for_update? false
+        scheduler_cron false
+        default_actor %UpliftFactory.Actors.System{}
+        worker_module_name UpliftFactory.Factory.Step.Workers.RunSkillColab
       end
 
       trigger :complete do

@@ -44,6 +44,11 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
         edit_budget: Ash.Changeset.get_argument(changeset, :edit_budget)
       )
 
+    terms =
+      if job.runbook && job.runbook.skills_pilot_offer == "skills-pilot-v3",
+        do: %{terms | candidates: ["original", "colab"]},
+        else: terms
+
     changeset
     |> Ash.Changeset.force_change_attribute(:skill_terms, terms)
     |> Ash.Changeset.before_transaction(&copy_in(&1, files, terms))

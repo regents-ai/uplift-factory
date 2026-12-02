@@ -102,7 +102,8 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  defp pilot?(%{"kind" => "skill", "offer" => "skills-pilot-v2"}), do: true
+  @pilots ["skills-pilot-v2", "skills-pilot-v3"]
+  defp pilot?(%{"kind" => "skill", "offer" => offer}) when offer in @pilots, do: true
   defp pilot?(_order), do: false
 
   defp queue_pilot(order) do
@@ -161,17 +162,20 @@ defmodule UpliftFactory.Factory.OrderBridge do
         with {:ok, artifact} <- ensure_package(job, actor),
              archive_path = Path.join(job.project.workspace, artifact.path),
              {:ok, bytes} <- File.read(archive_path),
-             {:ok, %{status: status}} when status in 200..299 <-
+             {:ok, trace} <- UpliftFactory.Factory.SkillTrace.for_stage(job),
+             {:ok, %{status: status, body: ack}} when status in 200..299 <-
                request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
                  receive_timeout: @deliver_timeout_ms,
-                 json: %{
-                   job_id: job.id,
-                   sha256: artifact.sha256,
-                   size_bytes: artifact.size_bytes,
-                   filename: Path.basename(archive_path),
-                   archive_base64: Base.encode64(bytes)
-                 }
+                 json:
+                   Map.merge(trace, %{
+                     job_id: job.id,
+                     sha256: artifact.sha256,
+                     size_bytes: artifact.size_bytes,
+                     filename: Path.basename(archive_path),
+                     archive_base64: Base.encode64(bytes)
+                   })
                ),
+             :ok <- confirm_stage(job, order_id, artifact.sha256, ack),
              {:ok, _marked} <- Factory.mark_delivered(job, actor: actor) do
           :ok
         else
@@ -180,6 +184,16 @@ defmodule UpliftFactory.Factory.OrderBridge do
         end
     end
   end
+
+  defp confirm_stage(%{runbook: %{skills_pilot_offer: offer}}, id, digest, ack)
+       when offer in @pilots do
+    case ack do
+      %{"status" => "staged", "order_id" => ^id, "sha256" => ^digest} -> :ok
+      _ -> {:error, :unconfirmed_private_stage}
+    end
+  end
+
+  defp confirm_stage(_job, _id, _digest, _ack), do: :ok
 
   defp ensure_package(job, actor) do
     existing =
@@ -222,9 +236,13 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
     case Factory.get_job_by_external_order(order_id, actor: actor, not_found_error?: false) do
       {:ok, nil} ->
-        open_claimed_order(cfg, order, actor)
+        # A durable claim queued by the earlier v2 worker can survive an upgrade.
+        # Finish that stale request so a subsequent explicit Start can enqueue fresh terms.
+        if pilot?(order) and not match?({:ok, _}, order_runbook(order)),
+          do: :ok,
+          else: open_claimed_order(cfg, order, actor)
 
-      {:ok, %{runbook: %{skills_pilot_offer: "skills-pilot-v2"}} = job} ->
+      {:ok, %{runbook: %{skills_pilot_offer: offer}} = job} when offer in @pilots ->
         resume_pilot(cfg, job)
 
       {:ok, _existing} ->
@@ -261,13 +279,40 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   defp notify_failed(cfg, job) do
     case request(:post, cfg, "#{cfg.path_prefix}/#{job.external_order_id}/fail",
-           json: %{job_id: job.id}
+           json: Map.merge(%{job_id: job.id}, failure_details(job))
          ) do
       {:ok, %{status: status}} when status in 200..299 -> :ok
       {:ok, %{status: status}} -> {:error, "failure notification returned HTTP #{status}"}
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp failure_details(%{runbook: %{manual_started_at: %DateTime{}}} = job) do
+    %{steps: steps} = Ash.load!(job, :steps, actor: %SystemActor{})
+
+    case Enum.find(steps, &(&1.kind == :skill_colab)) do
+      %{summary: %{"stop_reason" => reason} = s} when is_binary(reason) ->
+        %{
+          run_status:
+            Map.take(s, [
+              "cap_cents",
+              "reserved_cents",
+              "accounted_cents",
+              "stop_reason",
+              "sessions",
+              "restarts",
+              "session_seconds",
+              "max_cents_per_hour",
+              "max_lifetime_seconds"
+            ])
+        }
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp failure_details(_job), do: %{}
 
   # sobelow_skip ["Traversal.FileModule"]
   defp open_claimed_order(
@@ -285,16 +330,17 @@ defmodule UpliftFactory.Factory.OrderBridge do
     kind_atom = String.to_existing_atom(kind)
 
     with {:ok, runbook} <- order_runbook(order),
+         cap = if(runbook[:manual_started_at], do: runbook.max_gpu_cents, else: quote_cents),
          {:ok, staging_root, material_dir} <- claim_or_reuse_staging(cfg, order_id),
          :ok <- check_pilot_material(runbook, material_dir),
          {:ok, project} <-
            Factory.open_project(
              if(runbook[:skills_pilot_success], do: "pilot-#{order_id}", else: name),
              kind_atom,
-             %{title: title, customer: customer, spend_cap_cents: quote_cents},
+             %{title: title, customer: customer, spend_cap_cents: cap},
              actor: actor
            ),
-         {:ok, project} <- ensure_spend_cap(project, quote_cents, actor),
+         {:ok, project} <- ensure_spend_cap(project, cap, actor),
          {:ok, _job} <-
            open_line(kind_atom, project.id, material_dir, order_id, runbook, actor) do
       File.rm_rf!(staging_root)
@@ -353,18 +399,39 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  defp order_runbook(%{"kind" => "skill", "offer" => "skills-pilot-v2", "success" => success})
-       when is_binary(success) and success != "",
-       do:
-         {:ok,
-          %{
-            mode: :auto,
-            auto_deliver: true,
-            skills_pilot_success: success,
-            skills_pilot_offer: "skills-pilot-v2"
-          }}
+  defp order_runbook(%{
+         "kind" => "skill",
+         "offer" => offer,
+         "success" => success,
+         "manual_started_at" => timestamp,
+         "cogs_cap_cents" => cap,
+         "runbook" => %{"max_gpu_cents" => cap, "auto_deliver" => false}
+       })
+       when offer in @pilots and is_binary(success) and success != "" and is_binary(timestamp) and
+              is_integer(cap) and cap in 1..1000 do
+    case DateTime.from_iso8601(timestamp) do
+      {:ok, started, 0} ->
+        {:ok,
+         %{
+           mode: :auto,
+           auto_deliver: false,
+           max_gpu_cents: cap,
+           manual_started_at: started,
+           skills_pilot_success: success,
+           skills_pilot_offer: offer
+         }}
 
-  defp order_runbook(%{"offer" => "skills-pilot-v2"}), do: {:error, :invalid_pilot_agreement}
+      _ ->
+        {:error, :invalid_manual_start}
+    end
+  end
+
+  defp order_runbook(%{"offer" => offer}) when offer in @pilots,
+    do: {:error, :missing_founder_start_or_invalid_cap}
+
+  defp order_runbook(%{"offer" => "skills-pilot-" <> _version}),
+    do: {:error, :unknown_pilot_offer}
+
   defp order_runbook(order), do: {:ok, parse_runbook(order["runbook"])}
 
   defp check_pilot_material(%{skills_pilot_success: _}, dir) do
