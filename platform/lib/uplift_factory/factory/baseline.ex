@@ -30,7 +30,9 @@ defmodule UpliftFactory.Factory.Baseline do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Measurement, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{ManagedOrder, Measurement, SkillTerms, Workspace}
+
+  require ManagedOrder
 
   @report "baseline.json"
 
@@ -77,7 +79,7 @@ defmodule UpliftFactory.Factory.Baseline do
     summary = Measurement.summary(measured)
 
     if match?(
-         %{skills_pilot_offer: offer} when offer in ["skills-pilot-v2", "skills-pilot-v3"],
+         %{skills_pilot_offer: offer} when ManagedOrder.is_managed_skill_offer(offer),
          job.runbook
        ) do
       counts = summary["arms"]["with_skill"]["working"]
@@ -102,16 +104,24 @@ defmodule UpliftFactory.Factory.Baseline do
 
         We tested each of these #{length(receipt["case_ids"])} working cases #{job.success.repeats} times using exact-answer scoring: #{Enum.join(receipt["case_ids"], ", ")}. The selection and final cases were held back.
 
-        The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.
         """
 
-        File.write!(Path.join(dir, "report.md"), report <> budget_note(job.runbook))
+        File.write!(Path.join(dir, "report.md"), report <> diagnostic_terms(job.runbook))
         {:ok, summary, "report.md"}
       else
         {:ok, summary, @report}
       end
     else
       {:ok, summary, @report}
+    end
+  end
+
+  defp diagnostic_terms(runbook) do
+    if ManagedOrder.skills_card?(runbook) do
+      ""
+    else
+      "The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.\n" <>
+        budget_note(runbook)
     end
   end
 
@@ -123,7 +133,7 @@ defmodule UpliftFactory.Factory.Baseline do
 
   @impl true
   def finish(%{runbook: %{skills_pilot_offer: offer}} = job)
-      when offer in ["skills-pilot-v2", "skills-pilot-v3"] do
+      when ManagedOrder.is_managed_skill_offer(offer) do
     %{steps: steps} = Factory.get_job!(job.id, load: :steps, actor: %System{})
     baseline = Enum.find(steps, &(&1.kind == :baseline))
 
@@ -131,7 +141,7 @@ defmodule UpliftFactory.Factory.Baseline do
       saturated?(baseline.summary["qualification"]) ->
         Factory.report_skill_baseline!(job, actor: %System{})
 
-      job.runbook.skills_pilot_offer == "skills-pilot-v3" and job.runbook.manual_started_at ->
+      ManagedOrder.is_colab_skill_offer(offer) and job.runbook.manual_started_at ->
         Factory.start_skill_colab!(job, actor: %System{})
 
       true ->

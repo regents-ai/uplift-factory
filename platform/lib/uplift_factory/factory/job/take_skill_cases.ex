@@ -16,8 +16,10 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
   use Ash.Resource.Change
 
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Improver, Job, Project, SkillTerms}
+  alias UpliftFactory.Factory.{Improver, Job, ManagedOrder, Project, SkillTerms}
   alias UpliftFactory.Factory.Job.CaseFiles
+
+  require ManagedOrder
 
   @sets [:working, :selection, :final]
 
@@ -45,7 +47,7 @@ defmodule UpliftFactory.Factory.Job.TakeSkillCases do
       )
 
     terms =
-      if job.runbook && job.runbook.skills_pilot_offer == "skills-pilot-v3",
+      if job.runbook && ManagedOrder.is_colab_skill_offer(job.runbook.skills_pilot_offer),
         do: %{terms | candidates: ["original", "colab"]},
         else: terms
 

@@ -47,6 +47,7 @@ defmodule UpliftFactory.Factory.Package do
     CustomerPackage,
     FinalTest,
     Job,
+    ManagedOrder,
     Measurement,
     SkillTerms,
     Workspace
@@ -226,6 +227,9 @@ defmodule UpliftFactory.Factory.Package do
     selected = final["selected"]
     spent = FinalTest.spent(job)
 
+    totals =
+      cost_entries(job, spent) ++ [{"attempts", spent.attempts}, {"retries", spent.retries}]
+
     object([
       {"schema", @schema},
       {"line", "skills"},
@@ -254,10 +258,7 @@ defmodule UpliftFactory.Factory.Package do
          {"p_value", p_value(final, selected)},
          {"pass_bar", final["pass_bar"]},
          {"pass_bar_met", final["pass_bar_met"]},
-         {"regressions", length(final["regressions"])},
-         {"cost_cents", spent.cents |> Decimal.normalize() |> Decimal.to_string(:normal)},
-         {"attempts", spent.attempts},
-         {"retries", spent.retries}
+         {"regressions", length(final["regressions"])} | totals
        ])},
       {"selection", Enum.map(terms.candidates, &candidate(step(job, :selection).summary, &1))},
       {"cases",
@@ -394,6 +395,12 @@ defmodule UpliftFactory.Factory.Package do
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  defp cost_entries(job, spent) do
+    if ManagedOrder.skills_card?(job.runbook),
+      do: [],
+      else: [{"cost_cents", spent.cents |> Decimal.normalize() |> Decimal.to_string(:normal)}]
+  end
 
   defp object(pairs), do: Jason.OrderedObject.new(pairs)
 

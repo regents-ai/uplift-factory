@@ -20,8 +20,10 @@ defmodule UpliftFactory.Factory.ScoringCheck do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.SkillTerms
+  alias UpliftFactory.Factory.{ManagedOrder, SkillTerms}
   alias UpliftFactory.Factory.Step.Kind
+
+  require ManagedOrder
   alias UpliftFactory.Runner.{Tool, Uv}
 
   # The measuring environment, whose scorer every Skill measurement uses.
@@ -88,7 +90,7 @@ defmodule UpliftFactory.Factory.ScoringCheck do
       [] ->
         Factory.finish_scoring_check!(job, actor: %System{})
 
-      _failing when job.runbook.skills_pilot_offer in ["skills-pilot-v2", "skills-pilot-v3"] ->
+      _failing when ManagedOrder.is_managed_skill_offer(job.runbook.skills_pilot_offer) ->
         Factory.fail_job!(job, actor: %System{})
 
       _failing ->

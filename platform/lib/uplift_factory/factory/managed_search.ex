@@ -20,7 +20,7 @@ defmodule UpliftFactory.Factory.ManagedSearch do
   }
 
   @doc "Describes the recorded search and its stopping reason in the customer report."
-  def conclusion(summary) do
+  def conclusion(summary, private_spend? \\ false) do
     rounds = summary["rounds"] || []
     families = for %{"family" => name} <- rounds, uniq: true, do: name
 
@@ -30,16 +30,21 @@ defmodule UpliftFactory.Factory.ManagedSearch do
         _ -> "#{length(rounds)} trials"
       end
 
-    "The factory completed #{trials}#{coverage(families)}. #{stopping(summary["stop_reason"], families)}"
+    "The factory completed #{trials}#{coverage(families)}. #{stopping(summary["stop_reason"], families, private_spend?)}"
   end
 
   defp coverage([]), do: ""
   defp coverage([_]), do: " using one approach"
   defp coverage(families), do: " using #{length(families)} approaches"
 
-  defp stopping("plateau", []), do: "The last trial did not improve the working score."
+  defp stopping("plateau", [], _private_spend?),
+    do: "The last trial did not improve the working score."
 
-  defp stopping(reason, _),
+  defp stopping(reason, _families, true)
+       when reason in ["budget_limit", "insufficient_cap", "uncertified_rate"],
+       do: "The remaining run conditions did not allow another compute session."
+
+  defp stopping(reason, _families, _private_spend?),
     do: Map.get(@stop_reasons, reason, "The recorded reason was #{reason}.")
 
   @impl true

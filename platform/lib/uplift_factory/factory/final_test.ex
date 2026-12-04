@@ -45,6 +45,7 @@ defmodule UpliftFactory.Factory.FinalTest do
   alias UpliftFactory.Factory.{
     Attempt,
     Improver,
+    ManagedOrder,
     ManagedSearch,
     Measurement,
     Selection,
@@ -52,6 +53,8 @@ defmodule UpliftFactory.Factory.FinalTest do
     SkillTerms,
     Workspace
   }
+
+  require ManagedOrder
 
   @measured "final_test.json"
   @report "report.md"
@@ -268,11 +271,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     #{met(final)}
 
-    ## Cost
-
-    #{cost(spent, final["model"], job)}
-
-    ## Limits
+    #{cost_section(spent, final["model"], job)}## Limits
 
     - #{Sizing.words(sizing, cases, success.repeats)}
     - These results speak to these #{cases} final cases and this model only; other work and other models can differ.
@@ -308,10 +307,14 @@ defmodule UpliftFactory.Factory.FinalTest do
         "and #{Measurement.solved(summary, "with_skill", "working")} with it."
 
   defp revisions(
-         %{runbook: %{skills_pilot_offer: "skills-pilot-v3", manual_started_at: %DateTime{}}} =
+         %{runbook: %{skills_pilot_offer: offer, manual_started_at: %DateTime{}}} =
            job
-       ) do
-    ManagedSearch.conclusion(step(job, :skill_colab).summary)
+       )
+       when ManagedOrder.is_colab_skill_offer(offer) do
+    ManagedSearch.conclusion(
+      step(job, :skill_colab).summary,
+      ManagedOrder.skills_card?(job.runbook)
+    )
   end
 
   defp revisions(job),
@@ -529,6 +532,12 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     "The #{named(selected)} #{verdict} the pass bar of #{percent(pass_bar)}: " <>
       "it solved #{solved(final, selected)} at the final cases."
+  end
+
+  defp cost_section(spent, model, job) do
+    if ManagedOrder.skills_card?(job.runbook),
+      do: "",
+      else: "## Cost\n\n#{cost(spent, model, job)}\n\n"
   end
 
   defp cost(

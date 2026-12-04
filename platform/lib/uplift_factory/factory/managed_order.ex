@@ -1,5 +1,6 @@
 defmodule UpliftFactory.Factory.ManagedOrder do
-  @moduledoc "The fixed five paid offers and the scope of their recorded founder start."
+  @moduledoc "The paid offers and the scope of their recorded founder start."
+  @skills_card_offer "skills-pilot-card-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
@@ -8,7 +9,17 @@ defmodule UpliftFactory.Factory.ManagedOrder do
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
   }
 
-  def pilot?(%{"offer" => offer}), do: Map.has_key?(@offers, offer) or offer == "models-pilot-v3"
+  defguard is_colab_skill_offer(offer) when offer in ["skills-pilot-v3", @skills_card_offer]
+
+  defguard is_managed_skill_offer(offer)
+           when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)
+
+  def skills_card?(%{skills_pilot_offer: @skills_card_offer}), do: true
+  def skills_card?(_runbook), do: false
+
+  def pilot?(%{"offer" => offer}),
+    do: Map.has_key?(@offers, offer) or offer in ["models-pilot-v3", @skills_card_offer]
+
   def pilot?(_order), do: false
 
   def runbook(
@@ -24,7 +35,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
       )
       when is_binary(timestamp) and is_binary(success) and success != "" and is_integer(cap) and
              cap > 0 do
-    with {^kind, ^quote, max_cap} when cap <= max_cap <- terms(offer, order["model_tier"]),
+    with {^kind, ^quote, max_cap} when cap <= max_cap <- terms(offer, order["model_tier"], quote),
          {:ok, at, 0} <- DateTime.from_iso8601(timestamp) do
       rb = %{
         mode: :auto,
@@ -48,8 +59,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
 
   def runbook(_order), do: {:error, :missing_founder_start_or_invalid_cap}
 
-  defp terms("models-pilot-v3", "standard"), do: {"model", 149_000, 6_000}
-  defp terms("models-pilot-v3", "moe"), do: {"model", 299_000, 25_000}
-  defp terms(offer, nil), do: Map.get(@offers, offer)
-  defp terms(_offer, _tier), do: nil
+  defp terms("models-pilot-v3", "standard", _quote), do: {"model", 149_000, 6_000}
+  defp terms("models-pilot-v3", "moe", _quote), do: {"model", 299_000, 25_000}
+
+  defp terms(@skills_card_offer, nil, quote) when is_integer(quote) and quote > 0,
+    do: {"skill", quote, min(1_000, quote)}
+
+  defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
+  defp terms(_offer, _tier, _quote), do: nil
 end

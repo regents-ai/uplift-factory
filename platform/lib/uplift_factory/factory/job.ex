@@ -108,6 +108,10 @@ defmodule UpliftFactory.Factory.Job do
     notifiers: [UpliftFactory.Factory.Job.Notices],
     extensions: [AshStateMachine]
 
+  alias UpliftFactory.Factory.ManagedOrder
+
+  require ManagedOrder
+
   alias UpliftFactory.Factory.Job.{
     AgreeCoverage,
     AgreeForecast,
@@ -586,7 +590,7 @@ defmodule UpliftFactory.Factory.Job do
 
       validate fn
         %{data: %{runbook: %{skills_pilot_offer: offer}} = job}, context
-        when offer in ["skills-pilot-v2", "skills-pilot-v3"] ->
+        when ManagedOrder.is_managed_skill_offer(offer) ->
           %{steps: steps} = Ash.load!(job, :steps, actor: context.actor)
 
           if Enum.any?(steps, &(&1.kind == :selection)),

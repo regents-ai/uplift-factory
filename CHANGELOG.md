@@ -11724,3 +11724,7 @@ needs his own named go.
 ## 2026-12-02 — Multiple approaches in factory experiments
 
 All five managed lanes try two approaches and record the hypothesis, working measurement, and decision for each attempt. A stalled approach yields to the next one within the approved compute allowance. The delivered report identifies why the search ended.
+
+## 2026-12-04 — Skills card promo
+
+- Run paid card promo orders through the founder-started Skills benchmark and private delivery. Both customer report formats omit internal spend and budget details.

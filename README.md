@@ -60,6 +60,10 @@ the factory starts a further session only when its whole lifetime fits in the
 remaining allowance. Separate selection and final cases determine the customer verdict.
 A restarted worker resumes a confirmed session within its original deadline. It never repeats an uncertain allocation.
 
+The Skills card promo (`skills-pilot-card-v1`) uses the same benchmark, founder
+start, and private package handoff. Techtree supplies the prepaid quote and the
+founder's compute allowance. Customer reports and archives omit internal spend.
+
 All five managed lanes require the same founder start and private handoff. Each
 uses the approved compute allowance. Evals accepts controls whose proposed
 incorrect answer the reference scorer rejects. Environments keeps tasks whose
