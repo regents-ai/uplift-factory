@@ -27,6 +27,7 @@ defmodule UpliftFactory.Factory.SkillTrace do
       |> Enum.sort_by(&{DateTime.to_unix(&1.inserted_at, :microsecond), &1.id})
 
     summary = summary(job)
+    status = founder_budget(job, summary)
 
     schema =
       if job.project.kind == :skill,
@@ -38,11 +39,11 @@ defmodule UpliftFactory.Factory.SkillTrace do
         Map.merge(schema, %{
           job_id: id,
           order_id: job.external_order_id,
-          steps: Enum.map(steps, &row(&1, [:id, :kind, :started_at, :finished_at])),
+          steps: Enum.map(steps, &Map.take(&1, [:id, :kind, :started_at, :finished_at])),
           attempts:
             Enum.map(
               attempts,
-              &row(&1, [
+              &Map.take(&1, [
                 :step_id,
                 :case_set,
                 :case_id,
@@ -55,21 +56,26 @@ defmodule UpliftFactory.Factory.SkillTrace do
               ])
             ),
           rounds: Enum.map(summary["rounds"] || [], &safe_round(&1, job.project.kind)),
-          budget: budget(job, summary)
+          budget: customer_budget(summary)
         })
         |> Map.merge(Map.take(summary, ["attempt_notes"]))
       )
 
     cond do
-      summary["attempt_notes_invalid"] -> {:ok, %{trace_unavailable: "attempt_evidence_mismatch"}}
-      byte_size(trace) <= 2 * 1024 * 1024 -> {:ok, %{trace: trace}}
-      true -> {:ok, %{trace_unavailable: "complete_trace_exceeds_size_limit"}}
+      summary["attempt_notes_invalid"] ->
+        {:ok, %{trace_unavailable: "attempt_evidence_mismatch", run_status: status}}
+
+      byte_size(trace) <= 2 * 1024 * 1024 ->
+        {:ok, %{trace: trace, run_status: status}}
+
+      true ->
+        {:ok, %{trace_unavailable: "complete_trace_exceeds_size_limit", run_status: status}}
     end
   end
 
   def for_stage(_job), do: {:ok, %{}}
 
-  def failure_budget(job), do: budget(job, summary(job))
+  def failure_budget(job), do: founder_budget(job, summary(job))
 
   defp summary(job) do
     run = Enum.find(job.steps, &(&1.kind in [:skill_colab, :managed_search, :training_gpu]))
@@ -94,7 +100,27 @@ defmodule UpliftFactory.Factory.SkillTrace do
     end
   end
 
-  defp budget(job, summary) do
+  defp customer_budget(summary) do
+    base =
+      summary
+      |> Map.take(~w(session_seconds max_lifetime_seconds restarts))
+      |> Map.put("stop_reason", summary["stop_reason"])
+
+    case summary["sessions"] do
+      sessions when is_list(sessions) ->
+        scrubbed =
+          Enum.map(sessions, fn session ->
+            Map.new(~w(index seconds stop_confirmed), &{&1, Map.get(session, &1)})
+          end)
+
+        Map.put(base, "sessions", scrubbed)
+
+      _ ->
+        base
+    end
+  end
+
+  defp founder_budget(job, summary) do
     summary
     |> Map.take(~w(session_seconds max_cents_per_hour max_lifetime_seconds sessions restarts))
     |> Map.merge(%{
@@ -128,7 +154,4 @@ defmodule UpliftFactory.Factory.SkillTrace do
     |> Map.take(keys ++ ~w(family family_attempt variant score_before note))
     |> Map.put("observations", observations)
   end
-
-  defp row(record, keys),
-    do: record |> Map.take(keys) |> Map.put(:cost_cents, Decimal.to_float(record.cost_cents))
 end

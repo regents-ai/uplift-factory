@@ -11739,3 +11739,8 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 
 - Moved `ash` to 3.39.1 (EEF-CVE-2026-140867 and EEF-CVE-2026-124283), `ash_sql` to 0.9.1 (EEF-CVE-2026-128360), `yaml_elixir` to 2.13.0 (EEF-CVE-2026-140436), and the `ash_postgres` pin in `platform/mix.exs` to tag `v2.16.0` (`e36aa20a9f000f3f3bd89b0816fa9460156cb13c`, carrying `#910`), matching `regents` on `main`.
 - Recorded the five security advisories through 4 December (`EEF-CVE-2026-140867`, `EEF-CVE-2026-128360`, `EEF-CVE-2026-140436`, `EEF-CVE-2026-124283`, and `EEF-CVE-2026-133555`) in `security/required-fixes.json`. No migration, route, or behavior change.
+
+## 2026-12-05 — Customer run traces carry no cost
+
+- Removed internal cost fields from the customer-releasable run trace (`skills-run-trace/1` and `factory-run-trace/1` in `UpliftFactory.Factory.SkillTrace`): `steps` and `attempts` drop `cost_cents`, `budget` drops `cap_cents`, `reserved_cents`, `accounted_cents`, and `max_cents_per_hour`, and `budget.sessions` drops `reserved_cents` and `accounted_cents` while keeping `stop_reason`, session durations, restart counts, and `stop_confirmed`.
+- Staging payloads sent by `OrderBridge` on `/deliver` now include founder-only `run_status` cost accounting alongside `trace` (matching `/fail`), so the Techtree founder desk retains full cap, reserved, and accounted spend visibility without putting internal costs in any customer-downloadable trace.
