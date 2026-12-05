@@ -11,16 +11,16 @@ defmodule UpliftFactory.Factory.ManagedSearch do
   @stop_reasons %{
     "plateau" => "Each approach went two attempts without a verified gain on the working data.",
     "approaches_exhausted" => "All scheduled variants were tried.",
-    "budget_limit" => "The remaining allowance could not cover another full session.",
-    "insufficient_cap" => "The allowance could not cover a full session.",
-    "uncertified_rate" => "The factory could not verify the maximum cost of a session.",
+    "budget_limit" => "The remaining run conditions did not allow another compute session.",
+    "insufficient_cap" => "The remaining run conditions did not allow another compute session.",
+    "uncertified_rate" => "The remaining run conditions did not allow another compute session.",
     "interrupted" => "The run ended after an interruption.",
     "unconfirmed_stop" => "The provider could not confirm release of the session.",
     "runtime_failed" => "The compute session failed."
   }
 
   @doc "Describes the recorded search and its stopping reason in the customer report."
-  def conclusion(summary, private_spend? \\ false) do
+  def conclusion(summary) do
     rounds = summary["rounds"] || []
     families = for %{"family" => name} <- rounds, uniq: true, do: name
 
@@ -30,21 +30,16 @@ defmodule UpliftFactory.Factory.ManagedSearch do
         _ -> "#{length(rounds)} trials"
       end
 
-    "The factory completed #{trials}#{coverage(families)}. #{stopping(summary["stop_reason"], families, private_spend?)}"
+    "The factory completed #{trials}#{coverage(families)}. #{stopping(summary["stop_reason"], families)}"
   end
 
   defp coverage([]), do: ""
   defp coverage([_]), do: " using one approach"
   defp coverage(families), do: " using #{length(families)} approaches"
 
-  defp stopping("plateau", [], _private_spend?),
-    do: "The last trial did not improve the working score."
+  defp stopping("plateau", []), do: "The last trial did not improve the working score."
 
-  defp stopping(reason, _families, true)
-       when reason in ["budget_limit", "insufficient_cap", "uncertified_rate"],
-       do: "The remaining run conditions did not allow another compute session."
-
-  defp stopping(reason, _families, _private_spend?),
+  defp stopping(reason, _families),
     do: Map.get(@stop_reasons, reason, "The recorded reason was #{reason}.")
 
   @impl true

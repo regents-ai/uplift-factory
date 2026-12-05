@@ -28,8 +28,9 @@ defmodule UpliftFactory.Factory.Package do
   file with its sha256 and size, by path.
 
   It holds only the customer's own material and public tools: no working or
-  selection case, nothing of another customer, no path, host or secret of this
-  machine, and nothing of this service's own name or code. A package whose
+  selection case, nothing of another customer, nothing of what the work cost
+  this service, no path, host or secret of this machine, and nothing of this
+  service's own name or code. A package whose
   files name the workspaces, the runners or this user's home folder is
   refused, as is one whose files name this service (`uplift-factory`,
   `uplift_factory`, `UpliftFactory` or `Uplift Factory`, in any case), and one
@@ -47,7 +48,6 @@ defmodule UpliftFactory.Factory.Package do
     CustomerPackage,
     FinalTest,
     Job,
-    ManagedOrder,
     Measurement,
     SkillTerms,
     Workspace
@@ -227,9 +227,6 @@ defmodule UpliftFactory.Factory.Package do
     selected = final["selected"]
     spent = FinalTest.spent(job)
 
-    totals =
-      cost_entries(job, spent) ++ [{"attempts", spent.attempts}, {"retries", spent.retries}]
-
     object([
       {"schema", @schema},
       {"line", "skills"},
@@ -258,7 +255,9 @@ defmodule UpliftFactory.Factory.Package do
          {"p_value", p_value(final, selected)},
          {"pass_bar", final["pass_bar"]},
          {"pass_bar_met", final["pass_bar_met"]},
-         {"regressions", length(final["regressions"])} | totals
+         {"regressions", length(final["regressions"])},
+         {"attempts", spent.attempts},
+         {"retries", spent.retries}
        ])},
       {"selection", Enum.map(terms.candidates, &candidate(step(job, :selection).summary, &1))},
       {"cases",
@@ -395,12 +394,6 @@ defmodule UpliftFactory.Factory.Package do
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
-
-  defp cost_entries(job, spent) do
-    if ManagedOrder.skills_card?(job.runbook),
-      do: [],
-      else: [{"cost_cents", spent.cents |> Decimal.normalize() |> Decimal.to_string(:normal)}]
-  end
 
   defp object(pairs), do: Jason.OrderedObject.new(pairs)
 

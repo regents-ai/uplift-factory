@@ -11728,3 +11728,9 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 ## 2026-12-04 — Skills card promo
 
 - Run paid card promo orders through the founder-started Skills benchmark and private delivery. Both customer report formats omit internal spend and budget details.
+
+## 2026-12-05 — Customer packages carry no cost
+
+- No customer package or report states what the work cost this service, for any lane or offer. The Skills manifest summary drops `cost_cents` and the Skills report drops its Cost section for every order, not only card orders. The Evals, Environments and Models reports and the Skills diagnostic drop accounted spend, allowances, caps and Colab compute units. A search that stopped on its allowance says the run conditions did not allow another compute session.
+- The founder's own tools are unchanged: the run trace, `mix uplift_factory.report`, the attempts list and the admin page still show spend.
+- Techtree accepts only the cost-free Skills package from this date, so a package built by an earlier checkout must be rebuilt before delivery.

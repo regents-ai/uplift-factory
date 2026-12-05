@@ -280,8 +280,8 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
     colab_sentence =
       case run do
-        %{"backend" => "colab", "colab" => %{"gpu" => gpu, "compute_units_used" => cu}} ->
-          " Run via prime-rl #{run["prime_rl"]["release"]} (#{run["mode"]}) on Colab #{gpu} (#{if cu, do: "#{cu} CU", else: "unmeasured CU"})."
+        %{"backend" => "colab", "colab" => %{"gpu" => gpu}} ->
+          " Run via prime-rl #{run["prime_rl"]["release"]} (#{run["mode"]}) on Colab #{gpu}."
 
         _local ->
           ""
@@ -296,7 +296,7 @@ defmodule UpliftFactory.Factory.ModelFinalTest do
 
   defp training_limit(%{"backend" => "managed_colab_peft"} = run),
     do:
-      "Training used PEFT on #{run["machine"]["chip"]}. Trials were selected on validation rows withheld from fitting, drawn solely from the training split. The search stopped at #{run["stop_reason"]}. Its accounted cost was #{run["accounted_cents"]} cents against a #{run["cap_cents"]}-cent cap."
+      "Training used PEFT on #{run["machine"]["chip"]}. Trials were selected on validation rows withheld from fitting, drawn solely from the training split."
 
   defp training_limit(%{"backend" => "colab", "machine" => %{"chip" => chip}}),
     do:

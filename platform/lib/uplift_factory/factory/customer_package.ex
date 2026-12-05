@@ -4,7 +4,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   manifest than Skills: the report explains the result, the test settings
   sit beside the rerun, and the manifest identifies every file by its bytes.
   Only the job's recorded deliverables and the inputs needed to use them
-  are copied. Recorded artifacts must still match their original hashes.
+  are copied, and nothing says what the work cost this service. Recorded
+  artifacts must still match their original hashes.
   Eval and held-out cases must also match the measurement's recorded inputs.
   """
 
@@ -59,7 +60,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       files =
         (base_files ++ loaded)
         |> Enum.map(&append_conformance_note(&1, receipt))
-        |> Enum.map(&append_search_cost(&1, job))
+        |> Enum.map(&append_search(&1, job))
         |> Enum.sort()
 
       manifest = %{
@@ -92,7 +93,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     end
   end
 
-  defp append_search_cost({"report.md", text} = entry, job) do
+  defp append_search({"report.md", text} = entry, job) do
     search =
       Enum.find(
         job.steps,
@@ -105,14 +106,13 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       controls = control_result(job.project.kind, s["rounds"] || [])
 
       {"report.md",
-       text <>
-         "\n## Search and compute\n\n#{ManagedSearch.conclusion(s)}#{controls} The factory accounted for #{s["accounted_cents"]} cents against the approved #{s["cap_cents"]}-cent compute cap. Its largest reservation, including already accounted costs, was #{s["reserved_cents"]} cents.\n"}
+       text <> "\n## Search and compute\n\n#{ManagedSearch.conclusion(s)}#{controls}\n"}
     else
       entry
     end
   end
 
-  defp append_search_cost(entry, _job), do: entry
+  defp append_search(entry, _job), do: entry
 
   defp control_result(:eval, rounds) do
     counts =

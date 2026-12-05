@@ -62,7 +62,7 @@ A restarted worker resumes a confirmed session within its original deadline. It 
 
 The Skills card promo (`skills-pilot-card-v1`) uses the same benchmark, founder
 start, and private package handoff. Techtree supplies the prepaid quote and the
-founder's compute allowance. Customer reports and archives omit internal spend.
+founder's compute allowance.
 
 All five managed lanes require the same founder start and private handoff. Each
 uses the approved compute allowance. Evals accepts controls whose proposed
@@ -76,7 +76,8 @@ from both fitting and selection. The same rotation applies in every lane.
 Forecasting finishes when it has tested every configured variant. The order's
 private experiment notes link each proposed change to its working measurement
 and record whether the factory kept it. The customer report states how many
-trials ran, why the search ended, and its accounted cost. The founder can
+trials ran and why the search ended. No customer report or archive, in any
+lane or offer, states internal spend, an allowance or a cap. The founder can
 include the supporting trace when releasing the report. Plans are written before
 measurement, so an interrupted attempt shows its hypothesis and test with no
 invented score. Keep and discard records reference the exact private inputs and
@@ -138,7 +139,7 @@ way:
 4. Improvement: one bounded change, inside the agreed budget.
 5. Final test: cases the improvement step never saw. The model, the tools and
    the budgets stay fixed, so a gain is the change's and nothing else's.
-6. Report: the deliverable, what changed, what it cost, and what got worse.
+6. Report: the deliverable, what changed, and what got worse.
 
 A project that shows no improvement still ends with a report that says why.
 
@@ -508,11 +509,11 @@ A revision step that costs nothing is tried again, as any other step is.
 Its summary and the command name the improver's model and effort, its
 requests sent and refused, their tokens, its allowance and its cost;
 `rewrite.json` and `improvement.json` keep each request sent, with its tokens.
-The report's **What ran** and **Cost** name the improver's model, with its
-effort, and how many times it was asked, and the cost counts its tokens; a
-SkillOpt run the allowance stopped says it stopped early, and one it stopped
-before its first round finished says so, and that it could make no revision:
-its version is the original Skill. The command's SkillOpt line says the same.
+The report's **What ran** names the improver's model, with its effort, and
+never what it cost; a SkillOpt run the allowance stopped says it stopped
+early, and one it stopped before its first round finished says so, and that
+it could make no revision: its version is the original Skill. The command's
+SkillOpt line says the same, and names the allowance.
 
 With `opus-5-5-xhigh`, a Skill the size of the sample one (524 bytes), cases
 of 185 bytes and every case failed with a 200-byte reply, the estimates are:
@@ -831,11 +832,11 @@ with each Skill, the change, the totals, and the regressions: the final cases
 the selected revision solved less often than the original); **Confidence**
 (how often a difference that size would turn up by chance, against the agreed
 line); **Verdict** (by the agreed rule, and when nothing improved, why) and
-the pass bar; **Cost** (how many times the model was asked, retries among
-them, and what it cost); **Limits** (the [sizing](#sizing), that the result
-speaks to these cases and this model only, that answers vary, that the final
-cases are used, and that it is a Techtree-run evaluation, not an independent
-audit); and **Next steps** (what a clearer answer would need). It names no
+the pass bar; **Limits** (the [sizing](#sizing), that the result speaks to
+these cases and this model only, that answers vary, that the final cases are
+used, and that it is a Techtree-run evaluation, not an independent audit); and
+**Next steps** (what a clearer answer would need). It never says what the work
+cost. It names no
 working or selection case and no folder of this machine, so it can go to the
 customer as it is, in their [package](#package). The step folders keep every
 reply (`baseline.json`, `selection.json`, `final_test.json`), the scoring
@@ -1781,8 +1782,8 @@ rerun/...          the pinned measuring tool (runners/measure): measure.py,
 finished), the agreed `success`, the `verdict` (`improved`, `inconclusive` or
 `not_improved`), the final test's `summary` (the repeats, how many final cases,
 both Skills' solved attempts, the difference, the p value, null when only the
-original ran, the pass bar and whether it was met, how many regressions, the
-cost in cents and the attempts and retries), each candidate at the
+original ran, the pass bar and whether it was met, how many regressions, and
+the attempts and retries), each candidate at the
 `selection` (its solved attempts, and whether it was refused or selected),
 each final case's solved attempts in `cases`, the `setup` (the model, each tool
 with its maker and version, the limits every attempt ran within with the
@@ -1792,8 +1793,9 @@ sha256 and size in `files`, each path relative to the package's folder.
 A package holds only the customer's own Skill, their final cases, their report
 and public tools. Of the working and selection cases it holds only how many
 there were and the split's digest; of the project's customer, only the title;
-nothing of another customer, no path, host or secret of this machine, and
-nothing of this service's own name or code. The rerun's files are the
+nothing of another customer, nothing of what the work cost this service, no
+path, host or secret of this machine, and nothing of this service's own name
+or code. The rerun's files are the
 measuring tool's own sources, written so that their words fit both its uses,
 the factory's measurements and the customer's rerun: its project is
 `techtree-final-test`, and none of them names this service, its folders or

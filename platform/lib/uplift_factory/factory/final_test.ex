@@ -28,11 +28,11 @@ defmodule UpliftFactory.Factory.FinalTest do
   scoring check through the baseline, the two revisions and the selection to
   the final test; each final case, solved by each Skill, with its regressions;
   how sure the difference is, by the chance test; the verdict by the agreed
-  rule and the pass bar; what the job asked of the tested model and of the
-  improver that made the revisions, and what it cost (`spent/1`); its limits, among them the smallest difference these final
-  cases can show (`UpliftFactory.Factory.Sizing`); and what a clearer answer
-  needs. Once it has run, the job is `reported`; its package for the customer
-  (`UpliftFactory.Factory.Package`) carries the same report.
+  rule and the pass bar; its limits, among them the smallest difference these
+  final cases can show (`UpliftFactory.Factory.Sizing`); and what a clearer
+  answer needs. It never says what the work cost. Once it has run, the job is
+  `reported`; its package for the customer (`UpliftFactory.Factory.Package`)
+  carries the same report.
   """
 
   @behaviour UpliftFactory.Factory.Measuring
@@ -123,7 +123,7 @@ defmodule UpliftFactory.Factory.FinalTest do
         "pass_bar_met" => summary["arms"][selected][@set]["score"] >= pass_bar
       })
 
-    File.write!(Path.join(dir, @report), markdown(job, summary, spent(job)))
+    File.write!(Path.join(dir, @report), markdown(job, summary))
     {:ok, summary, @report}
   end
 
@@ -180,35 +180,20 @@ defmodule UpliftFactory.Factory.FinalTest do
       "To change this Skill or improve it again, open a new job with fresh final cases: these final cases have been used."
 
   @doc """
-  What the job's work up to its final test took: its attempts, how many of
-  them were retries, and what its attempts and steps cost in cents. A rerun
-  after the report is left out, so the report and the package give the same
-  numbers.
+  What the job's work up to its final test took: its attempts and how many of
+  them were retries. A rerun after the report is left out, so the package
+  counts only the work its report describes.
   """
-  @spec spent(struct()) :: %{
-          attempts: non_neg_integer(),
-          retries: non_neg_integer(),
-          cents: Decimal.t()
-        }
+  @spec spent(struct()) :: %{attempts: non_neg_integer(), retries: non_neg_integer()}
   def spent(job) do
     job_id = job.id
-    steps = Enum.reject(job.steps, &(&1.kind == :skill_rerun))
 
     attempts =
       Attempt
       |> Ash.Query.filter(job_id == ^job_id and step.kind != :skill_rerun)
       |> Ash.read!(actor: %System{})
 
-    %{
-      attempts: length(attempts),
-      retries: Enum.count(attempts, &(&1.retry_of_id != nil)),
-      cents:
-        Enum.reduce(
-          Enum.map(attempts, & &1.cost_cents) ++ Enum.map(steps, & &1.cost_cents),
-          Decimal.new(0),
-          &Decimal.add/2
-        )
-    }
+    %{attempts: length(attempts), retries: Enum.count(attempts, &(&1.retry_of_id != nil))}
   end
 
   # The final cases the selected Skill solved fewer attempts at than the original.
@@ -224,7 +209,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   # The customer's report, in plain words: no path of this machine, and no
   # working or selection case by name.
-  defp markdown(%{project: project, success: success, skill_terms: terms} = job, final, spent) do
+  defp markdown(%{project: project, success: success, skill_terms: terms} = job, final) do
     selected = final["selected"]
     cases = length(final["results"])
     sizing = Sizing.sizing(cases, success.repeats, terms.level)
@@ -271,7 +256,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     #{met(final)}
 
-    #{cost_section(spent, final["model"], job)}## Limits
+    ## Limits
 
     - #{Sizing.words(sizing, cases, success.repeats)}
     - These results speak to these #{cases} final cases and this model only; other work and other models can differ.
@@ -311,10 +296,7 @@ defmodule UpliftFactory.Factory.FinalTest do
            job
        )
        when ManagedOrder.is_colab_skill_offer(offer) do
-    ManagedSearch.conclusion(
-      step(job, :skill_colab).summary,
-      ManagedOrder.skills_card?(job.runbook)
-    )
+    ManagedSearch.conclusion(step(job, :skill_colab).summary)
   end
 
   defp revisions(job),
@@ -329,7 +311,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   defp improved(%{summary: %{"rounds" => %{"finished" => 0}} = summary} = step),
     do:
-      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: the spending limit for this work ran out before it finished its first round of changes, so it could make no revision and its version is your original Skill." <>
+      "Microsoft's SkillOpt #{step.tool_version}, its changes proposed by #{Improver.named(summary["improver"])}: it stopped before it finished its first round of changes, so it could make no revision and its version is your original Skill." <>
         refusal(summary)
 
   defp improved(%{summary: %{"changed" => false} = summary} = step),
@@ -345,7 +327,7 @@ defmodule UpliftFactory.Factory.FinalTest do
 
   # SkillOpt ends at the step's allowance, with its best version so far.
   defp stopped(%{"improver" => %{"allowance" => %{"refused" => 0}}}), do: ""
-  defp stopped(_summary), do: " It stopped early: the spending limit for this work ran out."
+  defp stopped(_summary), do: " It stopped early, before trying every change."
 
   # A revision refused for copying the working cases says so.
   defp refusal(%{"copied" => []}), do: ""
@@ -532,37 +514,6 @@ defmodule UpliftFactory.Factory.FinalTest do
 
     "The #{named(selected)} #{verdict} the pass bar of #{percent(pass_bar)}: " <>
       "it solved #{solved(final, selected)} at the final cases."
-  end
-
-  defp cost_section(spent, model, job) do
-    if ManagedOrder.skills_card?(job.runbook),
-      do: "",
-      else: "## Cost\n\n#{cost(spent, model, job)}\n\n"
-  end
-
-  defp cost(
-         _spent,
-         _model,
-         %{runbook: %{skills_pilot_offer: "skills-pilot-v3", manual_started_at: %DateTime{}}} =
-           job
-       ) do
-    s = step(job, :skill_colab).summary
-
-    "The approved compute allowance was #{s["cap_cents"]} cents. The largest commitment including a full session reserve was #{s["reserved_cents"]} cents. The run accounted for #{s["accounted_cents"]} cents at the maximum rate, rounding up and retaining the full reserve whenever the elapsed time was uncertain."
-  end
-
-  defp cost(%{attempts: attempts, retries: retries, cents: cents}, model, job) do
-    asked_again =
-      if retries == 0,
-        do: "",
-        else: ", #{retries} of them asked again after an attempt ended in an error"
-
-    revisions = Enum.map([:rewrite, :improvement], &step(job, &1).summary["improver"])
-    calls = revisions |> Enum.map(& &1["tokens"]["calls"]) |> Enum.sum()
-
-    "The tests asked #{model}, on our own machine, #{count(attempts, "time", "times")} in all#{asked_again}. " <>
-      "The two revisions asked #{job.skill_terms.improver.model} #{count(calls, "time", "times")}. " <>
-      "Together they cost #{cents |> Decimal.round(2) |> Decimal.normalize() |> Decimal.to_string(:normal)} cents."
   end
 
   defp next_steps("improved", _sizing, _cases, _job),

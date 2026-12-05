@@ -120,16 +120,9 @@ defmodule UpliftFactory.Factory.Baseline do
     if ManagedOrder.skills_card?(runbook) do
       ""
     else
-      "The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.\n" <>
-        budget_note(runbook)
+      "The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.\n"
     end
   end
-
-  defp budget_note(%{manual_started_at: %DateTime{}, max_gpu_cents: cap}),
-    do:
-      "\nThe working score reached the agreed stopping point. Colab used 0 cents of the #{cap}-cent compute allowance.\n"
-
-  defp budget_note(_runbook), do: ""
 
   @impl true
   def finish(%{runbook: %{skills_pilot_offer: offer}} = job)
