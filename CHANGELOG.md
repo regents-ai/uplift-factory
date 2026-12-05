@@ -11734,3 +11734,8 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 - No customer package or report states what the work cost this service, for any lane or offer. The Skills manifest summary drops `cost_cents` and the Skills report drops its Cost section for every order, not only card orders. The Evals, Environments and Models reports and the Skills diagnostic drop accounted spend, allowances, caps and Colab compute units. A search that stopped on its allowance says the run conditions did not allow another compute session.
 - The founder's own tools are unchanged: the run trace, `mix uplift_factory.report`, the attempts list and the admin page still show spend.
 - Techtree accepts only the cost-free Skills package from this date, so a package built by an earlier checkout must be rebuilt before delivery.
+
+## 2026-12-05 — Ash 3.39.1, AshSql 0.9.1, yaml_elixir 2.13.0, and AshPostgres v2.16.0
+
+- Moved `ash` to 3.39.1 (EEF-CVE-2026-140867 and EEF-CVE-2026-124283), `ash_sql` to 0.9.1 (EEF-CVE-2026-128360), `yaml_elixir` to 2.13.0 (EEF-CVE-2026-140436), and the `ash_postgres` pin in `platform/mix.exs` to tag `v2.16.0` (`e36aa20a9f000f3f3bd89b0816fa9460156cb13c`, carrying `#910`), matching `regents` on `main`.
+- Recorded the five security advisories through 4 December (`EEF-CVE-2026-140867`, `EEF-CVE-2026-128360`, `EEF-CVE-2026-140436`, `EEF-CVE-2026-124283`, and `EEF-CVE-2026-133555`) in `security/required-fixes.json`. No migration, route, or behavior change.
