@@ -70,7 +70,20 @@ try do
     }
 
     serve_files = ModelServing.files(training_summary, final_summary)
-    assert_eq!.(length(serve_files), 4, "serve file count")
+    assert_eq!.(length(serve_files), 6, "serve file count")
+    openshell_meta = ModelServing.openshell_containment(serve_files)
+
+    assert_eq!.(
+      openshell_meta,
+      %{
+        "policy_path" => "serve/openshell_policy.yaml",
+        "launcher_path" => "serve/nemoclaw_run.sh",
+        "egress" => "deny_all",
+        "non_root_uid" => 1000,
+        "within_boundary" => true
+      },
+      "openshell containment receipt"
+    )
 
     case_dir = Path.join(tmp_root, "serve_fuzz_#{idx}")
     File.mkdir_p!(Path.join(case_dir, "serve"))
@@ -86,10 +99,26 @@ try do
     end
 
     # Valid bash syntax + no unquoted command substitution possible inside single quotes
-    {bash_out, bash_rc} =
-      System.cmd("bash", ["-n", Path.join(case_dir, "serve/vllm.sh")], stderr_to_stdout: true)
+    for script_rel <- ["serve/vllm.sh", "serve/nemoclaw_run.sh"] do
+      {bash_out, bash_rc} =
+        System.cmd("bash", ["-n", Path.join(case_dir, script_rel)], stderr_to_stdout: true)
 
-    assert_eq!.(bash_rc, 0, "bash -n failed for repo=#{inspect(repo)}: #{bash_out}")
+      assert_eq!.(
+        bash_rc,
+        0,
+        "bash -n failed for #{script_rel} repo=#{inspect(repo)}: #{bash_out}"
+      )
+    end
+
+    {policy_out, policy_rc} =
+      System.cmd(
+        "bash",
+        [Path.join(case_dir, "serve/nemoclaw_run.sh"), "--check-policy"],
+        stderr_to_stdout: true
+      )
+
+    assert_eq!.(policy_rc, 0, "nemoclaw_run.sh --check-policy failed: #{policy_out}")
+    assert!.(not File.exists?("/tmp/pwned"), "Hostile command substitution executed!")
 
     # Parse prime_deploy.toml strictly and verify ZERO injected tables & exact literal string round-trip
     py_check = """
@@ -568,22 +597,29 @@ try do
 
   for required <- [
         "manifest.json",
+        "ADOPTION.md",
         "report.md",
         "adapter/adapter_config.json",
         "adapter/adapter_model.safetensors",
         "cases/held-out/case_01.json",
         "rerun/test.json",
         "rerun/customer_test.py",
+        "rerun/requalify.py",
         "serve/vllm.sh",
         "serve/merge_lora.py",
         "serve/prime_deploy.toml",
-        "serve/check_prompt_mode.py"
+        "serve/check_prompt_mode.py",
+        "serve/openshell_policy.yaml",
+        "serve/nemoclaw_run.sh"
       ] do
     assert!.(Map.has_key?(pkg_map, required), "Missing required package file #{required}")
   end
 
   test_cfg = Jason.decode!(pkg_map["rerun/test.json"])
   assert_eq!.(test_cfg["inference_prompt_mode"], "no_skill", "top-level inference_prompt_mode")
+  assert_eq!.(test_cfg["openshell"]["within_boundary"], true, "openshell within_boundary")
+  assert_eq!.(test_cfg["openshell"]["egress"], "deny_all", "openshell egress deny_all")
+  assert_eq!.(test_cfg["openshell"]["non_root_uid"], 1000, "openshell non_root_uid 1000")
 
   assert_eq!.(
     test_cfg["training"]["inference_prompt_mode"],
@@ -622,7 +658,7 @@ try do
     assert rt["gate0"]["qualified"] is True, rt
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
         rels = {"/".join(Path(m.name).parts[1:]) for m in tf.getmembers() if m.isfile()}
-    expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py"}
+    expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py", "serve/openshell_policy.yaml", "serve/nemoclaw_run.sh"}
     assert expected_serve.issubset(rels), rels
     print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
     """

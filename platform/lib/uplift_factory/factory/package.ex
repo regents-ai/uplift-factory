@@ -12,13 +12,15 @@ defmodule UpliftFactory.Factory.Package do
 
       manifest.json      what the package holds and the result (`uplift-package/1`)
       ADOPTION.md        which Skill version to use, compatibility, install, tradeoffs and rollback
+      SKILL.md.patch     unified diff from original/SKILL.md to selected/SKILL.md when revised
       report.md          the customer's before-and-after report (`UpliftFactory.Factory.FinalTest`)
       original/          the Skill as the customer gave it
       selected/          the Skill the job selected, the same as original/ when it was kept
       cases/final/       the final cases with their right answers
       rerun/README.md    how to repeat the final test, in plain words, with its one command
+      rerun/check.sh     standalone POSIX CI check wrapper around `final_test.py`
       rerun/...          what that command needs: the pinned measuring tool's files and lock
-                         (`runners/measure`), with its `final_test.py`
+                         (`runners/measure`), with `final_test.py` and `requalify.py`
 
   `manifest.json` is UTF-8 JSON, its keys in the order the contract gives
   them: the schema, the line, the project's title (nothing else of the
@@ -61,7 +63,7 @@ defmodule UpliftFactory.Factory.Package do
   @model_bytes 128 * 1024 * 1024
   @model_climb_bytes 256 * 1024 * 1024
   # The measuring tool's files the rerun needs, from `runners/measure`.
-  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py)
+  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py requalify.py)
   # Each tool a Skills job runs, as the customer knows it: its name and maker.
   @tools %{
     "skillevaluator" => {"SkillEvaluator", "NVIDIA"},
@@ -199,33 +201,199 @@ defmodule UpliftFactory.Factory.Package do
     runners = Uv.environment(Measurement.tool())
 
     qualification = step(job, :baseline).summary["qualification"]
+    orig_dir = Path.join(workspace, Workspace.intake(job.id, "skill"))
+    sel_dir = Path.join(workspace, step(job, :selection).summary["skill"])
 
     receipt =
       if qualification,
         do: [{"rerun/qualification.json", Jason.encode!(qualification, pretty: true) <> "\n"}],
         else: []
 
+    orig_files = copied("original", orig_dir)
+    sel_files = copied("selected", sel_dir)
+    patch_entry = skill_patch_entry(final.summary["selected"], orig_files, sel_files)
+
     receipt ++
-      copied("original", Path.join(workspace, Workspace.intake(job.id, "skill"))) ++
-      copied("selected", Path.join(workspace, step(job, :selection).summary["skill"])) ++
+      patch_entry ++
+      orig_files ++
+      sel_files ++
       copied("cases/final", Path.join(workspace, SkillTerms.folder(job.id, :final))) ++
       [
         {"ADOPTION.md", adoption_markdown(final.summary)},
         {"report.md", File.read!(Path.join(workspace, report.path))},
-        {"rerun/README.md", readme(job, final.summary)}
+        {"rerun/README.md", readme(job, final.summary)},
+        {"rerun/check.sh", check_script("final_test.py")}
       ] ++ Enum.map(@rerun, &{"rerun/" <> &1, File.read!(Path.join(runners, &1))})
   end
 
-  @doc "Customer adoption card Markdown matching the Techtree project page rows."
+  defp skill_patch_entry("original", _orig_files, _sel_files), do: []
+
+  defp skill_patch_entry(selected, orig_files, sel_files) when is_binary(selected) do
+    with {_, orig_skill} <- List.keyfind(orig_files, "original/SKILL.md", 0),
+         {_, sel_skill} <- List.keyfind(sel_files, "selected/SKILL.md", 0),
+         patch when patch != "" <- unified_diff(orig_skill, sel_skill, "SKILL.md") do
+      [{"SKILL.md.patch", patch}]
+    else
+      _ -> []
+    end
+  end
+
+  defp skill_patch_entry(_selected, _orig_files, _sel_files), do: []
+
+  @doc "POSIX shell wrapper for `rerun/check.sh` invoking `entrypoint` inside `rerun/`."
+  @spec check_script(String.t()) :: String.t()
+  def check_script(entrypoint) when is_binary(entrypoint) do
+    """
+    #!/usr/bin/env sh
+    set -eu
+
+    SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    cd "$SCRIPT_DIR"
+    exec uv run --frozen python #{entrypoint} "$@"
+    """
+  end
+
+  @doc """
+  Standard unified diff (`--- a/<path>`, `+++ b/<path>`) built in pure Elixir
+  via `List.myers_difference/2`, suitable for `git apply` and `patch -p1`.
+  """
+  @spec unified_diff(binary(), binary(), String.t()) :: binary()
+  def unified_diff(old_text, new_text, path \\ "SKILL.md")
+
+  def unified_diff(same, same, _path), do: ""
+
+  def unified_diff(old_text, new_text, path)
+      when is_binary(old_text) and is_binary(new_text) and is_binary(path) do
+    old_lines = split_diff_lines(old_text)
+    new_lines = split_diff_lines(new_text)
+    flat_ops = index_diff_ops(List.myers_difference(old_lines, new_lines))
+    ranges = hunk_ranges(flat_ops, 3)
+
+    if ranges == [] do
+      ""
+    else
+      hunks = Enum.map_join(ranges, "", &format_hunk(flat_ops, &1))
+      "--- a/#{path}\n+++ b/#{path}\n" <> hunks
+    end
+  end
+
+  defp split_diff_lines(""), do: []
+
+  defp split_diff_lines(text) do
+    if String.ends_with?(text, "\n") do
+      text
+      |> String.slice(0, byte_size(text) - 1)
+      |> String.split("\n")
+      |> Enum.map(&{&1, true})
+    else
+      parts = String.split(text, "\n")
+      {init, [last]} = Enum.split(parts, length(parts) - 1)
+      Enum.map(init, &{&1, true}) ++ [{last, false}]
+    end
+  end
+
+  defp index_diff_ops(script) do
+    {ops, _old_pos, _new_pos} =
+      Enum.reduce(script, {[], 1, 1}, fn {tag, items}, {acc, old_pos, new_pos} ->
+        step_diff_chunk(tag, items, acc, old_pos, new_pos)
+      end)
+
+    Enum.reverse(ops)
+  end
+
+  defp step_diff_chunk(:eq, items, acc, old_pos, new_pos) do
+    Enum.reduce(items, {acc, old_pos, new_pos}, fn item, {list, o, n} ->
+      {[{:eq, item, o, n} | list], o + 1, n + 1}
+    end)
+  end
+
+  defp step_diff_chunk(:del, items, acc, old_pos, new_pos) do
+    Enum.reduce(items, {acc, old_pos, new_pos}, fn item, {list, o, n} ->
+      {[{:del, item, o, n} | list], o + 1, n}
+    end)
+  end
+
+  defp step_diff_chunk(:ins, items, acc, old_pos, new_pos) do
+    Enum.reduce(items, {acc, old_pos, new_pos}, fn item, {list, o, n} ->
+      {[{:ins, item, o, n} | list], o, n + 1}
+    end)
+  end
+
+  defp hunk_ranges(flat_ops, context) do
+    max_idx = length(flat_ops) - 1
+
+    flat_ops
+    |> Enum.with_index()
+    |> Enum.flat_map(fn
+      {{:eq, _, _, _}, _idx} -> []
+      {_change, idx} -> [{max(0, idx - context), min(max_idx, idx + context)}]
+    end)
+    |> merge_ranges()
+  end
+
+  defp merge_ranges([]), do: []
+
+  defp merge_ranges([first | rest]) do
+    rest
+    |> Enum.reduce([first], fn {s, e}, [{cur_s, cur_e} | tail] ->
+      if s <= cur_e + 1 do
+        [{cur_s, max(cur_e, e)} | tail]
+      else
+        [{s, e}, {cur_s, cur_e} | tail]
+      end
+    end)
+    |> Enum.reverse()
+  end
+
+  defp format_hunk(flat_ops, {start_idx, end_idx}) do
+    slice = Enum.slice(flat_ops, start_idx..end_idx)
+    old_ops = Enum.filter(slice, fn {tag, _, _, _} -> tag in [:eq, :del] end)
+    new_ops = Enum.filter(slice, fn {tag, _, _, _} -> tag in [:eq, :ins] end)
+    old_len = length(old_ops)
+    new_len = length(new_ops)
+    old_start = hunk_start(old_ops, 2)
+    new_start = hunk_start(new_ops, 3)
+
+    body =
+      Enum.map_join(slice, "", fn {tag, {line, has_nl}, _, _} ->
+        diff_prefix(tag) <>
+          line <> "\n" <> if(has_nl, do: "", else: "\\ No newline at end of file\n")
+      end)
+
+    "@@ -#{old_start},#{old_len} +#{new_start},#{new_len} @@\n" <> body
+  end
+
+  defp hunk_start([], _pos), do: 0
+  defp hunk_start([first | _], pos), do: elem(first, pos)
+
+  defp diff_prefix(:eq), do: " "
+  defp diff_prefix(:del), do: "-"
+  defp diff_prefix(:ins), do: "+"
+
+  @doc "Renders a 7-section customer `ADOPTION.md` document."
+  @spec render_adoption_card([{String.t(), String.t()}]) :: String.t()
+  def render_adoption_card(sections) when is_list(sections) do
+    body =
+      Enum.map_join(sections, "\n\n", fn {heading, text} ->
+        "## #{heading}\n\n#{text}"
+      end)
+
+    "# Adoption Card\n\n#{body}\n"
+  end
+
+  @doc "Customer adoption card Markdown with the 7 standard adoption sections."
   @spec adoption_markdown(map() | nil) :: String.t()
   def adoption_markdown(nil) do
-    adoption_lines([
-      {"Version", "Keep your original Skill."},
-      {"Install", "Nothing to install."},
-      {"Changes", "None."},
-      {"Tradeoffs", "None. Nothing changes."},
+    render_adoption_card([
+      {"Recommended version", "Keep your original Skill in original/SKILL.md."},
+      {"Compatibility",
+       "Re-run rerun/requalify.py before changing models or adding regression cases."},
+      {"Installation", "Nothing to install; keep original/SKILL.md in place."},
+      {"Change summary", "None."},
+      {"Known tradeoffs", "None. Nothing changes in production."},
       {"Rollback", "Nothing to undo."},
-      {"Check", "Run the command in rerun/README.md to repeat the test."}
+      {"Check",
+       "Run sh rerun/check.sh (or see rerun/README.md) to repeat the diagnostic, and uv run --frozen python requalify.py when your model or regression suite changes."}
     ])
   end
 
@@ -243,38 +411,61 @@ defmodule UpliftFactory.Factory.Package do
     worse =
       case length(regressions) do
         0 -> "No test case got worse."
-        1 -> "1 test case got worse. See Cases."
-        cases -> "#{cases} test cases got worse. See Cases."
+        1 -> "1 test case got worse. See report.md."
+        cases -> "#{cases} test cases got worse. See report.md."
       end
 
     chance = if is_number(p_val) and p_val < 0.05, do: "", else: " The gain could be chance."
 
-    adoption_lines([
-      {"Version", "Use the revised Skill. It is in selected/ in the download."},
-      {"Compatibility", "Tested with #{model}. Test again before using another model."},
-      {"Install", "Replace your SKILL.md with the copy in selected/."},
-      {"Changes", "Compare original/ and selected/ in the download to see each edit."},
-      {"Tradeoffs", worse <> chance},
-      {"Rollback", "Put back the copy in original/."},
-      {"Check", "Run the command in rerun/README.md to repeat the test."}
+    render_adoption_card([
+      {"Recommended version",
+       "Use the revised Skill in selected/SKILL.md (#{FinalTest.label(selected)})."},
+      {"Compatibility",
+       "Tested with #{model}. Requalify with rerun/requalify.py before switching models."},
+      {"Installation",
+       "Copy selected/SKILL.md over your SKILL.md, or apply the unified diff in place with git apply SKILL.md.patch (or patch -p1 < SKILL.md.patch)."},
+      {"Change summary",
+       "Review SKILL.md.patch or compare original/SKILL.md and selected/SKILL.md to inspect every line changed."},
+      {"Known tradeoffs", worse <> chance},
+      {"Rollback", "Restore original/SKILL.md (or run git apply -R SKILL.md.patch)."},
+      {"Check",
+       "Run sh rerun/check.sh (or cd rerun && uv run --frozen python final_test.py) to repeat the final test, and uv run --frozen python requalify.py when your model, Skill, or regression suite changes."}
+    ])
+  end
+
+  def adoption_markdown(%{"selected" => selected, "model" => model} = final)
+      when selected != "original" do
+    verdict = FinalTest.verdict_words(final["verdict"] || "not_improved")
+
+    render_adoption_card([
+      {"Recommended version",
+       "Keep your original Skill in original/SKILL.md (#{verdict} on the final split). The candidate in selected/SKILL.md and SKILL.md.patch are included for inspection."},
+      {"Compatibility",
+       "Tested with #{model}. Requalify with rerun/requalify.py before switching models."},
+      {"Installation",
+       "Keep original/SKILL.md in production. To inspect or trial the candidate locally, copy selected/SKILL.md or run git apply SKILL.md.patch."},
+      {"Change summary",
+       "No production change recommended; see SKILL.md.patch for the candidate diff."},
+      {"Known tradeoffs", "None when keeping original/SKILL.md."},
+      {"Rollback",
+       "If trialing the candidate locally, restore original/SKILL.md (or run git apply -R SKILL.md.patch)."},
+      {"Check",
+       "Run sh rerun/check.sh (or cd rerun && uv run --frozen python final_test.py) to repeat the final test, and uv run --frozen python requalify.py when your model or regression suite changes."}
     ])
   end
 
   def adoption_markdown(%{"model" => model}) do
-    adoption_lines([
-      {"Version", "Keep your original Skill."},
-      {"Compatibility", "Tested with #{model}. Test again before using another model."},
-      {"Install", "Nothing to install."},
-      {"Changes", "None."},
-      {"Tradeoffs", "None. Nothing changes."},
+    render_adoption_card([
+      {"Recommended version", "Keep your original Skill in original/SKILL.md."},
+      {"Compatibility",
+       "Tested with #{model}. Requalify with rerun/requalify.py before switching models."},
+      {"Installation", "Nothing to install; keep your existing SKILL.md."},
+      {"Change summary", "None."},
+      {"Known tradeoffs", "None. Nothing changes in production."},
       {"Rollback", "Nothing to undo."},
-      {"Check", "Run the command in rerun/README.md to repeat the test."}
+      {"Check",
+       "Run sh rerun/check.sh (or cd rerun && uv run --frozen python final_test.py) to repeat the final test, and uv run --frozen python requalify.py when your model or regression suite changes."}
     ])
-  end
-
-  defp adoption_lines(rows) do
-    body = Enum.map_join(rows, "\n", fn {term, text} -> "- **#{term}:** #{text}" end)
-    "# Adoption Card\n\n#{body}\n"
   end
 
   # sobelow_skip ["Traversal.FileModule"]
@@ -330,9 +521,10 @@ defmodule UpliftFactory.Factory.Package do
           _ -> false
         end
 
-      String.ends_with?(path, ".md") ->
+      String.ends_with?(path, ".md") or String.ends_with?(path, ".yaml") or
+          String.ends_with?(path, ".sh") ->
         Regex.match?(
-          ~r/\b(?:compute_units_used|cost_cents|reserved_cents|accounted_cents|cap_cents|max_cents_per_hour|usage_rate_per_hr|balance_before_cu|balance_after_cu)\b/i,
+          ~r/\b(?:compute_units_used|cu_spent|cost_cents|reserved_cents|accounted_cents|cap_cents|max_cents_per_hour|usage_rate_per_hr|balance_before_cu|balance_after_cu)\b/i,
           data
         )
 
@@ -500,10 +692,14 @@ defmodule UpliftFactory.Factory.Package do
 
     The package unpacks into one folder, `#{name}`, which holds all of it. From the folder you unpacked it in:
 
+        sh #{name}/rerun/check.sh
+
+    Or directly inside `rerun/`:
+
         cd #{name}/rerun
         uv run --frozen python final_test.py
 
-    If Ollama is not at http://127.0.0.1:11434, add `--ollama <its address>`.
+    If Ollama is not at http://127.0.0.1:11434, add `--ollama <its address>`. When your model, Skill, or regression cases change later, run `uv run --frozen python requalify.py --help` inside `rerun/`.
 
     ## Output
 

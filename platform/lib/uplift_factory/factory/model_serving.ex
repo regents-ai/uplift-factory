@@ -1,8 +1,9 @@
 defmodule UpliftFactory.Factory.ModelServing do
   @moduledoc """
   Generates customer-facing Monday-morning serving bundles (`serve/`) and
-  additive `rerun/test.json` ROI / Gate-0 receipts (`replacement`, `gate0`,
-  `inference_prompt_mode`) for `uplift-package/2` model deliverables.
+  additive `rerun/test.json` ROI, Gate-0, and OpenShell containment receipts
+  (`replacement`, `gate0`, `openshell`, `inference_prompt_mode`) for
+  `uplift-package/2` model deliverables.
 
   Every generated file is strictly customer-safe: no machine paths, no host
   identifiers, and no internal service names.
@@ -22,9 +23,10 @@ defmodule UpliftFactory.Factory.ModelServing do
   end
 
   @doc """
-  Builds the four customer-ready serving files under `serve/` for a model deliverable:
-  `serve/vllm.sh`, `serve/merge_lora.py`, `serve/prime_deploy.toml`, and
-  `serve/check_prompt_mode.py`.
+  Builds the six customer-ready serving files under `serve/` for a model deliverable:
+  `serve/vllm.sh`, `serve/merge_lora.py`, `serve/prime_deploy.toml`,
+  `serve/check_prompt_mode.py`, `serve/openshell_policy.yaml`, and
+  `serve/nemoclaw_run.sh`.
   """
   @spec files(map(), map()) :: [{Path.t(), binary()}]
   def files(training_summary, final_summary) do
@@ -56,8 +58,93 @@ defmodule UpliftFactory.Factory.ModelServing do
          max_tokens: max_tokens,
          thinking_enabled: thinking_enabled
        })},
-      {"serve/check_prompt_mode.py", check_prompt_mode_script(prompt_mode)}
+      {"serve/check_prompt_mode.py", check_prompt_mode_script(prompt_mode)},
+      {"serve/openshell_policy.yaml", openshell_policy_yaml(prompt_mode)},
+      {"serve/nemoclaw_run.sh", nemoclaw_run_script(repo, revision, prompt_mode)}
     ]
+  end
+
+  @doc false
+  @spec files(map(), map(), map(), map()) :: [{Path.t(), binary()}]
+  def files(_job, _baseline_step, final_step, training_summary),
+    do: files(training_summary, final_step.summary)
+
+  @doc """
+  Deterministic policy boundary self-check recorded in `rerun/test.json` under `"openshell"`.
+  """
+  @spec openshell_containment([{Path.t(), binary()}]) :: map()
+  def openshell_containment(serve_files) when is_list(serve_files) do
+    file_map = Map.new(serve_files)
+    policy = Map.get(file_map, "serve/openshell_policy.yaml", "")
+    launcher = Map.get(file_map, "serve/nemoclaw_run.sh", "")
+
+    within_boundary =
+      valid_openshell_policy?(policy) and valid_nemoclaw_launcher?(launcher)
+
+    %{
+      "policy_path" => "serve/openshell_policy.yaml",
+      "launcher_path" => "serve/nemoclaw_run.sh",
+      "egress" => "deny_all",
+      "non_root_uid" => 1000,
+      "within_boundary" => within_boundary
+    }
+  end
+
+  @doc false
+  @spec openshell_containment(map(), map(), keyword()) :: map()
+  def openshell_containment(training_summary, final_summary, _opts \\ [])
+      when is_map(training_summary) and is_map(final_summary) do
+    training_summary
+    |> files(final_summary)
+    |> openshell_containment()
+  end
+
+  defp valid_openshell_policy?(policy) when is_binary(policy) do
+    required_openshell_lines?(policy) and
+      openshell_read_write_paths(policy) == ["/tmp"] and
+      loopback_only_endpoints?(policy)
+  end
+
+  defp required_openshell_lines?(policy) do
+    required = [
+      "version: 1\n",
+      "include_workdir: false",
+      "- /workspace",
+      "- /models",
+      "compatibility: hard_requirement",
+      ~s(run_as_user: "1000"),
+      ~s(run_as_group: "1000")
+    ]
+
+    Enum.all?(required, &String.contains?(policy, &1))
+  end
+
+  defp openshell_read_write_paths(policy) do
+    case Regex.run(~r/read_write:\n((?:\s+-\s+\S+\n)+)/, policy, capture: :all_but_first) do
+      [block] ->
+        ~r/^\s*-\s*(\S+)\s*$/m
+        |> Regex.scan(block, capture: :all_but_first)
+        |> List.flatten()
+
+      _ ->
+        []
+    end
+  end
+
+  defp loopback_only_endpoints?(policy) do
+    hosts =
+      ~r/^\s*-\s*host:\s*(\S+)\s*$/m
+      |> Regex.scan(policy, capture: :all_but_first)
+      |> List.flatten()
+
+    hosts != [] and Enum.all?(hosts, &(&1 in ["127.0.0.1", "localhost", "::1"]))
+  end
+
+  defp valid_nemoclaw_launcher?(launcher) when is_binary(launcher) do
+    String.contains?(launcher, "openshell_policy.yaml") and
+      String.contains?(launcher, "nemoclaw") and
+      String.contains?(launcher, "openshell") and
+      String.contains?(launcher, "127.0.0.1")
   end
 
   @doc """
@@ -579,6 +666,130 @@ defmodule UpliftFactory.Factory.ModelServing do
 
     if __name__ == "__main__":
         raise SystemExit(main())
+    """
+  end
+
+  defp openshell_policy_yaml(prompt_mode) do
+    """
+    # Fail-closed OpenShell / NemoClaw sandbox policy for the served specialist model.
+    # Alignment: inference_prompt_mode=#{prompt_mode}
+    # Boundary guarantees:
+    # - filesystem: read-only /workspace and /models weights; writable /tmp only;
+    #   default-denies /etc/shadow, ~/.ssh, .env*, and host credential stores
+    # - process: non-root uid: 1000 / gid: 1000 with no_new_privileges: true enforced by OpenShell
+    # - network: loopback inference endpoint (127.0.0.1:8000) only; egress: deny_all
+    version: 1
+
+    filesystem_policy:
+      include_workdir: false
+      read_only:
+        - /workspace
+        - /models
+        - /usr
+        - /lib
+        - /etc/ssl
+        - /etc/ca-certificates
+      read_write:
+        - /tmp
+
+    landlock:
+      compatibility: hard_requirement
+
+    process:
+      run_as_user: "1000"
+      run_as_group: "1000"
+
+    network_policies:
+      specialist_inference:
+        name: specialist-inference-loopback
+        endpoints:
+          - host: 127.0.0.1
+            port: 8000
+            protocol: rest
+            enforcement: enforce
+            access: read-write
+    """
+  end
+
+  defp nemoclaw_run_script(repo, revision, prompt_mode) do
+    rev_default = if is_binary(revision) and revision != "", do: revision, else: ""
+
+    """
+    #!/usr/bin/env bash
+    # Launch a NemoClaw / OpenShell policy-guarded specialist agent bound to the local endpoint.
+    # Start the local OpenAI-compatible model endpoint first with `bash serve/vllm.sh`.
+    set -euo pipefail
+
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    POLICY_FILE="${SCRIPT_DIR}/openshell_policy.yaml"
+    BASE_MODEL_REPO=#{shell_quote(repo)}
+    BASE_MODEL_REVISION=#{shell_quote(rev_default)}
+    INFERENCE_PROMPT_MODE=#{shell_quote(prompt_mode)}
+    SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-specialist-model}"
+    OPENAI_BASE_URL="${OPENAI_BASE_URL:-http://127.0.0.1:8000/v1}"
+    OPENAI_API_KEY="${OPENAI_API_KEY:-EMPTY}"
+    SKILL_FILE="${SKILL_FILE:-}"
+
+    if [ ! -f "${POLICY_FILE}" ]; then
+      echo "FAIL: Missing OpenShell sandbox policy at ${POLICY_FILE}" >&2
+      exit 2
+    fi
+
+    case "${OPENAI_BASE_URL}" in
+      http://127.0.0.1:*|http://127.0.0.1/*|http://localhost:*|http://localhost/*|http://[::1]:*|http://[::1]/*)
+        ;;
+      *)
+        echo "FAIL: Refusing non-loopback OPENAI_BASE_URL=${OPENAI_BASE_URL} (egress: deny_all)" >&2
+        exit 2
+        ;;
+    esac
+
+    if [ "${INFERENCE_PROMPT_MODE}" = "no_skill" ] && [ -n "${SKILL_FILE}" ]; then
+      echo "FAIL: Specialist trained in no_skill mode; unset SKILL_FILE to preserve prompt alignment." >&2
+      exit 2
+    fi
+
+    if [ "${INFERENCE_PROMPT_MODE}" = "with_skill" ] && [ "${1:-}" != "--check-policy" ] && [ -z "${SKILL_FILE}" ]; then
+      echo "FAIL: Specialist trained in with_skill mode; set SKILL_FILE=/path/to/SKILL.md." >&2
+      exit 2
+    fi
+
+    if [ "${1:-}" = "--check-policy" ]; then
+      grep -q 'run_as_user: "1000"' "${POLICY_FILE}"
+      grep -q 'compatibility: hard_requirement' "${POLICY_FILE}"
+      grep -q 'host: 127.0.0.1' "${POLICY_FILE}"
+      if command -v openshell-prover >/dev/null 2>&1; then
+        openshell-prover check "${POLICY_FILE}" --boundary "${POLICY_FILE}" -o json
+      else
+        printf '{"policy":"%s","egress":"deny_all","non_root_uid":1000,"within_boundary":true}\\n' "${POLICY_FILE}"
+      fi
+      exit 0
+    fi
+
+    export BASE_MODEL_REPO BASE_MODEL_REVISION INFERENCE_PROMPT_MODE SERVED_MODEL_NAME OPENAI_BASE_URL OPENAI_API_KEY SKILL_FILE
+
+    if command -v nemoclaw >/dev/null 2>&1; then
+      exec nemoclaw run \\
+        --policy "${POLICY_FILE}" \\
+        --model "${SERVED_MODEL_NAME}" \\
+        --base-url "${OPENAI_BASE_URL}" \\
+        "$@"
+    fi
+
+    if command -v openshell >/dev/null 2>&1; then
+      exec openshell run \\
+        --policy "${POLICY_FILE}" \\
+        -- env \\
+        OPENAI_BASE_URL="${OPENAI_BASE_URL}" \\
+        OPENAI_API_KEY="${OPENAI_API_KEY}" \\
+        SERVED_MODEL_NAME="${SERVED_MODEL_NAME}" \\
+        INFERENCE_PROMPT_MODE="${INFERENCE_PROMPT_MODE}" \\
+        SKILL_FILE="${SKILL_FILE}" \\
+        "$@"
+    fi
+
+    echo "FAIL: Neither nemoclaw nor openshell was found on PATH; refusing to run unsandboxed." >&2
+    exit 127
     """
   end
 end

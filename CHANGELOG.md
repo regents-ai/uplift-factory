@@ -11774,3 +11774,16 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 
 - Removed customer-facing diagnostic price text for non-card Skills pilots (`UpliftFactory.Factory.Baseline` and `UpliftFactory.Factory.ManagedOrder`), defaulted unmeasured refused candidate counts to `0` in `UpliftFactory.Factory.Package`, and added `:model_climb` support to `UpliftFactory.Factory.SkillTrace` (`factory-run-trace/1`) and `UpliftFactory.Factory.Autopilot`.
 - Hardened `runners/measure/measure.py` (`judge_reply`) against prompt-injection overrides inside `<candidate_reply>` and added public multi-origin hourly benchmark sample `samples/forecasting-agent-workload/`.
+
+## 2026-12-06 — `SKILL.md.patch`, standalone `rerun/check.sh`, six-lane `ADOPTION.md`, `requalify.py`, and OpenShell / NemoClaw policy-guarded serving
+
+- **Gate A3a (`UpliftFactory.Factory.Package` & `UpliftFactory.Factory.CustomerPackage`):**
+  - Added deterministic pure-Elixir unified diff generation (`Package.unified_diff/3` via `List.myers_difference/2`) emitting `SKILL.md.patch` (`--- a/SKILL.md`, `+++ b/SKILL.md`) in `uplift-package/1` Skills packages whenever `selected != "original"`, verified against both `git apply` and `patch -p1`.
+  - Added standalone POSIX `rerun/check.sh` (`Package.check_script/1`) to `uplift-package/1` (`final_test.py`) and `uplift-package/2` `:skill` and `:eval` packages (`customer_test.py`) for zero-friction CI execution.
+  - Standardized 7-section `ADOPTION.md` (`Recommended version`, `Compatibility`, `Installation`, `Change summary`, `Known tradeoffs`, `Rollback`, `Check`) across `uplift-package/1` and all 6 `uplift-package/2` lanes (`:skill`, `:eval`, `:environment`, `:model`, `:forecasting`, `:model_climb`) with strict zero-COGS and zero-service-name enforcement.
+- **Gate A4a (`runners/measure/requalify.py`):**
+  - Added customer return-trigger requalification CLI (`requalify.py`, bundled in `@rerun` and `@measure`) supporting `--test`, `--model`, `--skill`, `--extra-cases`, `--require-extra-pass`, `--ollama`, and `--out`, evaluating held-out and new failure cases via `measure.ask_many` and emitting structured receipts with `recommendation` in `{"adopt", "keep_baseline", "regression_detected"}` and zero COGS fields.
+- **Gate A2 (`UpliftFactory.Factory.ModelServing` & `CustomerPackage` `:model`):**
+  - Extended `ModelServing.files/2` and `ModelServing.openshell_containment/1` to ship `serve/openshell_policy.yaml` (fail-closed Landlock `hard_requirement`, read-only `/workspace` and `/models`, writable `/tmp` only, non-root `uid: 1000`, loopback-only `127.0.0.1:8000` inference, `egress: deny_all`, verified with `openshell-prover` Z3 SMT) and `shell_quote/1`-hardened `serve/nemoclaw_run.sh` alongside deterministic `"openshell"` boundary metadata in `rerun/test.json`.
+- **Verification:**
+  - Extended `platform/scripts/verify_invariants.exs` and `runners/verify_adversarial_invariants.py` (Suite 12) covering `SKILL.md.patch` (`git apply` / `patch -p1` / `git apply -R`), all-6-lane `ADOPTION.md` & `rerun/check.sh`, end-to-end `requalify.py` CLI scenarios, and `serve/openshell_policy.yaml` + `nemoclaw_run.sh` shell-escaping and Z3 containment checks.

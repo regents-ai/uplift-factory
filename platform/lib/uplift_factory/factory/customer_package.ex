@@ -25,7 +25,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.Uv
 
-  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py)
+  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py requalify.py)
   @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py autofa_preflight.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
   @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
   @model_climb ~w(.python-version pyproject.toml uv.lock emit_proof.py customer_model_climb_test.py)
@@ -321,8 +321,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         end)
 
       {:ok, "skills", job.success.statement, "not_improved",
-       [{"ADOPTION.md", Package.adoption_markdown(nil)} | skill] ++
-         cases ++ runner(Measurement.tool(), @measure), config, instructions}
+       [
+         {"ADOPTION.md", skills_diagnostic_adoption(summary["model"])},
+         {"rerun/check.sh", Package.check_script("customer_test.py")}
+         | skill
+       ] ++ cases ++ runner(Measurement.tool(), @measure), config, instructions}
     else
       {:error, _} = error -> error
       _ -> {:error, "The measured original Skill has no consistent input fingerprint"}
@@ -366,7 +369,14 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         |> maybe_put_proper_scores(scorer, summary)
 
       verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
-      files = built ++ zipped ++ controls ++ runner(Measurement.tool(), @measure)
+      wheel_name = Path.basename(wheel)
+
+      generated = [
+        {"ADOPTION.md", eval_adoption(wheel_name, cases, scorer, summary["model"], verdict)},
+        {"rerun/check.sh", Package.check_script("customer_test.py")}
+      ]
+
+      files = generated ++ built ++ zipped ++ controls ++ runner(Measurement.tool(), @measure)
       {:ok, "evals", job.success.statement, verdict, files, config, eval_readme()}
     end
   end
@@ -414,7 +424,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         if diagnostic == [], do: config, else: Map.put(config, "diagnostic_tasks", diagnostic)
 
       sources =
-        files ++ failed ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
+        [{"ADOPTION.md", environment_adoption(sound, baseline, verdict)} | files] ++
+          failed ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
 
       {:ok, "environments", job.coverage.statement, verdict, sources, config,
        environment_readme(sound)}
@@ -434,7 +445,10 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          :ok <- same_cases(proof, final_proof),
          {:ok, adapter} <-
            outputs(job, training, Enum.map(@adapter, &{"adapter/#{&1}", "adapter/#{&1}"})),
-         {:ok, recipe} <- plan_outputs(job, plan, training) do
+         {:ok, recipe} <- plan_outputs(job, plan, training),
+         serve_files = ModelServing.files(training_config, final.summary),
+         openshell = ModelServing.openshell_containment(serve_files),
+         :ok <- check_openshell(openshell) do
       held_out =
         for id <- cases do
           path = case_path(held_out_folder, id)
@@ -449,11 +463,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "kind" => "model",
         "held_out_result" => %{
           "solved" =>
-            Map.new(final.summary["results"], fn row ->
+            Map.new(final.summary["results"] || [], fn row ->
               {row["task"], %{"before" => row["before"], "after" => row["trained"]}}
             end),
           "training_bar" => final.summary["training_bar"],
-          "p_value" => hd(final.summary["comparisons"])["p_value"],
+          "p_value" => get_in(final.summary, ["comparisons", Access.at(0), "p_value"]),
           "level" => Measurement.level()
         },
         "cases" => cases,
@@ -476,7 +490,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
           )
           |> Map.put("inference_prompt_mode", prompt_mode),
         "replacement" => ModelServing.replacement_roi(job, baseline, final),
-        "gate0" => ModelServing.gate0(job, baseline, final, training_config)
+        "gate0" => ModelServing.gate0(job, baseline, final, training_config),
+        "openshell" => openshell
       }
 
       helpers =
@@ -484,10 +499,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
               runner(UpliftFactory.Factory.Training.tool(), @local_training),
             do: {String.replace_prefix(dest, "rerun/", "rerun/adapter/"), root, path, expected}
 
-      serve_files = ModelServing.files(training_config, final.summary)
+      adoption =
+        {"ADOPTION.md", model_adoption(job, training_config, final.summary, prompt_mode)}
 
       files =
-        serve_files ++
+        [adoption | serve_files] ++
           adapter ++ recipe ++ held_out ++ helpers ++ runner(Measurement.tool(), @measure)
 
       {:ok, "models", job.model_success.statement, final.summary["verdict"], files, config,
@@ -524,7 +540,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "signal_contract" => signal
       }
 
-      files = split_files ++ pred_files ++ runner(ForecastEval.tool(), @forecasting)
+      adoption = {"ADOPTION.md", forecasting_adoption(terms, signal, summary["verdict"])}
+      files = [adoption | split_files] ++ pred_files ++ runner(ForecastEval.tool(), @forecasting)
 
       {:ok, "forecasting", terms.statement, summary["verdict"], files, config,
        forecasting_readme()}
@@ -564,7 +581,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         "proof" => proof
       }
 
-      files = proof_files ++ runner(ModelClimbLocal.tool(), @model_climb)
+      adoption = {"ADOPTION.md", model_climb_adoption(terms, art, ev)}
+      files = [adoption | proof_files] ++ runner(ModelClimbLocal.tool(), @model_climb)
 
       {:ok, "model_climb", terms.statement, ev["verdict"], files, config, model_climb_readme()}
     else
@@ -667,6 +685,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
   defp same_cases(_before, _after_training),
     do: {:error, "The recorded held-out cases changed between baseline and final test"}
+
+  defp check_openshell(%{"within_boundary" => true}), do: :ok
+
+  defp check_openshell(_openshell),
+    do: {:error, "Cannot package model job: OpenShell serving policy failed boundary check"}
 
   defp check_eval_cases(proof, built) do
     checks = Map.new(built, fn {_dest, _root, path, artifact} -> {path, artifact.sha256} end)
@@ -963,6 +986,179 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
   defp sha256(data), do: :sha256 |> :crypto.hash(data) |> Base.encode16(case: :lower)
 
+  defp skills_diagnostic_adoption(model) do
+    Package.render_adoption_card([
+      {"Recommended version",
+       "Keep your original Skill in original/SKILL.md (diagnostic qualification required no revision)."},
+      {"Compatibility",
+       "Measured with #{model}. Requalify with rerun/requalify.py before switching models."},
+      {"Installation", "Nothing to install; keep original/SKILL.md in place."},
+      {"Change summary",
+       "None. Diagnostic baseline met the qualification threshold on the working split."},
+      {"Known tradeoffs", "None. Nothing changes in production."},
+      {"Rollback", "Nothing to undo."},
+      {"Check",
+       "Run sh rerun/check.sh (or cd rerun && uv run --frozen python customer_test.py) to repeat the diagnostic, and uv run --frozen python requalify.py when your model or regression suite changes."}
+    ])
+  end
+
+  defp eval_adoption(wheel_name, cases, scorer, model, verdict) do
+    Package.render_adoption_card([
+      {"Recommended version",
+       "Adopt the reviewed Verifiers evaluation package in eval/#{wheel_name} (source in eval/source/; verdict: #{verdict})."},
+      {"Compatibility",
+       "Pinned Verifiers taskset scored with #{scorer} and baseline-tested against #{model}."},
+      {"Installation",
+       "Install the wheel with uv pip install eval/#{wheel_name} (or install editable source from eval/source/)."},
+      {"Change summary",
+       "Packaged #{length(cases)} reviewed evaluation cases into a deterministic Verifiers taskset; rejected intake cases were excluded."},
+      {"Known tradeoffs",
+       "Covers the #{length(cases)} reviewed cases under #{scorer} grading; append new production failure JSON cases via rerun/requalify.py --extra-cases."},
+      {"Rollback",
+       "Uninstall eval/#{wheel_name} or pin your previous evaluation suite version in CI."},
+      {"Check",
+       "Run sh rerun/check.sh (or cd rerun && uv run --frozen python customer_test.py) to reproduce baseline scores, and uv run --frozen python requalify.py --model <model> to evaluate a candidate model."}
+    ])
+  end
+
+  defp environment_adoption(sound, baseline, verdict) do
+    recommended =
+      if sound == [],
+        do:
+          "Do not adopt yet: 0 tasks cleared the offline Harbor soundness gate (verdict: #{verdict}).",
+        else:
+          "Adopt the #{length(sound)} sound Harbor task(s) under tasks/ (verdict: #{verdict})."
+
+    install =
+      if sound == [],
+        do:
+          "Nothing to install until unsound tasks are repaired; review report.md and rerun/test.json.",
+        else:
+          "Copy tasks/ into your Harbor suite and preload the digest-pinned Docker images listed in rerun/test.json."
+
+    base_note =
+      if baseline,
+        do: "; baseline measured with #{baseline["model"]} (#{baseline["mode"] || "one_reply"})",
+        else: ""
+
+    check_note =
+      if baseline,
+        do: " and repeat the baseline evaluation",
+        else: ""
+
+    Package.render_adoption_card([
+      {"Recommended version", recommended},
+      {"Compatibility",
+       "Requires Docker with network-disabled execution (no-network) and the digest-pinned images listed in rerun/test.json" <>
+         base_note <> "."},
+      {"Installation", install},
+      {"Change summary",
+       "Verified #{length(sound)} Harbor task(s) with oracle pass, no-op fail, and offline container isolation."},
+      {"Known tradeoffs",
+       "Tasks execute strictly offline inside digest-pinned containers; tasks requiring live network access or runtime image builds are refused."},
+      {"Rollback",
+       "Remove the added task directories under tasks/ and restore your prior suite."},
+      {"Check",
+       "From rerun/, run uv run --frozen python customer_test.py to re-verify Harbor soundness" <>
+         check_note <> "."}
+    ])
+  end
+
+  defp model_adoption(job, training_config, final_summary, prompt_mode) do
+    repo =
+      get_in(training_config, ["weights", "repository"]) || job.model_success.candidate_model
+
+    revision = get_in(training_config, ["weights", "revision"])
+    rev_note = if is_binary(revision) and revision != "", do: " @ #{revision}", else: ""
+    ref_model = job.model_success.reference_model
+    cand_model = job.model_success.candidate_model
+    verdict = final_summary["verdict"]
+
+    recommended =
+      cond do
+        verdict == "improved" and final_summary["replacement_met"] == true ->
+          "Adopt the trained LoRA adapter in adapter/ on #{repo} to replace #{ref_model} (verdict: improved; replacement bar met)."
+
+        verdict == "improved" ->
+          "Hold full cutover: adapter/ improved #{cand_model}, but stayed below the replacement bar for #{ref_model} (see report.md)."
+
+        true ->
+          "Keep #{ref_model} (or base #{cand_model} when Gate-0 sufficient in rerun/test.json); adapter/ finished with verdict #{verdict}."
+      end
+
+    Package.render_adoption_card([
+      {"Recommended version", recommended},
+      {"Compatibility",
+       "Base weights #{repo}#{rev_note}; serve strictly with inference_prompt_mode=#{prompt_mode} (checked by serve/check_prompt_mode.py) and OpenShell boundary serve/openshell_policy.yaml."},
+      {"Installation",
+       "Start the OpenAI-compatible LoRA server with bash serve/vllm.sh (or deploy serve/prime_deploy.toml; optional merge via python3 serve/merge_lora.py --output ./merged-model), and run policy-guarded NemoClaw / OpenShell agents via bash serve/nemoclaw_run.sh."},
+      {"Change summary",
+       "Delivered #{training_config["mode"] || "sft"} PEFT LoRA adapter (adapter/), training recipe (plan/), and fail-closed OpenShell policy (serve/openshell_policy.yaml)."},
+      {"Known tradeoffs",
+       "Must preserve inference_prompt_mode=#{prompt_mode} and pinned base weights; OpenShell policy enforces non-root uid 1000, writable /tmp only, and loopback-only inference (egress: deny_all)."},
+      {"Rollback",
+       "Route traffic back to #{ref_model} and stop the specialist process started by serve/vllm.sh and serve/nemoclaw_run.sh."},
+      {"Check",
+       "From rerun/, run uv run --project adapter --frozen python adapter/customer_adapter.py and uv run --frozen python customer_test.py (plus bash serve/nemoclaw_run.sh --check-policy and uv run --frozen python requalify.py for ongoing regression gates)."}
+    ])
+  end
+
+  defp forecasting_adoption(terms, signal, verdict) do
+    baseline_model = terms.baseline_model
+    candidate_model = signal["model"] || terms.candidate_model
+    license = signal["license"]
+
+    recommended =
+      if verdict == "improved",
+        do:
+          "Adopt candidate forecaster #{candidate_model} over #{baseline_model} (verdict: improved).",
+        else:
+          "Keep baseline forecaster #{baseline_model}; #{candidate_model} finished with verdict #{verdict}."
+
+    Package.render_adoption_card([
+      {"Recommended version", recommended},
+      {"Compatibility",
+       "Causal walk-forward contract (chainagent-signal/1, horizon #{terms.horizon}, season_length #{terms.season_length}); commercial license #{license} verified."},
+      {"Installation",
+       "Integrate the chainagent-signal/1 contract in rerun/test.json with the temporal split schema in data/train-series.csv and data/held-out.csv."},
+      {"Change summary",
+       "Compared #{candidate_model} against #{baseline_model} across #{terms.n_origins} rolling origins with CRPS, WQL, MASE, and Diebold-Mariano HLN/HAC significance."},
+      {"Known tradeoffs",
+       "Valid only under strict causal cutoff semantics (as_of_ts <= origin_ts) at horizon #{terms.horizon}; re-evaluate when series cadence shifts."},
+      {"Rollback", "Revert your forecasting pipeline model selection to #{baseline_model}."},
+      {"Check",
+       "From rerun/, run uv run --frozen python customer_forecast_test.py to verify split SHA-256 digests, commercial license compliance, and offline walk-forward scores."}
+    ])
+  end
+
+  defp model_climb_adoption(terms, art, ev) do
+    verdict = ev["verdict"]
+    track = Atom.to_string(terms.track)
+    art_name = art["name"] || "candidate"
+    art_format = art["format"] || track
+
+    recommended =
+      if verdict == "improved",
+        do: "Adopt #{art_name} (#{art_format}, track: #{track}; verdict: improved).",
+        else:
+          "Keep the pinned parent baseline checkpoint; #{art_name} finished with verdict #{verdict}."
+
+    Package.render_adoption_card([
+      {"Recommended version", recommended},
+      {"Compatibility",
+       "Track #{track} attested by signed techtree.model-climb.proof.v1alpha1 (proof.model-climb.v1alpha1.json) and deliverable/manifest.json."},
+      {"Installation",
+       "Verify proof.model-climb.v1alpha1.json first, then load the attested deliverable referenced by deliverable/manifest.json and experiment.catalog-entry.json."},
+      {"Change summary",
+       "Recorded paired evaluation delta #{ev["delta"]} (p_value: #{ev["p_value"]}) alongside pruned search directions in dead_ends.json."},
+      {"Known tradeoffs",
+       "Bound to the parent checkpoint digest and evaluation suite in rerun/test.json; consult dead_ends.json to avoid repeating discarded hypotheses."},
+      {"Rollback", "Restore the pinned parent checkpoint recorded in rerun/test.json (study)."},
+      {"Check",
+       "From rerun/, run uv run --frozen python customer_model_climb_test.py to verify RFC 8785 canonical digests, Ed25519 signatures, and paired outcome arithmetic offline."}
+    ])
+  end
+
   defp eval_readme do
     """
     # Rerun the eval
@@ -971,9 +1167,10 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     task set is in `eval/source/`. Cases rejected in review are absent.
 
     Start Ollama on your computer and serve the recorded model in `test.json`.
-    In this folder, run `uv run --frozen python customer_test.py`. It asks
-    each case the recorded number of times with the saved sampling settings,
-    checks the model digest, and writes the new result to `result.json`.
+    Run `sh rerun/check.sh` from the package root (or `uv run --frozen python customer_test.py`
+    inside `rerun/`). It asks each case the recorded number of times with the saved sampling settings,
+    checks the model digest, and writes the new result to `result.json`. When evaluating a new model
+    or extra failure cases later, run `uv run --frozen python requalify.py --help`.
     uv fetches the pinned libraries on first use.
     """
   end
@@ -1030,6 +1227,11 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     scores to `result.json`. Merging requires enough memory to load the
     unquantized source weights. If the served bytes differ from the recorded
     ones, the evaluation refuses to present the run as a reproduction.
+
+    For production deployment under OpenShell / NemoClaw containment, start the
+    local endpoint with `bash serve/vllm.sh`, verify policy containment with
+    `bash serve/nemoclaw_run.sh --check-policy`, and launch your agent under
+    `serve/openshell_policy.yaml` with `bash serve/nemoclaw_run.sh`.
     """
   end
 

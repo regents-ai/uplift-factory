@@ -1109,6 +1109,877 @@ print("EVAL_PLAN_V12_OK")
     print("[PASS] 11. OSS upgrades (skillevaluator 1.3.1, prime-rl v0.12.0, chronos-3, autofa, HF model_climb, zero-CU)")
 
 
+def test_12_package_patch_adoption_requalify_and_openshell() -> None:
+    """12. Gate A3a/A4a/A2: SKILL.md.patch unified diff, 6-lane ADOPTION.md + check.sh, requalify.py, and OpenShell serving."""
+    import shutil
+
+    forbidden_cogs = (
+        "cost_cents",
+        "cap_cents",
+        "reserved_cents",
+        "accounted_cents",
+        "compute_units_used",
+        "cu_spent",
+        "max_cents_per_hour",
+        "usage_rate_per_hr",
+        "balance_before_cu",
+        "balance_after_cu",
+    )
+    required_adoption_sections = [
+        "## Recommended version",
+        "## Compatibility",
+        "## Installation",
+        "## Change summary",
+        "## Known tradeoffs",
+        "## Rollback",
+        "## Check",
+    ]
+
+    with tempfile.TemporaryDirectory(prefix="uf-gates-a234-") as td:
+        tdp = Path(td)
+        elixir_driver = tdp / "build_all_packages.exs"
+        elixir_driver.write_text(
+            r"""
+alias UpliftFactory.Factory.{CustomerPackage, Job, ModelServing, Package}
+
+[out_root] = System.argv()
+File.mkdir_p!(out_root)
+sha256_fn = fn bytes -> :sha256 |> :crypto.hash(bytes) |> Base.encode16(case: :lower) end
+t0 = ~U[2026-12-06 10:00:00Z]
+t1 = ~U[2026-12-06 10:00:05Z]
+
+# 12a. Pure-Elixir unified_diff multi-hunk + no-newline-at-EOF fuzzing
+orig_multi = Enum.map_join(1..20, "\n", &"Rule #{&1}: keep output clean.") <> "\n"
+rev_multi =
+  1..20
+  |> Enum.map(fn
+    2 -> "Rule 2: normalize whitespace and lowercase slugs."
+    18 -> "Rule 18: strip trailing punctuation!\nRule 18b: collapse repeated hyphens."
+    n -> "Rule #{n}: keep output clean."
+  end)
+  |> Enum.join("\n")
+  |> Kernel.<>("\n")
+
+multi_patch = Package.unified_diff(orig_multi, rev_multi, "SKILL.md")
+File.write!(Path.join(out_root, "multi_orig.md"), orig_multi)
+File.write!(Path.join(out_root, "multi_rev.md"), rev_multi)
+File.write!(Path.join(out_root, "multi.patch"), multi_patch)
+
+nonl_orig = "Alpha\nBeta"
+nonl_rev = "Alpha\nBetaGamma"
+nonl_patch = Package.unified_diff(nonl_orig, nonl_rev, "SKILL.md")
+File.write!(Path.join(out_root, "nonl_orig.md"), nonl_orig)
+File.write!(Path.join(out_root, "nonl_rev.md"), nonl_rev)
+File.write!(Path.join(out_root, "nonl.patch"), nonl_patch)
+
+# Helper to materialize files map to disk
+write_pkg = fn name, files ->
+  dir = Path.join(out_root, name)
+  File.mkdir_p!(dir)
+  for {rel, bytes} <- files do
+    dest = Path.join(dir, rel)
+    File.mkdir_p!(Path.dirname(dest))
+    File.write!(dest, bytes)
+  end
+end
+
+mk_ws_file = fn ws, rel, bytes, kind ->
+  full = Path.join(ws, rel)
+  File.mkdir_p!(Path.dirname(full))
+  File.write!(full, bytes)
+  %{path: rel, sha256: sha256_fn.(bytes), size_bytes: byte_size(bytes), kind: kind}
+end
+
+# 1) Lane 1a: Skills baseline diagnostic (uplift-package/2) & 1b: Skills comparison (uplift-package/1)
+ws = Path.join(out_root, "ws")
+File.mkdir_p!(ws)
+
+sk_diag_id = "11111111-1111-4111-8111-111111111111"
+sk_orig = "---\nname: slugger\n---\n# Slugger\nReply with lowercase hyphenated slug.\n"
+sk_orig_art = mk_ws_file.(ws, "jobs/#{sk_diag_id}/intake/skill/SKILL.md", sk_orig, :file)
+wcase_rel = "jobs/#{sk_diag_id}/intake/working-cases/c1.json"
+wcase_art = mk_ws_file.(ws, wcase_rel, Jason.encode!(%{"prompt" => "Hello World", "answer" => "hello-world"}), :file)
+sk_diag_rep = mk_ws_file.(ws, "jobs/#{sk_diag_id}/steps/s-base/report.md", "# Diagnostic\n\nOriginal passed.\n", :report)
+
+sk_diag_job = %Job{
+  id: sk_diag_id,
+  state: :reported,
+  project: %{kind: :skill, name: "slugger", title: "Slugger Skill", workspace: ws},
+  success: %{statement: "Exact slug", repeats: 1, pass_bar: 0.8},
+  steps: [
+    %{
+      id: "s-base",
+      job_id: sk_diag_id,
+      kind: :baseline,
+      finished_at: t1,
+      artifacts: [sk_diag_rep],
+      summary: %{
+        "model" => "mock-4b",
+        "weights" => "sha256:0000",
+        "settings" => %{"temperature" => 0.0, "top_p" => 1.0, "max_tokens" => 256},
+        "qualification" => %{
+          "scope" => "working",
+          "case_ids" => ["c1"],
+          "solved" => 1,
+          "attempts" => 1,
+          "threshold_percent" => 90
+        }
+      },
+      attempts: [
+        %{
+          case_id: "c1",
+          case_set: "working",
+          arm: "with_skill",
+          inputs: %{"case_file" => wcase_rel, "case_sha256" => wcase_art.sha256, "skill_sha256" => sk_orig_art.sha256}
+        }
+      ]
+    }
+  ]
+}
+{:ok, sk_diag_files} = Package.files(sk_diag_job)
+write_pkg.("pkg_skill_diag", sk_diag_files)
+
+# Also synthesize an uplift-package/1 style layout directly via Package helpers + unified_diff
+sk_rev = "---\nname: slugger\n---\n# Slugger\n1. Lowercase everything.\n2. Replace '&' with 'and'.\n3. Join words with single hyphens.\n"
+sk_v1_dir = Path.join(out_root, "pkg_skill_v1")
+for {rel, bytes} <- [
+      {"original/SKILL.md", sk_orig},
+      {"selected/SKILL.md", sk_rev},
+      {"SKILL.md.patch", Package.unified_diff(sk_orig, sk_rev, "SKILL.md")},
+      {"ADOPTION.md",
+       Package.adoption_markdown(%{
+         "verdict" => "improved",
+         "selected" => "rewrite",
+         "model" => "mock-4b",
+         "regressions" => [],
+         "arms" => %{
+           "original" => %{"final" => %{"solved" => 1, "attempts" => 2}},
+           "rewrite" => %{"final" => %{"solved" => 2, "attempts" => 2}}
+         },
+         "comparisons" => [%{"a" => "original", "b" => "rewrite", "set" => "final", "p_value" => 0.02}]
+       })},
+      {"rerun/check.sh", Package.check_script("final_test.py")},
+      {"cases/final/c1.json", Jason.encode!(%{"prompt" => "Hello World", "answer" => "hello-world"})},
+      {"cases/final/c2.json", Jason.encode!(%{"prompt" => "Bread & Butter", "answer" => "bread-and-butter"})}
+    ] do
+  dest = Path.join(sk_v1_dir, rel)
+  File.mkdir_p!(Path.dirname(dest))
+  File.write!(dest, bytes)
+end
+# Copy runners/measure into pkg_skill_v1/rerun and write manifest.json
+measure_src = UpliftFactory.Runner.Uv.environment(UpliftFactory.Factory.Measurement.tool())
+for f <- ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py requalify.py) do
+  File.cp!(Path.join(measure_src, f), Path.join([sk_v1_dir, "rerun", f]))
+end
+File.write!(
+  Path.join(sk_v1_dir, "manifest.json"),
+  Jason.encode!(
+    %{
+      "schema" => "uplift-package/1",
+      "line" => "skills",
+      "title" => "Slugger",
+      "job_id" => "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "created_at" => "2026-12-06T10:00:05Z",
+      "success" => "Exact slug",
+      "verdict" => "improved",
+      "summary" => %{
+        "repeats" => 1,
+        "final_cases" => 2,
+        "original" => %{"solved" => 1, "attempts" => 2},
+        "selected" => %{"candidate" => "rewrite", "solved" => 2, "attempts" => 2},
+        "difference" => 1,
+        "p_value" => 0.02,
+        "pass_bar" => 0.8,
+        "pass_bar_met" => true,
+        "regressions" => 0
+      },
+      "cases" => [
+        %{"id" => "c1", "original_solved" => 1, "selected_solved" => 1, "repeats" => 1},
+        %{"id" => "c2", "original_solved" => 0, "selected_solved" => 1, "repeats" => 1}
+      ],
+      "setup" => %{
+        "model" => "mock-4b",
+        "limits" => %{
+          "temperature" => 0.0,
+          "top_p" => 1.0,
+          "max_tokens" => 256,
+          "thinking" => "off",
+          "max_turns" => 1,
+          "time_limit_seconds" => 60,
+          "chance_level" => 0.05
+        }
+      }
+    },
+    pretty: true
+  ) <> "\n"
+)
+
+# 2) Lane 2: Evals (uplift-package/2)
+ev_id = "22222222-2222-4222-8222-222222222222"
+ts_src = File.read!(Path.expand("../runners/eval_build/package/taskset.py", File.cwd!()))
+[_, cls_name] = Regex.run(~r/class (\w+)\(vf\.Taskset/, ts_src)
+ev_b_prefix = "jobs/#{ev_id}/steps/s-build/env"
+ev_a1 = mk_ws_file.(ws, "#{ev_b_prefix}/README.md", "# Triage Eval\n", :output)
+ev_a2 = mk_ws_file.(ws, "#{ev_b_prefix}/pyproject.toml", ~s([project]\nname = "triage-eval"\nversion = "0.1.0"\n), :output)
+ev_a3 = mk_ws_file.(ws, "#{ev_b_prefix}/src/triage_eval/__init__.py", "from .taskset import #{cls_name}\n__all__ = ['#{cls_name}']\n", :output)
+ev_a4 = mk_ws_file.(ws, "#{ev_b_prefix}/src/triage_eval/taskset.py", ts_src, :output)
+ev_c1_rel = "#{ev_b_prefix}/src/triage_eval/cases/c1.json"
+ev_a5 = mk_ws_file.(ws, ev_c1_rel, Jason.encode!(%{"prompt" => "Card declined", "answer" => "billing"}), :output)
+ev_whl = mk_ws_file.(ws, "jobs/#{ev_id}/steps/s-build/triage_eval-0.1.0-py3-none-any.whl", "WHEEL_BYTES", :output)
+ev_rep = mk_ws_file.(ws, "jobs/#{ev_id}/steps/s-eval/report.md", "# Eval Report\n\nPassed.\n", :report)
+
+ev_job = %Job{
+  id: ev_id,
+  state: :reported,
+  project: %{kind: :eval, name: "triage-eval", title: "Triage Eval", workspace: ws},
+  success: %{statement: "Exact label", repeats: 1, pass_bar: 0.8, scorer: :exact},
+  steps: [
+    %{
+      id: "s-build",
+      job_id: ev_id,
+      kind: :eval_build,
+      artifacts: [ev_a1, ev_a2, ev_a3, ev_a4, ev_a5, ev_whl],
+      summary: %{"module" => "triage_eval", "environment" => "env", "wheel" => "triage_eval-0.1.0-py3-none-any.whl"}
+    },
+    %{
+      id: "s-eval",
+      job_id: ev_id,
+      kind: :eval_baseline,
+      finished_at: t1,
+      artifacts: [ev_rep],
+      summary: %{
+        "model" => "mock-4b",
+        "weights" => "sha256:0000",
+        "pass_bar" => 0.8,
+        "pass_bar_met" => true,
+        "scorer" => "exact",
+        "settings" => %{"temperature" => 0.0, "top_p" => 1.0, "max_tokens" => 256},
+        "results" => [%{"task" => "c1", "model" => 1}]
+      },
+      attempts: [
+        %{case_id: "c1", case_set: "cases", inputs: %{"case_file" => ev_c1_rel, "case_sha256" => ev_a5.sha256}}
+      ]
+    }
+  ]
+}
+{:ok, ev_files} = Package.files(ev_job)
+write_pkg.("pkg_eval", ev_files)
+
+# 3) Lane 3: Environments (uplift-package/2)
+env_id = "33333333-3333-4333-8333-333333333333"
+t_toml = mk_ws_file.(ws, "jobs/#{env_id}/tasks/t1/task.toml", "version = '1.0'\n", :file)
+t_inst = mk_ws_file.(ws, "jobs/#{env_id}/tasks/t1/instruction.md", "Dedupe CSV\n", :file)
+env_rep = mk_ws_file.(ws, "jobs/#{env_id}/steps/s-env-base/report.md", "# Environment Report\n", :report)
+task_hashes = %{"task.toml" => t_toml.sha256, "instruction.md" => t_inst.sha256}
+
+env_job = %Job{
+  id: env_id,
+  state: :reported,
+  runbook: %{},
+  project: %{kind: :environment, name: "csv-env", title: "CSV Env", workspace: ws},
+  coverage: %{statement: "CSV tasks", sound_bar: 1.0},
+  steps: [
+    %{
+      id: "s-sound",
+      job_id: env_id,
+      kind: :soundness,
+      inserted_at: t0,
+      finished_at: t0,
+      inputs: %{"tasks" => "jobs/#{env_id}/tasks"},
+      artifacts: [],
+      summary: %{
+        "wanted" => 1,
+        "sound_tasks" => ["t1"],
+        "tasks" => [
+          %{
+            "task" => "t1",
+            "oracle" => 1.0,
+            "nop" => 0.0,
+            "sound" => true,
+            "image" => "python@sha256:" <> String.duplicate("a", 64),
+            "file_hashes" => task_hashes
+          }
+        ]
+      }
+    },
+    %{
+      id: "s-env-base",
+      job_id: env_id,
+      kind: :environment_baseline,
+      inserted_at: t1,
+      finished_at: t1,
+      artifacts: [env_rep],
+      summary: %{
+        "model" => "mock-4b",
+        "weights" => "sha256:0000",
+        "repeats" => 1,
+        "pass_bar" => 0.5,
+        "mode" => "one_reply",
+        "tasks" => [%{"task" => "t1", "file_hashes" => task_hashes}]
+      }
+    }
+  ]
+}
+{:ok, env_files} = Package.files(env_job)
+write_pkg.("pkg_environment", env_files)
+
+# 4) Lane 4: Models (uplift-package/2) + hostile repo/rev fuzzing for nemoclaw_run.sh
+mod_id = "44444444-4444-4444-8444-444444444444"
+m_case_rel = "jobs/#{mod_id}/intake/held-out/cases/mc1.json"
+m_case = mk_ws_file.(ws, m_case_rel, Jason.encode!(%{"prompt" => "Expense: AWS", "answer" => "cloud"}), :file)
+m_sft = mk_ws_file.(ws, "jobs/#{mod_id}/steps/m-plan/plan/sft.toml", "max_steps = 5\n", :output)
+m_ds = mk_ws_file.(ws, "jobs/#{mod_id}/steps/m-plan/plan/dataset/train.jsonl", "{}\n", :output)
+m_acfg = mk_ws_file.(ws, "jobs/#{mod_id}/steps/m-train/adapter/adapter_config.json", ~s({"r":16}), :output)
+m_aw = mk_ws_file.(ws, "jobs/#{mod_id}/steps/m-train/adapter/adapter_model.safetensors", "SAFE", :output)
+m_rep = mk_ws_file.(ws, "jobs/#{mod_id}/steps/m-final/report.md", "# Model Report\n\nImproved.\n", :report)
+
+mod_job = %Job{
+  id: mod_id,
+  state: :reported,
+  project: %{kind: :model, name: "expense-spec", title: "Expense Specialist", workspace: ws},
+  model_success: %{
+    statement: "Classify expenses",
+    reference_model: "big-model:32b",
+    candidate_model: "mock-4b",
+    replacement_bar: 0.8,
+    repeats: 1,
+    held_out_cases: ["mc1"]
+  },
+  steps: [
+    %{id: "m-plan", job_id: mod_id, kind: :training_plan, artifacts: [m_sft, m_ds], summary: %{}},
+    %{
+      id: "m-train",
+      job_id: mod_id,
+      kind: :training_gpu,
+      artifacts: [m_acfg, m_aw],
+      summary: %{
+        "mode" => "sft",
+        "inference_prompt_mode" => "no_skill",
+        "weights" => %{"repository" => "Qwen/Qwen3-4B", "revision" => "1234567890abcdef", "files" => %{"a" => "b"}},
+        "lora" => %{"rank" => 16, "alpha" => 32.0},
+        "seq_len" => 4096,
+        "thinking" => %{"enable_thinking" => false}
+      }
+    },
+    %{
+      id: "m-base",
+      job_id: mod_id,
+      kind: :model_baseline,
+      artifacts: [],
+      summary: %{
+        "models" => %{"candidate" => %{"model" => "mock-4b", "weights" => "sha256:0000"}},
+        "arms" => %{"candidate" => %{"held_out" => %{"score" => 0.0}}}
+      },
+      attempts: [
+        %{case_id: "mc1", case_set: "held_out", arm: "candidate", prompt_tokens: 10, completion_tokens: 2, started_at: t0, finished_at: t1, inputs: %{"case_file" => m_case_rel, "case_sha256" => m_case.sha256}}
+      ]
+    },
+    %{
+      id: "m-final",
+      job_id: mod_id,
+      kind: :model_final_test,
+      finished_at: t1,
+      artifacts: [m_rep],
+      summary: %{
+        "model" => "specialist-model",
+        "weights" => "sha256:1111",
+        "verdict" => "improved",
+        "replacement_met" => true,
+        "training_bar" => 0.1,
+        "comparisons" => [%{"p_value" => 0.01}],
+        "results" => [%{"task" => "mc1", "before" => 0, "trained" => 1}],
+        "settings" => %{"temperature" => 0.0, "top_p" => 1.0, "max_tokens" => 256},
+        "arms" => %{"trained" => %{"held_out" => %{"score" => 1.0}}}
+      },
+      attempts: [
+        %{case_id: "mc1", case_set: "held_out", arm: "trained", prompt_tokens: 10, completion_tokens: 2, started_at: t0, finished_at: t1, inputs: %{"case_file" => m_case_rel, "case_sha256" => m_case.sha256}}
+      ]
+    }
+  ]
+}
+{:ok, mod_files} = Package.files(mod_job)
+write_pkg.("pkg_model", mod_files)
+
+# Hostile shell-injection fuzz on ModelServing.files
+sentinel_file = Path.join(out_root, "INJECTED_PWN")
+hostile_files =
+  ModelServing.files(
+    %{
+      "inference_prompt_mode" => "no_skill",
+      "weights" => %{
+        "repository" => "org/m\"$(touch #{sentinel_file})'`uname`",
+        "revision" => "rev'; touch #{sentinel_file}; echo '"
+      }
+    },
+    %{"settings" => %{"temperature" => 0.0, "top_p" => 1.0, "max_tokens" => 256}}
+  )
+write_pkg.("hostile_serve", hostile_files)
+
+# 5) Lane 5: Forecasting (uplift-package/2)
+fc_id = "55555555-5555-4555-8555-555555555555"
+fc_tr = mk_ws_file.(ws, "jobs/#{fc_id}/steps/s-fc/split/train-series.csv", "timestamp,target\n2025-01-01,10.0\n", :file)
+fc_ho = mk_ws_file.(ws, "jobs/#{fc_id}/steps/s-fc/split/held-out.csv", "timestamp,target\n2025-01-02,11.0\n", :file)
+fc_rep = mk_ws_file.(ws, "jobs/#{fc_id}/steps/s-fc/report.md", "# Forecast Report\n", :report)
+
+fc_job = %Job{
+  id: fc_id,
+  state: :reported,
+  project: %{kind: :forecasting, name: "load-fc", title: "Load Forecast", workspace: ws},
+  forecast_terms: %{
+    statement: "Beat seasonal naive",
+    baseline_model: "classical/seasonal-naive",
+    candidate_model: "classical/ets-damped",
+    horizon: 7,
+    season_length: 7,
+    n_origins: 12,
+    step_size: 1,
+    cutoff_ratio: 0.7,
+    improvement_bar: 0.05,
+    level: 0.05
+  },
+  steps: [
+    %{
+      id: "s-fc",
+      job_id: fc_id,
+      kind: :forecast_eval,
+      finished_at: t1,
+      artifacts: [fc_tr, fc_ho, fc_rep],
+      summary: %{
+        "verdict" => "improved",
+        "split" => %{"cutoff_ts" => "2025-01-01T00:00:00Z", "files" => %{}},
+        "scoring" => %{"paired_test" => "diebold_mariano_hln_hac", "delta" => -0.5, "p_value" => 0.001},
+        "signal_contract" => %{
+          "schema" => "chainagent-signal/1",
+          "model" => "classical/ets-damped",
+          "baseline_model" => "classical/seasonal-naive",
+          "license" => "BSD-3-Clause",
+          "metric" => "crps",
+          "as_of_semantics" => "strict_causal",
+          "weights_sha256" => "deterministic:classical/ets-damped/v1",
+          "freq" => "1d",
+          "horizon" => 7,
+          "quantiles" => [0.1, 0.5, 0.9],
+          "cutoff_ts" => "2025-01-01T00:00:00Z",
+          "split_sha256" => String.duplicate("a", 64)
+        }
+      }
+    }
+  ]
+}
+{:ok, fc_files} = Package.files(fc_job)
+write_pkg.("pkg_forecasting", fc_files)
+
+# 6) Lane 6: Model Climb (uplift-package/2)
+mc_id = "66666666-6666-4666-8666-666666666666"
+mc_p1 = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/proof.model-climb.v1alpha1.json", ~s({"schema":"techtree.model-climb.proof.v1alpha1"}\n), :output)
+mc_p2 = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/experiment.catalog-entry.json", ~s({"schema":"techtree.experiments.v1"}\n), :output)
+mc_p3 = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/dead_ends.json", "[]\n", :output)
+mc_p4 = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/deliverable/manifest.json", ~s({"files":[]}\n), :output)
+mc_rep = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/report.md", "# Model Climb Report\n", :report)
+
+mc_job = %Job{
+  id: mc_id,
+  state: :reported,
+  project: %{kind: :model_climb, name: "climb-1b", title: "Climb 1B", workspace: ws},
+  model_climb_terms: %{
+    statement: "Improve bits per byte",
+    track: :architecture,
+    backend: :local,
+    improvement_bar: 0.02,
+    level: 0.05
+  },
+  steps: [
+    %{
+      id: "s-mc",
+      job_id: mc_id,
+      kind: :model_climb_local,
+      finished_at: t1,
+      artifacts: [mc_p1, mc_p2, mc_p3, mc_p4, mc_rep],
+      summary: %{
+        "study" => %{"track" => "architecture"},
+        "artifact" => %{"name" => "cand-w8a8", "format" => "bundle"},
+        "evaluation" => %{"verdict" => "improved", "delta" => -0.04, "p_value" => 0.001},
+        "proof" => %{"report_digest" => "sha256:" <> String.duplicate("f", 64)}
+      }
+    }
+  ]
+}
+{:ok, mc_files} = Package.files(mc_job)
+write_pkg.("pkg_model_climb", mc_files)
+
+# Negative COGS leak check: smuggling cu_spent into report.md MUST be refused by Package.files/1
+cogs_rep = mk_ws_file.(ws, "jobs/#{mc_id}/steps/s-mc/report.md", "# Report\n\ncu_spent: 4.2\n", :report)
+bad_mc_job = update_in(mc_job.steps, fn [s] -> [%{s | artifacts: [mc_p1, mc_p2, mc_p3, mc_p4, cogs_rep]}] end)
+{:error, cogs_err} = Package.files(bad_mc_job)
+if not String.contains?(cogs_err, "cost or CU") do
+  raise "Expected COGS refusal, got: #{cogs_err}"
+end
+
+IO.puts("ELIXIR_PACKAGE_MATRIX_OK")
+""",
+            encoding="utf-8",
+        )
+
+        mise_bin = shutil.which("mise")
+        mix_prefix = [mise_bin, "exec", "--"] if mise_bin else []
+        out_root = tdp / "out"
+        elx_res = subprocess.run(
+            [*mix_prefix, "mix", "run", "--no-start", str(elixir_driver), str(out_root)],
+            cwd=ROOT / "platform",
+            capture_output=True,
+            text=True,
+        )
+        assert elx_res.returncode == 0 and "ELIXIR_PACKAGE_MATRIX_OK" in elx_res.stdout, (
+            f"Elixir package matrix failed:\nSTDOUT:\n{elx_res.stdout}\nSTDERR:\n{elx_res.stderr}"
+        )
+
+        # 12a. Verify SKILL.md.patch unified diff with BOTH `git apply` and `patch -p1` + reverse `git apply -R`
+        for prefix in ("multi", "nonl"):
+            orig_bytes = (out_root / f"{prefix}_orig.md").read_bytes()
+            rev_bytes = (out_root / f"{prefix}_rev.md").read_bytes()
+            patch_bytes = (out_root / f"{prefix}.patch").read_bytes()
+            patch_text = patch_bytes.decode("utf-8")
+            assert patch_text.startswith("--- a/SKILL.md\n+++ b/SKILL.md\n@@ -"), patch_text[:120]
+
+            for tool in ("git", "patch"):
+                work = tdp / f"apply_{prefix}_{tool}"
+                work.mkdir()
+                (work / "SKILL.md").write_bytes(orig_bytes)
+                (work / "SKILL.md.patch").write_bytes(patch_bytes)
+                if tool == "git":
+                    subprocess.run(["git", "apply", "--check", "SKILL.md.patch"], cwd=work, check=True)
+                    subprocess.run(["git", "apply", "SKILL.md.patch"], cwd=work, check=True)
+                    assert (work / "SKILL.md").read_bytes() == rev_bytes
+                    subprocess.run(["git", "apply", "-R", "SKILL.md.patch"], cwd=work, check=True)
+                    assert (work / "SKILL.md").read_bytes() == orig_bytes
+                else:
+                    subprocess.run(["patch", "-p1", "-i", "SKILL.md.patch"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+                    assert (work / "SKILL.md").read_bytes() == rev_bytes
+
+        # Verify SKILL.md.patch + ADOPTION.md Installation options on uplift-package/1
+        sk_v1 = out_root / "pkg_skill_v1"
+        v1_adoption = (sk_v1 / "ADOPTION.md").read_text(encoding="utf-8")
+        assert "selected/SKILL.md" in v1_adoption and "git apply SKILL.md.patch" in v1_adoption, v1_adoption
+        v1_apply = tdp / "v1_apply_check"
+        v1_apply.mkdir()
+        (v1_apply / "SKILL.md").write_bytes((sk_v1 / "original/SKILL.md").read_bytes())
+        (v1_apply / "SKILL.md.patch").write_bytes((sk_v1 / "SKILL.md.patch").read_bytes())
+        subprocess.run(["git", "apply", "--check", "SKILL.md.patch"], cwd=v1_apply, check=True)
+        subprocess.run(["git", "apply", "SKILL.md.patch"], cwd=v1_apply, check=True)
+        assert (v1_apply / "SKILL.md").read_bytes() == (sk_v1 / "selected/SKILL.md").read_bytes()
+
+        # 12b. Verify all 6 lanes emit ADOPTION.md with 7 standard sections, check.sh POSIX syntax, and zero COGS/service leaks
+        pkg_names = [
+            "pkg_skill_v1",
+            "pkg_skill_diag",
+            "pkg_eval",
+            "pkg_environment",
+            "pkg_model",
+            "pkg_forecasting",
+            "pkg_model_climb",
+        ]
+        for pname in pkg_names:
+            pdir = out_root / pname
+            adoption_file = pdir / "ADOPTION.md"
+            assert adoption_file.is_file(), f"Missing ADOPTION.md in {pname}"
+            adoption_txt = adoption_file.read_text(encoding="utf-8")
+            positions = []
+            for sec in required_adoption_sections:
+                idx = adoption_txt.find(sec)
+                assert idx != -1, f"Missing section {sec!r} in {pname}/ADOPTION.md:\n{adoption_txt}"
+                positions.append(idx)
+            assert positions == sorted(positions), f"Out-of-order sections in {pname}/ADOPTION.md"
+
+            for fpath in pdir.rglob("*"):
+                if fpath.is_file() and fpath.suffix in {".md", ".json", ".yaml", ".toml", ".sh", ".py"}:
+                    txt = fpath.read_text(encoding="utf-8", errors="ignore")
+                    assert not re.search(r"uplift[-_ ]?factory", txt, re.I), f"Service name leaked in {pname}/{fpath.name}"
+                    if fpath.suffix in {".md", ".json", ".yaml", ".toml", ".sh"} or fpath.name == "requalify.py" or "serve" in fpath.parts:
+                        for bad_key in forbidden_cogs:
+                            assert bad_key not in txt, f"Internal COGS key {bad_key!r} leaked in {pname}/{fpath.name}"
+
+        for check_pkg, expected_py in [
+            ("pkg_skill_v1", "final_test.py"),
+            ("pkg_skill_diag", "customer_test.py"),
+            ("pkg_eval", "customer_test.py"),
+        ]:
+            chk = out_root / check_pkg / "rerun" / "check.sh"
+            assert chk.is_file(), f"Missing rerun/check.sh in {check_pkg}"
+            chk_txt = chk.read_text(encoding="utf-8")
+            assert chk_txt.startswith("#!/usr/bin/env sh\nset -eu\n"), chk_txt
+            assert f"uv run --frozen python {expected_py}" in chk_txt, chk_txt
+            subprocess.run(["sh", "-n", str(chk)], check=True)
+
+        # 12c. Verify OpenShell policy + nemoclaw_run.sh containment & shell-injection safety
+        mod_pkg = out_root / "pkg_model"
+        mod_test_json = json.loads((mod_pkg / "rerun" / "test.json").read_text(encoding="utf-8"))
+        assert mod_test_json["openshell"] == {
+            "policy_path": "serve/openshell_policy.yaml",
+            "launcher_path": "serve/nemoclaw_run.sh",
+            "egress": "deny_all",
+            "non_root_uid": 1000,
+            "within_boundary": True,
+        }, mod_test_json.get("openshell")
+
+        yaml_check = r"""
+import sys, yaml
+from pathlib import Path
+doc = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert doc["version"] == 1
+fs = doc["filesystem_policy"]
+assert fs["include_workdir"] is False
+assert "/workspace" in fs["read_only"] and "/models" in fs["read_only"]
+assert fs["read_write"] == ["/tmp"]
+assert doc["landlock"]["compatibility"] == "hard_requirement"
+assert doc["process"]["run_as_user"] == "1000" and doc["process"]["run_as_group"] == "1000"
+eps = doc["network_policies"]["specialist_inference"]["endpoints"]
+assert len(eps) == 1 and eps[0]["host"] == "127.0.0.1" and eps[0]["enforcement"] == "enforce"
+print("OPENSHELL_YAML_PARSED_OK")
+"""
+        yml_out = run_in_project("runners/measure", yaml_check, str(mod_pkg / "serve" / "openshell_policy.yaml"))
+        assert "OPENSHELL_YAML_PARSED_OK" in yml_out
+
+        # Hostile shell-escaping check + fail-closed launcher checks
+        hostile_launcher = out_root / "hostile_serve" / "serve" / "nemoclaw_run.sh"
+        subprocess.run(["bash", "-n", str(hostile_launcher)], check=True)
+        chk_pol = subprocess.run(["bash", str(hostile_launcher), "--check-policy"], capture_output=True, text=True)
+        assert chk_pol.returncode == 0, chk_pol.stderr
+        assert not (out_root / "INJECTED_PWN").exists(), "Shell injection executed during nemoclaw_run.sh!"
+
+        # Non-loopback URL must fail closed (rc=2)
+        bad_egress = subprocess.run(
+            ["bash", str(hostile_launcher), "echo", "SHOULD_NOT_RUN"],
+            env={**os.environ, "OPENAI_BASE_URL": "https://api.openai.com/v1"},
+            capture_output=True,
+            text=True,
+        )
+        assert bad_egress.returncode == 2 and "SHOULD_NOT_RUN" not in bad_egress.stdout
+
+        # Prompt-alignment violation (attaching SKILL_FILE under no_skill) must fail closed (rc=2)
+        bad_skill_env = subprocess.run(
+            ["bash", str(hostile_launcher), "echo", "SHOULD_NOT_RUN"],
+            env={**os.environ, "SKILL_FILE": "/tmp/some_skill.md"},
+            capture_output=True,
+            text=True,
+        )
+        assert bad_skill_env.returncode == 2 and "SHOULD_NOT_RUN" not in bad_skill_env.stdout
+
+        # Missing nemoclaw/openshell binary must fail closed (rc=127), NEVER run unsandboxed
+        no_sandbox_bin = subprocess.run(
+            ["/bin/bash", str(hostile_launcher), "echo", "UNSANDBOXED_EXEC"],
+            env={"PATH": "/usr/bin:/bin", "HOME": str(tdp)},
+            capture_output=True,
+            text=True,
+        )
+        assert no_sandbox_bin.returncode == 127 and "UNSANDBOXED_EXEC" not in no_sandbox_bin.stdout
+
+        # Formal Z3 SMT check via openshell-prover when installed
+        prover_bin = shutil.which("openshell-prover") or str(Path.home() / ".local" / "bin" / "openshell-prover")
+        if Path(prover_bin).is_file():
+            pol_path = mod_pkg / "serve" / "openshell_policy.yaml"
+            z3_ok = json.loads(
+                subprocess.run(
+                    [prover_bin, "check", str(pol_path), "--boundary", str(pol_path), "-o", "json"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+            )
+            assert z3_ok["result"] == "within_boundary", z3_ok
+
+            root_cand = tdp / "unsafe_root.yaml"
+            root_cand.write_text(
+                pol_path.read_text(encoding="utf-8").replace('run_as_user: "1000"', 'run_as_user: "0"'),
+                encoding="utf-8",
+            )
+            z3_root = subprocess.run(
+                [prover_bin, "check", str(root_cand), "--boundary", str(pol_path), "-o", "json"],
+                capture_output=True,
+                text=True,
+            )
+            assert z3_root.returncode != 0 and json.loads(z3_root.stdout)["result"] == "exceeds_boundary"
+
+        # 12d. End-to-end `requalify.py` CLI verification over local mock Ollama/OpenAI HTTP server
+        requalify_code = r"""
+import json, subprocess, sys, tempfile, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+pkg_v1 = Path(sys.argv[1])
+pkg_eval = Path(sys.argv[2])
+pkg_model = Path(sys.argv[3])
+forbidden_cogs = set(sys.argv[4].split(","))
+
+ANSWERS: dict[str, str] = {}
+SERVED_MODELS = {"mock-4b": "abcd" * 16, "upgraded-8b": "1234" * 16, "specialist-model": "9999" * 16}
+
+class MockInferenceHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def do_GET(self):
+        if self.path == "/api/tags":
+            body = {"models": [{"name": k, "digest": v} for k, v in SERVED_MODELS.items()]}
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        elif self.path == "/v1/models":
+            body = {"object": "list", "data": [{"id": k, "object": "model"} for k in SERVED_MODELS]}
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        req = json.loads(self.rfile.read(length).decode("utf-8"))
+        user_msg = next((m["content"] for m in reversed(req.get("messages", [])) if m["role"] == "user"), "")
+        reply = ANSWERS.get(user_msg, "wrong-answer")
+        resp = {
+            "id": "chatcmpl-mock",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": req.get("model", "mock-4b"),
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 18, "completion_tokens": 4, "total_tokens": 22},
+        }
+        raw = json.dumps(resp).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), MockInferenceHandler)
+port = server.server_address[1]
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+
+try:
+    with tempfile.TemporaryDirectory() as rtd:
+        rtdp = Path(rtd)
+        extra_dir = rtdp / "extra_failures"
+        extra_dir.mkdir()
+        (extra_dir / "prod_fail_1.json").write_text(
+            json.dumps({"prompt": "Zero   Spaces  &  Tabs!", "answer": "zero-spaces-and-tabs"}),
+            encoding="utf-8",
+        )
+        updated_skill = rtdp / "SKILL.updated.md"
+        updated_skill.write_text("# Updated Slugger\nHandle tabs and ampersands.\n", encoding="utf-8")
+
+        # Scenario 1: Candidate model + updated Skill passes 100% held-out AND 100% --extra-cases -> "adopt"
+        ANSWERS.clear()
+        ANSWERS.update({
+            "Hello World": "hello-world",
+            "Bread & Butter": "bread-and-butter",
+            "Zero   Spaces  &  Tabs!": "zero-spaces-and-tabs",
+        })
+        out1 = rtdp / "req_adopt.json"
+        r1 = subprocess.run(
+            [
+                sys.executable,
+                str(pkg_v1 / "rerun" / "requalify.py"),
+                "--test", str(pkg_v1 / "manifest.json"),
+                "--model", "upgraded-8b",
+                "--skill", str(updated_skill),
+                "--extra-cases", str(extra_dir),
+                "--require-extra-pass",
+                "--ollama", f"http://127.0.0.1:{port}",
+                "--out", str(out1),
+            ],
+            cwd=pkg_v1 / "rerun",
+            capture_output=True,
+            text=True,
+        )
+        assert r1.returncode == 0, f"requalify adopt failed:\n{r1.stdout}\n{r1.stderr}"
+        d1 = json.loads(out1.read_text(encoding="utf-8"))
+        assert d1["recommendation"] == "adopt", d1
+        assert d1["extra_cases"]["all_passed"] is True, d1
+        assert forbidden_cogs.isdisjoint(json.dumps(d1).split('"')), d1
+
+        # Scenario 2: Candidate fails required extra regression case -> "regression_detected" (and --fail-on-regression -> rc=3)
+        ANSWERS["Zero   Spaces  &  Tabs!"] = "broken-slug"
+        out2 = rtdp / "req_regress.json"
+        r2 = subprocess.run(
+            [
+                sys.executable,
+                str(pkg_v1 / "rerun" / "requalify.py"),
+                "--extra-cases", str(extra_dir),
+                "--require-extra-pass",
+                "--fail-on-regression",
+                "--ollama", f"http://127.0.0.1:{port}",
+                "--out", str(out2),
+            ],
+            cwd=pkg_v1 / "rerun",
+            capture_output=True,
+            text=True,
+        )
+        assert r2.returncode == 3, f"Expected rc=3 on regression, got {r2.returncode}:\n{r2.stdout}\n{r2.stderr}"
+        d2 = json.loads(out2.read_text(encoding="utf-8"))
+        assert d2["recommendation"] == "regression_detected", d2
+        assert d2["extra_cases"]["failed_cases"] == ["prod_fail_1"], d2
+
+        # Scenario 3: Eval uplift-package/2 rerun/test.json on same model matching baseline -> "keep_baseline"
+        ANSWERS.clear()
+        ANSWERS["Card declined"] = "billing"
+        out3 = rtdp / "req_eval_keep.json"
+        r3 = subprocess.run(
+            [
+                sys.executable,
+                str(pkg_eval / "rerun" / "requalify.py"),
+                "--test", str(pkg_eval / "rerun" / "test.json"),
+                "--ollama", f"http://127.0.0.1:{port}/v1",
+                "--out", str(out3),
+            ],
+            cwd=pkg_eval,
+            capture_output=True,
+            text=True,
+        )
+        assert r3.returncode == 0, f"requalify eval failed:\n{r3.stdout}\n{r3.stderr}"
+        d3 = json.loads(out3.read_text(encoding="utf-8"))
+        assert d3["recommendation"] == "keep_baseline", d3
+
+        # Scenario 4: Model uplift-package/2 with inference_prompt_mode='no_skill' refuses --skill (rc=2)
+        r4 = subprocess.run(
+            [
+                sys.executable,
+                str(pkg_model / "rerun" / "requalify.py"),
+                "--test", str(pkg_model / "rerun" / "test.json"),
+                "--skill", str(updated_skill),
+                "--ollama", f"http://127.0.0.1:{port}",
+                "--out", str(rtdp / "should_not_write.json"),
+            ],
+            cwd=pkg_model,
+            capture_output=True,
+            text=True,
+        )
+        assert r4.returncode == 2, f"Expected rc=2 when attaching --skill to no_skill model, got {r4.returncode}"
+finally:
+    server.shutdown()
+
+print("REQUALIFY_E2E_OK")
+"""
+        req_out = run_in_project(
+            "runners/measure",
+            requalify_code,
+            str(sk_v1),
+            str(out_root / "pkg_eval"),
+            str(mod_pkg),
+            ",".join(forbidden_cogs),
+        )
+        assert "REQUALIFY_E2E_OK" in req_out
+
+    print("[PASS] 12. SKILL.md.patch unified diff, 6-lane ADOPTION.md + check.sh, requalify.py CLI, & OpenShell serving")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -1121,6 +1992,7 @@ def main() -> int:
     test_9_everystate_conform_verifier_and_spend_lease()
     test_10_state_machine_report()
     test_11_oss_upgrades_and_cu_isolation()
+    test_12_package_patch_adoption_requalify_and_openshell()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 
