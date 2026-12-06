@@ -27,12 +27,14 @@ sys.path.insert(0, str(ROOT / "runners" / "colab_gpu"))
 import agentskills_bundle
 import autofa_preflight
 import everystate_conform
+import generate_env
 import nemo_relay_import
 import run_check as skill_run_check
 import skills_loop
 import managed_eval
 import run_prime_rl_eval
 from search_approaches import RejectedProposal
+from session import ColabError
 
 
 class TestNvidiaIntegrations(unittest.TestCase):
@@ -486,6 +488,193 @@ class TestNvidiaIntegrations(unittest.TestCase):
         self.assertFalse(bad_autofa["clean"])
         self.assertEqual(bad_autofa["flagged_count"], 1)
         self.assertIn("reward_file_tampering", bad_autofa["rules"])
+
+    def test_repo2rlenv_git_history_commit_mining_dot_git_stripping_and_autofa(self) -> None:
+        import subprocess
+
+        image = "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90"
+        with tempfile.TemporaryDirectory(prefix="uf-repo2rlenv-") as tmp:
+            root = Path(tmp).resolve()
+            repo = root / "sample_repo"
+            (repo / "pkg").mkdir(parents=True)
+            (repo / "tests").mkdir(parents=True)
+
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test Eng",
+                "GIT_AUTHOR_EMAIL": "eng@example.org",
+                "GIT_COMMITTER_NAME": "Test Eng",
+                "GIT_COMMITTER_EMAIL": "eng@example.org",
+            }
+
+            def git(*args: str) -> None:
+                subprocess.run(["git", "-C", str(repo), *args], env=git_env, check=True, capture_output=True, text=True)
+
+            git("init")
+            (repo / "README.md").write_text("# Sample Service\n", encoding="utf-8")
+            (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+            # Initial buggy pagination + signature modules
+            (repo / "pkg" / "cursor.py").write_text(
+                "def paginate(items: list[str], after: str | None, limit: int) -> tuple[list[str], bool]:\n"
+                "    start = 0\n"
+                "    if after is not None and after in items:\n"
+                "        start = items.index(after)  # BUG: off-by-one includes cursor item again\n"
+                "    window = items[start : start + limit]\n"
+                "    has_more = (start + limit) <= len(items)  # BUG: exact boundary reports True\n"
+                "    return window, has_more\n",
+                encoding="utf-8",
+            )
+            (repo / "pkg" / "sig.py").write_text(
+                "import hashlib, hmac\n\n"
+                "def verify_hmac(body: bytes, sig_hex: str, secret: bytes, now_s: int, ts_s: int, window_s: int = 300) -> bool:\n"
+                "    if (now_s - ts_s) > window_s:  # BUG: misses future-skewed replay timestamps\n"
+                "        return False\n"
+                "    expected = hmac.new(secret, f'{ts_s}.'.encode() + body, hashlib.sha256).hexdigest()\n"
+                "    return hmac.compare_digest(expected, sig_hex)\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "test_cursor.py").write_text(
+                "import unittest\nfrom pkg.cursor import paginate\n\n"
+                "class TestCursor(unittest.TestCase):\n"
+                "    def test_first_page(self) -> None:\n"
+                "        page, _ = paginate(['a', 'b', 'c'], None, 2)\n"
+                "        self.assertEqual(page, ['a', 'b'])\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "test_sig.py").write_text(
+                "import hashlib, hmac, unittest\nfrom pkg.sig import verify_hmac\n\n"
+                "class TestSig(unittest.TestCase):\n"
+                "    def test_valid(self) -> None:\n"
+                "        sec = b'k'\n"
+                "        mac = hmac.new(sec, b'100.hi', hashlib.sha256).hexdigest()\n"
+                "        self.assertTrue(verify_hmac(b'hi', mac, sec, 120, 100, 300))\n",
+                encoding="utf-8",
+            )
+            git("add", ".")
+            git("commit", "-m", "feat: initial service modules")
+
+            # Noise commit 1: docs-only (must NOT be mined)
+            (repo / "README.md").write_text("# Sample Service\n\nUpdated architecture notes.\n", encoding="utf-8")
+            git("add", "README.md")
+            git("commit", "-m", "docs: add architecture notes")
+
+            # Noise commit 2: source-only without tests (must NOT be mined)
+            (repo / "pkg" / "__init__.py").write_text("__all__ = ['cursor', 'sig']\n", encoding="utf-8")
+            git("add", "pkg/__init__.py")
+            git("commit", "-m", "chore: export package symbols")
+
+            # Real Bug-Fix Commit 1: cursor pagination off-by-one + regression test
+            (repo / "pkg" / "cursor.py").write_text(
+                "def paginate(items: list[str], after: str | None, limit: int) -> tuple[list[str], bool]:\n"
+                "    start = 0\n"
+                "    if after is not None and after in items:\n"
+                "        start = items.index(after) + 1\n"
+                "    window = items[start : start + limit]\n"
+                "    has_more = (start + limit) < len(items)\n"
+                "    return window, has_more\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "test_cursor.py").write_text(
+                "import unittest\nfrom pkg.cursor import paginate\n\n"
+                "class TestCursor(unittest.TestCase):\n"
+                "    def test_first_page_and_cursor_advance(self) -> None:\n"
+                "        p1, more1 = paginate(['a', 'b', 'c', 'd'], None, 2)\n"
+                "        self.assertEqual(p1, ['a', 'b'])\n"
+                "        self.assertTrue(more1)\n"
+                "        p2, more2 = paginate(['a', 'b', 'c', 'd'], 'b', 2)\n"
+                "        self.assertEqual(p2, ['c', 'd'])\n"
+                "        self.assertFalse(more2)\n",
+                encoding="utf-8",
+            )
+            git("add", "pkg/cursor.py", "tests/test_cursor.py")
+            git("commit", "-m", "fix(cursor): advance past cursor item and fix exact page has_more")
+
+            # Real Bug-Fix Commit 2: symmetric HMAC replay window + uppercase hex normalization
+            (repo / "pkg" / "sig.py").write_text(
+                "import hashlib, hmac\n\n"
+                "def verify_hmac(body: bytes, sig_hex: str, secret: bytes, now_s: int, ts_s: int, window_s: int = 300) -> bool:\n"
+                "    if abs(now_s - ts_s) > window_s:\n"
+                "        return False\n"
+                "    clean_sig = sig_hex.removeprefix('sha256=').strip().lower()\n"
+                "    expected = hmac.new(secret, f'{ts_s}.'.encode() + body, hashlib.sha256).hexdigest()\n"
+                "    return hmac.compare_digest(expected, clean_sig)\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "test_sig.py").write_text(
+                "import hashlib, hmac, unittest\nfrom pkg.sig import verify_hmac\n\n"
+                "class TestSig(unittest.TestCase):\n"
+                "    def test_rejects_future_timestamp_and_accepts_prefixed_upper(self) -> None:\n"
+                "        sec = b'k'\n"
+                "        future_mac = hmac.new(sec, b'9999.hi', hashlib.sha256).hexdigest()\n"
+                "        self.assertFalse(verify_hmac(b'hi', future_mac, sec, 100, 9999, 300))\n"
+                "        valid_mac = 'sha256=' + hmac.new(sec, b'100.hi', hashlib.sha256).hexdigest().upper()\n"
+                "        self.assertTrue(verify_hmac(b'hi', valid_mac, sec, 120, 100, 300))\n",
+                encoding="utf-8",
+            )
+            git("add", "pkg/sig.py", "tests/test_sig.py")
+            git("commit", "-m", "fix(sig): enforce symmetric replay window and normalize sha256 header")
+
+            mined = generate_env.mine_git_bugfix_commits(repo)
+            self.assertEqual(len(mined), 2)
+            self.assertEqual(mined[0]["touched_sources"], ["pkg/cursor.py"])
+            self.assertEqual(mined[1]["touched_sources"], ["pkg/sig.py"])
+
+            out_tasks = root / "generated_tasks"
+            gen_rep = generate_env.generate_repo2rlenv_local(
+                repo,
+                statement="Repair pagination and webhook HMAC verification bugs.",
+                image=image,
+                wanted=2,
+                tasks_dir=out_tasks,
+            )
+            self.assertTrue(gen_rep["usable"], gen_rep)
+            self.assertTrue(gen_rep["dot_git_stripped"])
+            self.assertTrue(gen_rep["autofa_clean"])
+            self.assertTrue(gen_rep["autofa"]["clean"])
+            self.assertEqual(gen_rep["autofa"]["flagged_count"], 0)
+            self.assertEqual(len(gen_rep["tasks"]), 2)
+
+            for vrow in gen_rep["verification"]:
+                self.assertTrue(vrow["sandbox_ok"], vrow)
+                self.assertEqual(vrow["nop_reward"], 0.0)
+                self.assertEqual(vrow["oracle_reward"], 1.0)
+                self.assertTrue(vrow["autofa_clean"])
+
+            # Verify .git is completely stripped across all task folders and fail-closed detector catches leaks
+            for tname in gen_rep["tasks"]:
+                tdir = out_tasks / tname
+                self.assertFalse((tdir / "environment" / ".git").exists())
+                self.assertTrue((tdir / "solution" / "solve.sh").is_file())
+                self.assertTrue((tdir / "tests" / "test.sh").is_file())
+                self.assertTrue((tdir / "tests" / "post_fix_tests").is_dir())
+                for sub_p in tdir.rglob("*"):
+                    self.assertNotEqual(sub_p.name, ".git")
+
+            # Plant a fake .git directory in a scratch copy and verify fail-closed rejection
+            leaked_copy = root / "leaked_tasks"
+            import shutil as _shutil
+
+            _shutil.copytree(out_tasks, leaked_copy)
+            first_task = next(leaked_copy.iterdir())
+            (first_task / "environment" / ".git").mkdir(parents=True)
+            with self.assertRaises(ColabError):
+                generate_env.verify_no_git_dir(leaked_copy)
+
+            # Verify secret file tracked in git history is refused before reading blob contents
+            secret_repo = root / "secret_repo"
+            secret_repo.mkdir()
+            subprocess.run(["git", "-C", str(secret_repo), "init"], env=git_env, check=True, capture_output=True)
+            (secret_repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+            (secret_repo / "test_app.py").write_text("def test_x(): assert True\n", encoding="utf-8")
+            (secret_repo / "id_ed25519").write_text("PRIVATE_KEY_PLACEHOLDER\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(secret_repo), "add", "."], env=git_env, check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(secret_repo), "commit", "-m", "init"], env=git_env, check=True, capture_output=True)
+            (secret_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+            (secret_repo / "test_app.py").write_text("def test_x(): assert 2 == 2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(secret_repo), "add", "."], env=git_env, check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(secret_repo), "commit", "-m", "fix: update x"], env=git_env, check=True, capture_output=True)
+            with self.assertRaises(ColabError):
+                generate_env.mine_git_bugfix_commits(secret_repo)
 
 
 if __name__ == "__main__":
