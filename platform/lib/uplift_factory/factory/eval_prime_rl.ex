@@ -2,7 +2,7 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
   @moduledoc """
   A reported eval job's full prime-rl evaluation step:
 
-  - With `backend: "plan_only"`, writes `plan/eval.toml` for prime-rl v0.11.0
+  - With `backend: "plan_only"`, writes `plan/eval.toml` for prime-rl v0.12.0
     and validates it offline against the job's built Verifiers environment with
     prime-rl's own `EvalConfig` loader (`runners/training_plan/eval_plan.py`),
     costing zero compute units.
@@ -10,8 +10,9 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
     ephemeral Google Colab NVIDIA GPU runtime (`L4`, `G4`, `A100`, or `H100`)
     via `UpliftFactory.Runner.Colab` (`runners/colab_gpu/run_prime_rl_eval.py`),
     serves the target model via co-located vLLM, runs `prime-rl`'s `eval`
-    entrypoint, records measured GPU specs and Compute Units used, and tears
-    down the VM on exit or cancellation.
+    entrypoint, parses structured `summary` and `autofa` receipt metadata,
+    records measured GPU specs and Compute Units used strictly factory-internally,
+    and tears down the VM on exit or cancellation.
 
   Runs in the `:factory_gpu` Oban queue so GPU evals never block local Ollama
   or Docker work. Leaves the job `reported` once it finishes or fails.
@@ -27,7 +28,7 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
 
   @plan_tool %Tool{
     name: "prime-rl",
-    version: "0.11.0",
+    version: "0.12.0",
     command: "python",
     environment: "training_plan",
     runner: Uv,
@@ -37,7 +38,7 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
 
   @colab_tool %Tool{
     name: "prime-rl",
-    version: "0.11.0",
+    version: "0.12.0",
     command: "python",
     environment: "colab_gpu",
     runner: Colab,
@@ -90,6 +91,8 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
       "wheel" => Path.join(Run.folder(build), build.summary["wheel"]),
       "package" => build.summary["package"],
       "repeats" => job.success.repeats,
+      "pass_bar" => job.success.pass_bar,
+      "scorer" => Atom.to_string(job.success.scorer || :exact),
       "run_name" => project.name <> "-eval"
     }
   end
@@ -113,7 +116,7 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
   end
 
   def args(inputs, workspace, _dir) do
-    [
+    base = [
       @colab_tool |> Uv.environment() |> Path.join("run_prime_rl_eval.py"),
       "--wheel",
       Path.join(workspace, inputs["wheel"]),
@@ -130,6 +133,13 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
       "--report",
       @report
     ]
+
+    base =
+      if is_number(inputs["pass_bar"]),
+        do: base ++ ["--pass-bar", Float.to_string(inputs["pass_bar"] / 1)],
+        else: base
+
+    if inputs["scorer"] == "brier", do: base ++ ["--calibrate-brier"], else: base
   end
 
   @impl true
@@ -144,14 +154,17 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
   def report(dir, _job, output) do
     case File.read(Path.join(dir, @report)) do
       {:ok, json} ->
-        summary = Jason.decode!(json)
+        raw = Jason.decode!(json)
 
-        case summary do
+        case raw do
           %{"backend" => "plan_only", "settings" => %{"valid" => false, "message" => message}} ->
             {:error, message}
 
+          %{"backend" => "colab"} ->
+            {:ok, normalize_colab_report(raw), @report}
+
           _valid ->
-            {:ok, summary, @report}
+            {:ok, raw, @report}
         end
 
       {:error, :enoent} ->
@@ -159,6 +172,42 @@ defmodule UpliftFactory.Factory.EvalPrimeRl do
     end
   end
 
+  @doc "Returns a customer-safe view of a prime-rl eval summary with zero CU/cost fields."
+  @spec customer_summary(map()) :: map()
+  def customer_summary(%{} = summary) do
+    summary
+    |> Map.drop(["colab"])
+    |> Map.take(
+      ~w(backend prime_rl model gpu seconds outputs result_files summary autofa plan settings)
+    )
+  end
+
   @impl true
   def finish(job), do: Factory.finish_prime_rl_eval!(job, actor: %System{})
+
+  defp normalize_colab_report(raw) do
+    summary = normalize_eval_summary(raw["summary"])
+    autofa = normalize_autofa(raw["autofa"])
+
+    raw
+    |> maybe_put("summary", summary)
+    |> maybe_put("autofa", autofa)
+  end
+
+  defp normalize_eval_summary(%{} = summary) do
+    summary
+    |> Map.take(~w(cases solved attempts pass_rate mean_reward pass_bar pass_bar_met results))
+    |> maybe_put("brier_calibration", summary["brier_calibration"])
+  end
+
+  defp normalize_eval_summary(_other), do: nil
+
+  defp normalize_autofa(%{} = autofa) do
+    Map.take(autofa, ~w(schema clean flagged_count rollouts_checked rules digest))
+  end
+
+  defp normalize_autofa(_other), do: nil
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, key, val), do: Map.put(map, key, val)
 end

@@ -31,7 +31,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   `exact`, `trimmed` or `by-column` (also give its `column`). The image
   must already be on this machine and contain Bash, head and Python 3.
 
-  The folder holds one folder per task in Harbor's task format (Harbor 0.27.0,
+  The folder holds one folder per task in Harbor's task format (Harbor 0.28.0,
   task schema 1.4): `instruction.md`; `task.toml`, with every network mode
   `"no-network"` and, under `[environment]`, `docker_image` naming an image
   already on this machine by digest alone, with no tag (`"name@sha256:..."`);
@@ -129,6 +129,7 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
+    drain_notifications()
     Command.listen()
 
     supply.(job, actor) |> or_stop()
@@ -264,4 +265,12 @@ defmodule Mix.Tasks.UpliftFactory.SupplyTasks do
   defp report(step), do: Enum.find(step.artifacts, &(&1.kind == :report)).path
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
+
+  defp drain_notifications do
+    receive do
+      {:notification, :factory_jobs, _payload} -> drain_notifications()
+    after
+      0 -> :ok
+    end
+  end
 end

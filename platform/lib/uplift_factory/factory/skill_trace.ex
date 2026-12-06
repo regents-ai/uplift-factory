@@ -34,36 +34,39 @@ defmodule UpliftFactory.Factory.SkillTrace do
         do: %{schema: "skills-run-trace/1"},
         else: %{schema: "factory-run-trace/1", line: Map.fetch!(@lanes, job.project.kind)}
 
-    trace =
-      Jason.encode!(
-        Map.merge(schema, %{
-          job_id: id,
-          order_id: job.external_order_id,
-          steps: Enum.map(steps, &Map.take(&1, [:id, :kind, :started_at, :finished_at])),
-          attempts:
-            Enum.map(
-              attempts,
-              &Map.take(&1, [
-                :step_id,
-                :case_set,
-                :case_id,
-                :arm,
-                :repeat,
-                :outcome,
-                :score,
-                :started_at,
-                :finished_at
-              ])
-            ),
-          rounds: Enum.map(summary["rounds"] || [], &safe_round(&1, job.project.kind)),
-          budget: customer_budget(summary)
-        })
-        |> Map.merge(Map.take(summary, ["attempt_notes"]))
-      )
+    payload =
+      Map.merge(schema, %{
+        job_id: id,
+        order_id: job.external_order_id,
+        steps: Enum.map(steps, &Map.take(&1, [:id, :kind, :started_at, :finished_at])),
+        attempts:
+          Enum.map(
+            attempts,
+            &Map.take(&1, [
+              :step_id,
+              :case_set,
+              :case_id,
+              :arm,
+              :repeat,
+              :outcome,
+              :score,
+              :started_at,
+              :finished_at
+            ])
+          ),
+        rounds: Enum.map(summary["rounds"] || [], &safe_round(&1, job.project.kind)),
+        budget: customer_budget(summary)
+      })
+      |> Map.merge(Map.take(summary, ["attempt_notes"]))
+
+    trace = Jason.encode!(payload)
 
     cond do
       summary["attempt_notes_invalid"] ->
         {:ok, %{trace_unavailable: "attempt_evidence_mismatch", run_status: status}}
+
+      UpliftFactory.Factory.Package.has_internal_cost_key?(payload) ->
+        {:ok, %{trace_unavailable: "cost_isolation_guard", run_status: status}}
 
       byte_size(trace) <= 2 * 1024 * 1024 ->
         {:ok, %{trace: trace, run_status: status}}
@@ -146,7 +149,7 @@ defmodule UpliftFactory.Factory.SkillTrace do
           else:
             Map.take(
               o,
-              ~w(accepted_controls submitted_cases sound_tasks proposed_tasks crps wql mase coverage_80 origins nll base_nll validation_cases training_cases)
+              ~w(accepted_controls submitted_cases sound_tasks proposed_tasks repair_rounds autofa_clean crps wql mase coverage_80 origins nll base_nll validation_cases training_cases)
             )
       end)
 

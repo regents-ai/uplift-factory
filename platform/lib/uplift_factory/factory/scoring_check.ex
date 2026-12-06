@@ -29,7 +29,7 @@ defmodule UpliftFactory.Factory.ScoringCheck do
   # The measuring environment, whose scorer every Skill measurement uses.
   @tool %Tool{
     name: "verifiers",
-    version: "0.4.1",
+    version: "0.5.0",
     command: "python",
     environment: "measure",
     runner: Uv,

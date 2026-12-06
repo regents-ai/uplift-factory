@@ -822,7 +822,7 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     # `learning_rate` is the rate training runs at; `backend` is `:local` (Mac MPS TRL/PEFT)
-    # or `:colab` (prime-rl v0.11.0 on a Colab NVIDIA GPU); `approved_by` who approved.
+    # or `:colab` (prime-rl v0.12.0 on a Colab NVIDIA GPU); `approved_by` who approved.
     update :approve_training do
       require_atomic? false
       argument :learning_rate, :float, allow_nil?: false, constraints: [greater_than: 0.0]
@@ -838,6 +838,11 @@ defmodule UpliftFactory.Factory.Job do
         allow_nil?: false,
         default: :sft,
         constraints: [one_of: [:sft, :rl]]
+
+      argument :optimizer, :atom,
+        allow_nil?: false,
+        default: :adamw,
+        constraints: [one_of: [:adamw, :muon]]
 
       argument :approved_by, :string, allow_nil?: false
 
@@ -933,6 +938,8 @@ defmodule UpliftFactory.Factory.Job do
         allow_nil?: false,
         default: 4096,
         constraints: [min: 512]
+
+      argument :recipe_dir, :string
 
       argument :improvement_bar, :float,
         allow_nil?: false,

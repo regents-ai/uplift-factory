@@ -35,7 +35,7 @@ from typing import Any
 from harbor.models.trial.config import AgentConfig
 from harbor.models.trial.result import TrialResult
 
-from autofa_preflight import screen_harbor_dir
+from autofa_preflight import screen_harbor_dir, sha256_report
 from no_network_docker import Refused
 from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
 
@@ -76,7 +76,14 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
         except Refused as refusal:
             refused.append({"task": folder.name, "reason": str(refusal)})
     if refused:
-        return {**report, "refused": refused, "tasks": [], "containers": None}
+        empty_autofa = {
+            "clean": True,
+            "flagged_count": 0,
+            "rollouts_checked": 0,
+            "contaminated_pass_count": 0,
+            "digest": sha256_report({"rollouts_checked": 0, "flagged_count": 0, "clean": True}),
+        }
+        return {**report, "refused": refused, "tasks": [], "containers": None, "autofa": empty_autofa}
 
     sem = asyncio.Semaphore(max(1, concurrency))
 
@@ -108,11 +115,20 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
     ]
     # Run AutoFA deterministic cheating preflight on non-oracle trials (e.g. nop)
     # so any reward-file tampering or skip injection is surfaced in the soundness report.
-    report["cheating_preflight"] = screen_harbor_dir(
+    autofa_report = screen_harbor_dir(
         TRIALS,
         exclude_agents={"oracle"},
         pass_threshold=bar,
     )
+    report["cheating_preflight"] = autofa_report
+    report["autofa"] = {
+        "schema": autofa_report["schema"],
+        "clean": autofa_report["clean"],
+        "flagged_count": autofa_report["flagged_count"],
+        "rollouts_checked": autofa_report["rollouts_checked"],
+        "contaminated_pass_count": autofa_report["contaminated_pass_count"],
+        "digest": sha256_report(autofa_report),
+    }
     return report
 
 

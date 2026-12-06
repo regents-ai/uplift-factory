@@ -36,15 +36,29 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from pydantic import TypeAdapter
 import verifiers.v1 as vf
 from verifiers.v1.cli import run as vf_run
+from verifiers.v1.episode import Episode
 from verifiers.v1.task import WireTaskData
-from verifiers.v1.utils.trace_store import read_episodes
+from verifiers.v1.utils.trace_store import TRACES_FILE
 
 import measure
 
 RUNS = Path("runs")
 RUN = "rerun"
+_EPISODE_ADAPTER = TypeAdapter(Episode[WireTaskData, Any, Any])
+
+
+def read_episodes(results_dir: Path) -> list[Episode[WireTaskData, Any, Any]]:
+    traces_path = results_dir / TRACES_FILE
+    if not traces_path.is_file():
+        return []
+    return [
+        _EPISODE_ADAPTER.validate_json(line)
+        for line in traces_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def run(package: str, *, case: str, model: str, ollama: str, args: argparse.Namespace) -> vf.Trace:
@@ -75,7 +89,7 @@ def run(package: str, *, case: str, model: str, ollama: str, args: argparse.Name
         # says why.
         if exit.code != 1:
             raise
-    episodes = read_episodes(RUNS / RUN, vf.Trace[WireTaskData, Any, Any])
+    episodes = read_episodes(RUNS / RUN)
     traces = [trace for episode in episodes for trace in episode.traces]
     if not traces:
         raise measure.Missing(f"the environment has no case {case}")

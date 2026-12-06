@@ -153,6 +153,9 @@ defmodule UpliftFactory.Factory.Package do
       named = Enum.find(files, &names_this_service?/1) ->
         {:error, "#{elem(named, 0)} in the package names this service"}
 
+      named = Enum.find(files, &exposes_internal_cost?/1) ->
+        {:error, "#{elem(named, 0)} in the package exposes internal cost or CU telemetry"}
+
       size > limit ->
         {:error,
          "The package's files come to #{megabytes(size)} MB, over the #{limit_label(limit)} a package may hold"}
@@ -283,6 +286,58 @@ defmodule UpliftFactory.Factory.Package do
 
   # Byte by byte, so a file that is not text is read as it is.
   defp names_this_service?({_path, data}), do: Regex.match?(~r/uplift[-_ ]?factory/i, data)
+
+  @doc "Returns true when `value` contains any factory-internal cost or CU key."
+  @spec has_internal_cost_key?(term()) :: boolean()
+  def has_internal_cost_key?(value) when is_map(value) do
+    Enum.any?(value, fn {k, v} ->
+      internal_cost_key?(k) or has_internal_cost_key?(v)
+    end)
+  end
+
+  def has_internal_cost_key?(value) when is_list(value),
+    do: Enum.any?(value, &has_internal_cost_key?/1)
+
+  def has_internal_cost_key?(_value), do: false
+
+  defp internal_cost_key?(key) do
+    name = to_string(key)
+
+    name == "colab" or
+      Regex.match?(
+        ~r/(?:_cents\z|\Amax_cents_per_hour\z|\Acompute_units|_cu\z|\Ausage_rate_per_hr\z|\Amax_cu\z|\Abudget_tripped\z|\Acost\z|_cost\z|\Acost_(?!per_1k_usd)|cogs)/i,
+        name
+      )
+  end
+
+  @metadata_json ~w(
+    manifest.json
+    rerun/test.json
+    rerun/qualification.json
+    proof.model-climb.v1alpha1.json
+    experiment.catalog-entry.json
+    dead_ends.json
+    deliverable/manifest.json
+  )
+
+  defp exposes_internal_cost?({path, data}) when is_binary(data) do
+    cond do
+      path in @metadata_json ->
+        case Jason.decode(data) do
+          {:ok, decoded} -> has_internal_cost_key?(decoded)
+          _ -> false
+        end
+
+      String.ends_with?(path, ".md") ->
+        Regex.match?(
+          ~r/\b(?:compute_units_used|cost_cents|reserved_cents|accounted_cents|cap_cents|max_cents_per_hour|usage_rate_per_hr|balance_before_cu|balance_after_cu)\b/i,
+          data
+        )
+
+      true ->
+        false
+    end
+  end
 
   defp manifest(%Job{success: success, skill_terms: terms} = job, contents) do
     final_step = step(job, :final_test)

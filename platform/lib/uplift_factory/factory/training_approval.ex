@@ -34,6 +34,12 @@ defmodule UpliftFactory.Factory.TrainingApproval do
       public?: true,
       constraints: [one_of: [:sft, :rl]]
 
+    attribute :optimizer, :atom,
+      allow_nil?: false,
+      default: :adamw,
+      public?: true,
+      constraints: [one_of: [:adamw, :muon]]
+
     attribute :approved_by, :string, allow_nil?: false, public?: true
     attribute :approved_at, :utc_datetime_usec, allow_nil?: false, public?: true
   end

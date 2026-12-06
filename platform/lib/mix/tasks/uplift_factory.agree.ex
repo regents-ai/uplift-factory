@@ -149,6 +149,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
     gpu: :string,
     max_cu: :float,
     rollout_max_tokens: :integer,
+    recipe_dir: :string,
     agreed_by: :string
   ]
 
@@ -169,7 +170,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
-    Command.listen()
+    if job.project.kind not in [:eval, :environment], do: Command.listen()
 
     job
     |> agree(job.project.kind, Map.new(options), actor)

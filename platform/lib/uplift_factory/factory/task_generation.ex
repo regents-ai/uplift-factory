@@ -1,6 +1,6 @@
 defmodule UpliftFactory.Factory.TaskGeneration do
   @moduledoc """
-  Generates Harbor 0.27.0 tasks from the environment job's intake source:
+  Generates Harbor 0.28.0 tasks from the environment job's intake source:
 
   - `generator: :csv` (default): deterministic generator for `csv-dedupe/1`
     manifests (`runners/environment_check/generate_csv.py`, no network).

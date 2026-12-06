@@ -1,4 +1,4 @@
-"""Train real LoRA candidates and retain the best validation loss on training-only data."""
+"""Train real LoRA candidates via TRL 1.19.0 SFTTrainer / DistillationTrainer and retain the best validation loss on training-only data."""
 
 import base64
 import hashlib
@@ -25,16 +25,40 @@ def last_result(output, marker):
     raise ValueError("The training runtime returned no complete result")
 
 
+def _trial_hyperparams(spec, trial):
+    """Select configurable LoRA rank, grad accumulation, and cosine warmup schedule per search trial."""
+    attempt = int(trial.get("family_attempt", 1))
+    variant = str(trial.get("variant", ""))
+    default_rank = int(spec.get("lora_rank", 16 if attempt % 2 == 1 else 8))
+    lora_alpha = int(spec.get("lora_alpha", default_rank * 2))
+    schedule = str(spec.get("lr_scheduler_type", "cosine"))
+    warmup_ratio = float(spec.get("warmup_ratio", 0.1 if schedule != "constant" else 0.0))
+    grad_accum = int(spec.get("gradient_accumulation_steps", 4))
+    passes = int(spec.get("passes", 1 + attempt))
+    lr = float(spec["learning_rate"]) * (0.5 if variant.endswith("half_rate") else 1.0)
+    return {
+        "passes": passes,
+        "learning_rate": lr,
+        "lora_rank": default_rank,
+        "lora_alpha": lora_alpha,
+        "lr_scheduler_type": schedule,
+        "warmup_ratio": warmup_ratio,
+        "gradient_accumulation_steps": grad_accum,
+        "max_grad_norm": float(spec.get("max_grad_norm", 1.0)),
+        "seq_len": int(spec.get("seq_len", 1024)),
+        "teacher_model": spec.get("teacher_model"),
+    }
+
+
 def run_round(spec, best, number, execute, trial):
-    rows = [json.loads(line) for line in Path(spec["rows"]).read_text().splitlines()]
+    rows = [json.loads(line) for line in Path(spec["rows"]).read_text().splitlines() if line.strip()]
+    hparams = _trial_hyperparams(spec, trial)
     payload = {
         "source": spec["source"],
         "rows": rows,
         "family": trial["family"],
         "round": number,
-        "passes": 1 + (trial["family_attempt"] - 1) // 2,
-        "learning_rate": spec["learning_rate"]
-        * (0.5 if trial["variant"].endswith("half_rate") else 1),
+        **hparams,
     }
     # Only the plan's training rows and the frozen, verified source manifest are sent.
     response = execute(
@@ -82,6 +106,11 @@ with (Path('.uplift-model-round') / {filename!r}).open('rb') as data:
                 Path(spec["rows"]).read_bytes()
             ).hexdigest(),
             "passes": payload["passes"],
+            "lora_rank": info.get("lora_rank", hparams["lora_rank"]),
+            "lora_alpha": info.get("lora_alpha", hparams["lora_alpha"]),
+            "lr_scheduler_type": info.get("lr_scheduler_type", hparams["lr_scheduler_type"]),
+            "warmup_ratio": info.get("warmup_ratio", hparams["warmup_ratio"]),
+            "gradient_accumulation_steps": info.get("gradient_accumulation_steps", hparams["gradient_accumulation_steps"]),
             "target_modules": info["target_modules"],
             "learning_rate": payload["learning_rate"],
             "measurement": info,
@@ -117,30 +146,34 @@ def export(spec, best, directory):
         spec["ollama"],
     )
     serve_seconds = monotonic() - started
+    grad_accum = int(best.get("gradient_accumulation_steps", 1))
     return {
-        "backend": "managed_colab_peft",
+        "backend": "managed_colab_trl",
         "mode": "sft",
         "inference_prompt_mode": "no_skill",
         "versions": best["versions"],
         "machine": best["machine"],
         "weights": served["weights"],
         "lora": {
-            "rank": 8,
-            "alpha": 16,
-            "dropout": 0.0,
+            "rank": best.get("lora_rank", 16),
+            "alpha": best.get("lora_alpha", 32),
+            "dropout": best.get("lora_dropout", 0.0),
             "target_modules": best.get("target_modules", "all-linear"),
         },
         "optimizer": {
             "name": "AdamW",
             "learning_rate": best["learning_rate"],
-            "schedule": "constant",
+            "schedule": best.get("lr_scheduler_type", "cosine"),
+            "warmup_ratio": best.get("warmup_ratio", 0.1),
+            "max_grad_norm": best.get("max_grad_norm", 1.0),
         },
+        "distillation": best.get("distillation", "none"),
         "steps": best["steps"],
-        "batch_size": 1,
-        "seq_len": 1024,
+        "batch_size": grad_accum,
+        "seq_len": int(spec.get("seq_len", 1024)),
         "cases": best["training_cases"],
-        "rows": best["steps"],
-        "passes": best["steps"] / best["training_cases"],
+        "rows": best["steps"] * grad_accum,
+        "passes": (best["steps"] * grad_accum) / best["training_cases"],
         "losses": best["losses"],
         "seconds": {
             "train": best["train_seconds"],

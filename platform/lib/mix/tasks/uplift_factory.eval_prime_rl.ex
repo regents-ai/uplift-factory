@@ -1,8 +1,8 @@
 defmodule Mix.Tasks.UpliftFactory.EvalPrimeRl do
-  @shortdoc "Plans or runs a reported eval job with prime-rl v0.11.0 on a Colab NVIDIA GPU"
+  @shortdoc "Plans or runs a reported eval job with prime-rl v0.12.0 on a Colab NVIDIA GPU"
 
   @moduledoc """
-  Runs a full `prime-rl` v0.11.0 evaluation for a reported eval job `<job>`,
+  Runs a full `prime-rl` v0.12.0 evaluation for a reported eval job `<job>`,
   using the Verifiers environment wheel its build step produced.
 
   By default (`--plan-only`), writes `plan/eval.toml` and validates it offline
@@ -106,14 +106,32 @@ defmodule Mix.Tasks.UpliftFactory.EvalPrimeRl do
           line(
             "Took",
             "#{summary["seconds"]["eval"]} s eval, #{summary["seconds"]["total"]} s total"
-          ),
-          line("Report", report(step)),
-          line("Job", "#{job.id}, reported")
-        ]
+          )
+        ] ++
+          eval_summary_lines(summary["summary"]) ++
+          autofa_lines(summary["autofa"]) ++
+          [
+            line("Report", report(step)),
+            line("Job", "#{job.id}, reported")
+          ]
     end
   end
 
   defp finished(_stopped, job), do: Command.stopped(job)
+
+  defp eval_summary_lines(%{"solved" => solved, "attempts" => attempts, "pass_rate" => pass_rate}) do
+    pct = if is_number(pass_rate), do: "#{Float.round(pass_rate * 100.0, 1)}%", else: "n/a"
+    [line("Eval summary", "#{solved}/#{attempts} passed (#{pct})")]
+  end
+
+  defp eval_summary_lines(_other), do: []
+
+  defp autofa_lines(%{"clean" => clean, "flagged_count" => flagged}) do
+    status = if clean, do: "clean (0 flagged)", else: "#{flagged} flagged"
+    [line("AutoFA", status)]
+  end
+
+  defp autofa_lines(_other), do: []
 
   defp ran(%Step{} = step),
     do:

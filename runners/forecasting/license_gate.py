@@ -57,6 +57,26 @@ MODEL_REGISTRY: dict[str, dict[str, str]] = {
         "license": "Apache-2.0",
         "family": "foundation",
     },
+    "amazon/chronos-3-tiny": {
+        "license": "Apache-2.0",
+        "family": "foundation",
+    },
+    "amazon/chronos-3-mini": {
+        "license": "Apache-2.0",
+        "family": "foundation",
+    },
+    "amazon/chronos-3-small": {
+        "license": "Apache-2.0",
+        "family": "foundation",
+    },
+    "amazon/chronos-3-base": {
+        "license": "Apache-2.0",
+        "family": "foundation",
+    },
+    "amazon/chronos-3-large": {
+        "license": "Apache-2.0",
+        "family": "foundation",
+    },
     "ibm-granite/granite-timeseries-ttm-r1": {
         "license": "Apache-2.0",
         "family": "foundation",

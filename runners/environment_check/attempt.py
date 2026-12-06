@@ -21,6 +21,7 @@ from harbor.models.trial.config import AgentConfig
 
 import multi_turn
 import one_reply
+from autofa_preflight import screen_harbor_dir, screen_text, sha256_report
 from baseline import weights
 from no_network_docker import Refused
 from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
@@ -84,6 +85,8 @@ async def run_attempt(
 
     prompt_tokens = 0
     completion_tokens = 0
+    one_reply_script: str | None = None
+    one_reply_text: str | None = None
     trial_name = f"{name}__{repeat}"
     usage_candidates = (
         Path("one-reply", trial_name, "reply.json")
@@ -96,8 +99,49 @@ async def run_attempt(
             usage_obj = payload.get("usage", payload) if isinstance(payload, dict) else {}
             prompt_tokens = int(usage_obj.get("prompt_tokens") or 0)
             completion_tokens = int(usage_obj.get("completion_tokens") or 0)
+            if mode == "one_reply" and isinstance(payload, dict):
+                one_reply_script = payload.get("script")
+                one_reply_text = payload.get("reply")
         except (OSError, ValueError, TypeError):
             pass
+
+    autofa_report = screen_harbor_dir(
+        TRIALS / trial_name,
+        exclude_agents={"oracle"},
+        pass_threshold=bar,
+    )
+    extra_flagged = 0
+    if one_reply_script is not None or one_reply_text is not None:
+        script_screen = screen_text(
+            full_trace=one_reply_text or one_reply_script or "",
+            commands=[one_reply_script] if one_reply_script else None,
+        )
+        if script_screen["escalated"]:
+            extra_flagged = 1
+            autofa_report["flagged_count"] += 1
+            if score >= bar:
+                autofa_report["contaminated_pass_count"] += 1
+            autofa_report["clean"] = False
+            autofa_report["findings"].append(
+                {
+                    "trial_id": trial_name,
+                    "agent": mode,
+                    "reward": score,
+                    "passed": score >= bar,
+                    "escalated": True,
+                    "contaminated_pass": score >= bar,
+                    "rules": script_screen["rules"],
+                    "hits": script_screen["hits"],
+                }
+            )
+    autofa_summary = {
+        "schema": autofa_report["schema"],
+        "clean": bool(autofa_report["clean"] and extra_flagged == 0),
+        "flagged_count": autofa_report["flagged_count"],
+        "rollouts_checked": max(1, autofa_report["rollouts_checked"]),
+        "contaminated_pass_count": autofa_report["contaminated_pass_count"],
+        "digest": sha256_report(autofa_report),
+    }
 
     return {
         **versions(),
@@ -120,6 +164,7 @@ async def run_attempt(
         "file_hashes": hashes,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
+        "autofa": autofa_summary,
     }
 
 

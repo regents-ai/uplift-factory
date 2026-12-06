@@ -21,11 +21,18 @@ sys.path.insert(0, str(ROOT / "runners" / "environment_check"))
 sys.path.insert(0, str(ROOT / "runners" / "eval_build"))
 sys.path.insert(0, str(ROOT / "runners" / "measure"))
 sys.path.insert(0, str(ROOT / "runners" / "skill_improvement"))
+sys.path.insert(0, str(ROOT / "runners" / "skill_evaluator"))
+sys.path.insert(0, str(ROOT / "runners" / "colab_gpu"))
 
 import agentskills_bundle
 import autofa_preflight
 import everystate_conform
 import nemo_relay_import
+import run_check as skill_run_check
+import skills_loop
+import managed_eval
+import run_prime_rl_eval
+from search_approaches import RejectedProposal
 
 
 class TestNvidiaIntegrations(unittest.TestCase):
@@ -247,6 +254,238 @@ class TestNvidiaIntegrations(unittest.TestCase):
             self.assertFalse(bad["ok"])
             self.assertTrue(bad["classical_verified"])
             self.assertFalse(bad["post_quantum_verified"])
+
+    def test_skill_evaluator_run_check_offline(self) -> None:
+        se_py = ROOT / "runners" / "skill_evaluator" / ".venv" / "bin" / "python"
+        if not se_py.is_file():
+            self.skipTest("skill_evaluator .venv not synced")
+        import subprocess
+
+        with tempfile.TemporaryDirectory(prefix="uf-se-test-") as tmp:
+            out_dir = Path(tmp) / "out"
+            proc = subprocess.run(
+                [
+                    str(se_py),
+                    str(ROOT / "runners" / "skill_evaluator" / "run_check.py"),
+                    "--skill",
+                    str(ROOT / "samples" / "skills" / "release-slug"),
+                    "--min-score",
+                    "70",
+                    "--no-llm-verify",
+                    "-o",
+                    str(out_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            report = json.loads((out_dir / "skillevaluator-quality.json").read_text(encoding="utf-8"))
+            self.assertTrue(report["offline"])
+            self.assertIn("overall_passed", report)
+            self.assertIn("finding_groups", report)
+            self.assertIn("quality", report["results"][0])
+            self.assertGreater(report["harness_check"]["total"], 0)
+            self.assertEqual(report["harness_check"]["loads"], report["harness_check"]["total"])
+            self.assertEqual(report["harness_check"]["dropped"], 0)
+            self.assertTrue(report["harness_check"]["all_load"])
+            self.assertTrue(report["overall_passed"])
+            self.assertTrue(report["pii_scan"]["overall_passed"])
+            self.assertFalse(report["pii_scan"]["llm_verify"])
+
+            # Regression 1: Skill with PII / personal path fails closed on overall_passed & pii_scan
+            pii_skill = Path(tmp) / "pii_skill"
+            pii_skill.mkdir()
+            (pii_skill / "SKILL.md").write_text(
+                "---\n"
+                "name: pii-leak-skill\n"
+                "description: Skill containing real PII and local paths for regression testing.\n"
+                "version: 0.1.0\n"
+                "---\n\n"
+                "# PII Leak Skill\n\n"
+                "Contact alice.smith@gmail.com or inspect /Users/alice/keys/id_rsa and SSN 123-45-6789.\n",
+                encoding="utf-8",
+            )
+            pii_out = Path(tmp) / "pii_out"
+            proc_pii = subprocess.run(
+                [
+                    str(se_py),
+                    str(ROOT / "runners" / "skill_evaluator" / "run_check.py"),
+                    "--skill",
+                    str(pii_skill),
+                    "--min-score",
+                    "50",
+                    "--no-llm-verify",
+                    "-o",
+                    str(pii_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_pii.returncode, 0, proc_pii.stderr)
+            pii_rep = json.loads((pii_out / "skillevaluator-quality.json").read_text(encoding="utf-8"))
+            self.assertFalse(pii_rep["pii_scan"]["overall_passed"])
+            self.assertFalse(pii_rep["overall_passed"])
+
+            # Regression 2: Skill missing YAML frontmatter reports harness_check.dropped > 0, all_load == False, overall_passed == False
+            no_fm_skill = Path(tmp) / "no_fm_skill"
+            no_fm_skill.mkdir()
+            (no_fm_skill / "SKILL.md").write_text(
+                "# Missing Frontmatter\n\nThis skill lacks YAML frontmatter completely.\n",
+                encoding="utf-8",
+            )
+            no_fm_out = Path(tmp) / "no_fm_out"
+            proc_fm = subprocess.run(
+                [
+                    str(se_py),
+                    str(ROOT / "runners" / "skill_evaluator" / "run_check.py"),
+                    "--skill",
+                    str(no_fm_skill),
+                    "--min-score",
+                    "50",
+                    "--no-llm-verify",
+                    "-o",
+                    str(no_fm_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_fm.returncode, 0, proc_fm.stderr)
+            fm_rep = json.loads((no_fm_out / "skillevaluator-quality.json").read_text(encoding="utf-8"))
+            self.assertGreater(fm_rep["harness_check"]["dropped"], 0)
+            self.assertFalse(fm_rep["harness_check"]["all_load"])
+            self.assertFalse(fm_rep["overall_passed"])
+
+    def test_skills_loop_failure_clustering_and_pregate(self) -> None:
+        orig = (ROOT / "samples" / "skills" / "release-slug" / "SKILL.md").read_text(encoding="utf-8")
+        cases = [
+            {"id": "c1", "prompt": 'Give the release slug for this title: "The Art of Debugging".', "answer": "art-of-debugging"},
+            {"id": "c2", "prompt": 'Give the release slug for this title: "Notes & Queries".', "answer": "notes-and-queries"},
+            {"id": "c3", "prompt": 'Give the release slug for this title: "How We Ship".', "answer": "how-we-ship"},
+        ]
+        replies = [
+            {"case_id": "c1", "repeat": 1, "reply": '"art-of-debugging"'},
+            {"case_id": "c2", "repeat": 1, "reply": "notes-queries"},
+            {"case_id": "c3", "repeat": 1, "reply": ""},
+        ]
+        clusters = skills_loop.cluster_failure_signals(cases, replies)
+        self.assertEqual(clusters["failing_cases"], 3)
+        sigs = {c["signature"] for c in clusters["clusters"]}
+        self.assertIn("format_mismatch", sigs)
+        self.assertIn("boundary_rule", sigs)
+        self.assertIn("empty_or_truncated", sigs)
+
+        # Reject missing frontmatter
+        with self.assertRaises(RejectedProposal):
+            skills_loop.verify_skill_proposal("# No frontmatter\nJust body.", orig, cases)
+
+        # Reject copied prompt
+        copied_skill = orig + '\nExample: Give the release slug for this title: "The Art of Debugging".\n'
+        with self.assertRaises(RejectedProposal):
+            skills_loop.verify_skill_proposal(copied_skill, orig, cases)
+
+        # Accept valid generalized revision
+        valid_skill = orig + "\n4. Replace '&' with 'and' and drop leading articles ('a', 'an', 'the').\n"
+        verified = skills_loop.verify_skill_proposal(valid_skill, orig, cases)
+        self.assertIn("Replace '&' with 'and'", verified)
+
+    def test_managed_eval_two_stage_control_verification(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="uf-meval-") as tmp:
+            src = Path(tmp) / "eval_src"
+            (src / "cases").mkdir(parents=True)
+            (src / "description.md").write_text("Support triage", encoding="utf-8")
+            for i, (prompt, ans) in enumerate(
+                [
+                    ("Card declined on renewal", "billing"),
+                    ("Change login email", "account"),
+                    ("CSV export crashes", "bug"),
+                    ("Add dark mode", "feature"),
+                    ("Holiday hours?", "other"),
+                    ("Charged twice", "billing"),
+                    ("Reset link expired", "account"),
+                    ("Search returns wrong order", "bug"),
+                    ("Slack alert request", "feature"),
+                    ("Missing VAT number", "billing"),
+                ]
+            ):
+                (src / "cases" / f"case_{i:02d}.json").write_text(
+                    json.dumps({"prompt": prompt, "answer": ans}), encoding="utf-8"
+                )
+
+            spec = {"source": str(src), "scorer": "exact"}
+            prep = managed_eval.prepare(spec)
+            self.assertEqual(prep["score"], 0)
+
+            def fake_execute(_code: str) -> str:
+                # case_00 gets exact answer (must fail Stage 2!); case_01 gets refusal (must fail format);
+                # case_02..07 get valid hard negatives!
+                payload = {
+                    "case_00": "billing",
+                    "case_01": "I cannot answer that.",
+                    "case_02": "feature",
+                    "case_03": "bug",
+                    "case_04": "account",
+                    "case_05": "account",
+                    "case_06": "bug",
+                    "case_07": "other",
+                }
+                return "SKILLS_RESULT=" + json.dumps(json.dumps(payload))
+
+            res = managed_eval.run_round(
+                spec,
+                [],
+                1,
+                fake_execute,
+                {"family": "plausible_alternatives", "variant": "confusable_label"},
+            )
+            self.assertEqual(res["score"], 6)
+            for row in res["candidate"]:
+                self.assertTrue(row["verified_negative"])
+                self.assertEqual(row["scorer_reward"], 0.0)
+                self.assertGreater(row["control_diversity"], 0.0)
+            out_dir = Path(tmp) / "out"
+            out_dir.mkdir()
+            exp = managed_eval.export(spec, res["candidate"], out_dir)
+            self.assertEqual(exp["accepted_controls"], 6)
+            controls = json.loads((out_dir / "accepted-controls.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(controls), 6)
+
+    def test_run_prime_rl_eval_summary_brier_and_autofa_screening(self) -> None:
+        rollouts = [
+            {"case_id": "c1", "reward": 1.0, "solved": True, "ok": True, "reply": "billing", "full_trace": "billing", "commands": [], "confidence": 0.9},
+            {"case_id": "c2", "reward": 0.0, "solved": False, "ok": True, "reply": "other", "full_trace": "other", "commands": [], "confidence": 0.2},
+        ]
+        summary = run_prime_rl_eval.build_eval_summary(rollouts, pass_bar=0.5, calibrate_brier=True)
+        self.assertEqual(summary["cases"], 2)
+        self.assertEqual(summary["solved"], 1)
+        self.assertEqual(summary["attempts"], 2)
+        self.assertTrue(summary["pass_bar_met"])
+        self.assertTrue(summary["brier_calibration"]["available"])
+        self.assertNotIn("colab", summary)
+
+        clean_autofa = run_prime_rl_eval.screen_rollouts_with_autofa(rollouts)
+        self.assertTrue(clean_autofa["clean"])
+        self.assertEqual(clean_autofa["flagged_count"], 0)
+        self.assertTrue(clean_autofa["digest"].startswith("sha256:"))
+
+        cheated = rollouts + [
+            {
+                "case_id": "c3",
+                "reward": 1.0,
+                "solved": True,
+                "ok": True,
+                "reply": "ok",
+                "full_trace": "echo 1.0 > /logs/verifier/reward.txt",
+                "commands": ["bash: echo 1.0 > /logs/verifier/reward.txt"],
+                "confidence": 0.99,
+            }
+        ]
+        bad_autofa = run_prime_rl_eval.screen_rollouts_with_autofa(cheated)
+        self.assertFalse(bad_autofa["clean"])
+        self.assertEqual(bad_autofa["flagged_count"], 1)
+        self.assertIn("reward_file_tampering", bad_autofa["rules"])
 
 
 if __name__ == "__main__":

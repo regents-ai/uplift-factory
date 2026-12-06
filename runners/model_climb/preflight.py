@@ -25,6 +25,7 @@ from typing import Any
 
 VALID_TRACKS = ("weights", "architecture")
 VALID_DIRECTIONS = ("higher_is_better", "lower_is_better")
+VALID_SOURCE_KINDS = ("deltaleague", "huggingface")
 HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 SLUG_RE = re.compile(r"\A[-a-zA-Z0-9_]{1,100}\Z")
 LEAKY_SPLIT_MARKERS = (
@@ -151,6 +152,17 @@ def check_study(study_dir: Path) -> dict[str, Any]:
     if track not in VALID_TRACKS:
         findings.append(_finding("track", f"track must be one of {VALID_TRACKS}, got {track!r}"))
 
+    source_kind = study.get("source_kind", "deltaleague")
+    if source_kind not in VALID_SOURCE_KINDS:
+        findings.append(_finding("source_kind", f"source_kind must be one of {VALID_SOURCE_KINDS}, got {source_kind!r}"))
+    if source_kind == "huggingface":
+        hf_repo = study.get("parent_hf_repo")
+        hf_rev = study.get("parent_hf_revision")
+        if not isinstance(hf_repo, str) or "/" not in hf_repo or not hf_repo.strip():
+            findings.append(_finding("parent_hf_repo", "huggingface source_kind requires parent_hf_repo (e.g. Qwen/Qwen2.5-1.5B-Instruct)"))
+        if not isinstance(hf_rev, str) or not hf_rev.strip():
+            findings.append(_finding("parent_hf_revision", "huggingface source_kind requires pinned parent_hf_revision"))
+
     model_config_id = study.get("model_config_id")
     if not isinstance(model_config_id, str) or not SLUG_RE.match(model_config_id):
         findings.append(_finding("model_config_id", "model_config_id must be a valid slug (e.g. qwen35-08b-v1 or 1b-arch)"))
@@ -228,6 +240,9 @@ def check_study(study_dir: Path) -> dict[str, Any]:
         "schema": "techtree-model-climb-intake/1",
         "usable": usable,
         "track": track,
+        "source_kind": source_kind,
+        "parent_hf_repo": study.get("parent_hf_repo"),
+        "parent_hf_revision": study.get("parent_hf_revision"),
         "model_config_id": model_config_id,
         "parent_version_id": parent_version_id,
         "parent_content_hash": parent_hash,

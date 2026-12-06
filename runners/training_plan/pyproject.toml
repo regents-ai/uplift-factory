@@ -1,11 +1,11 @@
 # The pinned environment Uplift Factory writes a model's training plan and an eval's
 # prime-rl config in (UpliftFactory.Factory.TrainingPlan, EvalPrimeRl): Prime Intellect's
 # prime-rl configuration schema and loader, from its slim package `prime-rl-configs`
-# (the configuration classes and the `cli` loader that prime-rl's `sft` and `eval`
+# (the configuration classes and the `cli` loader that prime-rl's `sft`, `rl`, and `eval`
 # commands parse their settings files with first, without the GPU training stack).
-# prime-rl-configs is not on PyPI: it is taken from prime-rl's v0.11.0 release commit
-# (4cec527) as GitHub's source archive, pinned by sha256 in uv.lock, and needs Python 3.12.
-# Each companion is its latest release compatible with prime-rl v0.11.0.
+# prime-rl-configs is not on PyPI: it is taken from prime-rl's v0.12.0 release commit
+# (0c846e0) as GitHub's source archive, pinned by sha256 in uv.lock, and needs Python 3.12.
+# Each companion is its latest release compatible with prime-rl v0.12.0 and verifiers 0.5.0.
 # datasets reads the training examples back as prime-rl's SFT trainer loads them.
 # Nothing here trains.
 # The factory runs it with `uv run --frozen --offline`, so a job never resolves or
@@ -15,12 +15,12 @@ name = "uplift-factory-training-plan"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "prime-rl-configs @ https://github.com/PrimeIntellect-ai/prime-rl/archive/4cec52773becb94f8717e34be5ad0d61de53b762.tar.gz#subdirectory=packages/prime-rl-configs",
-  "verifiers==0.4.1",
-  "renderers==0.2.0",
+  "prime-rl-configs @ https://github.com/PrimeIntellect-ai/prime-rl/archive/0c846e03b025a65b3c9a62a439f547a48ecc938a.tar.gz#subdirectory=packages/prime-rl-configs",
+  "verifiers==0.5.0",
+  "renderers==0.3.0",
   "prime-pydantic-config==0.4.3",
   "pydantic==2.14.4",
-  "transformers==5.24.1",
+  "transformers==5.26.0",
   "datasets==5.2.0",
 ]
 

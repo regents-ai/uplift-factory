@@ -12,7 +12,7 @@ Writes, into the working folder:
 - `plan/dataset/train.jsonl`: one row per training case, in the prompt and completion
   columns prime-rl's SFT trainer reads (`prompt` the case's prompt as a user message,
   `completion` its answer as the assistant's reply);
-- `plan/sft.toml`: the settings for prime-rl's `sft` command at v0.11.0: LoRA
+- `plan/sft.toml`: the settings for prime-rl's `sft` command at v0.12.0: LoRA
   supervised fine-tuning of HF_REPO on `dataset` (the folder beside it), for EPOCHS passes
   over the cases, with no validation or evaluation section, so the run reads nothing but
   the training cases;
@@ -48,8 +48,10 @@ from typing import Any
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_DATASETS_OFFLINE"] = "1"
 
-PRIME_RL = "v0.11.0"
-PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
+PRIME_RL = "v0.12.0"
+PRIME_RL_COMMIT = "0c846e03b025a65b3c9a62a439f547a48ecc938a"
+OPTIMIZERS = ("adamw", "muon")
+DEFAULT_OPTIMIZER = "adamw"
 LORA_RANK = 16
 LORA_ALPHA = 32.0
 BATCH_SIZE = 8
@@ -65,7 +67,7 @@ RL_SETTINGS = PLAN / "rl.toml"
 DATASET = PLAN / "dataset"
 ROWS = DATASET / "train.jsonl"
 
-# Renderers named for models renderers 0.2.0 does not register, each with why its
+# Renderers named for models renderers 0.3.0 does not register, each with why its
 # template is the registered model's.
 RENDERERS = {
     "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": {
@@ -104,12 +106,14 @@ def toml(
     lora_alpha: float = LORA_ALPHA,
     batch_size: int = BATCH_SIZE,
     seq_len: int = SEQ_LEN,
+    optimizer: str = DEFAULT_OPTIMIZER,
 ) -> str:
     renderer_table = f'\n[renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
     return (
         f"max_steps = {max_steps}\n"
         f'\n[model]\nname = "{model}"\noptimization_dtype = "bfloat16"\nreduce_dtype = "bfloat16"\n'
         f"\n[model.lora]\nrank = {lora_rank}\nalpha = {lora_alpha}\n"
+        f'\n[optim]\ntype = "{optimizer}"\n'
         f"{renderer_table}"
         f"\n[data]\nbatch_size = {batch_size}\nseq_len = {seq_len}\n"
         f'\n[[data.source]]\nname = "train"\ndataset = "{DATASET.name}"\n'
@@ -119,7 +123,7 @@ def toml(
 
 
 def check_settings() -> dict[str, Any]:
-    from prime_rl.configs.sft import SFTConfig
+    from prime_rl.configs.entrypoints.sft import SFTConfig
     from prime_rl.utils.config import cli
     from pydantic_config.cli import ConfigFileError
 
@@ -139,6 +143,7 @@ def check_settings() -> dict[str, Any]:
         "model": config.model.name,
         "renderer": getattr(config.renderer, "name", None),
         "lora": {"rank": config.model.lora.rank, "alpha": config.model.lora.alpha},
+        "optimizer": config.optim.type,
         "data": config.data.source[0].dataset,
         "max_steps": config.max_steps,
         "validation": config.val is not None,
@@ -160,12 +165,14 @@ def rl_toml(
     seq_len: int = SEQ_LEN,
     optimization_dtype: str = RL_OPTIMIZATION_DTYPE,
     reduce_dtype: str = RL_REDUCE_DTYPE,
+    optimizer: str = DEFAULT_OPTIMIZER,
     ckpt_interval: int | None = None,
 ) -> str:
     renderer_table = (
         f'\n[orchestrator.renderer]\nname = "{chosen["name"]}"\n' if chosen["how"] == "named" else ""
     )
     interval = ckpt_interval if ckpt_interval is not None else max(1, min(5, max_steps))
+    offload = "full" if optimizer in ("adamw", "sign_sgd") else "optimizer"
     return (
         f"max_steps = {max_steps}\n"
         f"seq_len = {seq_len}\n"
@@ -177,8 +184,9 @@ def rl_toml(
         f"num_train_gpus = 1\n"
         f"num_infer_gpus = 0\n"
         f'\n[weight_broadcast]\ntype = "filesystem"\n'
-        f'\n[trainer.model]\noffload = "full"\noptimization_dtype = "{optimization_dtype}"\nreduce_dtype = "{reduce_dtype}"\n'
+        f'\n[trainer.model]\noffload = "{offload}"\noptimization_dtype = "{optimization_dtype}"\nreduce_dtype = "{reduce_dtype}"\n'
         f"\n[trainer.model.lora]\nrank = {lora_rank}\nalpha = {lora_alpha}\n"
+        f'\n[trainer.optim]\ntype = "{optimizer}"\n'
         f'\n[trainer.loss]\ntype = "ipo"\neps = 0.2\nmax_importance_ratio = 5.0\n'
         f"\n[orchestrator]\nbatch_size = {batch_size}\nmax_staleness = 1\n"
         f"{renderer_table}"
@@ -200,7 +208,7 @@ def rl_toml(
 
 
 def check_rl_settings(environment: Path) -> dict[str, Any]:
-    from prime_rl.configs.rl import RLConfig
+    from prime_rl.configs.entrypoints.rl import RLConfig
     from prime_rl.utils.config import cli
     from pydantic_config.cli import ConfigFileError
 
@@ -220,6 +228,8 @@ def check_rl_settings(environment: Path) -> dict[str, Any]:
         "valid": True,
         "model": config.model.name,
         "lora": {"rank": config.trainer.model.lora.rank, "alpha": config.trainer.model.lora.alpha},
+        "optimizer": config.trainer.optim.type,
+        "offload": str(config.trainer.model.offload),
         "optimization_dtype": str(config.trainer.model.optimization_dtype),
         "reduce_dtype": str(config.trainer.model.reduce_dtype),
         "sources": [s.resolved_name for s in config.orchestrator.train.source],
@@ -253,6 +263,12 @@ def main() -> int:
         default=RL_OPTIMIZATION_DTYPE,
         help="Trainer optimizer/reduce dtype for RL LoRA updates (default: float32 to prevent BF16 underflow under offload=full)",
     )
+    parser.add_argument(
+        "--optimizer",
+        choices=OPTIMIZERS,
+        default=DEFAULT_OPTIMIZER,
+        help="Trainer optimizer (default: adamw; muon uses offload=optimizer when RL is enabled)",
+    )
     parser.add_argument("--seq-len", type=int, default=SEQ_LEN)
     parser.add_argument("--epochs", type=int, default=EPOCHS)
     parser.add_argument("--max-steps", type=int, default=None)
@@ -277,7 +293,7 @@ def main() -> int:
         return 2
     chosen = renderer(args.model)
 
-    DATASET.mkdir(parents=True)
+    DATASET.mkdir(parents=True, exist_ok=True)
     with ROWS.open("w") as out:
         for _key, case in found:
             row = {
@@ -295,6 +311,7 @@ def main() -> int:
             lora_alpha=args.lora_alpha,
             batch_size=args.batch_size,
             seq_len=args.seq_len,
+            optimizer=args.optimizer,
         )
     )
 
@@ -317,6 +334,7 @@ def main() -> int:
                 seq_len=args.seq_len,
                 optimization_dtype=args.rl_optimization_dtype,
                 reduce_dtype=args.rl_optimization_dtype,
+                optimizer=args.optimizer,
             )
         )
         rl_check = check_rl_settings(args.environment)
@@ -338,6 +356,7 @@ def main() -> int:
             "batch_size": args.batch_size,
             "rl_group_size": args.rl_group_size,
             "rl_optimization_dtype": args.rl_optimization_dtype,
+            "optimizer": args.optimizer,
             "seq_len": args.seq_len,
             "epochs": args.epochs,
             "max_steps": max_steps,

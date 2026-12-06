@@ -57,6 +57,19 @@ def main() -> int:
     verify_file_sha256(train_csv, split_files["train-series.csv"])
     verify_file_sha256(held_csv, split_files["held-out.csv"])
 
+    cand_preds_path = None
+    requires_external = (
+        "candidate-predictions.jsonl" in split_files
+        or not str(signal["model"]).startswith("classical/")
+    )
+    if requires_external:
+        if "candidate-predictions.jsonl" not in split_files:
+            raise ValueError("Missing candidate-predictions.jsonl digest in split.files")
+        cand_preds_path = PACKAGE / "data" / "candidate-predictions.jsonl"
+        if not cand_preds_path.is_file():
+            raise ValueError("Missing packaged data/candidate-predictions.jsonl")
+        verify_file_sha256(cand_preds_path, split_files["candidate-predictions.jsonl"])
+
     with tempfile.TemporaryDirectory(prefix="techtree-forecast-") as tmp:
         tmp_path = Path(tmp)
         ds_dir = tmp_path / "dataset"
@@ -71,6 +84,7 @@ def main() -> int:
             step_size=int(config["walk_forward"]["step_size"]),
             cutoff_ratio=float(config["split"]["cutoff_ratio"]),
             split_dir=tmp_path / "split",
+            candidate_predictions=cand_preds_path,
             improvement_bar=float(config["improvement_bar"]),
             level=float(config["level"]),
             weights_sha256=signal.get("weights_sha256"),

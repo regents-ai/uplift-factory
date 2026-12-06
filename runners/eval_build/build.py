@@ -7,7 +7,7 @@ Each `--reject ID` leaves the case `ID` out, as the job's review rejected it.
 Writes, into the working folder:
 
 - `environment/`: the package, in the shape Verifiers documents for an environment
-  ("Building environments", Verifiers 0.4.1) and the Environments Hub takes with
+  ("Building environments", Verifiers 0.5.0) and the Environments Hub takes with
   `prime env push`: `pyproject.toml` (its name, version, description, the Verifiers it
   needs and Hatchling as its build backend), `README.md` (the work, the cases, the
   scoring and the agreed meaning of a pass), and `src/<module>/`, whose `__init__.py`

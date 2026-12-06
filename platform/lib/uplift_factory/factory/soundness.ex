@@ -2,7 +2,7 @@ defmodule UpliftFactory.Factory.Soundness do
   @moduledoc """
   An environment's soundness check (`runners/environment_check/soundness.py`):
   each task the task check accepted, run twice with Harbor's own trial runner
-  (Harbor 0.27.0), each time in a fresh container with no network, from the
+  (Harbor 0.28.0), each time in a fresh container with no network, from the
   task's image already on this machine and named by digest: once with Harbor's
   oracle agent, which runs the task's known-good solution, and once with its
   no-op agent, which does nothing. The task's own check gives each run its
@@ -38,7 +38,7 @@ defmodule UpliftFactory.Factory.Soundness do
 
   @tool %Tool{
     name: "harbor",
-    version: "0.27.0",
+    version: "0.28.0",
     command: "python",
     environment: "environment_check",
     runner: Uv,
@@ -121,12 +121,26 @@ defmodule UpliftFactory.Factory.Soundness do
     sound = for %{"sound" => true, "task" => task} <- measured["tasks"], do: task
 
     measured
-    |> Map.take(~w(harbor docker sound_bar refused tasks))
+    |> Map.take(~w(harbor docker sound_bar refused tasks autofa))
     |> Map.merge(%{
       "sound_tasks" => sound,
       "wanted" => wanted,
       "enough" => measured["refused"] == [] and length(sound) >= wanted,
       "containers" => measured["containers"] && Map.delete(measured["containers"], "containers")
     })
+    |> maybe_normalize_autofa()
   end
+
+  defp maybe_normalize_autofa(%{"autofa" => %{} = autofa} = summary) do
+    Map.put(
+      summary,
+      "autofa",
+      Map.take(
+        autofa,
+        ~w(schema clean flagged_count rollouts_checked contaminated_pass_count digest)
+      )
+    )
+  end
+
+  defp maybe_normalize_autofa(summary), do: Map.delete(summary, "autofa")
 end

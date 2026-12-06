@@ -1,14 +1,15 @@
 defmodule UpliftFactory.Factory.SkillCheck do
   @moduledoc """
-  A Skill's intake step: NVIDIA SkillEvaluator's quality check on the Skill as it
-  came in. It reads SKILL.md and the files beside it and scores them against the
-  Agent Skills format. It needs no key, model, scanner or Docker and makes no
-  network call. (SkillEvaluator's `validate` runs scanners it downloads on first
-  use, so it is not this step.)
+  A Skill's intake step: NVIDIA SkillEvaluator (`1.3.1`) offline intake check
+  via `runners/skill_evaluator/run_check.py`. It reads `SKILL.md` and the files
+  beside it, runs `quality-check`, `harness-check`, and offline `pii-scan`
+  (without `--llm-verify`), and scores them against the Agent Skills format.
+  It needs no key, model, scanner or Docker and makes no network call.
 
   A Skill that falls short is a finished step with findings, not a failed one:
   the report says it did not pass, and the step keeps its findings in its
-  summary. The step fails only when the tool writes no report.
+  summary along with structured `harness_check` and `pii_scan` metadata. The
+  step fails only when the tool writes no report.
 
   The tool's JSON report names the files it read by their full paths; they are
   rewritten relative to the workspace before the report is kept.
@@ -22,14 +23,14 @@ defmodule UpliftFactory.Factory.SkillCheck do
   alias UpliftFactory.Factory
   alias UpliftFactory.Factory.Step.Kind
   alias UpliftFactory.Factory.Workspace
-  alias UpliftFactory.Runner.Tool
+  alias UpliftFactory.Runner.{Tool, Uv}
 
   @tool %Tool{
     name: "skillevaluator",
-    version: "1.2.0",
-    command: "skillevaluator",
+    version: "1.3.1",
+    command: "python",
     environment: "skill_evaluator",
-    runner: UpliftFactory.Runner.Uv,
+    runner: Uv,
     time_limit: :timer.minutes(5),
     network: :none
   }
@@ -48,12 +49,11 @@ defmodule UpliftFactory.Factory.SkillCheck do
   @impl true
   def args(%{"skill" => skill, "min_score" => min_score}, workspace, dir) do
     [
-      "quality-check",
+      @tool |> Uv.environment() |> Path.join("run_check.py"),
       Path.join(workspace, skill),
       "--min-score",
       Integer.to_string(min_score),
-      "-r",
-      "json",
+      "--no-llm-verify",
       "-o",
       dir
     ]
@@ -98,12 +98,40 @@ defmodule UpliftFactory.Factory.SkillCheck do
   defp relative(text, workspace) when is_binary(text), do: Workspace.relative(text, workspace)
   defp relative(value, _workspace), do: value
 
-  defp summary(%{"overall_passed" => passed, "finding_groups" => groups, "results" => [result]}) do
+  defp summary(
+         %{
+           "overall_passed" => passed,
+           "finding_groups" => groups,
+           "results" => [result]
+         } = data
+       ) do
     %{
       "passed" => passed,
       "score" => result["quality"]["overall_score"],
       "grade" => result["quality"]["grade"],
       "findings" => Enum.map(groups, &Map.take(&1, ~w(severity check_name message suggestion)))
     }
+    |> maybe_put_harness_check(data["harness_check"])
+    |> maybe_put_pii_scan(data["pii_scan"])
   end
+
+  defp maybe_put_harness_check(summary, %{} = harness) do
+    Map.put(
+      summary,
+      "harness_check",
+      Map.take(harness, ~w(total loads degraded dropped all_load))
+    )
+  end
+
+  defp maybe_put_harness_check(summary, _other), do: summary
+
+  defp maybe_put_pii_scan(summary, %{} = pii) do
+    Map.put(
+      summary,
+      "pii_scan",
+      Map.take(pii, ~w(overall_passed overall_status llm_verify severity_counts summary))
+    )
+  end
+
+  defp maybe_put_pii_scan(summary, _other), do: summary
 end

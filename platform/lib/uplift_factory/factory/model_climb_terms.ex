@@ -44,6 +44,8 @@ defmodule UpliftFactory.Factory.ModelClimbTerms do
       public?: true,
       constraints: [min: 512]
 
+    attribute :recipe_dir, :string, public?: true
+
     attribute :improvement_bar, :float,
       allow_nil?: false,
       default: 0.0,

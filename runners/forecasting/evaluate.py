@@ -61,6 +61,65 @@ def _enforce_monotonic(qmap: dict[float, float]) -> dict[float, float]:
     return dict(zip(keys, vals))
 
 
+def fit_split_conformal_calibration(
+    calibration_records: list[tuple[list[float], list[dict[float, float]]]],
+) -> dict[str, Any]:
+    """Fits strictly causal Split-Conformal Quantile Calibration (CQR) parameters.
+
+    Each record is `(actuals, preds)` from rolling origins strictly inside the
+    training prefix (`t <= cutoff_ts`). Computes finite-sample CQR symmetric
+    adjustments `cqr_80` for `[0.1, 0.9]` (alpha=0.20) and `cqr_50` for
+    `[0.25, 0.75]` (alpha=0.50) while preserving the median point forecast `q_0.5`.
+    """
+    scores_80: list[float] = []
+    scores_50: list[float] = []
+    for actuals, preds in calibration_records:
+        for y, qmap in zip(actuals, preds):
+            if not math.isfinite(y) or not all(math.isfinite(qmap[q]) for q in QUANTILES):
+                continue
+            scores_80.append(max(qmap[0.1] - y, y - qmap[0.9]))
+            scores_50.append(max(qmap[0.25] - y, y - qmap[0.75]))
+
+    if not scores_80:
+        return {"median_shift": 0.0, "cqr_50": 0.0, "cqr_80": 0.0, "n_cal": 0}
+
+    def _conformal_q(scores: list[float], target_cov: float) -> float:
+        n = len(scores)
+        if n == 0:
+            return 0.0
+        s_sorted = sorted(scores)
+        level = min(1.0, math.ceil((n + 1) * target_cov) / n)
+        return empirical_quantile(s_sorted, level)
+
+    return {
+        "median_shift": 0.0,
+        "cqr_50": _conformal_q(scores_50, 0.50),
+        "cqr_80": _conformal_q(scores_80, 0.80),
+        "n_cal": len(scores_80),
+    }
+
+
+def apply_conformal_calibration(
+    preds: list[dict[float, float]],
+    calibration: dict[str, Any],
+) -> list[dict[float, float]]:
+    """Applies fitted causal split-conformal adjustments without quantile crossing."""
+    m_shift = float(calibration.get("median_shift", 0.0))
+    c50 = float(calibration.get("cqr_50", 0.0))
+    c80 = float(calibration.get("cqr_80", 0.0))
+    out: list[dict[float, float]] = []
+    for qmap in preds:
+        adjusted = {
+            0.1: qmap[0.1] + m_shift - c80,
+            0.25: qmap[0.25] + m_shift - c50,
+            0.5: qmap[0.5] + m_shift,
+            0.75: qmap[0.75] + m_shift + c50,
+            0.9: qmap[0.9] + m_shift + c80,
+        }
+        out.append(_enforce_monotonic(adjusted))
+    return out
+
+
 def forecast_seasonal_naive(
     history: list[float], horizon: int, season_length: int, quantiles: tuple[float, ...]
 ) -> list[dict[float, float]]:
@@ -555,11 +614,25 @@ def evaluate_walk_forward(
     base_lic = license_gate.check_model(baseline_model)
     cand_lic = license_gate.check_model(candidate_model)
 
+    if not candidate_model.startswith("classical/") and candidate_predictions is None:
+        raise ValueError(
+            f"Non-classical model {candidate_model!r} requires --candidate-predictions JSONL"
+        )
+
     by_series, freq, dataset_sha256 = load_series(dataset_dir)
     cutoffs, cutoff_iso, split_sha256, split_hashes = write_temporal_split(
         by_series, cutoff_ratio, horizon, split_dir
     )
     external = load_external_predictions(candidate_predictions, QUANTILES) if candidate_predictions else None
+    if candidate_predictions is not None:
+        pred_bytes = candidate_predictions.read_bytes()
+        pred_sha = hashlib.sha256(pred_bytes).hexdigest()
+        dest_pred = split_dir / "candidate-predictions.jsonl"
+        if candidate_predictions.resolve() != dest_pred.resolve():
+            dest_pred.write_bytes(pred_bytes)
+        if hashlib.sha256(dest_pred.read_bytes()).hexdigest() != pred_sha:
+            raise ValueError("Copied split/candidate-predictions.jsonl SHA-256 mismatch")
+        split_hashes["candidate-predictions.jsonl"] = pred_sha
 
     origin_records: list[dict[str, Any]] = []
     loss_diffs: list[float] = []

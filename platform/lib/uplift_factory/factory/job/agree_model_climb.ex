@@ -27,6 +27,7 @@ defmodule UpliftFactory.Factory.Job.AgreeModelClimb do
           gpu: gpu,
           max_cu: Ash.Changeset.get_argument(changeset, :max_cu),
           rollout_max_tokens: Ash.Changeset.get_argument(changeset, :rollout_max_tokens),
+          recipe_dir: Ash.Changeset.get_argument(changeset, :recipe_dir),
           improvement_bar: Ash.Changeset.get_argument(changeset, :improvement_bar),
           level: Ash.Changeset.get_argument(changeset, :level),
           agreed_by: Ash.Changeset.get_argument(changeset, :agreed_by),

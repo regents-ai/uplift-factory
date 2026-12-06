@@ -4,7 +4,7 @@ pulled or built.
 The factory's soundness check and baseline (`soundness.py`, `baseline.py`) run each task
 with Harbor's own trial runner, agents and checks, in this environment, which Harbor's
 trial configuration names by its import path (`no_network_docker:NoNetworkDockerEnvironment`).
-It is Harbor 0.27.0's `DockerEnvironment` with these internals replaced:
+It is Harbor 0.28.0's `DockerEnvironment` with these internals replaced:
 
 - `_requires_egress_control`: always false, so Harbor never starts its network-control
   helper container, nor the container it runs first to probe Docker's kernel for it;
@@ -49,7 +49,7 @@ from harbor.environments.docker.docker import DockerEnvironment
 from harbor.models.task.config import NetworkMode, NetworkPolicy
 
 # The Harbor version whose internals this file was last checked against.
-HARBOR = "0.27.0"
+HARBOR = "0.28.0"
 
 IMPORT_PATH = "no_network_docker:NoNetworkDockerEnvironment"
 

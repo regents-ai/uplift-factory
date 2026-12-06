@@ -78,9 +78,13 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
       line(
         "Score",
         "#{summary["score"]}, grade #{summary["grade"]}, " <> passed(summary["passed"])
-      ),
-      line("Findings", Integer.to_string(length(summary["findings"])))
+      )
     ] ++
+      harness_line(summary["harness_check"]) ++
+      pii_line(summary["pii_scan"]) ++
+      [
+        line("Findings", Integer.to_string(length(summary["findings"])))
+      ] ++
       Enum.map(
         summary["findings"],
         &"  #{String.pad_trailing(&1["severity"], 8)}#{&1["message"]}"
@@ -99,6 +103,23 @@ defmodule Mix.Tasks.UpliftFactory.SkillCheck do
   end
 
   defp outcome(job, _step), do: Command.stopped(job)
+
+  defp harness_line(%{
+         "total" => total,
+         "loads" => loads,
+         "degraded" => degraded,
+         "dropped" => dropped
+       }) do
+    [line("Harnesses", "#{loads}/#{total} load (#{degraded} degraded, #{dropped} dropped)")]
+  end
+
+  defp harness_line(_other), do: []
+
+  defp pii_line(%{"overall_passed" => passed?, "overall_status" => status}) do
+    [line("PII scan", "#{passed(passed?)} (#{status || "offline"})")]
+  end
+
+  defp pii_line(_other), do: []
 
   defp passed(true), do: "passed"
   defp passed(false), do: "not passed"

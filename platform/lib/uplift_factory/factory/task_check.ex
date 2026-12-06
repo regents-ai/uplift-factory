@@ -2,7 +2,7 @@ defmodule UpliftFactory.Factory.TaskCheck do
   @moduledoc """
   An environment's check of the tasks an operator supplied
   (`runners/environment_check/tasks.py`): each task folder loaded with Harbor's
-  own task loader (Harbor 0.27.0), as Harbor would load it to run it. It finds
+  own task loader (Harbor 0.28.0), as Harbor would load it to run it. It finds
   a task Harbor refuses, one that asks nothing, one with no known-good solution
   (`solution/solve.sh`), one whose environment, agent or check may reach the
   network (each must be Harbor's `no-network`), one whose container is not an
@@ -26,7 +26,7 @@ defmodule UpliftFactory.Factory.TaskCheck do
 
   @tool %Tool{
     name: "harbor",
-    version: "0.27.0",
+    version: "0.28.0",
     command: "python",
     environment: "environment_check",
     runner: Uv,

@@ -380,15 +380,6 @@ wheels = [
 ]
 
 [[package]]
-name = "gepa"
-version = "0.1.4"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/95/56/925779e5690971f1b022f7d107caf015c33ec09560261273ec137e23a8f2/gepa-0.1.4.tar.gz", hash = "sha256:6dd153a676ae5481764860d19286a9c0e8ddb5ef70d7f13044faf24978bdb6b8", size = 351343, upload-time = "2026-07-15T14:53:59.929Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/fd/77/5b3a281cfd9caaa9e68349b434cf27f1ca448003ee0067a1ae2184dc52d1/gepa-0.1.4-py3-none-any.whl", hash = "sha256:12b971039599625c156d2231f6d72a29c31a22e9c237689459b5f1a3c353f532", size = 290167, upload-time = "2026-07-15T14:53:58.422Z" },
-]
-
-[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -911,7 +902,7 @@ toml = [
 
 [[package]]
 name = "prime-sandboxes"
-version = "0.5.15"
+version = "0.5.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -923,9 +914,9 @@ dependencies = [
     { name = "pyqwest" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/32/dc/47e4d1e2197489c943d9e9789eddce03ede77d2de43f03e2a6fe107042a7/prime_sandboxes-0.5.15.tar.gz", hash = "sha256:8b01999b34b53a799bbcc305221d3bf1b0f664a6e46aebc611603210cd8d4b7c", size = 179408, upload-time = "2026-11-24T02:14:44.265Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/1b/e1a597efe38bea5bd0a09ed5e5be2c6b6d87c4478af03b930e26052f871b/prime_sandboxes-0.5.21.tar.gz", hash = "sha256:4fc8834fe79d22e2291cff17e0b1459e8e6e178ee79443d86c9e06f70930d29e", size = 188558, upload-time = "2026-12-01T19:06:36.84Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bc/c3/0f9f095fd13ab31b0b4a1ac9ff96f04cfa0e96b557463181d7e0541cdbbd/prime_sandboxes-0.5.15-py3-none-any.whl", hash = "sha256:64f547647d1e9e28698731167fb4077bc5a1452b66dea703e36aef76b8659f56", size = 109992, upload-time = "2026-11-24T02:14:42.575Z" },
+    { url = "https://files.pythonhosted.org/packages/de/92/bf13212b5d04f5fdce35c9e6774ea1c93950447985fd24bf9e5ababbd7ff/prime_sandboxes-0.5.21-py3-none-any.whl", hash = "sha256:b743cdb34eeb810f63d113033ac936dec524d35f118641705c4a79cdb972c7d0", size = 116190, upload-time = "2026-12-01T19:06:35.469Z" },
 ]
 
 [[package]]
@@ -1200,7 +1191,7 @@ wheels = [
 
 [[package]]
 name = "renderers"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jinja2" },
@@ -1210,9 +1201,9 @@ dependencies = [
     { name = "prime-pydantic-config" },
     { name = "tiktoken" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/84/31/3d6cd3cdf81796ad4e235ed3d3f75867b5b42a0f6c4e1c5786985387d5d3/renderers-0.2.0.tar.gz", hash = "sha256:ae9141ffd4f356506fcc3a8e9e34e84959ec59081ac5f14369bacc24555a373e", size = 465167, upload-time = "2026-10-29T00:16:47.072Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/3d/a5f40f7a5b1f340810300027f41252f37823980ebc4441891bb2c9122943/renderers-0.3.0.tar.gz", hash = "sha256:be5da5a079d52942e3a8386a134de3f1f2592554090abac6764256f1e8d82e30", size = 487561, upload-time = "2026-12-04T23:35:45.705Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/0d/c1f43f31c60f0fb9e69f29513c86e0d11119b7279eca2261953e8e0b12cc/renderers-0.2.0-py3-none-any.whl", hash = "sha256:fbccdd8dca1dca5df758c239a13e582446b8ee47da6e0e7540c59175614f2417", size = 266449, upload-time = "2026-10-29T00:16:45.167Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/89/eeae2e8e04ac1ab6c46241c4a2b631301bddce23fe75d817d62a43ada8d3/renderers-0.3.0-py3-none-any.whl", hash = "sha256:e39a8638843be202878ec3b2bdf0b8e04146a4e47fafafd58ae1fed0b2146a75", size = 277687, upload-time = "2026-12-04T23:35:44.503Z" },
 ]
 
 [package.optional-dependencies]
@@ -1541,7 +1532,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hatchling", specifier = "==1.33.0" },
-    { name = "verifiers", specifier = "==0.4.1" },
+    { name = "verifiers", specifier = "==0.5.0" },
 ]
 
 [[package]]
@@ -1568,12 +1559,11 @@ wheels = [
 
 [[package]]
 name = "verifiers"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "anthropic" },
-    { name = "gepa" },
     { name = "h11" },
     { name = "httpx" },
     { name = "httpx2" },
@@ -1593,9 +1583,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5f/a3/673ed617850b4877d35e3078e0f1e54ebbb052cd795d9f704877b40af946/verifiers-0.4.1.tar.gz", hash = "sha256:8cc3b40168361c89a994003e378fb13c8a6f2b52a92411abf0a8cccd4a82b2c8", size = 457801, upload-time = "2026-11-03T19:50:54.015Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7f/4f/ee7e2b9aa3b9dcba4b1ea93948249baf25f9cd8d0d1ba75f14b8cb04aa2a/verifiers-0.5.0.tar.gz", hash = "sha256:880ae2abc1a88e1c070f4549eb69bd28a5995f137855cccd3667e0923d14cb3a", size = 651904, upload-time = "2026-12-05T00:09:16.463Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/05/50e2ece8c61a80c20e1888b62c93ea697bdb34f210977ad2a1b1365f024c/verifiers-0.4.1-py3-none-any.whl", hash = "sha256:6a753f66da055fa3546c21458340266045b8d183e61431c429b0324924c15eeb", size = 480816, upload-time = "2026-11-03T19:50:51.258Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/15/ec3d8f9a85cbd77fcb054012517709acdad0faa8dd5efd440d80f6671859/verifiers-0.5.0-py3-none-any.whl", hash = "sha256:3982bf4d059cad7d4d7709055fec63e56a35f8819caf02466f6eae701bc8094d", size = 597813, upload-time = "2026-12-05T00:09:14.847Z" },
 ]
 
 [[package]]

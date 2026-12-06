@@ -75,7 +75,7 @@ defmodule Mix.Tasks.UpliftFactory.ModelClimbCheck do
         "Study",
         "track #{summary["track"]}, model #{summary["model_config_id"]}, metric #{summary["metric"]} (#{summary["direction"]})"
       ),
-      line("Parent", "#{summary["parent_version_id"]} (#{summary["parent_content_hash"]})"),
+      line("Parent", parent_summary(summary)),
       line("Dead ends", Integer.to_string(summary["dead_end_count"] || 0)),
       line("Usable", if(summary["usable"], do: "yes", else: "no")),
       line("Findings", Integer.to_string(length(summary["findings"])))
@@ -106,4 +106,15 @@ defmodule Mix.Tasks.UpliftFactory.ModelClimbCheck do
   defp next(_job, %{"usable" => false}),
     do:
       line("Next", "Fix the study soundness findings and take the folder in again as a new job.")
+
+  defp parent_summary(%{
+         "source_kind" => "huggingface",
+         "parent_hf_repo" => repo,
+         "parent_hf_revision" => rev
+       }) do
+    "hf:#{repo}@#{rev}"
+  end
+
+  defp parent_summary(summary),
+    do: "#{summary["parent_version_id"]} (#{summary["parent_content_hash"]})"
 end

@@ -1,8 +1,10 @@
-"""Runs prime-rl v0.11.0 training (SFT or RL) on an ephemeral Google Colab NVIDIA GPU,
-downloads the trained LoRA adapter, and serves the merged weights locally via Ollama.
+"""Runs prime-rl v0.12.0 training (SFT or RL) on an ephemeral Google Colab NVIDIA GPU,
+downloads the trained LoRA adapter, optionally runs post-training vLLM held-out
+verification on Colab, and serves the merged weights locally via Ollama.
 
     python train_prime_rl.py --plan DIR --source PROOF --learning-rate LR
-        --gpu L4|G4|A100|H100 --mode sft|rl [--training-wheel FILE] [--env-id ID]
+        --gpu L4|G4|A100|H100 --mode sft|rl [--optimizer adamw|muon]
+        [--eval-held-out PATH] [--training-wheel FILE] [--env-id ID]
         --name NAME --ollama ADDRESS --model-training-runner DIR --report FILE
 
 Before provisioning any GPU, checks local Ollama reachability and verifies the
@@ -15,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,8 +30,9 @@ from pathlib import Path
 
 from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
-PRIME_RL_RELEASE = "v0.11.0"
-PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
+PRIME_RL_RELEASE = "v0.12.0"
+PRIME_RL_COMMIT = "0c846e03b025a65b3c9a62a439f547a48ecc938a"
+OPTIMIZERS = ("adamw", "muon")
 ADAPTER = Path("adapter")
 
 REMOTE_DRIVER = r'''
@@ -81,12 +85,10 @@ if not repo_dir.exists():
     run(["git", "fetch", "--depth", "1", "origin", prime_ref], cwd=repo_dir, env=env)
     run(["git", "checkout", prime_ref], cwd=repo_dir, env=env)
 for sub in ("deps/pydantic-config", "deps/verifiers", "deps/renderers"):
-    run(["git", "submodule", "update", "--init", "--depth", "1", sub], cwd=repo_dir, env=env)
+    if (repo_dir / sub).exists() or (repo_dir / ".gitmodules").exists():
+        subprocess.run(["git", "submodule", "update", "--init", "--depth", "1", sub], cwd=repo_dir, env=env, check=False)
 
-# prime-rl v0.11.0's NemotronH implementation maps M/E/* (30B MoE) but omits '-' (dense MLP
-# used by NVIDIA-Nemotron-3-Nano-4B-BF16). Add '-' -> dense FeedForward cleanly if missing,
-# and assign layers_block_type after super().__init__ so transformers' @strict layer_types
-# validator does not reject dense 'mlp' entries.
+# Preserve NemotronH '-' dense MLP compatibility if missing in this prime-rl checkout.
 nh_cfg = repo_dir / "src/prime_rl/trainer/models/nemotron_h/configuration_nemotron_h.py"
 if nh_cfg.exists():
     txt = nh_cfg.read_text()
@@ -95,7 +97,7 @@ if nh_cfg.exists():
             '"*": "full_attention",',
             '"*": "full_attention",\n        "-": "mlp",',
         )
-    if "self._pending_layers_block_type" not in txt:
+    if "self._pending_layers_block_type" not in txt and "self.layers_block_type = layers_block_type" in txt:
         txt = txt.replace(
             "        self.layers_block_type = layers_block_type",
             "        self._pending_layers_block_type = layers_block_type\n"
@@ -139,6 +141,18 @@ if nh_conv.exists() and 'layer_type == "mlp"' not in nh_conv.read_text():
         )
     )
 
+# QuACK gemm_sm80 raises NotImplementedError on SM80/SM89 (A100/L4); fall back to PyTorch bmm below SM90.
+muon_py = repo_dir / "src/prime_rl/trainer/optim/muon.py"
+if muon_py.exists():
+    muon_txt = muon_py.read_text()
+    if "torch.cuda.get_device_capability()[0] < 8" in muon_txt:
+        muon_py.write_text(
+            muon_txt.replace(
+                "torch.cuda.get_device_capability()[0] < 8",
+                "torch.cuda.get_device_capability()[0] < 9",
+            )
+        )
+
 sync_proc = subprocess.run(
     ["uv", "sync", "--frozen", "--no-dev", "--package", "prime-rl", "--extra", "gpu", "--extra", "flash-attn"],
     cwd=repo_dir,
@@ -171,9 +185,9 @@ try:
             default_max_len = min(seq_len_hint, 4096)
         else:
             default_max_len = min(seq_len_hint, 2048)
+        # prime-rl v0.12.0 InferenceConfig defaults router to VllmRouterConfig; omit null router.
         infer_cfg = {
             "output_dir": str(WORK / "infer_outputs"),
-            "router": None,
             "server": {"host": "127.0.0.1", "port": 8000},
             "vllm": {
                 "model": meta["model"],
@@ -249,7 +263,6 @@ finally:
 
 train_seconds = round(time.monotonic() - started, 1)
 
-# Parse training losses if logged by prime-rl (launcher stdout or trainer.log under OUT)
 losses = []
 loss_re = re.compile(r"loss[\s:=]+([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
 step_re = re.compile(r"step[\s:=]+([0-9]+)", re.IGNORECASE)
@@ -278,9 +291,6 @@ for candidate in sorted(OUT.rglob("adapter_config.json"), key=_step_sort_key):
     adapter_src = candidate.parent
 
 if adapter_src is not None:
-    # prime-rl v0.11.0 filesystem RL weight broadcasts emit vLLM-style bare keys
-    # (`model.layers...`) without PEFT's `base_model.model.` prefix; normalize so
-    # `PeftModel.from_pretrained(..., strict_adapter_check="error")` always succeeds.
     norm_script = WORK / "normalize_peft_keys.py"
     norm_script.write_text(r"""
 import sys
@@ -304,8 +314,6 @@ if sd and any(not k.startswith("base_model.model.") for k in sd):
     )
 
 if adapter_src is None:
-    # SFT saves PyTorch DCP checkpoints under outputs/checkpoints/step_<N>/trainer;
-    # convert the latest checkpoint's LoRA weights to standard PEFT safetensors inside prime-rl's env.
     export_script = WORK / "export_dcp_lora.py"
     export_script.write_text(r"""
 import json, re, sys
@@ -416,12 +424,120 @@ print(f"Exported {len(peft_sd)} LoRA tensors ({sorted(targets)}) for model_type=
         env=run_env,
     )
 
+held_out_eval = None
+held_out_file = WORK / "held_out.jsonl"
+if meta.get("eval_held_out") and held_out_file.is_file():
+    eval_script = WORK / "eval_held_out_vllm.py"
+    eval_script.write_text(r"""
+import json, sys, time
+from pathlib import Path
+from transformers import AutoTokenizer
+from vllm import LLM, SamplingParams
+from vllm.lora.request import LoRARequest
+
+model_id, adapter_dir, rows_path, out_path, lora_rank, seq_len = sys.argv[1:7]
+rows = [json.loads(line) for line in Path(rows_path).read_text().splitlines() if line.strip()]
+tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=False)
+
+prompts = []
+for r in rows:
+    msgs = r["prompt"] if isinstance(r["prompt"], list) else [{"role": "user", "content": str(r["prompt"])}]
+    if tok.chat_template:
+        try:
+            prompts.append(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False))
+        except TypeError:
+            prompts.append(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True))
+    else:
+        prompts.append(msgs[-1]["content"] + "\n")
+
+started = time.monotonic()
+llm = LLM(
+    model=model_id,
+    enable_lora=True,
+    max_lora_rank=max(16, int(lora_rank)),
+    max_model_len=min(int(seq_len), 2048),
+    gpu_memory_utilization=0.7,
+    trust_remote_code=False,
+)
+sp = SamplingParams(temperature=0.0, max_tokens=256)
+base_outs = llm.generate(prompts, sp)
+lora_req = LoRARequest("trained_adapter", 1, adapter_dir)
+trained_outs = llm.generate(prompts, sp, lora_request=lora_req)
+
+def expected_text(r):
+    if "answer" in r:
+        return str(r["answer"]).strip()
+    comp = r.get("completion")
+    if isinstance(comp, list) and comp:
+        return str(comp[0].get("content", "")).strip()
+    return str(comp or "").strip()
+
+def is_match(pred: str, exp: str) -> bool:
+    p = pred.strip()
+    e = exp.strip()
+    if p == e:
+        return True
+    if e and len(p.splitlines()) == 1 and p.lower() == e.lower():
+        return True
+    if e and e in p and ("####" in e or e.isdigit()):
+        last_tok = p.replace(",", "").split()[-1] if p.split() else ""
+        return last_tok == e.replace(",", "")
+    return False
+
+results = []
+base_solved = 0
+trained_solved = 0
+for idx, (r, bo, to) in enumerate(zip(rows, base_outs, trained_outs)):
+    exp = expected_text(r)
+    bp = bo.outputs[0].text.strip()
+    tp = to.outputs[0].text.strip()
+    bok = is_match(bp, exp)
+    tok_ok = is_match(tp, exp)
+    base_solved += int(bok)
+    trained_solved += int(tok_ok)
+    results.append({
+        "id": r.get("id", f"case-{idx+1}"),
+        "expected": exp,
+        "base_reply": bp[:200],
+        "trained_reply": tp[:200],
+        "base_solved": bok,
+        "trained_solved": tok_ok,
+    })
+
+n = len(rows)
+summary = {
+    "cases": n,
+    "base_solved": base_solved,
+    "base_pass_rate": round(base_solved / n, 4) if n else 0.0,
+    "trained_solved": trained_solved,
+    "trained_pass_rate": round(trained_solved / n, 4) if n else 0.0,
+    "uplift_pp": round(((trained_solved - base_solved) / n) * 100.0, 2) if n else 0.0,
+    "eval_seconds": round(time.monotonic() - started, 1),
+    "results": results,
+}
+Path(out_path).write_text(json.dumps(summary, indent=2) + "\n")
+print(f"vLLM held-out eval: base={base_solved}/{n} trained={trained_solved}/{n}", flush=True)
+""")
+    eval_out = WORK / "held_out_eval.json"
+    run(
+        [
+            str(repo_dir / ".venv" / "bin" / "python"), str(eval_script),
+            meta["model"], str(adapter_src), str(held_out_file), str(eval_out),
+            str(meta["lora_rank"]), str(meta["seq_len"]),
+        ],
+        cwd=repo_dir,
+        env=run_env,
+    )
+    held_out_eval = json.loads(eval_out.read_text())
+
 bundle = WORK / "out.tar.gz"
 remote_meta = {
     "gpu": {"name": gpu_name, "memory_gib": round(int(gpu_mem_mib) / 1024, 1), "driver": driver},
     "train_seconds": train_seconds,
     "losses": losses,
     "mode": mode,
+    "optimizer": meta.get("optimizer", "adamw"),
+    "held_out_eval": held_out_eval,
     "prime_rl": {"release": meta["prime_rl_release"], "commit": prime_ref},
 }
 (WORK / "remote_report.json").write_text(json.dumps(remote_meta, indent=2) + "\n")
@@ -482,48 +598,121 @@ def preflight_local(ollama: str, model_training_runner: Path, repo: str, source_
         raise ColabError(lines[-1] if lines else "Local source weight verification failed before Colab launch")
 
 
-def write_sft_toml(plan_dir: Path, learning_rate: float, dest: Path) -> dict:
-    raw = (plan_dir / "sft.toml").read_text()
+def _patch_toml_section(
+    raw: str,
+    section: str,
+    updates: dict[str, str],
+    *,
+    prefix_lines: list[str] | None = None,
+    suffix_blocks: list[str] | None = None,
+) -> str:
     parsed = tomllib.loads(raw)
-    updated = (
-        'output_dir = "/content/uf_train/outputs"\n'
-        "dashboard = false\n"
-        + raw.rstrip()
-        + "\n\n[model.fusions]\nenabled = []\n"
-        + '\n[deployment]\ntype = "single_node"\ngpus_per_node = 1\nnum_train_gpus = 1\nnum_infer_gpus = 0\n'
-        + f"\n[optim]\nlr = {learning_rate}\n"
-    )
-    updated = updated.replace('dataset = "dataset"', 'dataset = "/content/uf_train/dataset"')
-    dest.write_text(updated)
-    return parsed
+    prefix = ""
+    for line in prefix_lines or []:
+        key = line.split("=", 1)[0].strip()
+        if key not in parsed:
+            prefix += line + "\n"
 
+    parts = section.split(".")
+    cur: dict | None = parsed
+    for p in parts:
+        cur = cur.get(p) if isinstance(cur, dict) else None
+    section_exists = isinstance(cur, dict)
 
-def _patch_rl_toml(raw: str, learning_rate: float) -> str:
-    parsed_rl = tomllib.loads(raw)
-    prefix = "" if "output_dir" in parsed_rl else 'output_dir = "/content/uf_train/outputs"\n'
-    updated_raw = raw.rstrip()
-    if "optim" in parsed_rl.get("trainer", {}):
-        lines = updated_raw.splitlines()
+    lines = raw.rstrip().splitlines()
+    if section_exists:
         out_lines: list[str] = []
-        in_optim = False
-        replaced_lr = False
+        in_sec = False
+        seen_keys: set[str] = set()
+        header = f"[{section}]"
         for line in lines:
             stripped = line.strip()
             if stripped.startswith("["):
-                if in_optim and not replaced_lr:
-                    out_lines.append(f"lr = {learning_rate}")
-                    replaced_lr = True
-                in_optim = stripped == "[trainer.optim]"
+                if in_sec:
+                    for k, v in updates.items():
+                        if k not in seen_keys:
+                            out_lines.append(f"{k} = {v}")
+                in_sec = stripped == header
                 out_lines.append(line)
-            elif in_optim and stripped.startswith("lr") and "=" in stripped and stripped.split("=", 1)[0].strip() == "lr":
-                out_lines.append(f"lr = {learning_rate}")
-                replaced_lr = True
+            elif in_sec and "=" in stripped and not stripped.startswith("#"):
+                key = stripped.split("=", 1)[0].strip()
+                if key in updates:
+                    out_lines.append(f"{key} = {updates[key]}")
+                    seen_keys.add(key)
+                else:
+                    out_lines.append(line)
             else:
                 out_lines.append(line)
-        if in_optim and not replaced_lr:
-            out_lines.append(f"lr = {learning_rate}")
-        return prefix + "\n".join(out_lines) + "\n"
-    return prefix + updated_raw + f"\n\n[trainer.optim]\nlr = {learning_rate}\n"
+        if in_sec:
+            for k, v in updates.items():
+                if k not in seen_keys:
+                    out_lines.append(f"{k} = {v}")
+        body = "\n".join(out_lines)
+    else:
+        add_kv = "\n".join(f"{k} = {v}" for k, v in updates.items())
+        body = raw.rstrip() + f"\n\n[{section}]\n{add_kv}"
+
+    for blk in suffix_blocks or []:
+        blk_header = blk.strip().splitlines()[0].strip()
+        if blk_header not in body:
+            body += "\n\n" + blk.strip()
+
+    return prefix + body + "\n"
+
+
+def write_sft_toml(
+    plan_dir: Path,
+    learning_rate: float,
+    dest: Path,
+    *,
+    optimizer: str | None = None,
+    compile_mode: str | None = None,
+) -> dict:
+    raw = (plan_dir / "sft.toml").read_text()
+    parsed = tomllib.loads(raw)
+    updates: dict[str, str] = {"lr": str(learning_rate)}
+    if optimizer is not None:
+        updates["type"] = f'"{optimizer}"'
+    elif "type" not in parsed.get("optim", {}):
+        updates["type"] = '"adamw"'
+
+    suffix_blocks = [
+        "[model.fusions]\nenabled = []",
+        '[deployment]\ntype = "single_node"\ngpus_per_node = 1\nnum_train_gpus = 1\nnum_infer_gpus = 0',
+    ]
+    if compile_mode:
+        suffix_blocks.append(f'[model.compile]\nmode = "{compile_mode}"')
+
+    updated = _patch_toml_section(
+        raw,
+        "optim",
+        updates,
+        prefix_lines=['output_dir = "/content/uf_train/outputs"', "dashboard = false"],
+        suffix_blocks=suffix_blocks,
+    )
+    updated = updated.replace('dataset = "dataset"', 'dataset = "/content/uf_train/dataset"')
+    dest.write_text(updated)
+    return tomllib.loads(updated)
+
+
+def _patch_rl_toml(raw: str, learning_rate: float, *, optimizer: str | None = None) -> str:
+    parsed_rl = tomllib.loads(raw)
+    updates: dict[str, str] = {"lr": str(learning_rate)}
+    if optimizer is not None:
+        updates["type"] = f'"{optimizer}"'
+    elif "type" not in parsed_rl.get("trainer", {}).get("optim", {}):
+        updates["type"] = '"adamw"'
+
+    patched = _patch_toml_section(
+        raw,
+        "trainer.optim",
+        updates,
+        prefix_lines=['output_dir = "/content/uf_train/outputs"'],
+    )
+    if optimizer is not None:
+        offload = "full" if optimizer in ("adamw", "sign_sgd") else "optimizer"
+        patched = _patch_toml_section(patched, "trainer.model", {"offload": f'"{offload}"'})
+    return patched
 
 
 def _load_plan_rl_toml():
@@ -536,14 +725,21 @@ def _load_plan_rl_toml():
     return training_plan.rl_toml
 
 
-def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path) -> dict:
+def write_rl_toml(
+    plan_dir: Path,
+    learning_rate: float,
+    env_id: str,
+    dest: Path,
+    *,
+    optimizer: str | None = None,
+) -> dict:
     sft_path = plan_dir / "sft.toml"
     sft_parsed = tomllib.loads(sft_path.read_text()) if sft_path.exists() else None
     existing_rl = plan_dir / "rl.toml"
     if existing_rl.exists():
         raw = existing_rl.read_text()
         parsed_rl = tomllib.loads(raw)
-        dest.write_text(_patch_rl_toml(raw, learning_rate))
+        dest.write_text(_patch_rl_toml(raw, learning_rate, optimizer=optimizer))
         if sft_parsed is not None:
             return sft_parsed
         lora = parsed_rl.get("trainer", {}).get("model", {}).get("lora", {"rank": 16, "alpha": 32.0})
@@ -554,6 +750,7 @@ def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path)
                 "batch_size": parsed_rl.get("orchestrator", {}).get("batch_size", 32),
                 "seq_len": parsed_rl.get("seq_len", 1024),
             },
+            "optim": parsed_rl.get("trainer", {}).get("optim", {"type": optimizer or "adamw"}),
         }
 
     assert sft_parsed is not None
@@ -562,6 +759,7 @@ def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path)
     chosen = {"how": "named", "name": renderer_name} if renderer_name else {"how": "registered", "name": None}
     run_name = sft_parsed["run"]["name"]
     rl_run_name = run_name[:-4] + "-rl" if run_name.endswith("-sft") else run_name + "-rl"
+    chosen_opt = optimizer or sft_parsed.get("optim", {}).get("type", "adamw")
     base_rl = _load_plan_rl_toml()(
         sft_parsed["model"]["name"],
         chosen,
@@ -572,9 +770,30 @@ def write_rl_toml(plan_dir: Path, learning_rate: float, env_id: str, dest: Path)
         lora_alpha=lora["alpha"],
         batch_size=sft_parsed["data"]["batch_size"],
         seq_len=sft_parsed["data"]["seq_len"],
+        optimizer=chosen_opt,
     )
-    dest.write_text(_patch_rl_toml(base_rl, learning_rate))
+    dest.write_text(_patch_rl_toml(base_rl, learning_rate, optimizer=chosen_opt))
     return sft_parsed
+
+
+def load_held_out_rows(path: Path) -> list[dict]:
+    """Normalize a held-out cases folder (`cases/*.json` or `*.json`) or `.jsonl` into prompt/answer rows."""
+    if path.is_file():
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    cases_dir = path / "cases" if (path / "cases").is_dir() else path
+    rows: list[dict] = []
+    for p in sorted(cases_dir.glob("*.json")):
+        obj = json.loads(p.read_text(encoding="utf-8"))
+        rows.append(
+            {
+                "id": p.stem,
+                "prompt": obj["prompt"] if isinstance(obj["prompt"], list) else [{"role": "user", "content": str(obj["prompt"])}],
+                "answer": str(obj.get("answer") or ""),
+            }
+        )
+    if not rows:
+        raise ColabError(f"No held-out evaluation cases found at {path}")
+    return rows
 
 
 def serve_merged_adapter(
@@ -623,6 +842,10 @@ def main() -> int:
     parser.add_argument("--learning-rate", type=float, required=True)
     parser.add_argument("--gpu", choices=VALID_GPU_CHOICES, required=True)
     parser.add_argument("--mode", choices=("sft", "rl"), default="sft")
+    parser.add_argument("--optimizer", choices=OPTIMIZERS, default="adamw")
+    parser.add_argument("--compile-mode", default=None)
+    parser.add_argument("--eval-held-out", type=Path, default=None)
+    parser.add_argument("--skip-local-serve", action="store_true")
     parser.add_argument("--training-wheel", type=Path)
     parser.add_argument("--env-id")
     parser.add_argument("--extra-file", type=Path, action="append", default=[])
@@ -639,11 +862,30 @@ def main() -> int:
         if args.mode == "rl":
             if not args.training_wheel or not args.env_id:
                 raise ColabError("RL mode requires --training-wheel and --env-id")
-            parsed = write_rl_toml(args.plan, args.learning_rate, args.env_id, stage / "rl.toml")
+            parsed = write_rl_toml(
+                args.plan,
+                args.learning_rate,
+                args.env_id,
+                stage / "rl.toml",
+                optimizer=args.optimizer,
+            )
         else:
-            parsed = write_sft_toml(args.plan, args.learning_rate, stage / "sft.toml")
+            parsed = write_sft_toml(
+                args.plan,
+                args.learning_rate,
+                stage / "sft.toml",
+                optimizer=args.optimizer,
+                compile_mode=args.compile_mode,
+            )
 
-        preflight_local(args.ollama, args.model_training_runner, parsed["model"]["name"], args.source)
+        if not args.skip_local_serve:
+            preflight_local(args.ollama, args.model_training_runner, parsed["model"]["name"], args.source)
+
+        held_out_stage: Path | None = None
+        if args.eval_held_out is not None:
+            held_rows = load_held_out_rows(args.eval_held_out)
+            held_out_stage = stage / "held_out.jsonl"
+            held_out_stage.write_text("".join(json.dumps(r) + "\n" for r in held_rows), encoding="utf-8")
 
         data = parsed["data"]
         dataset_name = data["source"][0]["dataset"] if "source" in data else data.get("name")
@@ -653,10 +895,12 @@ def main() -> int:
 
         meta = {
             "mode": args.mode,
+            "optimizer": args.optimizer,
             "model": parsed["model"]["name"],
             "lora_rank": lora["rank"],
             "lora_alpha": lora["alpha"],
             "seq_len": data.get("seq_len", 4096),
+            "eval_held_out": held_out_stage is not None,
             "prime_rl_release": PRIME_RL_RELEASE,
             "prime_rl_commit": PRIME_RL_COMMIT,
             "training_wheel": args.training_wheel.name if args.training_wheel else None,
@@ -672,6 +916,8 @@ def main() -> int:
             sess.upload(stage / "meta.json", "/content/uf_train/meta.json")
             if rows_file and rows_file.exists():
                 sess.upload(rows_file, "/content/uf_train/dataset/train.jsonl")
+            if held_out_stage is not None:
+                sess.upload(held_out_stage, "/content/uf_train/held_out.jsonl")
             for extra in args.extra_file:
                 sess.upload(extra, f"/content/uf_train/{extra.name}")
             if args.mode == "rl":
@@ -691,14 +937,20 @@ def main() -> int:
 
         remote = json.loads(Path("remote_report.json").read_text())
         merged_at = time.monotonic()
-        served_info = serve_merged_adapter(
-            args.model_training_runner,
-            ADAPTER,
-            parsed["model"]["name"],
-            args.source,
-            args.name,
-            args.ollama,
-        )
+        if args.skip_local_serve:
+            served_info = {
+                "weights": json.loads(args.source),
+                "served": {"model": args.name, "skipped_local_serve": True},
+            }
+        else:
+            served_info = serve_merged_adapter(
+                args.model_training_runner,
+                ADAPTER,
+                parsed["model"]["name"],
+                args.source,
+                args.name,
+                args.ollama,
+            )
         finished = time.monotonic()
     except ColabError as error:
         print(error, file=sys.stderr)
@@ -722,7 +974,7 @@ def main() -> int:
         },
         "weights": served_info["weights"],
         "lora": {"rank": lora["rank"], "alpha": lora["alpha"], "dropout": 0.0},
-        "optimizer": {"name": "adamw", "learning_rate": args.learning_rate, "schedule": "constant"},
+        "optimizer": {"name": args.optimizer, "learning_rate": args.learning_rate, "schedule": "constant"},
         "steps": parsed["max_steps"],
         "batch_size": data["batch_size"],
         "seq_len": data["seq_len"],
@@ -730,6 +982,7 @@ def main() -> int:
         "rows": parsed["max_steps"] * data["batch_size"],
         "passes": (parsed["max_steps"] * data["batch_size"]) / rows_count if rows_count else 0.0,
         "losses": remote.get("losses", []),
+        "held_out_eval": remote.get("held_out_eval"),
         "seconds": {
             "train": remote["train_seconds"],
             "serve": round(finished - merged_at, 1),

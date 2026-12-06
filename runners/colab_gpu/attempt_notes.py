@@ -192,10 +192,11 @@ def safe_observations(lane, rows):
         "model": {"nll", "base_nll", "validation_cases", "training_cases"},
         "forecasting": {"crps", "wql", "mase", "coverage_80", "origins"},
     }[lane]
+    optional = {"environment": {"repair_rounds", "autofa_clean"}}.get(lane, set())
     if not isinstance(rows, list):
         raise TypeError("Expected a list of working observations")
     for row in rows:
-        if not isinstance(row, dict) or set(row) != fields:
+        if not isinstance(row, dict) or not fields.issubset(row) or not set(row).issubset(fields | optional):
             raise ValueError("Unexpected working observation fields")
         if lane == "skill":
             case_id = row["case_id"]
@@ -212,6 +213,13 @@ def safe_observations(lane, rows):
                 or row["score"] not in (0, 1)
             ):
                 raise ValueError("Invalid exact-answer observation")
+        elif lane == "environment":
+            for key, value in row.items():
+                if key == "autofa_clean":
+                    if type(value) is not bool:
+                        raise ValueError("Expected boolean autofa_clean working observation")
+                elif not finite(value):
+                    raise ValueError("Expected finite numeric working measurements")
         elif not all(finite(value) for value in row.values()):
             raise ValueError("Expected finite numeric working measurements")
     return rows

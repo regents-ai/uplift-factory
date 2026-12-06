@@ -56,6 +56,7 @@ defmodule Mix.Tasks.UpliftFactory.Review do
 
     actor = %System{}
     job = job_id |> Factory.get_job(load: :project, actor: actor) |> or_stop()
+    drain_notifications()
     Command.listen()
 
     terms = %{
@@ -129,4 +130,12 @@ defmodule Mix.Tasks.UpliftFactory.Review do
   defp rejected(ids), do: "#{length(ids)}: #{Enum.join(ids, ", ")}"
 
   defp print(lines), do: Mix.shell().info(Enum.join(lines, "\n"))
+
+  defp drain_notifications do
+    receive do
+      {:notification, :factory_jobs, _payload} -> drain_notifications()
+    after
+      0 -> :ok
+    end
+  end
 end

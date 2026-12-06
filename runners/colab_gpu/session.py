@@ -180,7 +180,13 @@ class ColabSession:
         self.gpu: str | None = None if gpu == "auto" else gpu
         self.name = f"{prefix}-{uuid.uuid4().hex[:8]}"
         self.base_dir = (state_dir or Path.cwd()).resolve()
-        self.config_path = (self.base_dir / f"{self.name}-colab.json").resolve()
+        env_config_path = os.environ.get("COLAB_CONFIG_PATH", "").strip()
+        self._owns_config_path = not bool(env_config_path)
+        self.config_path = (
+            Path(env_config_path).expanduser().resolve()
+            if env_config_path
+            else (self.base_dir / f"{self.name}-colab.json").resolve()
+        )
         self.journal_path = (journal_path or (self.base_dir / SPEND_JOURNAL)).resolve()
         self.max_cu = float(max_cu) if max_cu is not None else None
         self.budget_poll_seconds = max(30.0, float(budget_poll_seconds))
@@ -263,6 +269,7 @@ class ColabSession:
         last_error: ColabError | None = None
         assign_deadline = time.monotonic() + self.assign_wait_seconds
 
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
         while not self.started:
             for gpu_try in gpu_candidates:
                 self.gpu = gpu_try
@@ -285,7 +292,7 @@ class ColabSession:
                     break
                 except ColabError as error:
                     last_error = error
-                    if self.config_path.exists():
+                    if self._owns_config_path and self.config_path.exists():
                         try:
                             self.config_path.unlink()
                         except OSError:
@@ -724,7 +731,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
                     f"Warning: colab stop failed for {self.name} (rc={proc.returncode}); left spend.json for reconciler\n"
                 )
                 sys.stderr.flush()
-        if stopped_ok and self.config_path.exists():
+        if stopped_ok and self._owns_config_path and self.config_path.exists():
             try:
                 self.config_path.unlink()
             except OSError:

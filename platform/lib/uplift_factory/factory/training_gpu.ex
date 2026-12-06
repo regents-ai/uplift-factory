@@ -1,6 +1,6 @@
 defmodule UpliftFactory.Factory.TrainingGpu do
   @moduledoc """
-  A model job's prime-rl v0.11.0 training on an ephemeral Google Colab NVIDIA
+  A model job's prime-rl v0.12.0 training on an ephemeral Google Colab NVIDIA
   GPU (`L4`, `G4`, `A100`, or `H100`), once a person approves training with
   `backend: :colab` (`UpliftFactory.Factory.TrainingApproval`).
 
@@ -25,7 +25,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
 
   @tool %Tool{
     name: "prime-rl",
-    version: "0.11.0",
+    version: "0.12.0",
     command: "python",
     environment: "colab_gpu",
     runner: Colab,
@@ -87,6 +87,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
       "learning_rate" => approval.learning_rate,
       "gpu" => Atom.to_string(approval.gpu),
       "mode" => Atom.to_string(approval.mode || :sft),
+      "optimizer" => Atom.to_string(approval.optimizer || :adamw),
       "model" => "uplift/#{project.name}:#{job.id}",
       "ollama" => Application.fetch_env!(:uplift_factory, :factory_ollama)[:address]
     }
@@ -140,6 +141,12 @@ defmodule UpliftFactory.Factory.TrainingGpu do
         []
       end
 
+    opt_args =
+      case inputs["optimizer"] do
+        opt when is_binary(opt) and opt != "" -> ["--optimizer", opt]
+        _ -> []
+      end
+
     [
       @tool |> Uv.environment() |> Path.join("train_prime_rl.py"),
       "--plan",
@@ -153,6 +160,7 @@ defmodule UpliftFactory.Factory.TrainingGpu do
       "--mode",
       inputs["mode"]
     ] ++
+      opt_args ++
       rl_args ++
       [
         "--name",

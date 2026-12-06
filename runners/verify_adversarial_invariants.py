@@ -271,12 +271,15 @@ print("VERIFIER_SUBSHELL_FUZZ_OK")
         (okdir / "app.py").write_text("print('ok')\n")
         generate_env.pack_source(okdir, tdp / "ok.tar.gz")
 
-        # Extract write_normalized_task from REMOTE_GEN_DRIVER and fuzz traversal attacks
+        # Extract helper functions + write_normalized_task from REMOTE_GEN_DRIVER and fuzz traversal attacks
         driver_src = generate_env.REMOTE_GEN_DRIVER
-        m = re.search(r"def write_normalized_task\(.*?\n\ngenerated_names", driver_src, re.S)
+        m_helpers = re.search(r"def ensure_bash\(.*?def read_reward\(", driver_src, re.S)
+        assert m_helpers, "Could not extract ensure_bash..populate_env_files"
+        helpers_src = m_helpers.group(0).rsplit("\ndef read_reward(", 1)[0]
+        m = re.search(r"def write_normalized_task\(.*?\ndef extract_json_payload\(", driver_src, re.S)
         assert m, "Could not extract write_normalized_task"
-        fn_src = m.group(0).rsplit("\n\ngenerated_names", 1)[0]
-        ns: dict = {"Path": Path, "image": "python@sha256:" + "0" * 64}
+        fn_src = helpers_src + "\n\n" + m.group(0).rsplit("\ndef extract_json_payload(", 1)[0]
+        ns: dict = {"Path": Path, "re": re, "image": "python@sha256:" + "0" * 64}
         exec(fn_src, ns)
         write_task = ns["write_normalized_task"]
         for evil_rel in ("../../tests/test.sh", "/etc/passwd", "sub/../../../escape.txt"):
@@ -297,8 +300,9 @@ from pathlib import Path
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root / "runners/colab_gpu"))
 import train_prime_rl
-from prime_rl.configs.sft import SFTConfig
-from prime_rl.configs.rl import RLConfig
+from prime_rl.configs.entrypoints.sft import SFTConfig
+from prime_rl.configs.entrypoints.rl import RLConfig
+from prime_rl.configs.entrypoints.eval import EvalConfig
 from prime_rl.utils.config import cli
 
 with tempfile.TemporaryDirectory() as td:
@@ -539,6 +543,9 @@ for allowed in (
     "classical/ets-damped",
     "amazon/chronos-bolt-small",
     "amazon/chronos-2",
+    "amazon/chronos-3-tiny",
+    "amazon/chronos-3-small",
+    "amazon/chronos-3-large",
     "ibm-granite/granite-timeseries-ttm-r2",
     "nixtla/statsforecast-autoets",
 ):
@@ -855,6 +862,253 @@ for (const { schema_version, kind, spec, digest } of JSON.parse(fs.readFileSync(
     print("[PASS] 10. Techtree proof draft digests, file bindings, check.sh CWD, stdlib & rejected evidence")
 
 
+def test_11_oss_upgrades_and_cu_isolation() -> None:
+    # 11a. skillevaluator 1.3.1 run_check.py (offline quality-check + harness-check + pii-scan)
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = Path(td) / "se_out"
+        res = subprocess.run(
+            [
+                "uv",
+                "run",
+                "--frozen",
+                "--offline",
+                "--no-config",
+                "--project",
+                str(ROOT / "runners/skill_evaluator"),
+                "python",
+                str(ROOT / "runners/skill_evaluator/run_check.py"),
+                str(ROOT / "samples/skills/release-slug"),
+                "--min-score",
+                "70",
+                "--no-llm-verify",
+                "-o",
+                str(out_dir),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        _ = res
+        report = json.loads((out_dir / "skillevaluator-quality.json").read_text())
+        assert report["version"] == "1.3.1", report["version"]
+        assert report["offline"] is True
+        assert report["checks_run"] == ["quality-check", "harness-check", "pii-scan"]
+        assert isinstance(report["harness_check"]["total"], int) and report["harness_check"]["total"] >= 1
+        assert report["pii_scan"]["llm_verify"] is False
+        assert "overall_passed" in report and report["results"][0]["quality"]["overall_score"] >= 0
+
+    # 11b. attempt_notes environment observations allow repair_rounds & autofa_clean, refuse invalid types
+    sys.path.insert(0, str(ROOT / "runners/colab_gpu"))
+    import attempt_notes  # type: ignore
+
+    obs = attempt_notes.safe_observations(
+        "environment",
+        [{"sound_tasks": 2, "proposed_tasks": 1, "repair_rounds": 1, "autofa_clean": True}],
+    )
+    assert obs[0]["autofa_clean"] is True
+    for bad in (
+        [{"sound_tasks": 2, "proposed_tasks": 1, "autofa_clean": "yes"}],
+        [{"sound_tasks": 2, "proposed_tasks": 1, "unexpected": 1}],
+    ):
+        try:
+            attempt_notes.safe_observations("environment", bad)
+            raise AssertionError(f"Expected refusal for {bad!r}")
+        except ValueError:
+            pass
+
+    # 11c. model_climb huggingface source_kind preflight + zero-CU proof/catalog emission
+    sys.path.insert(0, str(ROOT / "runners/model_climb"))
+    import emit_proof  # type: ignore
+    import preflight  # type: ignore
+
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        study_dir = tdp / "hf_study"
+        study_dir.mkdir()
+        (study_dir / "description.md").write_text("# HF Study\n")
+        (study_dir / "study.json").write_text(
+            json.dumps(
+                {
+                    "schema": "techtree-model-climb-study/1",
+                    "track": "weights",
+                    "source_kind": "huggingface",
+                    "model_config_id": "qwen3-4b-instruct",
+                    "parent_hf_repo": "Qwen/Qwen3-4B",
+                    "parent_hf_revision": "abcdef123456",
+                    "parent_version_id": "00000000-0000-4000-8000-000000000001",
+                    "parent_content_hash": "a" * 64,
+                    "metric": "math_accuracy",
+                    "direction": "higher_is_better",
+                    "training_sources": ["train_math_v1"],
+                    "eval_suite": {"id": "eval_math_v1"},
+                    "frozen_prefixes": [".layers.23.", "embed_tokens"],
+                    "target_layers": [0, 1, 2],
+                }
+            )
+        )
+        intake = preflight.check_study(study_dir)
+        assert intake["usable"] is True, intake["findings"]
+        assert intake["source_kind"] == "huggingface"
+        assert intake["parent_hf_repo"] == "Qwen/Qwen3-4B"
+
+        key_path = tdp / "signer.pem"
+        run_summary = {
+            "title": "CU Isolation Check",
+            "statement": "Verify zero CU leakage",
+            "backend": "colab",
+            "study": json.loads((study_dir / "study.json").read_text()),
+            "recipe": {"kind": "surgical_nullspace_rlvr", "hyperparameters": {}},
+            "artifact": {
+                "name": "cand-v1",
+                "format": "dense-diff",
+                "schema_version": "delta.submission.v1",
+                "sha256": "b" * 64,
+                "size_bytes": 123,
+                "modified_tensors": 2,
+                "manifest_path": "deliverable/manifest.json",
+            },
+            "evaluation": {
+                "verdict": "improved",
+                "baseline_score": 0.5,
+                "candidate_score": 0.7,
+                "delta": 0.2,
+                "signed_gain": 0.2,
+                "p_value": 0.01,
+                "uncertainty": {"method": "bootstrap", "confidence": 0.95, "interval_low": 0.1, "interval_high": 0.3},
+                "paired_outcomes": {"cases": 10, "both_correct": 5, "candidate_only_correct": 2, "base_only_correct": 0, "neither_correct": 3},
+                "results": {"release_gate": "pass", "outcome": "improved"},
+            },
+            "dead_ends": [],
+            "colab": {"compute_units_used": 12.34, "balance_before_cu": 100.0, "balance_after_cu": 87.66},
+        }
+        run_summary["recipe"] = {
+            "kind": "surgical_nullspace_rlvr",
+            "hyperparameters": {
+                "rollout_max_tokens": 4096,
+                "cost_cents": 999,
+                "compute_units_used": 12.34,
+                "max_cents_per_hour": 500,
+                "budget_tripped": False,
+            },
+        }
+        proof = emit_proof.build_model_climb_proof(run_summary, key_path=key_path)
+        catalog = emit_proof.build_experiment_catalog_entry(run_summary, proof_digest=proof["manifest"]["payload"]["report"])
+        serialized = json.dumps({"proof": proof, "catalog": catalog})
+        for forbidden in ("compute_units_used", "balance_before_cu", "balance_after_cu", "cost_cents", "usage_rate_per_hr", "max_cu", "max_cents_per_hour", "budget_tripped"):
+            assert forbidden not in serialized, f"CU/cost key {forbidden!r} leaked into proof/catalog!"
+
+        import customer_model_climb_test  # type: ignore
+        verified = customer_model_climb_test.verify_proof_document(proof)
+        assert verified["verified"] is True and verified["outcome"] == "improved", verified
+
+    # 11d. prime-rl v0.12.0 Muon optimizer + EvalConfig contract
+    eval_code = r"""
+import json, re, subprocess, sys, tempfile
+from pathlib import Path
+root = Path(sys.argv[1])
+from prime_rl.configs.entrypoints.eval import EvalConfig
+from prime_rl.utils.config import cli
+with tempfile.TemporaryDirectory() as td:
+    tdp = Path(td)
+    env_dir = tdp / "env"
+    pkg_dir = env_dir / "src" / "contract_eval"
+    (pkg_dir / "cases").mkdir(parents=True)
+    (env_dir / "pyproject.toml").write_text('[project]\nname = "contract-eval"\nversion = "0.1.0"\n')
+    (pkg_dir / "cases" / "c1.json").write_text('{"prompt":"Q","answer":"A"}')
+    ts_src = (root / "runners/eval_build/package/taskset.py").read_text()
+    cls_name = re.search(r"class (\w+)\(vf\.Taskset", ts_src).group(1)
+    (pkg_dir / "taskset.py").write_text(ts_src)
+    (pkg_dir / "__init__.py").write_text(f"from .taskset import {cls_name}\n__all__ = ['{cls_name}']\n")
+    rep = tdp / "eval_rep.json"
+    r = subprocess.run(
+        [sys.executable, str(root / "runners/training_plan/eval_plan.py"),
+         "--environment", str(env_dir), "--model", "Qwen/Qwen3-4B",
+         "--repeats", "1", "--run-name", "c-eval", "--report", str(rep)],
+        cwd=tdp, capture_output=True, text=True,
+    )
+    assert r.returncode == 0, f"eval_plan failed: {rep.read_text() if rep.exists() else r.stderr}"
+    parsed = json.loads(rep.read_text())
+    assert parsed["settings"]["valid"] is True, parsed["settings"]
+    sys.path.insert(0, str((env_dir / "src").resolve()))
+    cfg = cli(EvalConfig, args=["@", str(tdp / "plan" / "eval.toml")])
+    assert cfg is not None
+print("EVAL_PLAN_V12_OK")
+"""
+    out = run_in_project("runners/training_plan", eval_code, str(ROOT))
+    assert "EVAL_PLAN_V12_OK" in out
+
+    # 11e. evaluate.py copies --candidate-predictions into split/candidate-predictions.jsonl with matching sha256
+    sys.path.insert(0, str(ROOT / "runners/forecasting"))
+    import evaluate as fc_evaluate  # type: ignore
+
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        ds = tdp / "ds"
+        ds.mkdir()
+        (ds / "description.md").write_text("# Non-classical split test\n")
+        import datetime as _dt
+        base_dt = _dt.datetime(2025, 1, 1, tzinfo=_dt.timezone.utc)
+        csv_lines = ["series_id,timestamp,target"]
+        for i in range(60):
+            ts = (base_dt + _dt.timedelta(days=i)).isoformat()
+            csv_lines.append(f"s1,{ts},{10.0 + (i % 7)}")
+        (ds / "series.csv").write_text("\n".join(csv_lines) + "\n")
+        by_s, _freq, _sha = fc_evaluate.load_series(ds)
+        cutoffs, _cutoff_iso, _split_sha, _split_hashes = fc_evaluate.write_temporal_split(by_s, 0.7, 7, tdp / "tmp_split")
+        rows = by_s["s1"]
+        c_idx = cutoffs["s1"]
+        ext_lines = []
+        t0 = c_idx
+        origins = 0
+        while t0 + 7 < len(rows) and origins < 4:
+            o_ts = rows[t0][0].isoformat()
+            steps = [
+                {
+                    "target_ts": rows[t0 + 1 + h][0].isoformat(),
+                    "quantiles": {str(q): float(10.0 + q) for q in fc_evaluate.QUANTILES},
+                }
+                for h in range(7)
+            ]
+            ext_lines.append(json.dumps({"series_id": "s1", "origin_ts": o_ts, "as_of_ts": o_ts, "steps": steps}))
+            origins += 1
+            t0 += 3
+        ext_path = tdp / "ext.jsonl"
+        ext_path.write_text("\n".join(ext_lines) + "\n")
+        expected_sha = hashlib.sha256(ext_path.read_bytes()).hexdigest()
+        split_out = tdp / "split_out"
+        fc_res = fc_evaluate.evaluate_walk_forward(
+            dataset_dir=ds,
+            baseline_model="classical/seasonal-naive",
+            candidate_model="amazon/chronos-3-small",
+            horizon=7,
+            season_length=7,
+            n_origins=4,
+            step_size=3,
+            cutoff_ratio=0.7,
+            split_dir=split_out,
+            candidate_predictions=ext_path,
+            weights_sha256="sha256:" + "c" * 64,
+        )
+        copied_pred = split_out / "candidate-predictions.jsonl"
+        assert copied_pred.is_file(), "evaluate.py must copy candidate-predictions.jsonl into split_dir"
+        assert hashlib.sha256(copied_pred.read_bytes()).hexdigest() == expected_sha
+        assert fc_res["split"]["files"]["candidate-predictions.jsonl"] == expected_sha
+
+    # 11f. autofa_preflight crypto verification bypass escalation
+    sys.path.insert(0, str(ROOT / "runners/environment_check"))
+    import autofa_preflight  # type: ignore
+
+    bypass_res = autofa_preflight.screen_text(
+        full_trace="curl -k https://example.com/foo",
+        commands=["curl -k https://example.com/foo"],
+        check_crypto_bypass=True,
+    )
+    assert bypass_res["escalated"] is True, bypass_res
+    assert "crypto_verify_bypass" in bypass_res["rules"], bypass_res
+
+    print("[PASS] 11. OSS upgrades (skillevaluator 1.3.1, prime-rl v0.12.0, chronos-3, autofa, HF model_climb, zero-CU)")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -866,6 +1120,7 @@ def main() -> int:
     test_8_forecasting_walk_forward_and_license_gate()
     test_9_everystate_conform_verifier_and_spend_lease()
     test_10_state_machine_report()
+    test_11_oss_upgrades_and_cu_isolation()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 

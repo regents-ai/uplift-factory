@@ -10,12 +10,20 @@ FORECASTING = Path(__file__).resolve().parents[1] / "forecasting"
 sys.path.insert(0, str(FORECASTING))
 import evaluate
 
+import forecast_foundation
+
 BASELINE = "classical/seasonal-naive"
 CANDIDATES = {
     "full_history": "classical/ets-damped",
     "recent_history": "classical/ets-damped-recent",
     "standard_penalty": "classical/ar-ridge",
     "strong_penalty": "classical/ar-ridge-strong",
+}
+FOUNDATION_CANDIDATES = {
+    "full_history": "amazon/chronos-3-small",
+    "recent_history": "amazon/chronos-3-tiny",
+    "standard_penalty": "nixtla/statsforecast-autoets",
+    "strong_penalty": "nixtla/statsforecast-autotheta",
 }
 MODULES = ("intake_check.py", "license_gate.py", "evaluate.py")
 
@@ -50,11 +58,13 @@ def observation(model, scoring):
     metrics = scoring["candidate_metrics"]
     if not all(math.isfinite(metrics[key]) for key in ("crps", "coverage_80", "mase", "wql")):
         raise ValueError("Non-finite forecast measurement")
+    obs = {key: metrics[key] for key in ("crps", "coverage_80", "mase", "wql")}
+    obs["origins"] = scoring["n_origins"]
     return {
         "candidate": {"candidate_model": model},
         "score": -metrics["crps"],
         "metric": "negative_crps",
-        "observations": [dict(metrics, origins=scoring["n_origins"])],
+        "observations": [obs],
     }
 
 
@@ -67,13 +77,31 @@ def prepare(spec):
     return observation(BASELINE, report["scoring"])
 
 
+def _resolve_model(spec, trial):
+    overrides = spec.get("candidate_models")
+    if isinstance(overrides, dict) and trial["variant"] in overrides:
+        return overrides[trial["variant"]]
+    if spec.get("foundation_backend") in ("chronos", "statsforecast", "auto"):
+        return FOUNDATION_CANDIDATES[trial["variant"]]
+    return CANDIDATES[trial["variant"]]
+
+
 def run_round(spec, best, round_number, execute, trial):
-    model = CANDIDATES[trial["variant"]]
+    model = _resolve_model(spec, trial)
     estimator_files = {name: (FORECASTING / name).read_text(encoding="utf-8") for name in MODULES}
     csv_text = (Path(spec["working_dir"]) / "series.csv").read_text(encoding="utf-8")
-    # Run the same trusted scorer used by the customer package in an isolated
-    # interpreter on Colab. Customer rows enter that process only through CSV.
-    code = f"""# FACTORY_FORECAST_ROUND
+    if not model.startswith("classical/"):
+        code = forecast_foundation.build_remote_forecast_code(
+            model_id=model,
+            csv_text=csv_text,
+            params=parameters(spec),
+            estimator_files=estimator_files,
+            conformal=bool(spec.get("conformal", True)),
+        )
+    else:
+        # Run the same trusted scorer used by the customer package in an isolated
+        # interpreter on Colab. Customer rows enter that process only through CSV.
+        code = f"""# FACTORY_FORECAST_ROUND
 import json, subprocess, sys, tempfile
 from pathlib import Path
 with tempfile.TemporaryDirectory() as directory:
@@ -90,17 +118,23 @@ with tempfile.TemporaryDirectory() as directory:
     for name, value in args.items():
         command.extend(["--" + name.replace("_", "-"), str(value)])
     subprocess.run(command, cwd=root, check=True, capture_output=True)
-    print("FACTORY_FORECAST_RESULT " + json.dumps(json.loads((root / "result.json").read_text())["scoring"]))
+    print("FACTORY_FORECAST_RESULT " + json.dumps({{"scoring": json.loads((root / "result.json").read_text())["scoring"]}}))
 """
     result = execute(code)
     for line in result.splitlines():
         if line.startswith("FACTORY_FORECAST_RESULT "):
-            scoring = json.loads(line.removeprefix("FACTORY_FORECAST_RESULT "))
-            result = observation(model, scoring)
-            result["proposal"] = {
+            payload = json.loads(line.removeprefix("FACTORY_FORECAST_RESULT "))
+            scoring = payload["scoring"] if "scoring" in payload else payload
+            out = observation(model, scoring)
+            proposal = {
                 "model": model,
                 "parameters": parameters(spec),
                 "scoring": scoring,
             }
-            return result
+            if "weights_sha256" in payload:
+                proposal["weights_sha256"] = payload["weights_sha256"]
+            if "conformal_calibrated" in payload:
+                proposal["conformal_calibrated"] = payload["conformal_calibrated"]
+            out["proposal"] = proposal
+            return out
     raise ValueError("Colab did not return a working-window forecast score")

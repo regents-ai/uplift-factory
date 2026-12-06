@@ -33,6 +33,7 @@ from typing import Any
 from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 MODEL_CLIMB_RUNNER = Path(__file__).resolve().parent.parent / "model_climb"
+BUILTIN_RECIPES_DIR = MODEL_CLIMB_RUNNER / "recipes"
 if str(MODEL_CLIMB_RUNNER) not in sys.path:
     sys.path.insert(0, str(MODEL_CLIMB_RUNNER))
 
@@ -46,6 +47,7 @@ from pathlib import Path
 WORK = Path("/content/uf_mc_weights")
 META = json.loads((WORK / "meta.json").read_text())
 STUDY = META["study"]
+SOURCE_KIND = STUDY.get("source_kind", "deltaleague")
 OUT = WORK / "outputs"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -73,47 +75,76 @@ env["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
 if not shutil.which("uv", path=env["PATH"]):
     run(["bash", "-lc", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env)
 
-# 1. Ensure official deltaleague CLI + vLLM 0.34 / eval312 environments exist
-dl_dir = WORK / "deltaleague"
-if not dl_dir.exists():
-    run(["git", "clone", "--depth", "1", "https://github.com/ilblackdragon/deltaleague.git", str(dl_dir)], env=env)
-
 vpy = Path("/content/vllm312/bin/python")
-if not vpy.exists():
-    run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
-    run(
-        [
-            "uv", "pip", "install", "--python", str(vpy),
-            "vllm",
-            "ninja",
-            "transformers==5.22.1",
-            "tokenizers==0.23.3",
-            "safetensors==0.8.0",
-            "flash-linear-attention==0.6.0",
-            "pyarrow",
-            "wasmtime==50.0.1",
-            "datasets==4.8.5",
-            "typer==0.16.0",
-            "httpx==0.28.1",
-            "filelock",
-        ],
-        env=env,
-    )
-    run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
-
+dl_dir = WORK / "deltaleague"
 eval_delta = Path("/content/eval312/bin/delta")
-if not eval_delta.exists():
-    run(["uv", "venv", "--python", "3.12", "/content/eval312"], env=env)
-    run(["uv", "pip", "install", "--python", "/content/eval312/bin/python", f"{dl_dir}[public-eval]"], env=env)
 
-env["PYTHONPATH"] = f"{dl_dir}:{env.get('PYTHONPATH', '')}"
+if SOURCE_KIND == "huggingface":
+    if not vpy.exists():
+        run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
+        run(
+            [
+                "uv", "pip", "install", "--python", str(vpy),
+                "vllm",
+                "transformers>=5.22.1",
+                "peft>=0.18.0",
+                "verifiers==0.5.0",
+                "datasets>=4.0.0",
+                "safetensors>=0.7.0",
+                "huggingface_hub",
+                "accelerate",
+            ],
+            env=env,
+        )
+    parent_dir = WORK / "parent_model"
+    if not (parent_dir / "model.safetensors").exists():
+        dl_code = f"""
+from huggingface_hub import snapshot_download
+from pathlib import Path
+import shutil
+snap = Path(snapshot_download(repo_id={STUDY["parent_hf_repo"]!r}, revision={STUDY["parent_hf_revision"]!r}))
+dst = Path({str(parent_dir)!r})
+if dst.exists():
+    shutil.rmtree(dst)
+shutil.copytree(snap, dst, symlinks=False)
+print("HF_PARENT_READY", dst)
+"""
+        run([str(vpy), "-c", dl_code], env=env)
+else:
+    if not dl_dir.exists():
+        run(["git", "clone", "--depth", "1", "https://github.com/ilblackdragon/deltaleague.git", str(dl_dir)], env=env)
+    if not vpy.exists():
+        run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
+        run(
+            [
+                "uv", "pip", "install", "--python", str(vpy),
+                "vllm",
+                "ninja",
+                "transformers==5.22.1",
+                "peft>=0.18.0",
+                "verifiers==0.5.0",
+                "tokenizers==0.23.3",
+                "safetensors==0.8.0",
+                "flash-linear-attention==0.6.0",
+                "pyarrow",
+                "wasmtime==50.0.1",
+                "datasets==4.8.5",
+                "typer==0.16.0",
+                "httpx==0.28.1",
+                "filelock",
+            ],
+            env=env,
+        )
+        run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
+    if not eval_delta.exists():
+        run(["uv", "venv", "--python", "3.12", "/content/eval312"], env=env)
+        run(["uv", "pip", "install", "--python", "/content/eval312/bin/python", f"{dl_dir}[public-eval]"], env=env)
+    env["PYTHONPATH"] = f"{dl_dir}:{env.get('PYTHONPATH', '')}"
+    parent_dir = WORK / "parent_model"
+    if not (parent_dir / "model.safetensors").exists():
+        run([str(eval_delta), "model", "pull", STUDY["parent_version_id"], "--output", str(parent_dir)], env=env)
 
-# 2. Pull immutable parent checkpoint & verify content hash
-parent_dir = WORK / "parent_model"
-if not (parent_dir / "model.safetensors").exists():
-    run([str(eval_delta), "model", "pull", STUDY["parent_version_id"], "--output", str(parent_dir)], env=env)
-
-# 3. Execute uploaded surgical null-space RLVR recipe payload (train + eval + soup)
+# 3. Execute surgical null-space RLVR recipe payload (train + eval + soup)
 recipe_dir = WORK / "recipe"
 entry = recipe_dir / META.get("recipe_entry", "run_nullspace_rlvr_recipe.py")
 if not entry.is_file():
@@ -138,13 +169,99 @@ winner_ckpt = Path(res["winner_checkpoint"])
 if not (winner_ckpt / "model.safetensors").is_file():
     raise RuntimeError(f"Winner checkpoint missing model.safetensors: {winner_ckpt}")
 
-# 4. Build lossless delta.submission.v1 dense-diff patch + bit-for-bit reconstruct() + delta validate
+# 4. Build lossless dense-diff patch + bit-for-bit reconstruct() equality check
 patch_dir = OUT / "deliverable"
 if patch_dir.exists():
     shutil.rmtree(patch_dir)
 patch_dir.mkdir(parents=True)
 
-build_code = f"""
+if SOURCE_KIND == "huggingface":
+    build_code = f"""
+import hashlib, json
+from pathlib import Path
+import torch
+from safetensors import safe_open
+from safetensors.torch import load_file, save_file
+
+def file_hash(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        while buf := f.read(4 << 20):
+            h.update(buf)
+    return h.hexdigest()
+
+parent_dir = Path({str(parent_dir)!r})
+winner_dir = Path({str(winner_ckpt)!r})
+patch_dir = Path({str(patch_dir)!r})
+frozen_prefixes = {list(STUDY.get("frozen_prefixes", ["embed_tokens", "lm_head", ".norm.weight"]))!r}
+
+parent_st = parent_dir / "model.safetensors"
+winner_st = winner_dir / "model.safetensors"
+
+patch_tensors, mapping, violations = {{}}, {{}}, []
+with safe_open(str(parent_st), framework="pt") as before, safe_open(str(winner_st), framework="pt") as after:
+    assert set(before.keys()) == set(after.keys()), "tensor inventory mismatch"
+    for idx, name in enumerate(sorted(before.keys())):
+        a, b = before.get_tensor(name), after.get_tensor(name)
+        assert a.shape == b.shape and a.dtype == b.dtype, f"shape/dtype mismatch on {{name}}"
+        if not torch.equal(a, b):
+            if any(p in name for p in frozen_prefixes):
+                violations.append(name)
+            vk = f"t{{idx}}.values"
+            patch_tensors[vk] = b.contiguous()
+            mapping[name] = {{"values": vk}}
+        del a, b
+
+if violations:
+    raise RuntimeError(f"Frozen tensor invariant violated: {{violations}}")
+if not patch_tensors:
+    raise RuntimeError("Zero-delta candidate rejected: no modified tensors")
+
+weights_path = patch_dir / "weights.safetensors"
+save_file(patch_tensors, str(weights_path))
+del patch_tensors
+
+# Verify bit-for-bit reconstruct() equality
+reconstructed = load_file(str(parent_st))
+patch_loaded = load_file(str(weights_path))
+for orig_name, spec in mapping.items():
+    reconstructed[orig_name] = patch_loaded[spec["values"]]
+expected = load_file(str(winner_st))
+for k in expected:
+    assert torch.equal(reconstructed[k], expected[k]), f"bit-for-bit reconstruct mismatch on {{k}}"
+del reconstructed, patch_loaded, expected
+
+manifest = {{
+    "schema_version": "hf.dense-diff.v1",
+    "format": "dense-diff",
+    "operation": "replace",
+    "parent_hf_repo": {STUDY.get("parent_hf_repo", "")!r},
+    "parent_hf_revision": {STUDY.get("parent_hf_revision", "")!r},
+    "parent_version_id": {STUDY["parent_version_id"]!r},
+    "parent_content_hash": {STUDY["parent_content_hash"]!r},
+    "model_config_id": {STUDY["model_config_id"]!r},
+    "tensors": mapping,
+    "artifacts": [{{
+        "name": weights_path.name,
+        "sha256": file_hash(weights_path),
+        "size_bytes": weights_path.stat().st_size,
+    }}],
+}}
+(patch_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\\n")
+
+summary = {{
+    "schema_version": "hf.dense-diff.v1",
+    "modified_tensors": len(mapping),
+    "weights_sha256": manifest["artifacts"][0]["sha256"],
+    "weights_bytes": weights_path.stat().st_size,
+    "frozen_violations": 0,
+}}
+Path({str(OUT / "patch_meta.json")!r}).write_text(json.dumps(summary, indent=2) + "\\n")
+print("PATCH_VERIFIED", json.dumps(summary), flush=True)
+"""
+    run([str(vpy), "-c", build_code], env=env)
+else:
+    build_code = f"""
 import json, sys
 from pathlib import Path
 import torch
@@ -211,6 +328,7 @@ for k in expected:
 del reconstructed, expected
 
 summary = {{
+    "schema_version": "delta.submission.v1",
     "modified_tensors": len(mapping),
     "weights_sha256": manifest["artifacts"][0]["sha256"],
     "weights_bytes": weights_path.stat().st_size,
@@ -219,8 +337,8 @@ summary = {{
 Path({str(OUT / "patch_meta.json")!r}).write_text(json.dumps(summary, indent=2) + "\\n")
 print("PATCH_VERIFIED", json.dumps(summary), flush=True)
 """
-run([str(vpy), "-c", build_code], env=env)
-run([str(eval_delta), "validate", str(patch_dir)], env=env)
+    run([str(vpy), "-c", build_code], env=env)
+    run([str(eval_delta), "validate", str(patch_dir)], env=env)
 print("REMOTE_RLVR_COMPLETE", flush=True)
 '''
 
@@ -248,7 +366,12 @@ def run_nullspace_rlvr(args: argparse.Namespace) -> dict[str, Any]:
     study = json.loads((study_dir / "study.json").read_text(encoding="utf-8"))
     study["study_sha256"] = intake["study_sha256"]
 
-    recipe_dir = args.recipe_dir.resolve() if args.recipe_dir else (study_dir / "recipe")
+    if args.recipe_dir:
+        recipe_dir = args.recipe_dir.resolve()
+    elif (study_dir / "recipe").is_dir():
+        recipe_dir = (study_dir / "recipe").resolve()
+    else:
+        recipe_dir = BUILTIN_RECIPES_DIR.resolve()
     if not recipe_dir.is_dir():
         raise ColabError(f"Missing recipe directory for Colab weights climb: {recipe_dir}")
 
@@ -338,7 +461,7 @@ def run_nullspace_rlvr(args: argparse.Namespace) -> dict[str, Any]:
         "artifact": {
             "name": recipe_res["winner_name"],
             "format": "dense-diff",
-            "schema_version": "delta.submission.v1",
+            "schema_version": patch_meta.get("schema_version", "delta.submission.v1"),
             "sha256": patch_meta["weights_sha256"],
             "size_bytes": patch_meta["weights_bytes"],
             "modified_tensors": patch_meta["modified_tensors"],

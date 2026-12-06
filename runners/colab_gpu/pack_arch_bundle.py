@@ -28,6 +28,7 @@ from typing import Any
 from session import VALID_GPU_CHOICES, ColabError, ColabSession
 
 MODEL_CLIMB_RUNNER = Path(__file__).resolve().parent.parent / "model_climb"
+BUILTIN_RECIPES_DIR = MODEL_CLIMB_RUNNER / "recipes"
 if str(MODEL_CLIMB_RUNNER) not in sys.path:
     sys.path.insert(0, str(MODEL_CLIMB_RUNNER))
 
@@ -41,6 +42,7 @@ from pathlib import Path
 WORK = Path("/content/uf_mc_arch")
 META = json.loads((WORK / "meta.json").read_text())
 STUDY = META["study"]
+SOURCE_KIND = STUDY.get("source_kind", "deltaleague")
 OUT = WORK / "outputs"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -68,33 +70,48 @@ env["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
 if not shutil.which("uv", path=env["PATH"]):
     run(["bash", "-lc", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env)
 
-dl_dir = WORK / "deltaleague"
-if not dl_dir.exists():
-    run(["git", "clone", "--depth", "1", "https://github.com/ilblackdragon/deltaleague.git", str(dl_dir)], env=env)
-
 vpy = Path("/content/vllm312/bin/python")
-if not vpy.exists():
-    run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
-    run(
-        [
-            "uv", "pip", "install", "--python", str(vpy),
-            "vllm",
-            "ninja",
-            "transformers==5.22.1",
-            "tokenizers==0.23.3",
-            "safetensors==0.8.0",
-            "flash-linear-attention==0.6.0",
-            "datasets==4.8.5",
-            "typer==0.16.0",
-            "httpx==0.28.1",
-            "filelock",
-        ],
-        env=env,
-    )
-    run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
-
+dl_dir = WORK / "deltaleague"
 eval_delta = Path("/content/vllm312/bin/delta")
-env["PYTHONPATH"] = f"{dl_dir}:{env.get('PYTHONPATH', '')}"
+
+if SOURCE_KIND == "huggingface":
+    if not vpy.exists():
+        run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
+        run(
+            [
+                "uv", "pip", "install", "--python", str(vpy),
+                "torch",
+                "transformers>=5.22.1",
+                "datasets>=4.0.0",
+                "safetensors>=0.7.0",
+                "huggingface_hub",
+                "accelerate",
+            ],
+            env=env,
+        )
+else:
+    if not dl_dir.exists():
+        run(["git", "clone", "--depth", "1", "https://github.com/ilblackdragon/deltaleague.git", str(dl_dir)], env=env)
+    if not vpy.exists():
+        run(["uv", "venv", "--python", "3.12", "/content/vllm312"], env=env)
+        run(
+            [
+                "uv", "pip", "install", "--python", str(vpy),
+                "vllm",
+                "ninja",
+                "transformers==5.22.1",
+                "tokenizers==0.23.3",
+                "safetensors==0.8.0",
+                "flash-linear-attention==0.6.0",
+                "datasets==4.8.5",
+                "typer==0.16.0",
+                "httpx==0.28.1",
+                "filelock",
+            ],
+            env=env,
+        )
+        run(["uv", "pip", "install", "--python", str(vpy), "--no-deps", str(dl_dir)], env=env)
+    env["PYTHONPATH"] = f"{dl_dir}:{env.get('PYTHONPATH', '')}"
 
 recipe_dir = WORK / "recipe"
 entry = recipe_dir / META.get("recipe_entry", "run_arch_pack_recipe.py")
@@ -119,15 +136,45 @@ run(
     env=env,
 )
 
-# Enforce bundle byte cap, finite safetensors, manifest integrity, and delta validate!
+# Enforce bundle byte cap, finite safetensors, manifest integrity!
 byte_cap = int(STUDY["bundle_byte_cap"])
 tot_bytes = sum(p.stat().st_size for p in bundle_dir.iterdir() if p.is_file() and p.name != "manifest.json")
 if tot_bytes > byte_cap:
     raise RuntimeError(f"Bundle exceeds byte cap: {tot_bytes:,} > {byte_cap:,}")
 
-run([str(eval_delta), "validate", str(bundle_dir)], env=env)
+if SOURCE_KIND == "huggingface":
+    verify_code = f"""
+import hashlib, json
+from pathlib import Path
+import torch
+from safetensors import safe_open
 
-verify_code = f"""
+bdir = Path({str(bundle_dir)!r})
+m = json.loads((bdir / "manifest.json").read_text())
+assert m["schema_version"] in ("hf.quant-pack.v1", "delta.submission.v2"), m["schema_version"]
+h = hashlib.sha256()
+for art in sorted(m["artifacts"], key=lambda a: a["name"]):
+    p = bdir / art["name"]
+    assert p.is_file() and p.stat().st_size == art["size_bytes"]
+    h.update(art["sha256"].encode("utf-8"))
+    if p.suffix == ".safetensors":
+        with safe_open(str(p), framework="pt") as sf:
+            for k in sf.keys():
+                t = sf.get_tensor(k)
+                assert torch.isfinite(t.to(torch.float32)).all(), f"Non-finite tensor {{k}}"
+summary = {{
+    "schema_version": m["schema_version"],
+    "bundle_sha256": h.hexdigest(),
+    "bundle_bytes": sum(a["size_bytes"] for a in m["artifacts"]),
+    "file_count": len(m["artifacts"]),
+}}
+Path({str(OUT / "bundle_meta.json")!r}).write_text(json.dumps(summary, indent=2) + "\\n")
+print("ARCH_BUNDLE_VERIFIED", json.dumps(summary), flush=True)
+"""
+    run([str(vpy), "-c", verify_code], env=env)
+else:
+    run([str(eval_delta), "validate", str(bundle_dir)], env=env)
+    verify_code = f"""
 import json, sys
 from pathlib import Path
 sys.path.insert(0, {str(dl_dir)!r})
@@ -139,6 +186,7 @@ m = json.loads((bdir / "manifest.json").read_text())
 validate_bundle_manifest(m)
 check_safetensors(bdir, m["artifacts"], finite=True)
 summary = {{
+    "schema_version": m.get("schema_version", "delta.submission.v2"),
     "bundle_sha256": bundle_hash(m["artifacts"]),
     "bundle_bytes": sum(a["size_bytes"] for a in m["artifacts"]),
     "file_count": len(m["artifacts"]),
@@ -146,7 +194,7 @@ summary = {{
 Path({str(OUT / "bundle_meta.json")!r}).write_text(json.dumps(summary, indent=2) + "\\n")
 print("ARCH_BUNDLE_VERIFIED", json.dumps(summary), flush=True)
 """
-run([str(vpy), "-c", verify_code], env=env)
+    run([str(vpy), "-c", verify_code], env=env)
 print("REMOTE_ARCH_PACK_COMPLETE", flush=True)
 '''
 
@@ -173,7 +221,12 @@ def run_arch_pack(args: argparse.Namespace) -> dict[str, Any]:
     study = json.loads((study_dir / "study.json").read_text(encoding="utf-8"))
     study["study_sha256"] = intake["study_sha256"]
 
-    recipe_dir = args.recipe_dir.resolve() if args.recipe_dir else (study_dir / "recipe")
+    if args.recipe_dir:
+        recipe_dir = args.recipe_dir.resolve()
+    elif (study_dir / "recipe").is_dir():
+        recipe_dir = (study_dir / "recipe").resolve()
+    else:
+        recipe_dir = BUILTIN_RECIPES_DIR.resolve()
     if not recipe_dir.is_dir():
         raise ColabError(f"Missing recipe directory for Colab architecture climb: {recipe_dir}")
 
@@ -262,7 +315,7 @@ def run_arch_pack(args: argparse.Namespace) -> dict[str, Any]:
         "artifact": {
             "name": recipe_res["winner_name"],
             "format": "bundle",
-            "schema_version": "delta.submission.v2",
+            "schema_version": bundle_meta.get("schema_version", "delta.submission.v2"),
             "sha256": bundle_meta["bundle_sha256"],
             "size_bytes": bundle_meta["bundle_bytes"],
             "modified_tensors": int(recipe_res.get("calibrated_tensors", 115)),

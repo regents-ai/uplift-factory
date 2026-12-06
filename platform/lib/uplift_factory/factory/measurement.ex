@@ -43,7 +43,7 @@ defmodule UpliftFactory.Factory.Measurement do
 
   @tool %Tool{
     name: "verifiers",
-    version: "0.4.1",
+    version: "0.5.0",
     command: "python",
     environment: "measure",
     runner: Uv,
@@ -328,7 +328,7 @@ defmodule UpliftFactory.Factory.Measurement do
 
     config = %{
       "tool" => "harbor",
-      "tool_version" => "0.27.0",
+      "tool_version" => "0.28.0",
       "runner" => plan["runner"],
       "harness" => plan["mode"],
       "model" => arm["model"],

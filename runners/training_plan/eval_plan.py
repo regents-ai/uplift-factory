@@ -1,4 +1,4 @@
-"""Writes an eval job's prime-rl v0.11.0 evaluation settings and validates them
+"""Writes an eval job's prime-rl v0.12.0 evaluation settings and validates them
 with prime-rl's own `EvalConfig` loader against the job's built Verifiers environment.
 
     python eval_plan.py --environment DIR --model HF_REPO --repeats N
@@ -19,8 +19,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-PRIME_RL = "v0.11.0"
-PRIME_RL_COMMIT = "4cec52773becb94f8717e34be5ad0d61de53b762"
+PRIME_RL = "v0.12.0"
+PRIME_RL_COMMIT = "0c846e03b025a65b3c9a62a439f547a48ecc938a"
 TEMPERATURE = 1.0
 TOP_P = 0.95
 MAX_TOKENS = 4096
@@ -62,7 +62,7 @@ def toml(package: str, model: str, repeats: int, run_name: str, base_url: str) -
 
 
 def check_settings(environment: Path) -> dict[str, Any]:
-    from prime_rl.configs.eval import EvalConfig
+    from prime_rl.configs.entrypoints.eval import EvalConfig
     from prime_rl.utils.config import cli
     from pydantic_config.cli import ConfigFileError
 

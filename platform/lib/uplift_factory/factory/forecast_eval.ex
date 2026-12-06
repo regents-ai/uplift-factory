@@ -33,10 +33,15 @@ defmodule UpliftFactory.Factory.ForecastEval do
   @impl true
   def tool, do: @tool
 
+  # sobelow_skip ["Traversal.FileModule"]
   @impl true
   def inputs(%{forecast_terms: terms} = job) do
-    %{
-      "dataset" => Workspace.intake(job.id, "forecasting"),
+    %{project: project} = Ash.load!(job, :project, actor: %System{})
+    dataset = Workspace.intake(job.id, "forecasting")
+    cand_preds_rel = Path.join(dataset, "candidate-predictions.jsonl")
+
+    base = %{
+      "dataset" => dataset,
       "baseline_model" => terms.baseline_model,
       "candidate_model" => terms.candidate_model,
       "horizon" => terms.horizon,
@@ -47,10 +52,35 @@ defmodule UpliftFactory.Factory.ForecastEval do
       "improvement_bar" => terms.improvement_bar,
       "level" => terms.level
     }
+
+    base =
+      if File.regular?(Path.join(project.workspace, cand_preds_rel)),
+        do: Map.put(base, "candidate_predictions", cand_preds_rel),
+        else: base
+
+    case Map.get(terms, :weights_sha256) do
+      sha when is_binary(sha) and sha != "" -> Map.put(base, "weights_sha256", sha)
+      _ -> base
+    end
   end
 
   @impl true
   def args(inputs, workspace, _dir) do
+    pred_args =
+      case inputs["candidate_predictions"] do
+        path when is_binary(path) and path != "" ->
+          ["--candidate-predictions", Path.join(workspace, path)]
+
+        _ ->
+          []
+      end
+
+    sha_args =
+      case inputs["weights_sha256"] do
+        sha when is_binary(sha) and sha != "" -> ["--weights-sha256", sha]
+        _ -> []
+      end
+
     [
       @tool |> Uv.environment() |> Path.join("evaluate.py"),
       "--dataset",
@@ -77,10 +107,14 @@ defmodule UpliftFactory.Factory.ForecastEval do
       "split",
       "--report",
       @measured
-    ]
+    ] ++ pred_args ++ sha_args
   end
 
   @impl true
+  def reads(%{"dataset" => dataset, "candidate_predictions" => preds})
+      when is_binary(preds) and preds != "",
+      do: [dataset, preds]
+
   def reads(%{"dataset" => dataset}), do: [dataset]
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
@@ -90,11 +124,45 @@ defmodule UpliftFactory.Factory.ForecastEval do
     case File.read(Path.join(dir, @measured)) do
       {:ok, json} ->
         data = Jason.decode!(json)
+        maybe_copy_candidate_predictions(dir, job, data)
         File.write!(Path.join(dir, @report), markdown(job, data))
         {:ok, Map.drop(data, ["origins"]), @report}
 
       {:error, :enoent} ->
         {:error, Kind.last_line(output, @tool)}
+    end
+  end
+
+  # `evaluate.py` writes `split/candidate-predictions.jsonl` directly into `--split-dir`;
+  # only copy from fallback locations if a legacy/custom caller omitted copying it.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp maybe_copy_candidate_predictions(dir, job, data) do
+    dest = Path.join(dir, "split/candidate-predictions.jsonl")
+    recorded_sha = get_in(data, ["split", "files", "candidate-predictions.jsonl"])
+
+    if is_binary(recorded_sha) and not File.regular?(dest) do
+      %{project: project} = Ash.load!(job, :project, actor: %System{})
+
+      intake_preds =
+        Path.join([
+          project.workspace,
+          Workspace.intake(job.id, "forecasting"),
+          "candidate-predictions.jsonl"
+        ])
+
+      local_preds = Path.join(dir, "candidate-predictions.jsonl")
+
+      src =
+        cond do
+          File.regular?(local_preds) -> local_preds
+          File.regular?(intake_preds) -> intake_preds
+          true -> nil
+        end
+
+      if src do
+        File.mkdir_p!(Path.dirname(dest))
+        File.cp!(src, dest)
+      end
     end
   end
 

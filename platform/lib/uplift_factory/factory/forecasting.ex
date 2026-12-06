@@ -44,6 +44,11 @@ defmodule UpliftFactory.Factory.Forecasting do
     "amazon/chronos-bolt-small" => %{"license" => "Apache-2.0", "family" => "foundation"},
     "amazon/chronos-bolt-base" => %{"license" => "Apache-2.0", "family" => "foundation"},
     "amazon/chronos-2" => %{"license" => "Apache-2.0", "family" => "foundation"},
+    "amazon/chronos-3-tiny" => %{"license" => "Apache-2.0", "family" => "foundation"},
+    "amazon/chronos-3-mini" => %{"license" => "Apache-2.0", "family" => "foundation"},
+    "amazon/chronos-3-small" => %{"license" => "Apache-2.0", "family" => "foundation"},
+    "amazon/chronos-3-base" => %{"license" => "Apache-2.0", "family" => "foundation"},
+    "amazon/chronos-3-large" => %{"license" => "Apache-2.0", "family" => "foundation"},
     "ibm-granite/granite-timeseries-ttm-r1" => %{
       "license" => "Apache-2.0",
       "family" => "foundation"
@@ -124,27 +129,45 @@ defmodule UpliftFactory.Factory.Forecasting do
     license in @allowed_licenses and
       allowed_model?(model) and
       allowed_model?(baseline) and
-      valid_signal_fields?(contract)
+      valid_signal_fields?(contract, model)
   end
 
   def valid_signal_contract?(_other), do: false
 
-  defp valid_signal_fields?(%{
-         "weights_sha256" => sha,
-         "freq" => freq,
-         "horizon" => horizon,
-         "quantiles" => [_ | _],
-         "cutoff_ts" => cutoff_ts,
-         "split_sha256" => split_sha
-       }) do
-    non_empty_binary?(sha) and
+  defp valid_signal_fields?(
+         %{
+           "weights_sha256" => sha,
+           "freq" => freq,
+           "horizon" => horizon,
+           "quantiles" => [_ | _],
+           "cutoff_ts" => cutoff_ts,
+           "split_sha256" => split_sha
+         },
+         model
+       ) do
+    valid_weights_sha?(sha, model) and
       non_empty_binary?(freq) and
       is_integer(horizon) and horizon > 0 and
       non_empty_binary?(cutoff_ts) and
       is_binary(split_sha) and byte_size(split_sha) == 64
   end
 
-  defp valid_signal_fields?(_other), do: false
+  defp valid_signal_fields?(_other, _model), do: false
+
+  defp valid_weights_sha?(sha, model) when is_binary(sha) and is_binary(model) do
+    cond do
+      String.starts_with?(sha, "sha256:") ->
+        byte_size(sha) > byte_size("sha256:")
+
+      String.starts_with?(model, "classical/") ->
+        non_empty_binary?(sha) and not String.starts_with?(sha, "unverified:")
+
+      true ->
+        false
+    end
+  end
+
+  defp valid_weights_sha?(_sha, _model), do: false
 
   defp non_empty_binary?(val), do: is_binary(val) and val != ""
 end

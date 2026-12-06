@@ -301,7 +301,7 @@ def run_local_climb(
             ),
         },
         "dead_ends": dead_ends,
-        "colab": {"gpu": "CPU", "compute_units_used": 0.0, "elapsed_seconds": 0.0},
+        "colab": {"gpu": "CPU", "elapsed_seconds": 0.0},
     }
 
     proof = build_model_climb_proof(run_summary, key_path=key_path)

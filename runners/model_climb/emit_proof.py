@@ -22,6 +22,45 @@ PROOF_VERSION = "techtree.model-climb.proof.v1alpha1"
 OBJECT_VERSION = "techtree.model-climb.v1alpha1"
 EXPERIMENTS_SCHEMA = "techtree.experiments.v1"
 
+FORBIDDEN_COST_KEYS = frozenset({
+    "compute_units_used",
+    "balance_before_cu",
+    "balance_after_cu",
+    "usage_rate_per_hr",
+    "max_cu",
+    "cost_cents",
+    "reserved_cents",
+    "accounted_cents",
+    "cap_cents",
+    "max_cents_per_hour",
+    "budget_tripped",
+})
+
+
+def strip_cost_fields(value: Any) -> Any:
+    """Recursively strips internal COGS and Colab CU keys from customer/catalog outputs."""
+    if isinstance(value, dict):
+        return {
+            k: strip_cost_fields(v)
+            for k, v in value.items()
+            if k not in FORBIDDEN_COST_KEYS
+        }
+    if isinstance(value, list):
+        return [strip_cost_fields(v) for v in value]
+    return value
+
+
+def assert_no_cost_fields(value: Any, *, context: str = "output") -> None:
+    """Fail-closed check ensuring zero CU/COGS fields appear in emitted proofs or catalog entries."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in FORBIDDEN_COST_KEYS:
+                raise ValueError(f"Forbidden cost/CU field {k!r} found in {context}")
+            assert_no_cost_fields(v, context=context)
+    elif isinstance(value, list):
+        for v in value:
+            assert_no_cost_fields(v, context=context)
+
 # Standard PKCS#8 ASN.1 DER prefix for an Ed25519 32-byte seed (16 bytes + 32 bytes = 48 bytes).
 _ED25519_PKCS8_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 
@@ -306,6 +345,7 @@ def _normalize_digest(val: str) -> str:
 def build_model_climb_proof(run_summary: dict[str, Any], *, key_path: Path) -> dict[str, Any]:
     """Construct and sign a `techtree.model-climb.proof.v1alpha1` document passing all 8
     checks in `Regents.Techtree.ModelClimb.Proof.verify/1`."""
+    run_summary = strip_cost_fields(run_summary)
     key_path, raw_pub = ensure_ed25519_key(key_path)
     key_id = sha256_digest(raw_pub)
     now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -503,6 +543,7 @@ def build_model_climb_proof(run_summary: dict[str, Any], *, key_path: Path) -> d
         "manifest": manifest,
         "objects": all_objects,
     }
+    assert_no_cost_fields(proof, context="proof.model-climb.v1alpha1")
     if not verify_ed25519_raw(raw_pub, payload_digest.encode("utf-8"), sig_raw):
         raise RuntimeError("Self-check failed: emitted Ed25519 signature did not verify")
     return proof
@@ -516,6 +557,7 @@ def build_experiment_catalog_entry(
     track: str = "core_factory",
 ) -> dict[str, Any]:
     """Build a schema-valid `techtree.experiments.v1` entry for `regents/platform/priv/techtree/experiments/catalog.json`."""
+    run_summary = strip_cost_fields(run_summary)
     study = run_summary["study"]
     eval_res = run_summary["evaluation"]
     artifact = run_summary["artifact"]
@@ -548,7 +590,13 @@ def build_experiment_catalog_entry(
         ]
     ]
 
-    return {
+    eco_targets = (
+        ["HuggingFace", "Techtree Model Climb"]
+        if study.get("source_kind") == "huggingface"
+        else ["Delta League", "Techtree Model Climb"]
+    )
+
+    entry = strip_cost_fields({
         "id": slug,
         "campaign": campaign,
         "date": today,
@@ -582,7 +630,7 @@ def build_experiment_catalog_entry(
             "efficiency_summary",
             f"{artifact['format']} artifact ({artifact['size_bytes'] / 1e6:.2f} MB, {artifact.get('modified_tensors', 0)} modified tensors)",
         ),
-        "ecosystem_targets": ["Delta League", "Techtree Model Climb"],
+        "ecosystem_targets": eco_targets,
         "arms": [
             {
                 "label": f"Parent baseline ({study['parent_version_id'][:8]})",
@@ -614,7 +662,9 @@ def build_experiment_catalog_entry(
                 ["Local/proxy evaluation is advisory until verified by the official competition platform."],
             )
         ),
-    }
+    })
+    assert_no_cost_fields(entry, context="experiment.catalog-entry.json")
+    return entry
 
 
 def main(argv: list[str] | None = None) -> int:

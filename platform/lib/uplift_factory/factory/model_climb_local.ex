@@ -139,7 +139,7 @@ defmodule UpliftFactory.Factory.ModelClimbLocal do
     > #{terms.statement}
 
     - Track: `#{terms.track}` (`#{study["model_config_id"]}`)
-    - Pinned parent: `#{study["parent_version_id"]}` (content hash `#{study["parent_content_hash"]}`)
+    - Pinned parent: #{parent_line(study)}
     - Metric: `#{study["metric"]}` (`#{study["direction"]}`)
     - Backend: `#{terms.backend}`#{if terms.gpu, do: " (Colab #{terms.gpu})", else: " (offline deterministic)"}
     - Improvement bar: >= #{terms.improvement_bar} (`p < #{terms.level}`)
@@ -175,5 +175,17 @@ defmodule UpliftFactory.Factory.ModelClimbLocal do
 
     This is a Techtree-run Model-Climb verification; official competition platform scoring is authoritative.
     """
+  end
+
+  defp parent_line(%{
+         "source_kind" => "huggingface",
+         "parent_hf_repo" => repo,
+         "parent_hf_revision" => rev
+       }) do
+    "`huggingface:#{repo}` (`#{rev}`)"
+  end
+
+  defp parent_line(study) do
+    "`#{study["parent_version_id"]}` (content hash `#{study["parent_content_hash"]}`)"
   end
 end

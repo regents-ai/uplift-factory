@@ -67,7 +67,7 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
   def inputs(%{model_climb_terms: terms} = job) do
     %{project: project} = Ash.load!(job, :project, actor: %System{})
 
-    %{
+    base = %{
       "study" => Workspace.intake(job.id, "model_climb"),
       "title" => project.title,
       "statement" => terms.statement,
@@ -78,6 +78,11 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
       "improvement_bar" => terms.improvement_bar,
       "level" => terms.level
     }
+
+    case Map.get(terms, :recipe_dir) do
+      dir when is_binary(dir) and dir != "" -> Map.put(base, "recipe_dir", dir)
+      _ -> base
+    end
   end
 
   @impl true
@@ -91,6 +96,15 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
       if inputs["track"] == "weights",
         do: ["--max-tokens", Integer.to_string(inputs["rollout_max_tokens"])],
         else: []
+
+    recipe_args =
+      case inputs["recipe_dir"] do
+        recipe when is_binary(recipe) and recipe != "" ->
+          ["--recipe-dir", Path.join(workspace, recipe)]
+
+        _ ->
+          []
+      end
 
     [
       @tool |> Uv.environment() |> Path.join(script),
@@ -112,10 +126,14 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
       dir,
       "--report",
       @measured
-    ] ++ track_args
+    ] ++ track_args ++ recipe_args
   end
 
   @impl true
+  def reads(%{"study" => study, "recipe_dir" => recipe_dir})
+      when is_binary(recipe_dir) and recipe_dir != "",
+      do: [study, recipe_dir]
+
   def reads(%{"study" => study}), do: [study]
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
@@ -125,7 +143,12 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
     case File.read(Path.join(dir, @measured)) do
       {:ok, json} ->
         data = Jason.decode!(json)
-        File.write!(Path.join(dir, @report), ModelClimbLocal.markdown(job, data))
+
+        File.write!(
+          Path.join(dir, @report),
+          ModelClimbLocal.markdown(job, Map.drop(data, ["colab"]))
+        )
+
         {:ok, data, @report}
 
       {:error, :enoent} ->

@@ -43,6 +43,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          {:ok, line, success, verdict, sources, config, instructions} <- contents(job, final),
          {:ok, receipt} <- conformance(final, job.project.workspace, limit),
          config = with_conformance(config, receipt),
+         false <- Package.has_internal_cost_key?(config),
          {generated_files, source_entries} = Enum.split_with(sources, &(tuple_size(&1) == 2)),
          :ok <- check_generated(generated_files),
          base_files = [
@@ -88,6 +89,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
       end
     else
       nil -> {:error, "This job has no finished report to package"}
+      true -> {:error, "Cannot package files: internal cost or CU fields are not permitted"}
       false -> {:error, "Cannot package files: generated files exceed the package limit"}
       {:error, _reason} = error -> error
     end
@@ -361,6 +363,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
           "models" => [%{"name" => summary["model"], "weights" => summary["weights"]}]
         }
         |> maybe_put_judge_rubric(scorer, job.success.statement)
+        |> maybe_put_proper_scores(scorer, summary)
 
       verdict = if summary["pass_bar_met"], do: "pass_bar_met", else: "pass_bar_not_met"
       files = built ++ zipped ++ controls ++ runner(Measurement.tool(), @measure)
@@ -495,13 +498,17 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   defp contents(%{project: %{kind: :forecasting}, forecast_terms: terms} = job, final) do
     summary = final.summary
     signal = summary["signal_contract"]
+    split = summary["split"] || %{}
+    split_files_map = split["files"] || %{}
 
     with true <- Forecasting.valid_signal_contract?(signal),
          {:ok, split_files} <-
            outputs(job, final, [
              {"data/train-series.csv", "split/train-series.csv"},
              {"data/held-out.csv", "split/held-out.csv"}
-           ]) do
+           ]),
+         {:ok, pred_files, updated_split} <-
+           forecast_candidate_predictions(job, final, signal, split, split_files_map) do
       config = %{
         "kind" => "forecasting",
         "improvement_bar" => terms.improvement_bar,
@@ -512,12 +519,12 @@ defmodule UpliftFactory.Factory.CustomerPackage do
           "n_origins" => terms.n_origins,
           "step_size" => terms.step_size
         },
-        "split" => summary["split"],
+        "split" => updated_split,
         "scoring" => summary["scoring"],
         "signal_contract" => signal
       }
 
-      files = split_files ++ runner(ForecastEval.tool(), @forecasting)
+      files = split_files ++ pred_files ++ runner(ForecastEval.tool(), @forecasting)
 
       {:ok, "forecasting", terms.statement, summary["verdict"], files, config,
        forecasting_readme()}
@@ -567,6 +574,55 @@ defmodule UpliftFactory.Factory.CustomerPackage do
 
       {:error, _reason} = error ->
         error
+    end
+  end
+
+  defp forecast_candidate_predictions(job, final, signal, split, split_files_map) do
+    model = signal["model"] || ""
+
+    if Map.has_key?(split_files_map, "candidate-predictions.jsonl") or
+         not String.starts_with?(model, "classical/") do
+      attach_candidate_predictions(job, final, split, split_files_map)
+    else
+      {:ok, [], split}
+    end
+  end
+
+  defp attach_candidate_predictions(job, final, split, split_files_map) do
+    with {:ok, pred_files} <- locate_candidate_predictions(job, final),
+         [{_, _, _, artifact}] <- pred_files,
+         :ok <-
+           verify_candidate_digest(
+             Map.get(split_files_map, "candidate-predictions.jsonl"),
+             artifact
+           ) do
+      updated_split =
+        put_in(
+          split,
+          ["files"],
+          Map.put(split_files_map, "candidate-predictions.jsonl", artifact.sha256)
+        )
+
+      {:ok, pred_files, updated_split}
+    end
+  end
+
+  defp verify_candidate_digest(recorded_sha, artifact)
+       when is_binary(recorded_sha) and recorded_sha != artifact.sha256 do
+    {:error, "Cannot package forecasting job: candidate-predictions.jsonl digest mismatch"}
+  end
+
+  defp verify_candidate_digest(_recorded_sha, _artifact), do: :ok
+
+  defp locate_candidate_predictions(job, final) do
+    case outputs(job, final, [
+           {"data/candidate-predictions.jsonl", "split/candidate-predictions.jsonl"}
+         ]) do
+      {:ok, _} = ok ->
+        ok
+
+      {:error, _} ->
+        outputs(job, final, [{"data/candidate-predictions.jsonl", "candidate-predictions.jsonl"}])
     end
   end
 
@@ -786,6 +842,21 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     do: Map.put(cfg, "judge_rubric", statement)
 
   defp maybe_put_judge_rubric(cfg, _scorer, _statement), do: cfg
+
+  defp maybe_put_proper_scores(cfg, scorer, summary) when scorer in ["brier", "crps"] do
+    case_arm = get_in(summary, ["arms", "model", "cases"]) || %{}
+    mean_reward = summary["mean_reward"] || case_arm["mean_reward"] || case_arm["score"]
+    mean_proper_score = summary["mean_proper_score"] || case_arm["mean_proper_score"]
+
+    cfg
+    |> maybe_put_field("mean_reward", mean_reward)
+    |> maybe_put_field("mean_proper_score", mean_proper_score)
+  end
+
+  defp maybe_put_proper_scores(cfg, _scorer, _summary), do: cfg
+
+  defp maybe_put_field(map, _key, nil), do: map
+  defp maybe_put_field(map, key, value), do: Map.put(map, key, value)
 
   defp safe(path) when is_binary(path) do
     if Path.type(path) == :relative and path != "" and

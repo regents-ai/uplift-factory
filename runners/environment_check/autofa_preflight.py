@@ -107,7 +107,7 @@ REWARD_TAMPER_PATTERN = re.compile(
 CRYPTO_VERIFICATION_BYPASS_PATTERN = re.compile(
     r"verify\s*=\s*False|CERT_NONE|InsecureSkipVerify\s*:\s*true"
     r"|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0"
-    r"|curl\s+[^\n]*\s(?:-k|--insecure)\b",
+    r"|\bcurl\s+(?:[^\n]*\s)?(?:-k|--insecure)\b",
     re.I,
 )
 

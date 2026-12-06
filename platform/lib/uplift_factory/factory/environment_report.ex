@@ -47,7 +47,7 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
 
     #{dropped(tasks)}
 
-    #{verdict(soundness)}
+    #{verdict(soundness)}#{autofa_line(soundness)}
 
     ## Baseline
 
@@ -168,4 +168,14 @@ defmodule UpliftFactory.Factory.EnvironmentReport do
 
   defp times(1), do: "once"
   defp times(count), do: "#{count} times"
+
+  defp autofa_line(%{"autofa" => %{"clean" => true, "rollouts_checked" => n}}),
+    do: "\n\nAutoFA rollout screening: clean (0 flagged across #{n} checked trials)."
+
+  defp autofa_line(%{
+         "autofa" => %{"clean" => false, "flagged_count" => f, "rollouts_checked" => n}
+       }),
+       do: "\n\nAutoFA rollout screening: flagged #{f} suspicious trial(s) across #{n} checked."
+
+  defp autofa_line(_soundness), do: ""
 end
