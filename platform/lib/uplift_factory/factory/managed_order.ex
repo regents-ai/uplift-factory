@@ -14,9 +14,6 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defguard is_managed_skill_offer(offer)
            when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)
 
-  def skills_card?(%{skills_pilot_offer: @skills_card_offer}), do: true
-  def skills_card?(_runbook), do: false
-
   def pilot?(%{"offer" => offer}),
     do: Map.has_key?(@offers, offer) or offer in ["models-pilot-v3", @skills_card_offer]
 

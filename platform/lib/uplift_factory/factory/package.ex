@@ -58,6 +58,8 @@ defmodule UpliftFactory.Factory.Package do
 
   @schema "uplift-package/1"
   @most_bytes 5_000_000
+  @model_bytes 128 * 1024 * 1024
+  @model_climb_bytes 256 * 1024 * 1024
   # The measuring tool's files the rerun needs, from `runners/measure`.
   @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py)
   # Each tool a Skills job runs, as the customer knows it: its name and maker.
@@ -138,8 +140,8 @@ defmodule UpliftFactory.Factory.Package do
     |> Enum.max_by(& &1.finished_at, DateTime, fn -> nil end)
   end
 
-  defp limit(%Job{project: %{kind: :model}}), do: 128 * 1024 * 1024
-  defp limit(%Job{project: %{kind: :model_climb}}), do: 256 * 1024 * 1024
+  defp limit(%Job{project: %{kind: :model}}), do: @model_bytes
+  defp limit(%Job{project: %{kind: :model_climb}}), do: @model_climb_bytes
   defp limit(_job), do: @most_bytes
 
   defp checked(files, limit) do
@@ -420,14 +422,14 @@ defmodule UpliftFactory.Factory.Package do
   defp p_value(_final, "original"), do: nil
   defp p_value(final, selected), do: FinalTest.comparison(final, selected)["p_value"]
 
-  # A candidate at the selection: its solved attempts, or none when it was refused.
+  # A candidate at the selection: its solved attempts, or 0/0 when it was refused.
   defp candidate(selection, name) do
-    measured = selection["arms"][name]["selection"]
+    measured = selection["arms"][name]["selection"] || %{}
 
     object([
       {"candidate", name},
-      {"solved", measured["solved"]},
-      {"attempts", measured["attempts"]},
+      {"solved", measured["solved"] || 0},
+      {"attempts", measured["attempts"] || 0},
       {"refused", name in selection["refused"]},
       {"selected", name == selection["selected"]}
     ])
@@ -519,5 +521,6 @@ defmodule UpliftFactory.Factory.Package do
 
   defp megabytes(bytes), do: :erlang.float_to_binary(bytes / 1_000_000, decimals: 1)
   defp limit_label(@most_bytes), do: "5 MB"
+  defp limit_label(@model_climb_bytes), do: "256 MiB"
   defp limit_label(_limit), do: "128 MiB"
 end

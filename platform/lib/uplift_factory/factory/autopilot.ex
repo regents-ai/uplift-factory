@@ -85,12 +85,13 @@ defmodule UpliftFactory.Factory.Autopilot do
           runbook: %{managed_offer: offer, manual_started_at: %DateTime{}}
         } = job
       )
-      when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting] do
+      when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting, :model_climb] do
     expected = %{
       eval: [:eval_baseline],
       environment: [:soundness, :environment_baseline],
       model: [:model_final_test],
-      forecasting: [:forecast_eval]
+      forecasting: [:forecast_eval],
+      model_climb: [:model_climb_local, :model_climb_gpu]
     }
 
     if Enum.any?(
@@ -134,7 +135,7 @@ defmodule UpliftFactory.Factory.Autopilot do
           runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
         } = job
       )
-      when kind in [:eval, :environment, :model, :forecasting],
+      when kind in [:eval, :environment, :model, :forecasting, :model_climb],
       do: check_line_delivery(kind, job.steps)
 
   def may_deliver?(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do

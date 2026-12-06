@@ -106,21 +106,13 @@ defmodule UpliftFactory.Factory.Baseline do
 
         """
 
-        File.write!(Path.join(dir, "report.md"), report <> diagnostic_terms(job.runbook))
+        File.write!(Path.join(dir, "report.md"), report)
         {:ok, summary, "report.md"}
       else
         {:ok, summary, @report}
       end
     else
       {:ok, summary, @report}
-    end
-  end
-
-  defp diagnostic_terms(runbook) do
-    if ManagedOrder.skills_card?(runbook) do
-      ""
-    else
-      "The pilot costs $20 for this result. The $129 balance of the upfront $149 is refundable.\n"
     end
   end
 

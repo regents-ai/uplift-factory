@@ -8,7 +8,8 @@ defmodule UpliftFactory.Factory.SkillTrace do
     eval: "evals",
     environment: "environments",
     model: "models",
-    forecasting: "forecasting"
+    forecasting: "forecasting",
+    model_climb: "model_climb"
   }
   @reruns [:skill_rerun, :eval_rerun]
 
@@ -81,7 +82,11 @@ defmodule UpliftFactory.Factory.SkillTrace do
   def failure_budget(job), do: founder_budget(job, summary(job))
 
   defp summary(job) do
-    run = Enum.find(job.steps, &(&1.kind in [:skill_colab, :managed_search, :training_gpu]))
+    run =
+      Enum.find(
+        job.steps,
+        &(&1.kind in [:skill_colab, :managed_search, :training_gpu, :model_climb_gpu])
+      )
 
     receipt = run && UpliftFactory.Factory.SkillColab.interrupted_receipt(run.summary)
 
