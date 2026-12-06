@@ -319,7 +319,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         end)
 
       {:ok, "skills", job.success.statement, "not_improved",
-       skill ++ cases ++ runner(Measurement.tool(), @measure), config, instructions}
+       [{"ADOPTION.md", Package.adoption_markdown(nil)} | skill] ++
+         cases ++ runner(Measurement.tool(), @measure), config, instructions}
     else
       {:error, _} = error -> error
       _ -> {:error, "The measured original Skill has no consistent input fingerprint"}

@@ -435,15 +435,12 @@ config :regent_points,
 config :uplift_factory, UpliftFactory.OAuth,
   brand: "platform",
   scope: "regent.identity.manage",
-  permission_description:
-    "pair with your account using a code you give it, and check in so you see it is active",
+  permission: {"Pairs", "an agent identity with your account"},
   # Once paired, the app works here as that agent (UpliftFactory.OAuth.agent_scope/0).
   additional_scopes: %{
-    "uplift-factory.agent" =>
-      "work here as the agent you paired, with the same rights as any agent you pair"
+    "uplift-factory.agent" => {"Acts", "as your paired agent here, with its rights"}
   },
-  consent_note:
-    "This connection works here only as the agent you pair it with, with that agent's rights. Each app you connect here pairs on its own, with its own code from Pair New Agent. It cannot make payments or change your wallets."
+  never: "signs with your wallets or moves money"
 
 # The connector's identity tools (RegentMCPAgents): which site's signers they use
 # at the sign-in service, and the words a refused tool call ends with.
@@ -461,6 +458,7 @@ config :phoenix, :filter_parameters, [
   "access_token",
   "refresh_token",
   "client_secret",
+  "client_assertion",
   "id_token",
   "_csrf_token"
 ]

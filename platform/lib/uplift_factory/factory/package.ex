@@ -11,6 +11,7 @@ defmodule UpliftFactory.Factory.Package do
   (`UpliftFactory.Factory.CustomerPackage`):
 
       manifest.json      what the package holds and the result (`uplift-package/1`)
+      ADOPTION.md        which Skill version to use, compatibility, install, tradeoffs and rollback
       report.md          the customer's before-and-after report (`UpliftFactory.Factory.FinalTest`)
       original/          the Skill as the customer gave it
       selected/          the Skill the job selected, the same as original/ when it was kept
@@ -204,9 +205,71 @@ defmodule UpliftFactory.Factory.Package do
       copied("selected", Path.join(workspace, step(job, :selection).summary["skill"])) ++
       copied("cases/final", Path.join(workspace, SkillTerms.folder(job.id, :final))) ++
       [
+        {"ADOPTION.md", adoption_markdown(final.summary)},
         {"report.md", File.read!(Path.join(workspace, report.path))},
         {"rerun/README.md", readme(job, final.summary)}
       ] ++ Enum.map(@rerun, &{"rerun/" <> &1, File.read!(Path.join(runners, &1))})
+  end
+
+  @doc "Customer adoption card Markdown matching the Techtree project page rows."
+  @spec adoption_markdown(map() | nil) :: String.t()
+  def adoption_markdown(nil) do
+    adoption_lines([
+      {"Version", "Keep your original Skill."},
+      {"Install", "Nothing to install."},
+      {"Changes", "None."},
+      {"Tradeoffs", "None. Nothing changes."},
+      {"Rollback", "Nothing to undo."},
+      {"Check", "Run the command in rerun/README.md to repeat the test."}
+    ])
+  end
+
+  def adoption_markdown(
+        %{
+          "verdict" => "improved",
+          "selected" => selected,
+          "model" => model,
+          "regressions" => regressions
+        } = final
+      )
+      when selected != "original" do
+    p_val = p_value(final, selected)
+
+    worse =
+      case length(regressions) do
+        0 -> "No test case got worse."
+        1 -> "1 test case got worse. See Cases."
+        cases -> "#{cases} test cases got worse. See Cases."
+      end
+
+    chance = if is_number(p_val) and p_val < 0.05, do: "", else: " The gain could be chance."
+
+    adoption_lines([
+      {"Version", "Use the revised Skill. It is in selected/ in the download."},
+      {"Compatibility", "Tested with #{model}. Test again before using another model."},
+      {"Install", "Replace your SKILL.md with the copy in selected/."},
+      {"Changes", "Compare original/ and selected/ in the download to see each edit."},
+      {"Tradeoffs", worse <> chance},
+      {"Rollback", "Put back the copy in original/."},
+      {"Check", "Run the command in rerun/README.md to repeat the test."}
+    ])
+  end
+
+  def adoption_markdown(%{"model" => model}) do
+    adoption_lines([
+      {"Version", "Keep your original Skill."},
+      {"Compatibility", "Tested with #{model}. Test again before using another model."},
+      {"Install", "Nothing to install."},
+      {"Changes", "None."},
+      {"Tradeoffs", "None. Nothing changes."},
+      {"Rollback", "Nothing to undo."},
+      {"Check", "Run the command in rerun/README.md to repeat the test."}
+    ])
+  end
+
+  defp adoption_lines(rows) do
+    body = Enum.map_join(rows, "\n", fn {term, text} -> "- **#{term}:** #{text}" end)
+    "# Adoption Card\n\n#{body}\n"
   end
 
   # sobelow_skip ["Traversal.FileModule"]

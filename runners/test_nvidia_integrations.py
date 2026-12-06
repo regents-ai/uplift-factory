@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -128,6 +129,18 @@ class TestNvidiaIntegrations(unittest.TestCase):
         cfg = cloak_models / "SessionHistoryIsolation.cfg"
         if not spec.is_file():
             self.skipTest("Cloak formal/models/SessionHistoryIsolation.tla not present")
+        try:
+            everystate_conform.find_everystate()
+        except FileNotFoundError:
+            fallbacks = [
+                cloak_models.parent / "node_modules" / ".bin" / "everystate",
+                Path("/Users/sean/Documents/regent/repos/techtree/uplift-factory/formal/node_modules/.bin/everystate"),
+            ]
+            found = next((p for p in fallbacks if p.is_file() and os.access(p, os.X_OK)), None)
+            if found is not None:
+                os.environ["EVERYSTATE_BIN"] = str(found)
+            else:
+                self.skipTest("everystate executable not installed in workspace")
 
         safe_traj = {
             "schema_version": "ATIF-v1.7",

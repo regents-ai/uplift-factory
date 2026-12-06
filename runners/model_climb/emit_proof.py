@@ -387,7 +387,6 @@ def build_model_climb_proof(run_summary: dict[str, Any], *, key_path: Path) -> d
             "artifact": artifact_obj["digest"],
             "backend": run_summary.get("backend", "local"),
             "gpu": colab_info.get("gpu", "CPU"),
-            "compute_units_used": float(colab_info.get("compute_units_used") or 0.0),
         },
         {"recorded_at": now_iso, "elapsed_seconds": float(colab_info.get("elapsed_seconds") or 0.0)},
     )
@@ -571,10 +570,9 @@ def build_experiment_catalog_entry(
             f"(p={float(eval_res.get('p_value', 1.0)):.4g}); proof report digest {proof_digest}."
         ),
         "model": f"{study['model_config_id']} (parent {study['parent_version_id'][:8]})",
-        "hardware": f"Colab {colab.get('gpu', 'CPU')} ({float(colab.get('compute_units_used') or 0.0):.2f} CU)"
+        "hardware": f"Colab {colab.get('gpu', 'CPU')}"
         if run_summary.get("backend") == "colab"
-        else "Local deterministic verification (0.00 Colab CU)",
-        "cu_spent": round(float(colab.get("compute_units_used") or 0.0), 4),
+        else "Local deterministic verification",
         "held_out_trials": max(1, int(eval_res["paired_outcomes"]["cases"])),
         "split_summary": (
             f"Disjoint training sources ({', '.join(study.get('training_sources', []))}) "
