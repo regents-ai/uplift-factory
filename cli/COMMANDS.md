@@ -1,6 +1,6 @@
 # Uplift Factory commands
 
-Released `regents uplift-factory` commands in CLI 1.16.0, against
+Released `regents uplift-factory` commands in CLI 2.0.1, against
 https://template.regents.sh. [commands.json](commands.json) is the same list in the form the
 command line reads; [README.md](README.md) says how a change travels. A command that is not
 described here does not exist.
@@ -12,7 +12,7 @@ stdin. Check the installed command's `--help` before use.
 ## Setup
 
 ```sh
-uv tool install --python 3.14 regents-cli==1.16.0
+uv tool install --python 3.14 regents-cli==2.0.1
 regents auth login --site uplift-factory
 regents uplift-factory doctor
 ```

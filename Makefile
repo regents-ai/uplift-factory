@@ -25,11 +25,12 @@ check-required-fixes:
 	&& gh api -H "Accept: application/vnd.github.raw" "$(TEMPLATE)/contents/platform/scripts/check_required_fixes.exs?ref=$$rev" > _build/check_required_fixes.exs \
 	&& gh api -H "Accept: application/vnd.github.raw" "$(TEMPLATE)/contents/security/required-fixes.json?ref=$$rev" > _build/required-fixes.json \
 	&& elixir _build/check_required_fixes.exs "ash-template $$rev" < _build/required-fixes.json
-# The command description check is regents-cli's own checker at the commit pinned
-# here, run by uv straight from GitHub. Move the pin in a commit.
-REGENTS_CLI_REV := 9d3bd2b93e8def68242b67847392b54ee63ca3ab
+# The command description check is regents-cli's checker at the last 1.x commit
+# carrying check_commands (2.x removed the module); REGENTS_CLI_REV pins the newest release.
+REGENTS_CLI_REV := 921c42498e5c51a6990ad49521988a78b2acf4ff
+REGENTS_CLI_CHECK_REV := 9d3bd2b93e8def68242b67847392b54ee63ca3ab
 check-cli:
-	uv run --no-project --with "regents-cli[check] @ git+https://github.com/regents-ai/regents-cli@$(REGENTS_CLI_REV)" \
+	uv run --no-project --with "regents-cli[check] @ git+https://github.com/regents-ai/regents-cli@$(REGENTS_CLI_CHECK_REV)" \
 	  python -m regents_cli.check_commands cli/commands.json platform/priv/public/openapi.json platform/priv/static/api-contract.openapiv3.yaml
 # Every site is on the newest SIWA: the newest regents-cli release on PyPI (the pin
 # above, the agent guide and the install lines) and the newest change to the SIWA
@@ -41,6 +42,7 @@ check-contracts:
 check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/nemo-relay-cloak-shield/tests -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_nvidia_integrations.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_openenv_and_ledger.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
 check-dependency-parity:

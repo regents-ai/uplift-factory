@@ -178,6 +178,37 @@ def judge_reply(
     }
 
 
+def judge_pairwise_swapped(
+    *,
+    baseline: str,
+    candidate: str,
+    rubric: str,
+    prompt: str,
+    ollama: str | None = None,
+    model: str | None = None,
+    reference_answer: str | None = None,
+    judge_fn: Callable[[str, str], Any] | None = None,
+    require_change: bool = False,
+) -> dict[str, Any]:
+    """Order-swapped (A,B)/(B,A) pairwise judge backed by runners/eval_build/reward_ledger.py."""
+    eval_build_dir = Path(__file__).resolve().parents[1] / "eval_build"
+    if eval_build_dir.is_dir() and str(eval_build_dir) not in sys.path:
+        sys.path.insert(0, str(eval_build_dir))
+    import reward_ledger
+
+    return reward_ledger.evaluate_pairwise_swapped(
+        baseline=baseline,
+        candidate=candidate,
+        rubric=rubric,
+        prompt=prompt,
+        judge_fn=judge_fn,
+        ollama=ollama,
+        model=model,
+        reference_answer=reference_answer,
+        require_change=require_change,
+    ).to_dict()
+
+
 def score_with_judge(
     trace: vf.Trace,
     *,

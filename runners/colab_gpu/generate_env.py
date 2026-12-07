@@ -43,6 +43,7 @@ CHECK_DIR = Path(__file__).resolve().parent.parent / "environment_check"
 if str(CHECK_DIR) not in sys.path:
     sys.path.insert(0, str(CHECK_DIR))
 import autofa_preflight  # noqa: E402
+import openenv_export  # noqa: E402
 
 FORMAT = "colab-harbor/1"
 DEFAULT_SYNTH_MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
@@ -1489,6 +1490,7 @@ def main() -> int:
     parser.add_argument("--synth-model", default=DEFAULT_SYNTH_MODEL)
     parser.add_argument("--max-repair-rounds", type=int, default=DEFAULT_MAX_REPAIR_ROUNDS)
     parser.add_argument("--soundness-report", type=Path, help="Optional path to run and save local Harbor 0.28.0 Docker soundness.py report")
+    parser.add_argument("--openenv-out", type=Path, help="Optional output directory for additive Hugging Face OpenEnv bundle export")
     parser.add_argument("--strip-cu", action="store_true", help="Omit internal Colab CU accounting fields from --report")
     parser.add_argument("--local-git-only", action="store_true", help="Run deterministic local git-history Repo2RLEnv extraction without Colab VM")
     parser.add_argument("--tasks", type=Path, required=True)
@@ -1617,6 +1619,14 @@ def main() -> int:
     finally:
         shutil.rmtree(stage, ignore_errors=True)
         bundle.unlink(missing_ok=True)
+
+    if args.openenv_out is not None and report.get("usable") and args.tasks.is_dir():
+        report["openenv"] = openenv_export.export_openenv_bundle(
+            args.tasks,
+            args.openenv_out,
+            title=f"{args.source.name} OpenEnv",
+            description=args.statement,
+        )
 
     if args.strip_cu:
         report = strip_cu_fields(report)

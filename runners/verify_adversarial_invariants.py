@@ -1980,6 +1980,19 @@ print("REQUALIFY_E2E_OK")
     print("[PASS] 12. SKILL.md.patch unified diff, 6-lane ADOPTION.md + check.sh, requalify.py CLI, & OpenShell serving")
 
 
+def test_13_reward_ledger_openenv_and_qwen4_native_tools() -> None:
+    """13. Order-swapped pairwise judge + RewardLedger, HF OpenEnv export (HTTP + WS), and Qwen4 native OpenAI tool calling."""
+    res = subprocess.run(
+        [sys.executable, "-m", "unittest", str(ROOT / "runners" / "test_openenv_and_ledger.py"), "-v"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    assert res.returncode == 0, f"test_openenv_and_ledger failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+    print("[PASS] 13. Order-swapped pairwise judge + RewardLedger, HF OpenEnv export (HTTP/WS), & Qwen4 native tools")
+
+
 def main() -> int:
     test_1_checkpoint_sort_fuzz()
     test_2_peft_merge_delta_and_key_mismatch()
@@ -1993,6 +2006,7 @@ def main() -> int:
     test_10_state_machine_report()
     test_11_oss_upgrades_and_cu_isolation()
     test_12_package_patch_adoption_requalify_and_openshell()
+    test_13_reward_ledger_openenv_and_qwen4_native_tools()
     print("ALL_PYTHON_ADVERSARIAL_INVARIANTS_PASSED")
     return 0
 

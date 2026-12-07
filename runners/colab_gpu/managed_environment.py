@@ -15,6 +15,7 @@ if str(CHECK) not in sys.path:
     sys.path.insert(0, str(CHECK))
 import autofa_preflight  # noqa: E402
 from generate_tasks import collect_source, ensure_bash, ensure_verifier, parse_json_payload, write_tasks  # noqa: E402
+import openenv_export  # noqa: E402
 
 MAX_REPAIR_ROUNDS = 3
 
@@ -367,4 +368,16 @@ def export(spec, best, directory):
                 break
         if not best:
             raise ValueError("No Harbor trial produced a verifiable measurement.")
-    write_tasks(best, spec["image"], 1, directory / "tasks", workdir=spec.get("workdir", "/tmp"))
+    tasks_dir = directory / "tasks"
+    write_tasks(best, spec["image"], 1, tasks_dir, workdir=spec.get("workdir", "/tmp"))
+    openenv_target = spec.get("openenv_out")
+    if openenv_target:
+        out_path = Path(openenv_target)
+        if not out_path.is_absolute():
+            out_path = directory / out_path
+        openenv_export.export_openenv_bundle(
+            tasks_dir,
+            out_path,
+            title=spec.get("openenv_title"),
+            description=spec.get("openenv_description"),
+        )

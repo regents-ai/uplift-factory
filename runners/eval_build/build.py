@@ -34,6 +34,8 @@ from pathlib import Path
 
 from verifiers.v1.cli import validate
 
+import reward_ledger
+
 ENVIRONMENT = Path("environment")
 VALIDATION = Path("validation")
 DIST = Path("dist")
@@ -155,6 +157,24 @@ def main() -> int:
         )
         return 1
 
+    ledger = reward_ledger.build_reward_ledger(
+        candidate=args.package,
+        components=[
+            reward_ledger.RewardComponent.from_scores(
+                "vf_validate_gold",
+                baseline=0.0,
+                candidate=validation["gold"] / cases if cases else 0.0,
+                raw={"gold": validation["gold"], "cases": cases},
+            ),
+            reward_ledger.RewardComponent.from_scores(
+                "vf_validate_noop",
+                baseline=0.0,
+                candidate=validation["noop"] / cases if cases else 0.0,
+                raw={"noop": validation["noop"], "cases": cases},
+            ),
+        ],
+    ).to_dict()
+
     report = {
         "package": args.package,
         "module": module,
@@ -165,6 +185,7 @@ def main() -> int:
         "cases": cases,
         "rejected": sorted(args.reject),
         "validation": validation,
+        "reward_ledger": ledger,
         "wheel": str(DIST / wheel()),
     }
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")

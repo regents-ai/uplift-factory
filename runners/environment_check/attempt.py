@@ -38,12 +38,18 @@ async def run_attempt(
     ollama: str,
     mode: str,
     soundness: Path | None,
+    *,
+    tool_calling_mode: str = "auto",
 ) -> dict[str, Any]:
+    agent_kwargs: dict[str, Any] = {"ollama": ollama}
     if mode == "multi_turn":
         if not multi_turn.is_loopback(ollama):
             raise Broken("Multi-turn evaluation requires a local Ollama address")
-        import_path, ask = "multi_turn:MultiTurn", multi_turn.ASK
-        limits = {"max_turns": multi_turn.MAX_TURNS}
+        resolved_tc = multi_turn.resolve_tool_calling_mode(tool_calling_mode, model)
+        import_path = "multi_turn:MultiTurn"
+        ask = multi_turn.NATIVE_ASK if resolved_tc == "native" else multi_turn.ASK
+        limits = {"max_turns": multi_turn.MAX_TURNS, "tool_calling_mode": resolved_tc}
+        agent_kwargs["tool_calling_mode"] = resolved_tc
     elif mode == "one_reply":
         import_path, ask = "one_reply:OneReply", one_reply.ASK
         limits = {}
@@ -64,7 +70,7 @@ async def run_attempt(
         if checked.get(name) != hashes:
             raise Broken("a task was refused: tasks differ from the soundness check or lack file proof; run soundness again")
 
-    agent = AgentConfig(import_path=import_path, model_name=model, kwargs={"ollama": ollama})
+    agent = AgentConfig(import_path=import_path, model_name=model, kwargs=agent_kwargs)
     try:
         planned = await trial(tasks / name, agent, f"{name}__{repeat}", TRIALS)
     except Refused as refusal:
@@ -175,6 +181,7 @@ async def main() -> int:
     parser.add_argument("--repeat", type=int, required=True)
     parser.add_argument("--pass-bar", type=float, required=True)
     parser.add_argument("--mode", choices=("one_reply", "multi_turn"), default="one_reply")
+    parser.add_argument("--tool-calling-mode", choices=multi_turn.VALID_TOOL_CALLING_MODES, default="auto")
     parser.add_argument("--model", required=True)
     parser.add_argument("--ollama", required=True)
     parser.add_argument("--soundness", type=Path)
@@ -190,6 +197,7 @@ async def main() -> int:
         args.ollama,
         args.mode,
         args.soundness,
+        tool_calling_mode=args.tool_calling_mode,
     )
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0

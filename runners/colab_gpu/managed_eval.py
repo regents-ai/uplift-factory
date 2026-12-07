@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval_build"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "measure"))
 from check import case, findings  # noqa: E402
 import proper_scoring  # noqa: E402
+import reward_ledger  # noqa: E402
 
 
 def exact_reward(reply: str | None, answer: str) -> float:
@@ -110,14 +111,16 @@ def verify_control_against_scorer(
     scorer: str = "exact",
     variant: str = "near_miss",
 ) -> dict[str, Any]:
-    """Two-stage verifier: checks format validity AND verifies target scorer reward == 0.0."""
-    if not isinstance(control, str):
+    """Two-stage verifier: checks hard eligibility + format validity AND verifies target scorer reward == 0.0."""
+    eligible, ineligible_reason = reward_ledger.check_eligibility(control)
+    if not eligible:
         return {
             "format_valid": False,
             "verified_negative": False,
             "scorer_reward": None,
-            "reason": "non_string_control",
+            "reason": ineligible_reason or "ineligible_control",
         }
+    assert isinstance(control, str)
     c = control.strip()
     format_valid = _is_plausible_format(c, answer, prompt, scorer, variant)
     if not format_valid:
@@ -280,8 +283,27 @@ def export(spec: dict[str, Any], best: list[dict[str, Any]], directory: Path) ->
         for row in best
     ]
     (directory / "accepted-controls.json").write_text(json.dumps(enriched, indent=2) + "\n")
+    ledger = reward_ledger.build_reward_ledger(
+        candidate=json.dumps(enriched) if enriched else "",
+        components=[
+            reward_ledger.RewardComponent.from_scores(
+                "verified_negative_rate",
+                baseline=0.0,
+                candidate=1.0 if enriched else 0.0,
+                raw={"accepted_controls": len(enriched)},
+            ),
+            reward_ledger.RewardComponent.from_scores(
+                "control_diversity",
+                baseline=0.0,
+                candidate=stats["control_diversity"],
+                raw=stats,
+            ),
+        ],
+    ).to_dict()
+    (directory / "reward-ledger.json").write_text(json.dumps(ledger, indent=2) + "\n")
     return {
         "accepted_controls": len(enriched),
         "verified_negative_rate": 1.0 if enriched else 0.0,
+        "reward_ledger": ledger,
         **stats,
     }
