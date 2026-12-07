@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Call-less x402 v2 client for Techtree's Skill Uplift service.
+"""Call-less multi-rail client for Techtree's $149 Skill Uplift service.
+
+Supports all three settlement rails on https://regents.sh/api/v1/techtree/skills/uplift:
+  1. Base Mainnet (`eip155:8453`)  — x402 v2 (`PAYMENT-SIGNATURE`, USDC)
+  2. Tempo Mainnet (`eip155:4217`) — MPP (`Authorization: Payment`, USDC.e)
+  3. Arc Mainnet (`eip155:5042`)   — USDC (`Authorization: Payment` on-chain hash/raw tx
+                                     OR x402 v2 `PAYMENT-SIGNATURE`)
 
 Workflow (zero sales call, zero manual quote):
   1. `discover`  — GET  <origin>/api/v1/techtree/skills/uplift/x402 (free)
-  2. `preflight` — POST <origin>/api/v1/techtree/skills/uplift/x402 without a
-                   payment header: validates the Skill .tar.gz archive FIRST
-                   (422 costs $0), and on valid archives returns HTTP 402 with
-                   the standard base64-encoded `PAYMENT-REQUIRED` header.
-  3. `submit`    — POST <origin>/api/v1/techtree/skills/uplift/x402 with
-                   `PAYMENT-SIGNATURE: <base64_x402_payload>` (from your x402
-                   wallet/signer), returning HTTP 201 + `PAYMENT-RESPONSE` +
-                   `order_id` + `status_token`.
+  2. `preflight` — POST without payment: validates Skill .tar.gz FIRST (422 costs $0),
+                   then returns HTTP 402 with BOTH `PAYMENT-REQUIRED` (Base + Arc x402)
+                   and `WWW-Authenticate: Payment` (Tempo MPP + Arc MPP).
+  3. `submit`    — POST with either:
+                     * `--payment-signature <b64>` (Base or Arc x402 v2)
+                     * `--mpp-credential <b64url>` (pre-built Authorization: Payment)
+                     * `--tempo-tx-hash 0x...` + `--challenge-id` / `--challenge-request` / `--challenge-expires`
+                       (or `--auto-challenge` to run preflight first and wrap your Tempo/Arc tx hash
+                        into a valid MPP `Authorization: Payment` credential automatically!)
+                     * `--arc-tx-hash 0x...` (Arc Mainnet USDC ERC-20 or native 18-dec transfer)
   4. `status`    — GET  <origin>/api/v1/techtree/skills/uplift/x402/<order_id>
                    with `Authorization: Bearer <status_token>`.
 
@@ -25,7 +33,7 @@ import hashlib
 import io
 import json
 import os
-import sys
+import re
 import tarfile
 import urllib.error
 import urllib.request
@@ -80,8 +88,8 @@ def http_json(
     url: str,
     payload: dict | None = None,
     headers: dict[str, str] | None = None,
-) -> tuple[int, dict[str, str], dict]:
-    req_headers = {"Accept": "application/json", "User-Agent": "uplift-factory-x402-client/1.0"}
+) -> tuple[int, dict[str, list[str]], dict]:
+    req_headers = {"Accept": "application/json", "User-Agent": "uplift-factory-multirail-client/1.1"}
     if headers:
         req_headers.update(headers)
     body = None
@@ -93,12 +101,16 @@ def http_json(
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             status = resp.status
-            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            raw_headers = resp.headers.items()
             raw = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as err:
         status = err.code
-        resp_headers = {k.lower(): v for k, v in err.headers.items()}
+        raw_headers = err.headers.items()
         raw = err.read().decode("utf-8", errors="replace")
+
+    resp_headers: dict[str, list[str]] = {}
+    for k, v in raw_headers:
+        resp_headers.setdefault(k.lower(), []).append(v)
 
     try:
         parsed = json.loads(raw) if raw else {}
@@ -107,14 +119,41 @@ def http_json(
     return status, resp_headers, parsed
 
 
+def first_header(headers: dict[str, list[str]], name: str) -> str | None:
+    vals = headers.get(name.lower())
+    return vals[0] if vals else None
+
+
 def decode_b64_json(value: str | None) -> dict | None:
     if not value:
         return None
-    try:
-        padded = value + "=" * (-len(value) % 4)
-        return json.loads(base64.b64decode(padded).decode("utf-8"))
-    except Exception:
-        return None
+    for decoder in (base64.urlsafe_b64decode, base64.b64decode):
+        try:
+            padded = value + "=" * (-len(value) % 4)
+            return json.loads(decoder(padded).decode("utf-8"))
+        except Exception:
+            continue
+    return None
+
+
+def encode_b64url_json(obj: dict) -> str:
+    raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def parse_mpp_challenges(headers: dict[str, list[str]]) -> list[dict]:
+    challenges: list[dict] = []
+    for raw in headers.get("www-authenticate", []):
+        # Handle single or comma-separated Payment challenges cleanly.
+        parts = re.split(r",\s*(?=Payment\s+)", raw.strip())
+        for part in parts:
+            if not part.lower().startswith("payment "):
+                continue
+            attrs = {k.lower(): v for k, v in re.findall(r'([a-zA-Z0-9_-]+)="([^"]*)"', part)}
+            if attrs:
+                attrs["request_decoded"] = decode_b64_json(attrs.get("request"))
+                challenges.append(attrs)
+    return challenges
 
 
 def build_payload(args: argparse.Namespace) -> dict:
@@ -156,34 +195,86 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     url = args.origin.rstrip("/") + ENDPOINT
     payload = build_payload(args)
     status, headers, body = http_json("POST", url, payload=payload)
-    payment_required_header = headers.get("payment-required")
+    pr_header = first_header(headers, "payment-required")
     out = {
         "status": status,
         "material_sha256": payload["material_sha256"],
-        "payment_required_header": payment_required_header,
-        "payment_required_decoded": decode_b64_json(payment_required_header),
+        "x402_payment_required_header": pr_header,
+        "x402_payment_required_decoded": decode_b64_json(pr_header),
+        "mpp_challenges": parse_mpp_challenges(headers),
         "body": body,
     }
     print(json.dumps(out, indent=2))
     return 0 if status == 402 else 1
 
 
-def cmd_submit(args: argparse.Namespace) -> int:
-    sig = args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE")
-    if not sig:
+def build_mpp_authorization(
+    url: str,
+    payload: dict,
+    method: str,
+    tx_hash: str | None,
+    raw_tx: str | None,
+) -> str:
+    """Preflight the endpoint to get a fresh HMAC-bound MPP challenge, then wrap tx proof."""
+    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload)
+    if pre_status != 402:
         raise SystemExit(
-            "Provide --payment-signature <base64_x402_payload> or set X402_PAYMENT_SIGNATURE."
+            f"Preflight expected HTTP 402 to obtain {method} MPP challenge, got {pre_status}: {json.dumps(pre_body)}"
         )
+    challenges = parse_mpp_challenges(pre_headers)
+    match = next((c for c in challenges if c.get("method") == method and c.get("intent") == "charge"), None)
+    if not match:
+        raise SystemExit(f"No MPP method='{method}' intent='charge' challenge advertised in 402 response")
+    proof = {"type": "hash", "hash": tx_hash} if tx_hash else {"type": "transaction", "signature": raw_tx}
+    credential = {
+        "challenge": {
+            "id": match["id"],
+            "realm": match.get("realm", ""),
+            "method": match["method"],
+            "intent": match["intent"],
+            "expires": match["expires"],
+            "request": match["request"],
+        },
+        "payload": proof,
+    }
+    return "Payment " + encode_b64url_json(credential)
+
+
+def cmd_submit(args: argparse.Namespace) -> int:
     url = args.origin.rstrip("/") + ENDPOINT
     payload = build_payload(args)
-    status, headers, body = http_json(
-        "POST", url, payload=payload, headers={"PAYMENT-SIGNATURE": sig.strip()}
-    )
-    payment_resp_header = headers.get("payment-response") or headers.get("x-payment-response")
+    headers: dict[str, str] = {}
+
+    sig = args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE")
+    mpp_cred = args.mpp_credential or os.environ.get("MPP_PAYMENT_CREDENTIAL")
+
+    if sig:
+        headers["PAYMENT-SIGNATURE"] = sig.strip()
+    elif mpp_cred:
+        val = mpp_cred.strip()
+        headers["Authorization"] = val if val.lower().startswith("payment ") else f"Payment {val}"
+    elif args.tempo_tx_hash or args.tempo_raw_tx:
+        headers["Authorization"] = build_mpp_authorization(
+            url, payload, "tempo", args.tempo_tx_hash, args.tempo_raw_tx
+        )
+    elif args.arc_tx_hash or args.arc_raw_tx:
+        headers["Authorization"] = build_mpp_authorization(
+            url, payload, "arc", args.arc_tx_hash, args.arc_raw_tx
+        )
+    else:
+        raise SystemExit(
+            "Provide one payment proof: --payment-signature (Base/Arc x402), "
+            "--mpp-credential (Authorization: Payment), --tempo-tx-hash / --tempo-raw-tx (Tempo MPP), "
+            "or --arc-tx-hash / --arc-raw-tx (Arc USDC)."
+        )
+
+    status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers)
+    pr_header = first_header(resp_headers, "payment-response") or first_header(resp_headers, "x-payment-response")
+    mpp_receipt = first_header(resp_headers, "payment-receipt")
     out = {
         "status": status,
-        "payment_response_header": payment_resp_header,
-        "payment_response_decoded": decode_b64_json(payment_resp_header),
+        "x402_payment_response_decoded": decode_b64_json(pr_header),
+        "mpp_payment_receipt_decoded": decode_b64_json(mpp_receipt),
         "body": body,
     }
     print(json.dumps(out, indent=2))
@@ -220,20 +311,27 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Call-less x402 Skill Uplift client for Techtree.")
+    parser = argparse.ArgumentParser(
+        description="Call-less multi-rail Skill Uplift client (Base x402, Tempo MPP, Arc USDC)."
+    )
     parser.add_argument("--origin", default=DEFAULT_ORIGIN, help=f"Site origin (default: {DEFAULT_ORIGIN})")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_disc = sub.add_parser("discover", help="Inspect x402 pricing, archive rules, and refund guarantee")
+    p_disc = sub.add_parser("discover", help="Inspect Base x402, Tempo MPP, and Arc USDC pricing & refund terms")
     p_disc.set_defaults(func=cmd_discover)
 
-    p_pre = sub.add_parser("preflight", help="Validate Skill archive ($0) and fetch 402 payment terms")
+    p_pre = sub.add_parser("preflight", help="Validate Skill archive ($0) and inspect 402 x402 + MPP challenges")
     add_submission_args(p_pre)
     p_pre.set_defaults(func=cmd_preflight)
 
-    p_sub = sub.add_parser("submit", help="Submit Skill archive with signed PAYMENT-SIGNATURE header")
+    p_sub = sub.add_parser("submit", help="Submit Skill archive with Base/Arc x402, Tempo MPP, or Arc USDC proof")
     add_submission_args(p_sub)
-    p_sub.add_argument("--payment-signature", help="Base64-encoded x402 v2 PAYMENT-SIGNATURE header value")
+    p_sub.add_argument("--payment-signature", help="Base64-encoded x402 v2 PAYMENT-SIGNATURE header (Base or Arc)")
+    p_sub.add_argument("--mpp-credential", help="Pre-encoded MPP Authorization: Payment credential")
+    p_sub.add_argument("--tempo-tx-hash", help="Confirmed Tempo Mainnet (4217) USDC.e transfer tx hash (0x...)")
+    p_sub.add_argument("--tempo-raw-tx", help="Signed raw Tempo Mainnet (4217) USDC.e transfer hex (0x...)")
+    p_sub.add_argument("--arc-tx-hash", help="Confirmed Arc Mainnet (5042) USDC transfer tx hash (0x...)")
+    p_sub.add_argument("--arc-raw-tx", help="Signed raw Arc Mainnet (5042) USDC transfer hex (0x...)")
     p_sub.set_defaults(func=cmd_submit)
 
     p_stat = sub.add_parser("status", help="Check order status using your private status_token")

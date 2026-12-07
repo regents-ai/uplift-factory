@@ -9,7 +9,7 @@ This repository is the full open-source factory behind [Techtree](https://regent
 ## Why It Is Worth Paying Techtree
 
 1. **You pay for verified lift, not prompt vibes.** Every Skills uplift is tested on held-out cases the reviser never saw, with exact grading, zero-leak checks, and a paired significance test. Every delivered package includes the original, the revised artifact, a clean `SKILL.md.patch`, the held-out test cases, SHA-256 digests, and a standalone rerun script (`rerun/check.sh`) you can run on your own machine with zero dependency on Techtree.
-2. **Outcome-aligned, risk-free Skills pricing.** A managed Skills uplift costs at most **$149** (card or call-less **x402 USDC on Base**). If your Skill already scores `>= 90%` on working cases, or if the completed blind test shows no statistically verified improvement, Techtree refunds **$129** and keeps **$20** for the rerunnable diagnostic report. Any failure before a valid report gets a full **$149** refund.
+2. **Outcome-aligned, risk-free Skills pricing.** A managed Skills uplift costs at most **$149** — paid by card or call-less over HTTP via **Base USDC (`x402`)**, **Tempo `USDC.e` (`MPP`)**, or **Arc `USDC`**. If your Skill already scores `>= 90%` on working cases, or if the completed blind test shows no statistically verified improvement, Techtree refunds **$129** and keeps **$20** for the rerunnable diagnostic report. Any failure before a valid report gets a full **$149** refund.
 3. **Real, published before-and-after results across all six lanes** (full receipts and hashes on [regents.sh/techtree/results](https://regents.sh/techtree/results)):
 
 | Lane | Public Benchmark | Before → After | Verification |
@@ -24,17 +24,21 @@ This repository is the full open-source factory behind [Techtree](https://regent
 4. **Built on best-in-class open-source tools, not proprietary black boxes.** Uplift Factory pins and orchestrates NVIDIA `SkillEvaluator` & OpenShell/NemoClaw, Microsoft `SkillOpt`, Prime Intellect `Verifiers` & `prime-rl` (Muon + IPO + Dr. GRPO), `Harbor` offline Docker & Hugging Face `OpenEnv`, `AutoFA`, Hugging Face `TRL`/`PEFT`, and `Chronos-3` + `StatsForecast`.
 5. **No vendor lock-in.** Self-host the entire factory locally for free with `make toys`, or pay Techtree per job when you want managed GPUs, blind statistical sign-off, and packaged delivery without maintaining the stack yourself.
 
-## Buy a Call-Less Skill Uplift via `x402` (No Sales Call)
+## Buy a Call-Less Skill Uplift (`x402` on Base, `MPP` on Tempo, or `USDC` on Arc)
 
-Any developer or AI agent with a Base USDC wallet can purchase a **$149 Skills Uplift** directly over HTTP using **x402 v2** — zero sales call, zero manual quote, zero Stripe link wait:
+Any developer or AI agent can purchase a **$149 Skills Uplift** directly over HTTP with zero sales call, zero manual quote, and zero Stripe link wait across **three stablecoin rails**:
+
+- **Base Mainnet (`eip155:8453`, `USDC`)** via **x402 v2** (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`)
+- **Tempo Mainnet (`eip155:4217`, `USDC.e`)** via **MPP (`intent="charge"`)** (`WWW-Authenticate: Payment` / `Authorization: Payment` / `Payment-Receipt`)
+- **Arc Mainnet (`eip155:5042`, `USDC`)** via **x402 v2** or **MPP / direct Arc on-chain transfer proof** (ERC-20 `0x3600…0000` 6-decimal or native 18-decimal USDC)
 
 1. **Discover terms (free):**
    ```sh
-   curl -s https://regents.sh/api/v1/techtree/skills/uplift/x402 | jq
+   curl -s https://regents.sh/api/v1/techtree/skills/uplift | jq
    ```
 2. **Pack your Skill archive (`<= 5 MiB` `.tar.gz`):** place `SKILL.md` beside `cases/*.json` (at least 3 distinct cases, each with `prompt`, `answer`, and a distinct `wrong` string).
-3. **Preflight & get x402 terms (`$0` on invalid archives):** `POST https://regents.sh/api/v1/techtree/skills/uplift/x402` with `material_archive_base64`. Invalid archives fail `422` before any payment is requested; valid archives return `402 Payment Required` with the standard `PAYMENT-REQUIRED` header (`149.00 USDC` on Base `eip155:8453`).
-4. **Pay & submit in one retry:** retry the `POST` with the signed `PAYMENT-SIGNATURE` header (or run [`scripts/buy_skill_uplift_x402.py`](scripts/buy_skill_uplift_x402.py)). Settlement creates a `paid` Skills order immediately (`201 Created` + `PAYMENT-RESPONSE` + private `status_token` for `GET /api/v1/techtree/skills/uplift/x402/:id`), backed by the same **$20 max diagnostic / $129 refund-if-no-gain / $149 refund-on-failure** guarantee.
+3. **Preflight & fetch payment challenges (`$0` on invalid archives):** `POST https://regents.sh/api/v1/techtree/skills/uplift` (or `/api/v1/techtree/skills/uplift/x402`) with `material_archive_base64`. Invalid archives fail `422` before any payment is requested; valid archives return `402 Payment Required` with both `PAYMENT-REQUIRED` (Base + Arc x402) and `WWW-Authenticate: Payment` (Tempo MPP + Arc MPP) for **$149.00**.
+4. **Pay & submit in one retry:** retry the `POST` with `PAYMENT-SIGNATURE` (Base/Arc x402) or `Authorization: Payment` (Tempo MPP / Arc USDC), or use [`scripts/buy_skill_uplift_x402.py`](scripts/buy_skill_uplift_x402.py) (`--payment-signature`, `--tempo-tx-hash`, or `--arc-tx-hash`). Settlement creates a `paid` Skills order immediately (`201 Created` + `PAYMENT-RESPONSE` / `Payment-Receipt` + private `status_token` for `GET /api/v1/techtree/skills/uplift/:id`), backed by the same **$20 max diagnostic / $129 refund-if-no-gain / $149 refund-on-failure** guarantee back to the payer's wallet on the original rail.
 
 Prefer paying by card or running Evals, Environments, Models, Forecasting, or Model Climb? Start at [regents.sh/techtree](https://regents.sh/techtree).
 
