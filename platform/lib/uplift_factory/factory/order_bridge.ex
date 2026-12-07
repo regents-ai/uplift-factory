@@ -102,7 +102,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  @pilots ["skills-pilot-v2", "skills-pilot-v3"]
+  @pilots ["skills-pilot-v2", "skills-pilot-v3", "skills-pilot-x402-v1"]
   defp pilot?(%{"offer" => nil, "manual_started_at" => t}) when is_binary(t), do: true
   defp pilot?(order), do: ManagedOrder.pilot?(order)
 

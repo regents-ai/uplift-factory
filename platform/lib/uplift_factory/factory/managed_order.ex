@@ -1,15 +1,18 @@
 defmodule UpliftFactory.Factory.ManagedOrder do
   @moduledoc "The paid offers and the scope of their recorded founder start."
   @skills_card_offer "skills-pilot-card-v1"
+  @skills_x402_offer "skills-pilot-x402-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
+    "skills-pilot-x402-v1" => {"skill", 14_900, 1_000},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
   }
 
-  defguard is_colab_skill_offer(offer) when offer in ["skills-pilot-v3", @skills_card_offer]
+  defguard is_colab_skill_offer(offer)
+           when offer in ["skills-pilot-v3", @skills_card_offer, @skills_x402_offer]
 
   defguard is_managed_skill_offer(offer)
            when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)

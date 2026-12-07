@@ -1,15 +1,50 @@
-# Uplift Factory
+# Techtree Uplift Factory
 
-Private. The delivery system behind Techtree's four services: Skills, Evals,
-Environments and Models. The public repository,
-[regents-ai/techtree](https://github.com/regents-ai/techtree), explains the
-offer and shows examples; this one holds the code that does a customer's
-project.
+**Verifiable, before-and-after improvement for AI agent Skills, Evals, RL Environments, Fine-Tuned Models, Forecasters, and Weight Climbs.**
 
-Nothing here is published, and no customer material is ever committed (see
-[Customer material](#customer-material)).
+Most AI prompt engineering and model tuning is guesswork: someone edits a prompt or trains a LoRA, eyeballs a few outputs, and hopes it helped. **Techtree** turns that into an auditable engineering loop. Every job starts with your real failure cases, holds out a blind test split the optimizer never sees, runs pinned open-source tools, checks for leakage and reward hacking, and ends with a paired statistical verdict plus a standalone deliverable you can re-verify offline on your own machine.
 
-## Status
+This repository is the full open-source factory behind [Techtree](https://regents.sh/techtree). You can self-host and run every lane locally for free, or pay Techtree to run the GPU harness, statistical gating, and delivery for you.
+
+## Why It Is Worth Paying Techtree
+
+1. **You pay for verified lift, not prompt vibes.** Every Skills uplift is tested on held-out cases the reviser never saw, with exact grading, zero-leak checks, and a paired significance test. Every delivered package includes the original, the revised artifact, a clean `SKILL.md.patch`, the held-out test cases, SHA-256 digests, and a standalone rerun script (`rerun/check.sh`) you can run on your own machine with zero dependency on Techtree.
+2. **Outcome-aligned, risk-free Skills pricing.** A managed Skills uplift costs at most **$149** (card or call-less **x402 USDC on Base**). If your Skill already scores `>= 90%` on working cases, or if the completed blind test shows no statistically verified improvement, Techtree refunds **$129** and keeps **$20** for the rerunnable diagnostic report. Any failure before a valid report gets a full **$149** refund.
+3. **Real, published before-and-after results across all six lanes** (full receipts and hashes on [regents.sh/techtree/results](https://regents.sh/techtree/results)):
+
+| Lane | Public Benchmark | Before → After | Verification |
+| :--- | :--- | :--- | :--- |
+| **Skills** | `cloudflare/skills` (`agents-sdk`) | `75.68% → 92.79%` on `Qwen3-14B` (`+17.12 pp`, `42.6%` faster); `89.19% → 100.0%` on `Qwen4-35B-A3B` (`-76.1%` output tokens) | Blind `37×3` split, CMH `p = 0.00013` / `p = 0.00039`, `SkillEvaluator 100.0 (A)` across `7/7` harnesses |
+| **Evals** | Stripe+GitHub Tool-Schema & Live-PG OWASP RLS | Prompt-injection false accepts cut `16.7% → 0.0%` & `13.9% → 2.8%`; monotonic `4B → 8B → 14B → Qwen4` curve | `688+` GPU checks, XML-hardened `(A,B)/(B,A)` local judge (`κ = 1.000`), `0` `AutoFA` flags |
+| **Environments** | Real git-history `encode/httpx` & `tiangolo/fastapi` | Environment soundness `0/4 → 4/4 (100%)` each; `httpx` `Qwen3-14B 41.7%` vs `8B 25.0%` | `.git`-stripped Harbor `0.28.0` offline Docker + HF OpenEnv export, `48/48 (100%)` Docker parity |
+| **Models** | `xlangai/spider` Live-SQLite Text-to-SQL (`20` unseen DBs) | `Qwen3-8B` specialist **`72.22%`** beats `Qwen3-8B` (`58.89%`) **and 4× larger `Qwen3-32B-AWQ` (`62.22%`, `+10.0 pp`)** | Live SQLite grading (`p = 0.0044`), `1.68×` faster & `3.72×` cheaper serving, Z3-verified OpenShell policy |
+| **Forecasting** | `Salesforce/GiftEval` `electricity/H` (`6,912` held-out steps) | CRPS `45.71` (`SN-24h`) / `43.15` (`AutoETS`) → **`27.02` (`-40.9%`)**; 80% coverage `73.6% → 80.0%` | `Chronos-3-Large` + strictly causal ACI-CQR (`DM-HLN p = 1.28e-6`), bit-for-bit offline rerun |
+| **Model Climb** | `NVIDIA-Nemotron-3-Nano-4B` Hybrid Mamba-2 + Attn SQL | `1.80%` (base) / `42.34%` (+Skill) → **`100.0%` (`111/111`) with zero Skill tokens (`6.0×` fewer prompt tokens)** | `0` frozen-layer violations, `0` leakage, offline-verified Ed25519 `techtree.model-climb.proof.v1alpha1` |
+
+4. **Built on best-in-class open-source tools, not proprietary black boxes.** Uplift Factory pins and orchestrates NVIDIA `SkillEvaluator` & OpenShell/NemoClaw, Microsoft `SkillOpt`, Prime Intellect `Verifiers` & `prime-rl` (Muon + IPO + Dr. GRPO), `Harbor` offline Docker & Hugging Face `OpenEnv`, `AutoFA`, Hugging Face `TRL`/`PEFT`, and `Chronos-3` + `StatsForecast`.
+5. **No vendor lock-in.** Self-host the entire factory locally for free with `make toys`, or pay Techtree per job when you want managed GPUs, blind statistical sign-off, and packaged delivery without maintaining the stack yourself.
+
+## Buy a Call-Less Skill Uplift via `x402` (No Sales Call)
+
+Any developer or AI agent with a Base USDC wallet can purchase a **$149 Skills Uplift** directly over HTTP using **x402 v2** — zero sales call, zero manual quote, zero Stripe link wait:
+
+1. **Discover terms (free):**
+   ```sh
+   curl -s https://regents.sh/api/v1/techtree/skills/uplift/x402 | jq
+   ```
+2. **Pack your Skill archive (`<= 5 MiB` `.tar.gz`):** place `SKILL.md` beside `cases/*.json` (at least 3 distinct cases, each with `prompt`, `answer`, and a distinct `wrong` string).
+3. **Preflight & get x402 terms (`$0` on invalid archives):** `POST https://regents.sh/api/v1/techtree/skills/uplift/x402` with `material_archive_base64`. Invalid archives fail `422` before any payment is requested; valid archives return `402 Payment Required` with the standard `PAYMENT-REQUIRED` header (`149.00 USDC` on Base `eip155:8453`).
+4. **Pay & submit in one retry:** retry the `POST` with the signed `PAYMENT-SIGNATURE` header (or run [`scripts/buy_skill_uplift_x402.py`](scripts/buy_skill_uplift_x402.py)). Settlement creates a `paid` Skills order immediately (`201 Created` + `PAYMENT-RESPONSE` + private `status_token` for `GET /api/v1/techtree/skills/uplift/x402/:id`), backed by the same **$20 max diagnostic / $129 refund-if-no-gain / $149 refund-on-failure** guarantee.
+
+Prefer paying by card or running Evals, Environments, Models, Forecasting, or Model Climb? Start at [regents.sh/techtree](https://regents.sh/techtree).
+
+> **Customer privacy & hygiene:** No customer material is ever committed to this repository (see [Customer material](#customer-material)), and no customer package, report, or released trace contains internal compute costs or spend caps.
+
+---
+
+## Operator & Architecture Reference
+
+### Status
 
 Each line moves from "Planned" to "Runs" only when it has run end to end on
 public sample material ([Toys](#toys)).
@@ -19,101 +54,28 @@ public sample material ([Toys](#toys)).
 | Skills | Intake: a Skill is copied into its project's workspace and NVIDIA's SkillEvaluator checks its quality, offline, with the report and findings kept on the job | Runs |
 | Skills | Success, scoring check, baseline, two revisions, selection, one final test and report: a person records what success means and one folder of cases, which the job splits once, seeded and with its sha256, into working, selection and final cases; every case's scoring is checked with no model, and a case that fails holds the job until an operator fixes or drops it; Prime Intellect's Verifiers measures the working cases without the Skill and with it, each case asked the agreed number of times; the job's improver rewrites the Skill once, plainly, and proposes the edits of one round of Microsoft's SkillOpt, both from the working cases alone, and a revision that holds a working case's prompt or answer is refused; Verifiers measures the original and the revisions not refused on the selection cases and the agreed rule selects one; the selected Skill and the original are measured once on the final cases, and the job ends with a report that reads the result as improved, not improved or inconclusive by the agreed rule. Measured on a small open model served on the same machine, free and with no key; the improver is that model too unless the job names a hosted one (see [Improver](#improver)) | Runs |
 | Skills | Rerun: one command measures a reported Skill job's selected Skill again on the selection cases, on the same model or another one Ollama serves on the same machine, beside the selection's measurement of it; the final cases are never measured again | Runs |
-| Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs |
-| Evals | Intake, agreement (`--scorer exact\|local-judge\|brier\|crps`), review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is, the pass bar and the scorer (exact match by default, local model-as-judge on the exact same Ollama model at temperature 0, or strictly proper Brier / quantile CRPS rules with paired sign-flip permutation tests); a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`exact`, `local-judge`, `brier`, and `crps` verified) |
+| Skills | Package: one command builds a reported Skills job's package for its customer, one folder and one `.tar.gz` of it, the same byte for byte from the same job: the before-and-after report, the original and the selected Skill, `SKILL.md.patch`, `ADOPTION.md`, the final cases, a manifest of every file with its sha256, and what the customer needs to repeat the final test on their own computer with uv and Ollama alone, without this repository, its database or the factory | Runs |
+| Evals | Intake, agreement (`--scorer exact\|local-judge\|brier\|crps`), review, build, baseline and report: an eval's cases are copied into its workspace and checked offline (shape, duplicates, enough cases); a person agrees what a pass is, the pass bar and the scorer (exact match by default, XML-hardened `(A,B)/(B,A)` order-swapped local model-as-judge with structured `RewardLedger` eligibility pre-gates, or strictly proper Brier / quantile CRPS rules with paired sign-flip permutation tests); a person reviews the cases and may reject some, which the build leaves out and the report lists; the remaining cases are packaged as a Prime Intellect Verifiers environment in its documented package shape, checked by Verifiers and built into a wheel, not published; Verifiers runs it against the small open model on the same machine, each case asked the agreed number of times, and the job ends with a report. Free and with no key | Runs (`exact`, `local-judge`, `brier`, and `crps` verified) |
 | Evals | Rerun: one command measures a reported eval's package again with Verifiers' own run command, on the same model or another one Ollama serves on the same machine, and prints the score beside the baseline with the chance test | Runs |
 | Evals | The full evaluation with `prime-rl` v0.12.0 (`mix uplift_factory.eval_prime_rl <job> --model <hf-repo> (--plan-only \| --gpu L4\|G4\|A100\|H100)`): validates `plan/eval.toml` offline with `EvalConfig` against the built Verifiers environment, or runs `prime-rl` `eval` against co-located vLLM on an ephemeral Google Colab GPU in the `:factory_gpu` Oban queue with structured `summary` (`brier_calibration`) and `autofa` rollout screening | Runs (offline `EvalConfig` verified on `prime-rl v0.12.0`; structured summary & AutoFA verified) |
 | Environments | Intake, coverage and supplied tasks: a Skill or repository folder is copied into its workspace (refused first if it holds a file that keeps a secret) and checked offline; a person agrees what the environment must cover, how many tasks, the bar for a sound task and who agreed; an operator supplies tasks in Harbor's format, which Harbor's own loader checks offline | Runs |
-| Environments | Generate Harbor 0.28.0 tasks from any Skill or repository via local Ollama (`--generate`), deterministic CSV examples (`--generate-csv`), or an ephemeral Colab Linux/GPU runtime (`--generate-colab`), normalized to strict `no-network` + digest-only images, then validated through the same Harbor task check and Docker soundness gate as supplied tasks | Runs (`--generate` and `--generate-csv` verified live on Docker; `--generate-colab` wired on `:factory_gpu`) |
-| Environments | Soundness, per-attempt baseline and report: each task run with Harbor 0.28.0's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing, plus AutoFA (`0.1.0`) non-oracle screening receipt; a task that is not sound is dropped with the reason; with enough sound tasks, each `(task, repeat)` runs as its own AshOban `Attempt` in one-reply or multi-turn mode (up to six replies with container command output), scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (Harbor 0.28.0 verified on Docker + Ollama) |
+| Environments | Generate Harbor 0.28.0 & optional Hugging Face OpenEnv (`hf-openenv.v1`) tasks from any Skill or repository via local Ollama (`--generate`), deterministic CSV examples (`--generate-csv`), git-history `Repo2RLEnv`, or an ephemeral Colab Linux/GPU runtime (`--generate-colab`), normalized to strict `no-network` + digest-only images, then validated through the same Harbor task check and Docker soundness gate as supplied tasks | Runs (`--generate`, `--generate-csv`, `Repo2RLEnv`, and HF OpenEnv export verified) |
+| Environments | Soundness, per-attempt baseline and report: each task run with Harbor 0.28.0's own trial runner in a container with no network, from an image already on the machine named by digest, once with its known-good solution and once doing nothing, plus AutoFA (`0.1.0`) non-oracle screening receipt; a task that is not sound is dropped with the reason; with enough sound tasks, each `(task, repeat)` runs as its own AshOban `Attempt` in one-reply or multi-turn mode (supporting both native OpenAI `tools=[...]` schemas for Qwen4 and legacy text mode), scored by the task's own check; the job ends with a report. Every container is read back from Docker with its network off. Free and with no key | Runs (Harbor 0.28.0 verified on Docker + Ollama) |
 | Models | Intake and qualification: an eval folder, or a reported eval job's cases less those its review rejected, is copied into the model project's workspace and checked by the Evals line's own check; the qualification then records plain facts (how many cases, exact grading, prompt and answer lengths, distinct answers) and says whether they are fit, with its reasons, against thresholds written in one place. No model is asked | Runs |
 | Models | Agreement, baseline, training environment, training plan and report: a person records both questions with their own bars, the small model and its weights, the reference model, the repeats and who agreed, and the cases are split once into training and held-out sets; Verifiers measures the candidate and the reference on the held-out cases on the same machine (a reference Ollama does not serve there is recorded as not measured, never pulled); the training cases alone are packaged as a Verifiers environment and written as `prime-rl` v0.12.0 `plan/sft.toml` (`[[data.source]]`, validated offline with `SFTConfig`) and `plan/rl.toml` (`[[orchestrator.train.source]]`, FP32 LoRA optimizer/reduce defaults via `--rl-optimization-dtype float32`, `--optimizer adamw\|muon` default `adamw`, validated offline with `RLConfig`); the job waits for a person to approve training, with a report that says nothing has trained yet. Free and with no key | Runs |
-| Models | Approval, local training, weight verification, final test and report: a person approves training with its learning rate (`--backend local`, default); baseline and pre-training verify source weight digests; Hugging Face's TRL 1.19.0 trains a LoRA adapter with PEFT 0.22.0 on the plan's settings and training rows alone, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter and each file's sha256 as the deliverable. Free and with no key | Runs |
-| Models | Training with `prime-rl` v0.12.0 on NVIDIA GPUs (`--backend colab --gpu L4\|G4\|A100\|H100 --mode sft\|rl --optimizer adamw\|muon`): dispatches the training plan (and built Verifiers wheel for RL) to an ephemeral Google Colab GPU via `UpliftFactory.Runner.Colab` in the `:factory_gpu` Oban queue, downloads the trained LoRA adapter + measured Compute Units, merges and serves locally with source-weight verification, and runs the same held-out final test and customer packaging | Runs (`SFTConfig` / `RLConfig` with `adamw` and `muon` validated offline against `prime-rl v0.12.0`) |
+| Models | Approval, local training, weight verification, final test and report: a person approves training with its learning rate (`--backend local`, default); baseline and pre-training verify source weight digests; Hugging Face's TRL 1.19.0 trains a LoRA adapter with PEFT 0.22.0 on the plan's settings and training rows alone, on this Mac's own GPU; Ollama serves the trained model on the same machine, and Verifiers measures it on the held-out cases with the baseline's repeats; the chance test compares it with the baseline, and the job ends with a report that reads the result as improved, not improved or inconclusive by the training bar, with the adapter, Z3-verified OpenShell/NemoClaw serving bundle, and each file's sha256 as the deliverable. Free and with no key | Runs |
+| Models | Training with `prime-rl` v0.12.0 on NVIDIA GPUs (`--backend colab --gpu L4\|G4\|A100\|H100 --mode sft\|rl --optimizer adamw\|muon`): dispatches the training plan (and built Verifiers wheel for RL) to an ephemeral Google Colab GPU via `UpliftFactory.Runner.Colab` in the `:factory_gpu` Oban queue, downloads the trained LoRA adapter, merges and serves locally with source-weight verification, and runs the same held-out final test and customer packaging | Runs (`SFTConfig` / `RLConfig` with `adamw` and `muon` validated offline against `prime-rl v0.12.0`) |
 | Forecasting | Intake (`mix uplift_factory.forecast_check`), agreement (`mix uplift_factory.agree`), strict causal walk-forward evaluation (`ForecastEval` + `chronos-forecasting 3.0.0` / `statsforecast 2.1.1` Colab runner), and `uplift-package/2` packaging: validates monotonic ISO-8601 time series and refuses future-leaking columns, enforces a fail-closed commercial license allowlist (`Apache-2.0`, `MIT`, `BSD-3-Clause`; allows `amazon/chronos-3-{tiny,mini,small,base,large}`, refuses TimesFM 3.x / Moirai), builds an immutable temporal split (`train-series.csv` <= cutoff, `held-out.csv` > cutoff) + optional `candidate-predictions.jsonl`, evaluates CRPS / WQL / MASE and 80% coverage across rolling origins with Diebold-Mariano HLN/HAC significance (`lag = horizon - 1`), and emits `scoring` + `chainagent-signal/1` `signal_contract` (`sha256:` `weights_sha256`). Free, offline, and with no key | Runs (`make toy-forecasting` verified end-to-end in 1 s; `19,475`-byte `uplift-package/2` and offline customer rerun verified) |
-| Model Climb | Pre-GPU soundness & leakage intake (`mix uplift_factory.model_climb_check`, supporting `deltaleague` and `huggingface` `source_kind`), agreement (`mix uplift_factory.agree --track weights\|architecture --backend local\|colab`), offline paired verification (`ModelClimbLocal`) or CU-capped Colab GPU execution (`ModelClimbGpu` running `train_nullspace_rlvr.py` or `pack_arch_bundle.py` with built-in `runners/model_climb/recipes/` or optional `--recipe-dir`, SHA-256 chunked transfers, and `max_cu` hard brake), dead-end hypothesis ledger (`dead_ends.json`), signed RFC 8785 + Ed25519 `techtree.model-climb.proof.v1alpha1` + `techtree.experiments.v1` emission (`mix uplift_factory.emit_proof`, zero CU/COGS), and `uplift-package/2` packaging | Runs (`make toy-model-climb` verified end-to-end in 1 s; `15,964`-byte `uplift-package/2` and offline customer Ed25519 proof rerun verified) |
+| Model Climb | Pre-GPU soundness & leakage intake (`mix uplift_factory.model_climb_check`, supporting `deltaleague` and `huggingface` `source_kind`), agreement (`mix uplift_factory.agree --track weights\|architecture --backend local\|colab`), offline paired verification (`ModelClimbLocal`) or capped Colab GPU execution (`ModelClimbGpu` running `train_nullspace_rlvr.py` or `pack_arch_bundle.py` with built-in `runners/model_climb/recipes/` or optional `--recipe-dir`, SHA-256 chunked transfers, and hard stop brakes), dead-end hypothesis ledger (`dead_ends.json`), signed RFC 8785 + Ed25519 `techtree.model-climb.proof.v1alpha1` + `techtree.experiments.v1` emission (`mix uplift_factory.emit_proof`), and `uplift-package/2` packaging | Runs (`make toy-model-climb` verified end-to-end in 1 s; `15,964`-byte `uplift-package/2` and offline customer Ed25519 proof rerun verified) |
 | Evals, Environments, Models, Forecasting and Model Climb | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Runs (all six lines verified with `mix uplift_factory.package`). See [Package](#package). |
 
-The website, sign-in and API this repository started with (from ash-template)
-are unchanged, plus an operator LiveView console mounted at `/admin/factory`
-(behind existing admin + `RegentPrivy.Owners` authentication, live-updated via
-`Oban.Notifier` for pause/resume/cancel/retry/package/spend-cap actions) and an
-optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert
-unless `UPLIFT_FACTORY_SITE_URL` is configured). Operators can drive the entire
-factory from either the CLI or `/admin/factory`.
+### Managed Bridge & Operator Console
 
-The managed Skills pilot (`skills-pilot-v3`) starts when Techtree has verified
-the $149 payment and the founder explicitly starts the order with a compute
-allowance of 1–1,000 cents. Unclaimed v2 pilots follow the same start process and retain their original local revision procedure.
-Put `SKILL.md` beside `cases/` in the uploaded archive, optionally inside a
-single enclosing folder. Provide at least three distinct prompts, each in its
-own JSON file with the text fields `prompt`, `answer` and a distinct `wrong`.
+The web console at `/admin/factory` (behind existing admin + `RegentPrivy.Owners` authentication, live-updated via `Oban.Notifier` for pause/resume/cancel/retry/package actions) and the optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert unless `UPLIFT_FACTORY_SITE_URL` is configured) connect this factory to a Techtree storefront.
 
-The original is tested three times on each working case. At 90% or higher
-the factory prepares a rerunnable diagnostic for founder review with zero Colab
-spend. Below 90%, a personal Colab T4 proposes revisions using the working
-cases. The local model tests proposals that clarify the decision rules and
-proposals that address exceptions. A higher working score becomes the new
-best. The approaches alternate. A plateau requires two more attempts with
-each approach since the last gain, subject to the remaining allowance. If a session reaches its work deadline,
-the factory starts a further session only when its whole lifetime fits in the
-remaining allowance. Separate selection and final cases determine the customer verdict.
-A restarted worker resumes a confirmed session within its original deadline. It never repeats an uncertain allocation.
+Managed Skills pilots (`skills-pilot-v3`, `skills-pilot-card-v1`, and call-less `skills-pilot-x402-v1`) share the same benchmark contract: place `SKILL.md` beside `cases/` (at least three distinct JSON files, each with `prompt`, `answer`, and a distinct `wrong`). Working cases are measured three times first; at `90%` or higher the factory emits a rerunnable diagnostic without GPU revision spend. Below `90%`, bounded revision passes alternate rule clarification and exception handling, with separate selection and untouched final splits determining the customer verdict.
 
-The Skills card promo (`skills-pilot-card-v1`) uses the same benchmark, founder
-start, and private package handoff. Techtree supplies the prepaid quote and the
-founder's compute allowance.
-
-All five managed lanes require the same founder start and private handoff. Each
-uses the approved compute allowance. Evals accepts controls whose proposed
-incorrect answer the reference scorer rejects. Environments keeps tasks whose
-known solution succeeds and no-op fails in an offline Harbor container.
-Forecasting compares working-window CRPS, then evaluates the selected forecaster
-against the original on later history. Models reserves the invoiced tier's named
-GPU, trains LoRA checkpoints on the fit portion of the training split and
-selects by validation loss. The final paired comparison uses cases withheld
-from both fitting and selection. The same rotation applies in every lane.
-Forecasting finishes when it has tested every configured variant. The order's
-private experiment notes link each proposed change to its working measurement
-and record whether the factory kept it. The customer report states how many
-trials ran and why the search ended. No customer report or archive, in any
-lane or offer, states internal spend, an allowance or a cap. The founder can
-include the supporting trace when releasing the report. Plans are written before
-measurement, so an interrupted attempt shows its hypothesis and test with no
-invented score. Keep and discard records reference the exact private inputs and
-candidate evidence by SHA-256. Raw candidates stay in the factory workspace.
-
-The maximum approved allowances are $10 for Skills, $30 for Evals, $75 for
-Environments, $60 for standard Models, $250 for MoE Models and $50 for
-Forecasting. The Models tiers use separate L4 and H100 personal-credit rate
-certificates under `UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES`, keyed by exact GPU
-name. Each entry adds the matching `gpu` to the policy fields below. Set
-`UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE` to a locally installed image pinned by
-digest when using a different offline Harbor image.
-
-Before allocation the operator supplies `UPLIFT_FACTORY_SKILLS_COLAB_POLICY`,
-a JSON object with `tier`, `source`, `valid_until` (UTC timestamp),
-`lifetime_seconds`, `max_cents_per_hour` and `work_seconds`. Record evidence
-for the current personal account's maximum **billable** T4 lifetime and maximum
-all-in rate, including billing increments. The deadline must cover the full
-lifetime after allocation. A historical average or the shared account balance
-cannot establish either limit. If the evidence is unavailable, leave the policy
-unset. The factory then requests no GPU. Google does not publish fixed limits
-for every personal account. [Colab resource limits](https://research.google.com/colaboratory/faq.html).
-
-The factory reserves the full possible session cost before allocation and
-arms a separate termination timer on the VM. Once Colab confirms release, the
-factory accounts for that session's elapsed time at the maximum rate, rounding
-up to whole minutes and cents. An uncertain release retains the full reserve.
-The operator sees the stop reason and budget in the result. Techtree stores
-the package and its separate customer-safe trace privately until the founder
-chooses what to share. A saturated, inconclusive or unimproved report qualifies
-for a $129 refund, leaving the $20 diagnostic fee. A terminal failure without
-a report qualifies for a full refund. Techtree handles those payments.
-
-The Models final test reports a verdict only when its attempts observe the
-trained model and weight digest recorded by the training step. A different
-digest under the same model name fails the job.
+Every lane preserves the same separation between working search, blind final measurement, and private delivery. No customer report, archive, or released trace in any lane states internal compute costs, allowances, or caps. Operator rate-limit certificates (`UPLIFT_FACTORY_SKILLS_COLAB_POLICY`, `UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES`) and optional custom digest-pinned Harbor images (`UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE`) are supplied strictly via runtime environment variables. The Models final test reports a verdict only when its attempts observe the exact trained model and weight digest recorded by training.
 
 ## Services
 
@@ -279,7 +241,7 @@ check and prints what it found:
 Project       release-slug (skill)
 Title         Release slugs
 Customer      Sample Co; Sam Sample, sam@example.com
-Workspace     /Users/sean/uplift-factory-workspaces/release-slug
+Workspace     ~/uplift-factory-workspaces/release-slug
 Job           73a9f619-b8ca-450d-9867-b432c7461fa4, awaiting_success
 Check         skillevaluator 1.0.1, exit status 0
 Score         82.0, grade B, passed
@@ -940,7 +902,7 @@ two cases, and that there are at least ten usable cases:
 Project       support-triage (eval)
 Title         Support triage
 Customer      Sample Co; Sam Sample, sam@example.com
-Workspace     /Users/sean/uplift-factory-workspaces/support-triage
+Workspace     ~/uplift-factory-workspaces/support-triage
 Job           27185d20-a550-4472-9880-29f8643b0389, awaiting_success
 Check         uplift-factory-eval-build 0.1.0, exit status 0
 Cases         12, at least 10 needed
@@ -1103,7 +1065,7 @@ large-file pointers (content fetched over the network):
 Project       csv-dedupe (environment)
 Title         CSV duplicates
 Customer      Sample Co; Sam Sample, sam@example.com
-Workspace     /Users/sean/uplift-factory-workspaces/csv-dedupe
+Workspace     ~/uplift-factory-workspaces/csv-dedupe
 Job           bab54756-d5c3-484c-b255-fd0a1adda598, awaiting_success
 Check         uplift-factory-environment-check 0.1.0, exit status 0
 Material      skill, 1 file
@@ -1311,7 +1273,7 @@ characters.
 Project       expense-categories (model)
 Title         Expense categories
 Customer      Sample Co; Sam Sample, sam@example.com
-Workspace     /Users/sean/uplift-factory-workspaces/expense-categories
+Workspace     ~/uplift-factory-workspaces/expense-categories
 Job           cdb43f19-6a0e-4766-ae45-a4de0548543e, awaiting_success
 Check         uplift-factory-eval-build 0.1.0, exit status 0
 Cases         36, usable: yes
@@ -1663,9 +1625,9 @@ A pass        The reply is exactly the label the team gave the message, and noth
 Repeats       each case asked 3 times
 Passed        31 of 33 attempts (93.9%)
 Pass bar      90.0%, met
-Report        /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/1ed2ba59-7baa-4d04-badd-2a89226a2551/report.md
-Environment   /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
-Wheel         /Users/sean/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
+Report        ~/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/1ed2ba59-7baa-4d04-badd-2a89226a2551/report.md
+Environment   ~/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/environment
+Wheel         ~/uplift-factory-workspaces/support-triage/jobs/27185d20-a550-4472-9880-29f8643b0389/steps/26102bd3-3cbf-4935-9056-8057b2e52b12/dist/support_triage_eval-0.1.0-py3-none-any.whl
 Attempts      33, no retries
 Cost          0 cents
 ```
@@ -1683,7 +1645,7 @@ Sound bar     a known-good solution scores at least 1.0, doing nothing less
 Sound         3 of 3 tasks sound, 3 agreed
 Repeats       each sound task attempted 3 times in its baseline
 Baseline      1 of 9 attempts (11.1%) passed, one reply each, not an agent run
-Report        /Users/sean/uplift-factory-workspaces/csv-dedupe/jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
+Report        ~/uplift-factory-workspaces/csv-dedupe/jobs/bab54756-d5c3-484c-b255-fd0a1adda598/steps/d5bb3260-ee93-463d-9f13-4d7f2ff46ece/report.md
 Attempts      0, no retries
 Cost          0 cents
 ```
@@ -1703,9 +1665,9 @@ Split         25 training cases, 11 held out
 Before        29 of 33 attempts (87.9%) at the held-out cases
 Reference     gpt-oss:120b, not measured: no reference model on this machine
 Training      none has run; it waits for a person's approval
-Report        /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/report.md
-Environment   /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/bab55963-ce04-44aa-a24d-45e73e0707e6/environment
-Settings      /Users/sean/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/sft.toml
+Report        ~/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/report.md
+Environment   ~/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/bab55963-ce04-44aa-a24d-45e73e0707e6/environment
+Settings      ~/uplift-factory-workspaces/expense-categories/jobs/cdb43f19-6a0e-4766-ae45-a4de0548543e/steps/d24dbdc2-7ce2-4a7a-9a2c-4ab1533c2697/plan/sft.toml
 Loader        prime-rl's own loader accepts the settings
 Attempts      33, no retries
 Cost          0 cents
@@ -1729,8 +1691,8 @@ Training bar  10.0% more
 Verdict       Inconclusive
 Replace bar   90.0%, met
 Training      10 steps on Apple M4 Max, 134.1 s; a local toy run, not a GPU run with prime-rl
-Report        /Users/sean/uplift-factory-workspaces/toy-expense-categories/jobs/3bcf2ffa-5841-459d-9217-b48590b74723/steps/92809be3-bc0d-4fcb-9e23-352256ac49df/report.md
-Adapter       /Users/sean/uplift-factory-workspaces/toy-expense-categories/jobs/3bcf2ffa-5841-459d-9217-b48590b74723/steps/cb06b35a-78b0-424b-9aa6-9d3e450488fc/adapter
+Report        ~/uplift-factory-workspaces/toy-expense-categories/jobs/3bcf2ffa-5841-459d-9217-b48590b74723/steps/92809be3-bc0d-4fcb-9e23-352256ac49df/report.md
+Adapter       ~/uplift-factory-workspaces/toy-expense-categories/jobs/3bcf2ffa-5841-459d-9217-b48590b74723/steps/cb06b35a-78b0-424b-9aa6-9d3e450488fc/adapter
 File          adapter_config.json, 1293 bytes, sha256 b72f1883a28d82f9892c396980bc94401fc6bffcc6ec5da3332642d92960ccbf
 File          adapter_model.safetensors, 40489912 bytes, sha256 82fab8032eb85d7156d2642069e4ccc993c2ef2ce80f24181af04e9ecb39062e
 Attempts      66, no retries

@@ -1,6 +1,8 @@
 local-only-*
 
 .DS_Store
+erl_crash.dump
+platform/erl_crash.dump
 .env
 .env.*
 !.env.example
