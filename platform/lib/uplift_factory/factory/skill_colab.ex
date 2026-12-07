@@ -25,7 +25,9 @@ defmodule UpliftFactory.Factory.SkillColab do
     receipt = Enum.find(steps, &(&1.kind == :baseline)).summary["qualification"]
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
 
-    %{
+    policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+
+    base = %{
       "skill" => Workspace.intake(job.id, "skill"),
       "tasks" => SkillTerms.folder(job.id, :working),
       "model" => ollama[:model],
@@ -34,11 +36,22 @@ defmodule UpliftFactory.Factory.SkillColab do
       "order_id" => job.external_order_id,
       "cap_cents" => job.runbook.max_gpu_cents,
       "repeats" => job.success.repeats,
-      "policy" => Application.get_env(:uplift_factory, :skills_colab_policy, %{}),
+      "policy" => policy,
       "baseline_solved" => receipt["solved"],
       "baseline_attempts" => receipt["attempts"]
     }
+
+    base
+    |> maybe_put_input("preferred_model", job.runbook.preferred_model)
+    |> maybe_put_input("eval_hf_model", job.runbook.eval_hf_model)
+    |> maybe_put_input("collateral_urls", job.runbook.collateral_urls)
+    |> maybe_put_input("input_fileverse_url", job.runbook.input_fileverse_url)
   end
+
+  defp maybe_put_input(map, _key, nil), do: map
+  defp maybe_put_input(map, _key, ""), do: map
+  defp maybe_put_input(map, _key, []), do: map
+  defp maybe_put_input(map, key, val), do: Map.put(map, key, val)
 
   @impl true
   def reads(inputs), do: [inputs["skill"], inputs["tasks"]]

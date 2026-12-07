@@ -28,6 +28,11 @@ defmodule UpliftFactory.Factory.Runbook do
     attribute :manual_started_at, :utc_datetime_usec, public?: true
     attribute :skills_pilot_offer, :string, public?: true
     attribute :skills_pilot_success, :string, public?: true
+    attribute :preferred_model, :string, public?: true
+    attribute :eval_hf_model, :string, public?: true
+    attribute :recommended_gpu, :string, public?: true
+    attribute :collateral_urls, {:array, :string}, default: [], public?: true
+    attribute :input_fileverse_url, :string, public?: true
 
     attribute :auto_deliver, :boolean,
       allow_nil?: false,

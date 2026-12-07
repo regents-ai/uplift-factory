@@ -428,6 +428,34 @@ def skill_instruction(trial):
     )
 
 
+def load_collateral_context(skill_dir: Path, spec: dict) -> dict:
+    """Collect bounded UTF-8 collateral excerpts from references/ & collateral/ plus metadata."""
+    files: list[dict[str, str]] = []
+    remaining = 16_000
+    for folder_name in ("references", "collateral"):
+        sub = skill_dir / folder_name
+        if not sub.is_dir():
+            continue
+        for path in sorted(p for p in sub.rglob("*") if p.is_file()):
+            if remaining <= 0:
+                break
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            excerpt = text[: min(4000, remaining)]
+            remaining -= len(excerpt)
+            files.append({"path": path.relative_to(skill_dir).as_posix(), "excerpt": excerpt})
+    ctx: dict = {}
+    if spec.get("preferred_model"):
+        ctx["preferred_production_model"] = spec["preferred_model"]
+    if spec.get("collateral_urls"):
+        ctx["collateral_urls"] = spec["collateral_urls"]
+    if files:
+        ctx["collateral_files"] = files
+    return ctx
+
+
 def propose(
     execute,
     skill,
@@ -437,6 +465,7 @@ def propose(
     replies=None,
     proposer_model=None,
     proposer_revision=None,
+    collateral_context=None,
 ):
     diagnostics = cluster_failure_signals(cases, replies)
     payload = {
@@ -444,6 +473,8 @@ def propose(
         "working_examples": cases,
         "failure_clusters": diagnostics,
     }
+    if collateral_context:
+        payload["collateral_context"] = collateral_context
     prompt = json.dumps(payload, ensure_ascii=True)
     instr = skill_instruction(trial)
     candidate_raw = infer(
@@ -881,6 +912,7 @@ def run(spec, allowance):
         }
         proposer_model = spec.get("proposer_model", MODEL)
         proposer_revision = spec.get("proposer_revision")
+        collateral_context = load_collateral_context(Path(spec["skill"]), spec)
 
         def run_round(best, _number, trial, execute, deadline):
             prior_replies = (state_holder.get("ref") or {}).get("best_replies") or spec.get("baseline_replies")
@@ -892,6 +924,7 @@ def run(spec, allowance):
                 replies=prior_replies,
                 proposer_model=proposer_model,
                 proposer_revision=proposer_revision,
+                collateral_context=collateral_context,
             )
             if spec.get("eval_mode") == "colab_local":
                 observations, replies = measure_colab_local(

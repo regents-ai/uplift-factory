@@ -1,28 +1,13 @@
 #!/usr/bin/env python3
-"""Call-less multi-rail client for Techtree's $149 Skill Uplift service.
+"""Call-less multi-rail client for Techtree's Skill Uplift Promo ($1 USDC).
 
 Supports all three settlement rails on https://regents.sh/api/v1/techtree/skills/uplift:
   1. Base Mainnet (`eip155:8453`)  — x402 v2 (`PAYMENT-SIGNATURE`, USDC)
-  2. Tempo Mainnet (`eip155:4217`) — MPP (`Authorization: Payment`, USDC.e)
-  3. Arc Mainnet (`eip155:5042`)   — USDC (`Authorization: Payment` on-chain hash/raw tx
-                                     OR x402 v2 `PAYMENT-SIGNATURE`)
+  2. Arc Mainnet (`eip155:5042`)   — x402 v2 (`PAYMENT-SIGNATURE`, USDC) or MPP / direct tx
+  3. Tempo Mainnet (`eip155:4217`) — MPP (`Authorization: Payment`, USDC.e)
 
-Workflow (zero sales call, zero manual quote):
-  1. `discover`  — GET  <origin>/api/v1/techtree/skills/uplift/x402 (free)
-  2. `preflight` — POST without payment: validates Skill .tar.gz FIRST (422 costs $0),
-                   then returns HTTP 402 with BOTH `PAYMENT-REQUIRED` (Base + Arc x402)
-                   and `WWW-Authenticate: Payment` (Tempo MPP + Arc MPP).
-  3. `submit`    — POST with either:
-                     * `--payment-signature <b64>` (Base or Arc x402 v2)
-                     * `--mpp-credential <b64url>` (pre-built Authorization: Payment)
-                     * `--tempo-tx-hash 0x...` + `--challenge-id` / `--challenge-request` / `--challenge-expires`
-                       (or `--auto-challenge` to run preflight first and wrap your Tempo/Arc tx hash
-                        into a valid MPP `Authorization: Payment` credential automatically!)
-                     * `--arc-tx-hash 0x...` (Arc Mainnet USDC ERC-20 or native 18-dec transfer)
-  4. `status`    — GET  <origin>/api/v1/techtree/skills/uplift/x402/<order_id>
-                   with `Authorization: Bearer <status_token>`.
-
-Pure Python standard library; no third-party packages required.
+Requires verified SIWA paired-agent headers (or signed-in session), `--preferred-model`,
+and `--collateral-url` (or `references/` / `collateral/` files inside the Skill archive).
 """
 
 from __future__ import annotations
@@ -62,6 +47,15 @@ def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> bytes:
         for path in case_files:
             rel = "cases/" + path.relative_to(cases_dir).as_posix()
             entries.append((rel, path.read_bytes()))
+        if folder.is_dir():
+            for extra_dir in ("references", "collateral"):
+                sub = folder / extra_dir
+                if sub.is_dir():
+                    for path in sorted(p for p in sub.rglob("*") if p.is_file()):
+                        if path.name.startswith(".") or path.name == ".DS_Store":
+                            continue
+                        rel = f"{extra_dir}/" + path.relative_to(sub).as_posix()
+                        entries.append((rel, path.read_bytes()))
         for name, data in entries:
             info = tarfile.TarInfo(name=name)
             info.size = len(data)
@@ -163,7 +157,13 @@ def build_payload(args: argparse.Namespace) -> dict:
     payload: dict[str, object] = {
         "material_archive_base64": base64.b64encode(archive).decode("ascii"),
         "material_sha256": sha256,
+        "preferred_model": getattr(args, "preferred_model", None) or "qwen3-4b",
     }
+    collateral_urls = getattr(args, "collateral_urls", None)
+    if collateral_urls:
+        payload["collateral_urls"] = collateral_urls
+    elif getattr(args, "collateral_none", False):
+        payload["collateral_urls"] = "none"
     for field in (
         "title",
         "success",
@@ -191,17 +191,28 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0 if status == 200 else 1
 
 
+def parse_extra_headers(args: argparse.Namespace) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for raw in getattr(args, "headers", None) or []:
+        if ":" not in raw:
+            raise SystemExit(f"Invalid --header value (expected 'Name: Value'): {raw}")
+        k, v = raw.split(":", 1)
+        headers[k.strip()] = v.strip()
+    return headers
+
+
 def cmd_preflight(args: argparse.Namespace) -> int:
     url = args.origin.rstrip("/") + ENDPOINT
     payload = build_payload(args)
-    status, headers, body = http_json("POST", url, payload=payload)
-    pr_header = first_header(headers, "payment-required")
+    headers = parse_extra_headers(args)
+    status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers)
+    pr_header = first_header(resp_headers, "payment-required")
     out = {
         "status": status,
         "material_sha256": payload["material_sha256"],
         "x402_payment_required_header": pr_header,
         "x402_payment_required_decoded": decode_b64_json(pr_header),
-        "mpp_challenges": parse_mpp_challenges(headers),
+        "mpp_challenges": parse_mpp_challenges(resp_headers),
         "body": body,
     }
     print(json.dumps(out, indent=2))
@@ -214,9 +225,10 @@ def build_mpp_authorization(
     method: str,
     tx_hash: str | None,
     raw_tx: str | None,
+    extra_headers: dict[str, str] | None = None,
 ) -> str:
     """Preflight the endpoint to get a fresh HMAC-bound MPP challenge, then wrap tx proof."""
-    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload)
+    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=extra_headers)
     if pre_status != 402:
         raise SystemExit(
             f"Preflight expected HTTP 402 to obtain {method} MPP challenge, got {pre_status}: {json.dumps(pre_body)}"
@@ -243,7 +255,7 @@ def build_mpp_authorization(
 def cmd_submit(args: argparse.Namespace) -> int:
     url = args.origin.rstrip("/") + ENDPOINT
     payload = build_payload(args)
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = parse_extra_headers(args)
 
     sig = args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE")
     mpp_cred = args.mpp_credential or os.environ.get("MPP_PAYMENT_CREDENTIAL")
@@ -255,11 +267,11 @@ def cmd_submit(args: argparse.Namespace) -> int:
         headers["Authorization"] = val if val.lower().startswith("payment ") else f"Payment {val}"
     elif args.tempo_tx_hash or args.tempo_raw_tx:
         headers["Authorization"] = build_mpp_authorization(
-            url, payload, "tempo", args.tempo_tx_hash, args.tempo_raw_tx
+            url, payload, "tempo", args.tempo_tx_hash, args.tempo_raw_tx, extra_headers=headers
         )
     elif args.arc_tx_hash or args.arc_raw_tx:
         headers["Authorization"] = build_mpp_authorization(
-            url, payload, "arc", args.arc_tx_hash, args.arc_raw_tx
+            url, payload, "arc", args.arc_tx_hash, args.arc_raw_tx, extra_headers=headers
         )
     else:
         raise SystemExit(
@@ -296,6 +308,10 @@ def cmd_status(args: argparse.Namespace) -> int:
 def add_submission_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("archive", help="Path to a Skill .tar.gz archive, folder (SKILL.md + cases/), or SKILL.md (with --cases)")
     parser.add_argument("--cases", help="Optional separate cases/*.json directory when packing from SKILL.md")
+    parser.add_argument("--preferred-model", dest="preferred_model", default="qwen3-4b", help="Preferred production model ID (e.g. qwen3-4b, qwen3-8b, claude-sonnet-4)")
+    parser.add_argument("--collateral-url", dest="collateral_urls", action="append", help="Public https:// collateral URL (repeatable)")
+    parser.add_argument("--collateral-none", dest="collateral_none", action="store_true", help="Explicitly declare no external collateral URLs")
+    parser.add_argument("--header", dest="headers", action="append", help="Extra HTTP header 'Name: Value' (e.g. SIWA auth headers, repeatable)")
     parser.add_argument("--title", help="Short order title")
     parser.add_argument("--success", help="Success criteria note")
     parser.add_argument("--customer-company", dest="customer_company")

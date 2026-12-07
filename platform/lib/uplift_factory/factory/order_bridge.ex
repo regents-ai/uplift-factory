@@ -275,7 +275,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  defp resume_pilot(_cfg, %{state: state, escalation_reason: nil, delivered_at: nil} = job)
+  defp resume_pilot(cfg, %{state: state, escalation_reason: nil, delivered_at: nil} = job)
        when state in [
               :awaiting_success,
               :awaiting_tasks,
@@ -283,6 +283,14 @@ defmodule UpliftFactory.Factory.OrderBridge do
               :awaiting_training_approval,
               :reported
             ] do
+    _ =
+      report_progress(
+        cfg,
+        job.external_order_id,
+        Atom.to_string(state),
+        "Job #{job.id} active at stage #{state}."
+      )
+
     case UpliftFactory.Factory.Job.Notices.enqueue_autopilot(job) do
       {:ok, _queued} -> :ok
       {:error, reason} -> {:error, reason}
@@ -290,6 +298,20 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   defp resume_pilot(_cfg, _job), do: :ok
+
+  @doc "Sends a best-effort live progress heartbeat to the public Techtree site."
+  @spec report_progress(map(), String.t(), String.t(), String.t(), map()) ::
+          :ok | {:error, term()}
+  def report_progress(cfg, order_id, stage, message, extra \\ %{})
+      when is_binary(order_id) and is_binary(stage) and is_binary(message) do
+    payload = Map.merge(extra, %{stage: stage, message: message})
+
+    case request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/progress", json: payload) do
+      {:ok, %{status: status}} when status in 200..299 -> :ok
+      {:ok, %{status: status}} -> {:error, "progress returned HTTP #{status}"}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
   defp notify_failed(cfg, job) do
     case request(:post, cfg, "#{cfg.path_prefix}/#{job.external_order_id}/fail",
@@ -336,9 +358,10 @@ defmodule UpliftFactory.Factory.OrderBridge do
              actor: actor
            ),
          {:ok, project} <- ensure_spend_cap(project, cap, actor),
-         {:ok, _job} <-
+         {:ok, job} <-
            open_line(kind_atom, project.id, material_dir, order_id, runbook, actor) do
       File.rm_rf!(staging_root)
+      _ = report_progress(cfg, order_id, "claimed", "Job #{job.id} opened in Uplift Factory.")
       :ok
     else
       {:error, reason} -> {:error, {order_id, reason}}

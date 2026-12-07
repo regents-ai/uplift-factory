@@ -44,7 +44,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
         manual_started_at: at,
         managed_offer: offer,
         order_success: success,
-        model_tier: order["model_tier"]
+        model_tier: order["model_tier"],
+        preferred_model: order["preferred_model"],
+        eval_hf_model: order["eval_hf_model"],
+        recommended_gpu: order["recommended_gpu"],
+        collateral_urls: normalize_urls(order["collateral_urls"]),
+        input_fileverse_url: order["input_fileverse_url"]
       }
 
       {:ok,
@@ -65,6 +70,17 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms(@skills_card_offer, nil, quote) when is_integer(quote) and quote > 0,
     do: {"skill", quote, min(1_000, quote)}
 
+  # Call-less x402 / Arc / Tempo MPP promo & standard Skill Uplift orders:
+  # accept dynamic promo pricing (e.g. $1.00 = 100 cents up to $149.00 = 14_900 cents)
+  # while keeping the Colab COGS cap bounded at 1_000 cents ($10).
+  defp terms(@skills_x402_offer, nil, quote) when is_integer(quote) and quote in 1..14_900,
+    do: {"skill", quote, 1_000}
+
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil
+
+  defp normalize_urls(urls) when is_list(urls),
+    do: Enum.filter(urls, &(is_binary(&1) and String.starts_with?(&1, "https://")))
+
+  defp normalize_urls(_), do: []
 end
