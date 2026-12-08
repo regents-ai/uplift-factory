@@ -527,6 +527,17 @@ Do not copy it into a site's Phoenix app or elixir-utils. Keep the pairing guide
 step before opening it: the page confirms the passkey step, and the agent checks
 pairing separately with `me`. Updating SIWA's clients needs no site dependency pin.
 
+## RL Environments & Experimental Rigor Standard
+
+All Techtree and Uplift-Factory engineering, evaluation, and training work must operate within and build toward a 10x stronger, reproducible system grounded in canonical open-source RL/eval libraries — **Prime Intellect** (`verifiers`, `prime-rl`, `Environments Hub`, `renderers`), **NVIDIA** (`NeMo-RL`, `NeMo-Gym`, `NeMo-DataDesigner`, `NeMo-Relay`, `SkillEvaluator`, `AutoFA`, `SoL-Pi`, `OpenShell`/`NemoClaw`, `ModelOpt`, Nemotron), **Hugging Face** (`TRL`, `OpenEnv`, `Repo2RLEnv`, `datasets`, `PEFT`, `accelerate`), and **Harbor** (`harbor`, Terminal-Bench) — enforcing six non-negotiable pillars:
+
+1. **Build environments:** Explicitly define tasks, observations, actions (native OpenAI `tools=[...]` where supported), state transitions, deterministic clean resets, termination conditions, and verifiable measurable outcomes (`network_mode=none`, digest-pinned images, read-only test snapshot verification).
+2. **Develop rewards and scoring (anti-hacking):** Translate task objectives into explicit feedback and verifiable scoring (`RewardLedger`, proper scoring rules, execution tests, XML-hardened `(A,B)/(B,A)` judges). Red-team every environment and scorer using `runners/environment_check/reward_probes.py` (`oracle >= bar`, `nop < bar`, AND all adversarial exploit probes `== 0.0` with `tests_intact == True`) alongside `autofa_preflight.py`.
+3. **Run controlled learning experiments:** Always anchor against a reproducible baseline on identical harnesses, isolate one axis per ablation (`data | method | reward | environment | model | skill | harness`), and record dead ends (`dead_ends.json`).
+4. **Make evaluation reliable:** Enforce strict `train/working` vs. `selection` vs. `held-out/final` splits, run `runners/measure/eval_rigor.py` (exact Wilson 95% CIs, paired cluster-bootstrap 95% CIs, per-slice breakdowns with Simpson's-paradox regression warnings, held-out synthetic prompt self-repetition `unique_3gram_ratio`/`unique_4gram_ratio` audits, and exact/NFKC/6-gram leakage checks), version every experiment, and repeat runs.
+5. **Investigate failures deeply:** Run `runners/measure/failure_autopsy.py` on trajectories, traces, and per-slice regressions to separate `environment_error`, `reward_error`, `data_error`, and `policy_error`, and fix environment/reward/data defects before spending GPU compute on policy training.
+6. **Build reusable team artifacts:** Validate assumptions with domain experts and engineers and ship documented, runnable environments, evaluation tools, and versioned reports with baselines, benchmark limits, and failure analyses beyond headline scores (zero customer data in git; zero internal COGS/CU/Stripe keys in customer-facing outputs).
+
 <!-- BEGIN REGENT ROLLOUT REVIEW -->
 ## Code Review Rules
 

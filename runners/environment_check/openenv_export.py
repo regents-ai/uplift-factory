@@ -385,6 +385,7 @@ class EpisodeSession:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_bytes(p.read_bytes())
 
+        workdir = str(self.task_meta.get("workdir") or "/app")
         src_tests = task_dir / "tests"
         for p in sorted(src_tests.rglob("*")):
             rel = p.relative_to(src_tests)
@@ -397,7 +398,21 @@ class EpisodeSession:
                 dst.mkdir(parents=True, exist_ok=True)
             elif p.is_file():
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(p.read_bytes())
+                raw = p.read_bytes()
+                if p.suffix.lower() in {".py", ".sh", ".bash", ".txt", ".json", ".toml", ".yaml", ".yml"} or p.name == "test.sh":
+                    try:
+                        rewritten = _rewrite_script_paths(
+                            raw.decode("utf-8"),
+                            self.workspace,
+                            self.tests_dir,
+                            self.logs_dir,
+                            workdir,
+                        )
+                        dst.write_text(rewritten, encoding="utf-8")
+                    except UnicodeDecodeError:
+                        dst.write_bytes(raw)
+                else:
+                    dst.write_bytes(raw)
 
         self.test_hashes = _dir_manifest(self.tests_dir)
         _set_readonly_tree(self.tests_dir)
