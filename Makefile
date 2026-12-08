@@ -43,6 +43,7 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/nemo-relay-cloak-shield/tests -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_nvidia_integrations.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_openenv_and_ledger.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_model_goal_factory.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
 check-dependency-parity:

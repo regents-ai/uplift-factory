@@ -1,0 +1,23 @@
+[project]
+name = "uplift-factory-model-goal"
+version = "0.1.0"
+description = "Autonomous goal-driven multi-stage model uplift (NeMo Curator/DataDesigner + HF TRL SFT/DPO + Prime-RL/Verifiers/Harbor GRPO + Multi-Gate Verifier)"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.5",
+    "transformers>=4.49",
+    "trl>=0.16",
+    "peft>=0.14",
+    "datasets>=3.2",
+    "huggingface_hub>=0.28",
+]
+nemo = [
+    "data-designer",
+    "nemo-curator",
+]
+prime = [
+    "verifiers",
+]
