@@ -1,8 +1,6 @@
 # Uplift Factory
 
-Private: the delivery system behind Techtree's Skills, Evals, Environments and
-Models. [README.md](README.md) says what it does, the chain every project
-follows, what runs and what is planned. Read it first.
+Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([github.com/regents-ai/techtree](https://github.com/regents-ai/techtree)) across all six uplift lines: **Skills, Evals, Environments, Models, Forecasting, and Model Climb**. Sibling focus product: **Regents Cloak** (`0.9.3 Beta`). [README.md](README.md) says what the factory does, the chain every project follows, verified end-to-end results, and what runs. Read it first.
 
 ## Factory
 
@@ -127,7 +125,7 @@ follows, what runs and what is planned. Read it first.
 - The training plan (`runners/training_plan/plan.py`) writes prime-rl's SFT
   settings and data and checks them with prime-rl's own loader
   (`prime_rl.utils.config.cli(SFTConfig)`, from its `prime-rl-configs`
-  package at the v0.11.0 commit `4cec52773becb94f8717e34be5ad0d61de53b762`,
+  package at the v0.12.0 commit `0c846e03b025a65b3c9a62a439f547a48ecc938a`,
   which runs on this Mac without a GPU) and with Hugging Face datasets as its
   trainer reads them. It trains nothing. `runners/training_plan/eval_plan.py`
   similarly checks prime-rl's `EvalConfig` offline against a reported eval job's
@@ -141,14 +139,14 @@ follows, what runs and what is planned. Read it first.
 - A model job's default training (`Training`, `runners/model_training/train.py`,
   `--backend local`) is a small local run on this Mac's GPU with TRL and PEFT,
   on the plan's settings and rows alone, at the approved learning rate, taking
-  prime-rl v0.11.0's defaults for what the plan leaves unset. The weights come
+  prime-rl v0.12.0's defaults for what the plan leaves unset. The weights come
   from this machine's Hugging Face cache at the revision `weights.py` pins, and
   the trained model is served through Ollama as `uplift/<project>:<job>`, priced
   as its candidate; it is free and costs the spend cap nothing. The final test
   (`ModelFinalTest`) measures it as the baseline measured the candidate. Its
   report calls it a local toy run, never a GPU run with prime-rl. When approved
   with `--backend colab --gpu L4|G4|A100|H100 --mode sft|rl`, `TrainingGpu`
-  (`runners/colab_gpu/train_prime_rl.py`) runs prime-rl v0.11.0 on an ephemeral
+  (`runners/colab_gpu/train_prime_rl.py`) runs prime-rl v0.12.0 on an ephemeral
   Google Colab NVIDIA GPU through `UpliftFactory.Runner.Colab` on the
   `factory_gpu` queue, pulls the trained LoRA adapter back into the step folder,
   and serves the merged weights locally through Ollama for `ModelFinalTest`;
@@ -270,7 +268,7 @@ follows, what runs and what is planned. Read it first.
   included; it starts only while the spend cap covers the most it can cost,
   and each try runs only while the cap still covers its earlier tries' spend
   and its hold.
-- The Environments line takes tasks in Harbor's format (Harbor 0.27.0), checks
+- The Environments line takes tasks in Harbor's format (Harbor 0.28.0), checks
   them with Harbor's own loader, offline, and runs them with Harbor's own trial
   runner, oracle and no-op agents and each task's own check, in
   `runners/environment_check/no_network_docker.py`: Harbor's local Docker
@@ -306,7 +304,7 @@ follows, what runs and what is planned. Read it first.
   Use operator-reviewed task sets and preloaded images. Refuse task-provided
   environment variables, MCP servers and artifact collection. Harbor's
   Terminus-2, Skill2Env and Repo2RLEnv require setup outside these rules.
-  The local generator supports both general Skill/repository Harbor 0.27.0 task
+  The local generator supports both general Skill/repository Harbor 0.28.0 task
   generation via local Ollama (`--generate`, `runners/environment_check/generate_tasks.py`)
   and deterministic CSV deduplication (`--generate-csv`), and `--generate-colab`
   (`runners/colab_gpu/generate_env.py`) runs ephemeral Colab task generation
@@ -328,15 +326,32 @@ follows, what runs and what is planned. Read it first.
      `UPLIFT_FACTORY_SITE_URL` is configured for `OrderBridge`) keying external
      orders 1-to-1 on `Job.external_order_id` (`unique_external_order_id`) with
      durable `<workspaces>/_orders/` claim staging, exact-once `delivered_at`,
+     live progress heartbeats (`POST /api/v1/techtree/factory/orders/:id/progress`),
      and 5-minute orphan Colab VM reaping + undelivered-order retries.
-     New v2 and v3 Skills pilot jobs require a verified payment, explicit
-     founder start and matching approved COGS in both site fields. Keep the
-     original, working, selection and final materials separate. At a working
-     baseline of at least 90%, stage a rerunnable diagnostic without Colab.
-     Otherwise v2 uses its agreed local procedure. V3 uses `SkillColab` on the GPU queue and the personal T4 certificate
-     described in README. Reserve each whole session before allocation. Upload the
-     package and allowlisted job trace to private staging and verify the site's
-     acknowledgement before recording delivery. The site owns release and refunds.
+     Managed Skills pilots (`skills-pilot-v2`, `skills-pilot-v3`,
+     `skills-pilot-card-v1`, and 3-rail call-less `skills-pilot-x402-v1` across
+     Base Mainnet `x402 v2` `eip155:8453`, Tempo Mainnet `MPP` `eip155:4217`,
+     and Circle Arc Mainnet `eip155:5042` `x402 v2` via Arclight facilitator +
+     `MPP` + direct tx, including the `$1` 20-slot promo with cross-rail
+     `payment_transaction_hash` uniqueness enforced by Postgres partial unique
+     index `job_orders_x402_skills_payment_tx_unique` and manual `$1` founder
+     refund UI) require a verified payment, explicit founder start, and matching
+     approved COGS in both site fields. Keep the original, working, selection,
+     and final materials separate. At a working baseline of at least 90%, stage
+     a rerunnable diagnostic without Colab. Otherwise v2 uses its agreed local
+     procedure; v3 / card / x402 use `SkillColab` on the GPU queue (forwarding
+     `preferred_model`, `collateral_urls`, and `input_fileverse_url`) with the
+     personal T4 certificate described in README. Reserve each whole session
+     before allocation. Upload the package and strictly COGS/Stripe-scrubbed
+     `SkillTrace.for_stage/1` (struct-safe via `Package.has_internal_cost_key?/1`,
+     `af5c7675`) to private staging (`POST .../deliver`), verify the site's
+     acknowledgement before recording `delivered_at`, and let the site publish
+     the final encrypted `https://docs.fileverse.io/...` dDoc, stream live
+     PubSub `AdoptionCard` delivery, serve the COGS/Stripe-scrubbed paired-agent
+     `techtree_orders_trace` structured JSON API, and own founder `handoff_pilot`
+     release and refunds. Verified live end-to-end on `af5c7675` from
+     `OrderBridge` claim through Colab T4 `SkillColab`, final Fileverse output
+     dDoc, founder `handoff_pilot`, and HTTPS `.tar.gz` download.
   3. `UpliftFactory.Factory.Runbook` + `UpliftFactory.Factory.Autopilot`:
      embedded per-job policy (`:supervised` default, or `:auto` within
      `max_gpu_cents` and hard invariants — zero unusable intake cases, zero
@@ -402,7 +417,7 @@ follows, what runs and what is planned. Read it first.
   commit, then `make check-cli`, then the change note to the regents-cli chief
   (`cli/README.md`).
 - `contracts/`: optional Foundry workspace, empty until contracts are needed.
-- `plugins/`: home for standalone runtime plugin packages; none exist yet.
+- `plugins/`: home for standalone runtime plugin packages (`plugins/nemo-relay-cloak-shield/`).
 - `skills/`: every shared skill Regent writes (each product's own agent skill lives in
   that product's repository), linked into the Regent workspace's
   `.agents/skills` and `.claude/skills`. `regent-workflow` is the entry point
@@ -462,6 +477,42 @@ follows, what runs and what is planned. Read it first.
   press reaches the wallet. No signing, production access, deployment or
   publishing without applicable founder authority. Never read `.env`,
   `.env.local` or `.envrc`.
+
+## Operational Invariants (Dec 5–8 Verified Baseline)
+
+- **Isolated git worktrees for parallel work:** Run parallel branches, refactors,
+  or multi-agent lanes in dedicated `git worktree` checkouts — never edit
+  concurrently inside the primary checkout. Integrate verified changes cleanly
+  back to `main`.
+- **Zero `.env` reads or secret logging:** Never read `.env`, `.env.local`, or
+  `.envrc`, and never print tokens, API keys, private keys, or query-string
+  secrets into logs, command lines, diffs, reports, or packages.
+- **Private 6PN/Flycast `regent-fileverse-api` invariant (`v2`):**
+  `regent-fileverse-api` must keep `0` public Fly IPs (`fdaa:4c:ea45:0:1::3f`
+  private ingress only); `regents-sh-web` must communicate strictly over
+  `http://regent-fileverse-api.flycast` (`inet6: true`); external
+  `regent-fileverse-api.fly.dev` must fail closed (`NXDOMAIN`); and Morgan +
+  stdout `sed -u` must strip `?apiKey=` from all logs (`RAW_APIKEY_LEAKS=0`).
+  Initial Skill inputs and final uplift outputs publish as end-to-end encrypted
+  `https://docs.fileverse.io/...` dDocs. Never allocate a public IP or log raw
+  query-string credentials.
+- **Strict COGS/Stripe cost-scrubbing invariant on customer-facing artifacts and
+  traces:** Every customer-facing archive (`uplift-package/1` and
+  `uplift-package/2`), `report.md`, `ADOPTION.md`, `SkillTrace`
+  (`skills-run-trace/1`, `factory-run-trace/1`), and paired-agent
+  `techtree_orders_trace` structured JSON payload must carry zero internal COGS,
+  spend caps, CU figures, or Stripe/cost-accounting keys. Enforce via struct-safe
+  `Package.has_internal_cost_key?/1` (`af5c7675`). Internal spend stays strictly
+  in founder-only `run_status`, `mix uplift_factory.report`, and `/admin/factory`.
+- **Zero tight `gh run watch` loops:** Never spin in tight `gh run watch` or
+  shell polling loops; inspect remote checks deliberately with bounded,
+  non-tight checks.
+- **Companion ecosystem & CLI baseline:** Campaign 12 (`Qwen4-35B-A3B`) evals,
+  Yukon `mlx.fast` integration, `regents-cli 2.0.2` (`41` live Techtree MCP
+  tools, zero `--input -`), public Techtree storefront
+  (`https://regents.sh/techtree`), open-source Techtree companion repo
+  (`https://github.com/regents-ai/techtree`), and sibling focus product
+  **Regents Cloak** (`0.9.3 Beta`).
 
 The public agent entry point is served at `/llms.txt` from
 [platform/priv/public/llms.md](platform/priv/public/llms.md); keep it

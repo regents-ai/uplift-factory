@@ -26,23 +26,25 @@ This repository is the full open-source factory behind [Techtree](https://regent
 
 ## Buy a Call-Less Skill Uplift (`x402` on Base, `MPP` on Tempo, or `USDC` on Arc)
 
-Any developer or AI agent can purchase a **$149 Skills Uplift** directly over HTTP with zero sales call, zero manual quote, and zero Stripe link wait across **three stablecoin rails**:
+Any developer or AI agent can purchase a managed **Skills Uplift** directly over HTTP with zero sales call, zero manual quote, and zero Stripe link wait across **three stablecoin rails** — at the **$1 Skills launch promo** (`skills-pilot-x402-v1`, 20-slot cap, backed by a manual `$1` founder refund UI) or standard **$149** pricing:
 
 - **Base Mainnet (`eip155:8453`, `USDC`)** via **x402 v2** (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`)
 - **Tempo Mainnet (`eip155:4217`, `USDC.e`)** via **MPP (`intent="charge"`)** (`WWW-Authenticate: Payment` / `Authorization: Payment` / `Payment-Receipt`)
-- **Arc Mainnet (`eip155:5042`, `USDC`)** via **x402 v2** or **MPP / direct Arc on-chain transfer proof** (ERC-20 `0x3600…0000` 6-decimal or native 18-decimal USDC)
+- **Circle Arc Mainnet (`eip155:5042`, `USDC`)** via **x402 v2** (Arclight facilitator) + **MPP** + direct Arc on-chain transfer proof (ERC-20 `0x3600…0000` 6-decimal or native 18-decimal USDC)
+
+Cross-rail `payment_transaction_hash` uniqueness is enforced in PostgreSQL via partial unique index `job_orders_x402_skills_payment_tx_unique`.
 
 1. **Discover terms (free):**
    ```sh
    curl -s https://regents.sh/api/v1/techtree/skills/uplift | jq
    ```
-2. **Pack your Skill archive (`<= 5 MiB` `.tar.gz`):** place `SKILL.md` beside `cases/*.json` (at least 3 distinct cases, each with `prompt`, `answer`, and a distinct `wrong` string).
-3. **Preflight & fetch payment challenges (`$0` on invalid archives):** `POST https://regents.sh/api/v1/techtree/skills/uplift` (or `/api/v1/techtree/skills/uplift/x402`) with `material_archive_base64`. Invalid archives fail `422` before any payment is requested; valid archives return `402 Payment Required` with both `PAYMENT-REQUIRED` (Base + Arc x402) and `WWW-Authenticate: Payment` (Tempo MPP + Arc MPP) for **$149.00**.
-4. **Pay & submit in one retry:** retry the `POST` with `PAYMENT-SIGNATURE` (Base/Arc x402) or `Authorization: Payment` (Tempo MPP / Arc USDC), or use [`scripts/buy_skill_uplift_x402.py`](scripts/buy_skill_uplift_x402.py) (`--payment-signature`, `--tempo-tx-hash`, or `--arc-tx-hash`). Settlement creates a `paid` Skills order immediately (`201 Created` + `PAYMENT-RESPONSE` / `Payment-Receipt` + private `status_token` for `GET /api/v1/techtree/skills/uplift/:id`), backed by the same **$20 max diagnostic / $129 refund-if-no-gain / $149 refund-on-failure** guarantee back to the payer's wallet on the original rail.
+2. **Pack your Skill archive (`<= 5 MiB` `.tar.gz`):** place `SKILL.md` beside `cases/*.json` (at least 3 distinct cases, each with `prompt`, `answer`, and a distinct `wrong` string), plus optional `references/` or `collateral/` context.
+3. **Preflight & fetch payment challenges (`$0` on invalid archives):** `POST https://regents.sh/api/v1/techtree/skills/uplift` (or `/api/v1/techtree/skills/uplift/x402`) with `material_archive_base64`, `preferred_model`, and optional `collateral_urls`. Invalid archives fail `422` before any payment is requested; valid archives return `402 Payment Required` with both `PAYMENT-REQUIRED` (Base + Arc x402 via Arclight) and `WWW-Authenticate: Payment` (Tempo MPP + Arc MPP) at the active offer price (`$1.00` during the 20-slot `skills-pilot-x402-v1` promo, `$149.00` standard).
+4. **Pay & submit in one retry:** retry the `POST` with `PAYMENT-SIGNATURE` (Base/Arc x402) or `Authorization: Payment` (Tempo MPP / Arc USDC), or use [`scripts/buy_skill_uplift_x402.py`](scripts/buy_skill_uplift_x402.py) (`--payment-signature`, `--tempo-tx-hash`, or `--arc-tx-hash`, with `--preferred-model` and `--collateral-url`). Settlement creates a `paid` Skills order immediately (`201 Created` + `PAYMENT-RESPONSE` / `Payment-Receipt` + private `status_token` for `GET /api/v1/techtree/skills/uplift/:id`), streams live `OrderBridge` progress heartbeats and live PubSub `AdoptionCard` delivery, publishes end-to-end encrypted Fileverse dDocs (`https://docs.fileverse.io/...`) for initial Skill inputs and final uplift outputs, and exposes a strictly COGS/Stripe-scrubbed paired-agent `techtree_orders_trace` structured JSON API.
 
-Prefer paying by card or running Evals, Environments, Models, Forecasting, or Model Climb? Start at [regents.sh/techtree](https://regents.sh/techtree).
+Prefer paying by card, using the `regents-cli 2.0.2` MCP/CLI surface (`41` live Techtree MCP tools, zero `--input -`), or running Evals, Environments, Models, Forecasting, or Model Climb? Start at [regents.sh/techtree](https://regents.sh/techtree) or inspect the public companion repository at [github.com/regents-ai/techtree](https://github.com/regents-ai/techtree). Sibling focus product: **Regents Cloak** (`0.9.3 Beta`).
 
-> **Customer privacy & hygiene:** No customer material is ever committed to this repository (see [Customer material](#customer-material)), and no customer package, report, or released trace contains internal compute costs or spend caps.
+> **Customer privacy & hygiene:** No customer material is ever committed to this repository (see [Customer material](#customer-material)), and no customer package, report, `ADOPTION.md`, or released trace contains internal compute costs, spend caps, CU figures, or Stripe accounting fields.
 
 ---
 
@@ -73,13 +75,15 @@ public sample material ([Toys](#toys)).
 | Model Climb | Pre-GPU soundness & leakage intake (`mix uplift_factory.model_climb_check`, supporting `deltaleague` and `huggingface` `source_kind`), agreement (`mix uplift_factory.agree --track weights\|architecture --backend local\|colab`), offline paired verification (`ModelClimbLocal`) or capped Colab GPU execution (`ModelClimbGpu` running `train_nullspace_rlvr.py` or `pack_arch_bundle.py` with built-in `runners/model_climb/recipes/` or optional `--recipe-dir`, SHA-256 chunked transfers, and hard stop brakes), dead-end hypothesis ledger (`dead_ends.json`), signed RFC 8785 + Ed25519 `techtree.model-climb.proof.v1alpha1` + `techtree.experiments.v1` emission (`mix uplift_factory.emit_proof`), and `uplift-package/2` packaging | Runs (`make toy-model-climb` verified end-to-end in 1 s; `15,964`-byte `uplift-package/2` and offline customer Ed25519 proof rerun verified) |
 | Evals, Environments, Models, Forecasting and Model Climb | Build a customer archive from a reported job, with the report, deliverables, checksums and rerun instructions | Runs (all six lines verified with `mix uplift_factory.package`). See [Package](#package). |
 
-### Managed Bridge & Operator Console
+### Managed Bridge, Private Fileverse Delivery & Operator Console
 
-The web console at `/admin/factory` (behind existing admin + `RegentPrivy.Owners` authentication, live-updated via `Oban.Notifier` for pause/resume/cancel/retry/package actions) and the optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert unless `UPLIFT_FACTORY_SITE_URL` is configured) connect this factory to a Techtree storefront.
+The web console at `/admin/factory` (behind existing admin + `RegentPrivy.Owners` authentication, live-updated via `Oban.Notifier` for pause/resume/cancel/retry/package actions) and the optional env-gated `UpliftFactory.Factory.OrderBridge` Oban worker (inert unless `UPLIFT_FACTORY_SITE_URL` is configured) connect this factory to the public [Techtree](https://regents.sh/techtree) storefront ([github.com/regents-ai/techtree](https://github.com/regents-ai/techtree)).
 
-Managed Skills pilots (`skills-pilot-v3`, `skills-pilot-card-v1`, and call-less `skills-pilot-x402-v1`) share the same benchmark contract: place `SKILL.md` beside `cases/` (at least three distinct JSON files, each with `prompt`, `answer`, and a distinct `wrong`). Working cases are measured three times first; at `90%` or higher the factory emits a rerunnable diagnostic without GPU revision spend. Below `90%`, bounded revision passes alternate rule clarification and exception handling, with separate selection and untouched final splits determining the customer verdict.
-
-Every lane preserves the same separation between working search, blind final measurement, and private delivery. No customer report, archive, or released trace in any lane states internal compute costs, allowances, or caps. Operator rate-limit certificates (`UPLIFT_FACTORY_SKILLS_COLAB_POLICY`, `UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES`) and optional custom digest-pinned Harbor images (`UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE`) are supplied strictly via runtime environment variables. The Models final test reports a verdict only when its attempts observe the exact trained model and weight digest recorded by training.
+- **3-rail fulfillment & `$1` Skills promo parity:** Managed Skills pilots (`skills-pilot-v3`, `skills-pilot-card-v1`, and call-less `skills-pilot-x402-v1`, including the 20-slot `$1` Skills promo with manual `$1` founder refund UI) run across Base Mainnet `x402 v2` (`eip155:8453`), Tempo Mainnet `MPP` (`eip155:4217`), and Circle Arc Mainnet (`eip155:5042` `x402 v2` via Arclight facilitator + `MPP` + direct tx), with cross-rail `payment_transaction_hash` uniqueness enforced by Postgres partial unique index `job_orders_x402_skills_payment_tx_unique`. Every offer shares the same benchmark contract (`SKILL.md` beside at least three distinct `cases/*.json` files with `prompt`, `answer`, and a distinct `wrong`). Working cases are measured three times first; at `90%` or higher the factory emits a rerunnable diagnostic without GPU revision spend. Below `90%`, bounded revision passes alternate rule clarification and exception handling, with separate selection and untouched final splits determining the customer verdict.
+- **Private Flycast 6PN Fileverse delivery (`regent-fileverse-api v2`):** Deployed with `0` public Fly IPs (`fdaa:4c:ea45:0:1::3f` private ingress only). `regents-sh-web` communicates strictly over `http://regent-fileverse-api.flycast` (`inet6: true`), Morgan + stdout `sed -u` strip `?apiKey=` from all logs (`RAW_APIKEY_LEAKS=0`), and external `regent-fileverse-api.fly.dev` fails closed (`NXDOMAIN`). Initial Skill inputs (`input_fileverse_url`) and final delivered uplift outputs publish as end-to-end encrypted `https://docs.fileverse.io/...` dDocs.
+- **Verified live end-to-end delivery (`af5c7675`, Dec 7–8 2026):** `OrderBridge` live claim → `skill_check` → `baseline` (`nemotron-3-nano:4b`) → live Colab T4 `SkillColab` (forwarding `preferred_model`, `collateral_urls`, `input_fileverse_url`) → `selection` & `final_test` → `Package.has_internal_cost_key?/1` struct-safe `SkillTrace.for_stage/1` → live progress heartbeats (`POST /api/v1/techtree/factory/orders/:id/progress`) → `POST .../deliver` → live final Fileverse output dDoc + live PubSub `AdoptionCard` delivery → founder `handoff_pilot` → verified HTTPS `.tar.gz` package download.
+- **Customer trace isolation & operator rails:** Every lane preserves the same separation between working search, blind final measurement, and private delivery. No customer package, report, `ADOPTION.md`, released `SkillTrace` (`skills-run-trace/1`, `factory-run-trace/1`), or paired-agent `techtree_orders_trace` structured JSON response carries internal COGS, allowances, caps, CU figures, or Stripe accounting fields (`Package.has_internal_cost_key?/1`). Operator rate-limit certificates (`UPLIFT_FACTORY_SKILLS_COLAB_POLICY`, `UPLIFT_FACTORY_MANAGED_MODEL_COLAB_POLICIES`) and optional custom digest-pinned Harbor images (`UPLIFT_FACTORY_MANAGED_HARBOR_IMAGE`) are supplied strictly via runtime environment variables. The Models final test reports a verdict only when its attempts observe the exact trained model and weight digest recorded by training.
+- **Companion ecosystem & research milestones (Dec 5–8 2026):** Campaign 12 (`Qwen4-35B-A3B`) evals, Yukon `mlx.fast` integration, `regents-cli 2.0.2` (`41` live Techtree MCP tools, zero `--input -`), public Techtree storefront ([regents.sh/techtree](https://regents.sh/techtree)) and repo ([regents-ai/techtree](https://github.com/regents-ai/techtree)), and sibling focus product **Regents Cloak** (`0.9.3 Beta`).
 
 ## Services
 
@@ -1710,7 +1714,7 @@ single step, while its baseline runs each `(task, repeat)` trial as its own
 
 ## Package
 
-Once a job in any of the four lines is reported, from `platform/`:
+Once a job in any of the six lines is reported, from `platform/`:
 
 ```sh
 mix uplift_factory.package 0cac79eb-fa62-41b4-8d93-85b1b9c93e0e
@@ -1985,19 +1989,21 @@ job.
 
 ```text
 platform/      The Phoenix/Ash application (platform/README.md)
-  lib/uplift_factory/factory/                   Projects, jobs, steps, attempts, artifacts, and the Skills, Evals, Environments and Models lines' steps
+  lib/uplift_factory/factory/                   Projects, jobs, steps, attempts, artifacts, and all six lines' steps (Skills, Evals, Environments, Models, Forecasting, Model Climb) plus OrderBridge, SkillTrace, Package, CustomerPackage
   lib/uplift_factory/runner/                    Runs a pinned tool as an operating-system process
   lib/mix/tasks/uplift_factory.skill_check.ex   The operator commands
   lib/mix/tasks/uplift_factory.eval_check.ex
   lib/mix/tasks/uplift_factory.environment_check.ex
   lib/mix/tasks/uplift_factory.model_check.ex
+  lib/mix/tasks/uplift_factory.forecast_check.ex
+  lib/mix/tasks/uplift_factory.model_climb_check.ex
+  lib/mix/tasks/uplift_factory.emit_proof.ex
   lib/mix/tasks/uplift_factory.spend_cap.ex
   lib/mix/tasks/uplift_factory.agree.ex
   lib/mix/tasks/uplift_factory.approve_training.ex
   lib/mix/tasks/uplift_factory.revise_cases.ex
   lib/mix/tasks/uplift_factory.review.ex
   lib/mix/tasks/uplift_factory.supply_tasks.ex
-  lib/mix/tasks/uplift_factory.approve_training.ex
   lib/mix/tasks/uplift_factory.eval_prime_rl.ex
   lib/mix/tasks/uplift_factory.rerun.ex
   lib/mix/tasks/uplift_factory.report.ex
@@ -2022,7 +2028,7 @@ runners/       One pinned uv environment for each tool
 samples/       Public sample material the toys run on (samples/README.md)
 cli/           The `regents uplift-factory` command descriptions (cli/README.md)
 contracts/     An optional Foundry workspace, empty
-plugins/       Standalone runtime plugin packages, none yet
+plugins/       Standalone runtime plugin packages (`nemo-relay-cloak-shield/`)
 skills/        Every agent skill Regent writes; regent-workflow is the entry point
 security/      The shared libraries and the security fixes every Regent site carries
 scripts/       Release, deploy and check helpers
