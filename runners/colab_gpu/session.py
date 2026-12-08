@@ -21,13 +21,15 @@ import signal
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-VALID_GPUS = ("L4", "G4", "A100", "H100")
-AUTO_GPU_ORDER = ("G4", "H100", "L4", "A100")
+VALID_GPUS = ("T4", "L4", "G4", "A100", "H100")
+AUTO_GPU_ORDER = ("G4", "H100", "L4", "A100", "T4")
+SCREENING_GPU_ORDER = ("T4", "L4", "G4")
 VALID_GPU_CHOICES = (*VALID_GPUS, "auto")
 SPEND_JOURNAL = "spend.json"
 DEFAULT_CHUNK_MB = 85
@@ -35,6 +37,7 @@ DEFAULT_CHUNK_MB = 85
 _DNS_SHIM = Path(__file__).resolve().parent / "_dns_shim"
 _BALANCE_RE = re.compile(r"Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units", re.IGNORECASE)
 _RATE_RE = re.compile(r"Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr", re.IGNORECASE)
+_ACTIVE_RE = re.compile(r"Active assignments:\s*([0-9]+)", re.IGNORECASE)
 _UNAVAILABLE_MARKERS = (
     "Service Unavailable",
     "503",
@@ -137,21 +140,23 @@ def run_colab(
     raise ColabError(f"colab {' '.join(args)} failed")
 
 
-def read_usage() -> dict[str, float | None]:
-    """Reads current Compute Unit balance and active burn rate via `colab usage`."""
+def read_usage() -> dict[str, float | int | None]:
+    """Reads current Compute Unit balance, active burn rate, and active assignments via `colab usage`."""
     proc = run_colab(["usage"], check=False)
     text = f"{proc.stdout}\n{proc.stderr}"
     balance_match = _BALANCE_RE.search(text)
     rate_match = _RATE_RE.search(text)
+    active_match = _ACTIVE_RE.search(text)
     return {
         "balance_cu": float(balance_match.group(1)) if balance_match else None,
         "usage_rate_per_hr": float(rate_match.group(1)) if rate_match else None,
+        "active_assignments": int(active_match.group(1)) if active_match else None,
     }
 
 
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
     os.replace(tmp, path)
 
@@ -165,10 +170,13 @@ class ColabSession:
         prefix: str = "uf",
         state_dir: Path | None = None,
         journal_path: Path | None = None,
+        config_path: Path | None = None,
+        high_mem: bool = False,
         max_cu: float | None = None,
         budget_poll_seconds: float = 120.0,
         assign_wait_seconds: float = 7200.0,
         assign_poll_seconds: float = 15.0,
+        install_signal_handlers: bool | None = None,
     ) -> None:
         if gpu is not None and gpu not in VALID_GPU_CHOICES:
             raise ColabError(
@@ -178,20 +186,30 @@ class ColabSession:
             raise ColabError(f"max_cu must be positive, got {max_cu!r}")
         self.requested_gpu = gpu
         self.gpu: str | None = None if gpu == "auto" else gpu
+        self.high_mem = bool(high_mem)
         self.name = f"{prefix}-{uuid.uuid4().hex[:8]}"
         self.base_dir = (state_dir or Path.cwd()).resolve()
-        env_config_path = os.environ.get("COLAB_CONFIG_PATH", "").strip()
-        self._owns_config_path = not bool(env_config_path)
-        self.config_path = (
-            Path(env_config_path).expanduser().resolve()
-            if env_config_path
-            else (self.base_dir / f"{self.name}-colab.json").resolve()
-        )
+        if config_path is not None:
+            self._owns_config_path = True
+            self.config_path = Path(config_path).expanduser().resolve()
+        else:
+            env_config_path = os.environ.get("COLAB_CONFIG_PATH", "").strip()
+            self._owns_config_path = not bool(env_config_path)
+            self.config_path = (
+                Path(env_config_path).expanduser().resolve()
+                if env_config_path
+                else (self.base_dir / f"{self.name}-colab.json").resolve()
+            )
         self.journal_path = (journal_path or (self.base_dir / SPEND_JOURNAL)).resolve()
         self.max_cu = float(max_cu) if max_cu is not None else None
         self.budget_poll_seconds = max(30.0, float(budget_poll_seconds))
         self.assign_wait_seconds = max(0.0, float(assign_wait_seconds))
         self.assign_poll_seconds = max(5.0, float(assign_poll_seconds))
+        self._install_signal_handlers = (
+            (threading.current_thread() is threading.main_thread())
+            if install_signal_handlers is None
+            else bool(install_signal_handlers)
+        )
         self.budget_tripped = False
         self.started = False
         self.stopped = False
@@ -256,8 +274,9 @@ class ColabSession:
     def __enter__(self) -> ColabSession:
         before = read_usage()
         self.balance_before = before["balance_cu"]
-        self._prev_sigterm = signal.signal(signal.SIGTERM, self._on_signal)
-        self._prev_sigint = signal.signal(signal.SIGINT, self._on_signal)
+        if self._install_signal_handlers and threading.current_thread() is threading.main_thread():
+            self._prev_sigterm = signal.signal(signal.SIGTERM, self._on_signal)
+            self._prev_sigint = signal.signal(signal.SIGINT, self._on_signal)
 
         self.started_at = time.monotonic()
         self.started_at_iso = _utc_iso()
@@ -277,6 +296,8 @@ class ColabSession:
                 new_args = ["new", "-s", self.name]
                 if gpu_try is not None:
                     new_args.extend(["--gpu", gpu_try])
+                if self.high_mem:
+                    new_args.append("--high-mem")
                 try:
                     before_try = read_usage()
                     run_colab(
@@ -741,10 +762,11 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
         try:
             self.stop()
         finally:
-            if self._prev_sigterm is not None:
-                signal.signal(signal.SIGTERM, self._prev_sigterm)
-            if self._prev_sigint is not None:
-                signal.signal(signal.SIGINT, self._prev_sigint)
+            if threading.current_thread() is threading.main_thread():
+                if self._prev_sigterm is not None:
+                    signal.signal(signal.SIGTERM, self._prev_sigterm)
+                if self._prev_sigint is not None:
+                    signal.signal(signal.SIGINT, self._prev_sigint)
 
     def telemetry(self) -> dict[str, Any]:
         end_t = self.stopped_at if self.stopped_at is not None else time.monotonic()

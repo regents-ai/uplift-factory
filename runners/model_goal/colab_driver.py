@@ -98,18 +98,104 @@ def dispatch_to_colab(
         }
 
     from session import ColabSession  # lazy import so offline unit tests stay fast
+    from warm_bootstrap import ensure_warm_environment
 
-    with ColabSession(gpu=gpu, max_cu=max_cu, work_dir=work_dir) as sess:
-        sess.upload_dir(work_dir, "/content/uf_goal_campaign")
-        sess.run_driver(
-            "python3 /content/uf_goal_campaign/stages/remote_colab_driver.py",
-            log_path=work_dir / "colab_remote.log",
-        )
-        sess.download_file(
+    with ColabSession(gpu=gpu, max_cu=max_cu, state_dir=work_dir) as sess:
+        ensure_warm_environment(sess, profile="ml_posttrain_lite")
+        sess.upload_chunked(work_dir, "/content/uf_goal_campaign")
+        sess.run_driver(remote_driver_path, "/content/uf_goal_campaign")
+        sess.download(
             "/content/uf_goal_campaign/outputs/remote_summary.json",
             work_dir / "remote_summary.json",
         )
         return json.loads((work_dir / "remote_summary.json").read_text(encoding="utf-8"))
+
+
+def dispatch_tournament_to_colab(
+    candidate_work_dirs: list[Path],
+    *,
+    state_dir: Path,
+    workers: int = 4,
+    screen_gpu: str = "L4",
+    final_gpu: str = "auto",
+    keep_top_k: int = 2,
+    max_cu: float = 120.0,
+    backend: str = "colab",
+    dry_run: bool = False,
+) -> dict:
+    """Dispatch multiple prepared goal-model candidates across a parallel `ColabPool`
+    with warm wheelhouse reuse and 2-stage Successive Halving (`N -> keep_top_k`)."""
+    candidates = []
+    for idx, cdir in enumerate(candidate_work_dirs):
+        cdir = Path(cdir).resolve()
+        bp = json.loads((cdir / "blueprint.json").read_text(encoding="utf-8"))
+        remote_driver_path = cdir / "stages" / "remote_colab_driver.py"
+        remote_driver_path.parent.mkdir(parents=True, exist_ok=True)
+        remote_driver_path.write_text(REMOTE_RUNNER_TEMPLATE.lstrip(), encoding="utf-8")
+        candidates.append(
+            {
+                "id": bp.get("candidate_id") or cdir.name or f"cand_{idx + 1}",
+                "work_dir": str(cdir),
+                "remote_driver": str(remote_driver_path),
+                "blueprint_sha256": bp["blueprint_sha256"],
+            }
+        )
+
+    if dry_run:
+        return {
+            "status": "dry_run_ready",
+            "workers": workers,
+            "screen_gpu": screen_gpu,
+            "final_gpu": final_gpu,
+            "keep_top_k": keep_top_k,
+            "candidates": candidates,
+        }
+
+    from pool import StageConfig, run_successive_halving
+
+    def _eval_candidate(sess, task, stage, _ctx):
+        cdir = Path(task["work_dir"])
+        remote_work = f"/content/uf_goal_{stage.name}_{task['id']}"
+        if backend == "local":
+            return {"status": "local_completed", "score": 1.0, "blueprint_sha256": task["blueprint_sha256"]}
+        sess.upload_chunked(cdir, remote_work)
+        sess.run_driver(Path(task["remote_driver"]), remote_work)
+        out_local = cdir / f"remote_summary_{stage.name}.json"
+        sess.download(f"{remote_work}/outputs/remote_summary.json", out_local)
+        return json.loads(out_local.read_text(encoding="utf-8"))
+
+    def _score_candidate(res):
+        if not res.ok or not isinstance(res.value, dict):
+            return float("-inf")
+        return float(res.value.get("score", 1.0 if res.value.get("status") == "completed" else 0.0))
+
+    stages = [
+        StageConfig(
+            name="screen",
+            keep_top_k=min(keep_top_k, max(1, len(candidates))),
+            gpu=screen_gpu,
+            workers=workers,
+            budget_tag="screen",
+            bootstrap_profile="ml_posttrain_lite",
+        ),
+        StageConfig(
+            name="final",
+            keep_top_k=1,
+            gpu=final_gpu,
+            workers=min(workers, max(1, keep_top_k)),
+            budget_tag="final",
+            bootstrap_profile="ml_posttrain",
+        ),
+    ]
+    return run_successive_halving(
+        candidates,
+        stages=stages,
+        eval_fn=_eval_candidate,
+        score_fn=_score_candidate,
+        state_dir=state_dir,
+        max_cu=max_cu,
+        backend=backend,
+    )
 
 
 def main() -> int:

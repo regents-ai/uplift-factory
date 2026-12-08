@@ -1,0 +1,20 @@
+schema_version = "1.4"
+
+[task]
+name = "techtree/vrc-hairpin-circuit"
+description = "Optimize the 60 Hz racing controller to complete hairpin_circuit cleanly in <= 48.0s with zero wall hits."
+keywords = ["vrc", "racing", "control", "physics", "wasm"]
+
+[verifier]
+timeout_sec = 120.0
+
+[agent]
+timeout_sec = 600.0
+
+[environment]
+build_timeout_sec = 300.0
+docker_image = "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90"
+workdir = "/app"
+network_mode = "no-network"
+cpus = 1
+memory_mb = 1024

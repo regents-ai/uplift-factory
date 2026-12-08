@@ -280,6 +280,7 @@ defmodule UpliftFactory.Factory.SpendJournal do
     Application.get_env(:uplift_factory, :factory_colab,
       cents_per_cu: "10",
       gpu_rates_per_hr: %{
+        "T4" => "1.96",
         "L4" => "2.33",
         "A100" => "10.50",
         "G4" => "11.20",

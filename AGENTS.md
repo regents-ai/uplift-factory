@@ -161,7 +161,8 @@ Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([git
 - Each moving part uses its standard tool: a job's and an attempt's state
   AshStateMachine; each step and each attempt an Oban job through its AshOban
   trigger (queue `factory`, one at a time, three tries; queue `factory_gpu`,
-  one at a time, `max_attempts: 1`, trigger `:run_gpu` for Colab GPU steps so
+  default concurrency `4` via `UPLIFT_FACTORY_GPU_CONCURRENCY` clamped `1..12`
+  with isolated per-step `--config` and `spend.json`, `max_attempts: 1`, trigger `:run_gpu` for Colab GPU steps so
   they never double-spend compute units on retry; unique to its record,
   held back by its `where` while the job is paused); pausing and cancelling
   Oban's own cancelling of a job's waiting or all background jobs; news for a
@@ -537,6 +538,7 @@ All Techtree and Uplift-Factory engineering, evaluation, and training work must 
 4. **Make evaluation reliable:** Enforce strict `train/working` vs. `selection` vs. `held-out/final` splits, run `runners/measure/eval_rigor.py` (exact Wilson 95% CIs, paired cluster-bootstrap 95% CIs, per-slice breakdowns with Simpson's-paradox regression warnings, held-out synthetic prompt self-repetition `unique_3gram_ratio`/`unique_4gram_ratio` audits, and exact/NFKC/6-gram leakage checks), version every experiment, and repeat runs.
 5. **Investigate failures deeply:** Run `runners/measure/failure_autopsy.py` on trajectories, traces, and per-slice regressions to separate `environment_error`, `reward_error`, `data_error`, and `policy_error`, and fix environment/reward/data defects before spending GPU compute on policy training.
 6. **Build reusable team artifacts:** Validate assumptions with domain experts and engineers and ship documented, runnable environments, evaluation tools, and versioned reports with baselines, benchmark limits, and failure analyses beyond headline scores (zero customer data in git; zero internal COGS/CU/Stripe keys in customer-facing outputs).
+7. **Parallel `ColabPool`, Warm Bootstrap & Pluggable `uf` Tournaments:** Multi-arm screening and tournaments run through `runners/colab_gpu/pool.py` (`ColabPool` + `run_successive_halving`, 1–8 isolated Colab VMs with shared write-ahead `spend_pool.json` and hard pool-wide `max_cu` emergency brakes) and `runners/colab_gpu/warm_bootstrap.py` (idempotent warm VM + Drive wheelhouse caching for ML post-training and Rust→WASM toolchains). Any domain (`vrc_rust_wasm`, `harbor_openenv`, `verifiers`, or `cmd` for `mlx.fast`/Yukon) plugs into `runners/tournament/` (`python3 -m tournament.cli race`) enforcing host RAM/swap guards, fail-closed matched-condition locks, interleaved `ABBA` held-out trials, fixed-budget scorecards (`k = 1, 3, 5, 10, latest`), automatic `eval_rigor` + `failure_autopsy`, and versioned `dead_ends.json`. Sample deterministic 60 Hz racing environment: `samples/environments/vrc-rust-wasm/`.
 
 <!-- BEGIN REGENT ROLLOUT REVIEW -->
 ## Code Review Rules

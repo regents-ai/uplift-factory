@@ -194,7 +194,8 @@ config :uplift_factory, Oban,
     labels: 3,
     outside_calls: 3,
     factory: 1,
-    factory_gpu: 1
+    # Parallel remote Colab VMs (isolated per-step --config & spend.json); runtime-tunable via UPLIFT_FACTORY_GPU_CONCURRENCY (1..12).
+    factory_gpu: 4
   ],
   # Regents alone runs RegentPoints.TallyPeriods, the shared NFT bonus tally at each period end.
   cron: [

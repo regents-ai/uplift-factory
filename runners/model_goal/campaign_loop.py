@@ -9,10 +9,18 @@ augmentation, or length-shaped Prime-RL/NeMo-RL GRPO pass.
 from __future__ import annotations
 
 import json
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
+
+_MEASURE_DIR = Path(__file__).resolve().parent.parent / "measure"
+if str(_MEASURE_DIR) not in sys.path:
+    sys.path.insert(0, str(_MEASURE_DIR))
+
+from eval_rigor import audit_prompt_self_repetition  # type: ignore[import-not-found]
+from failure_autopsy import analyze_episodes  # type: ignore[import-not-found]
 
 from .curator import (
     build_contrastive_dpo_pairs,
@@ -155,6 +163,18 @@ def run_autonomous_campaign(
         max_source_year=2022 if human_only else None,
     )
     sft_rows = synthesize_prompt_side_sft_rows(curated, include_system_prompts=True)
+    # Pillar 4 automatic prompt self-repetition hygiene audit before spending GPU compute.
+    prompt_items = [
+        {
+            "id": str(r.get("id") or f"sft_{idx}"),
+            "prompt": next(
+                (m.get("content", "") for m in r.get("messages", []) if m.get("role") == "user"),
+                str(r.get("prompt") or ""),
+            ),
+        }
+        for idx, r in enumerate(sft_rows)
+    ]
+    hygiene_audit["prompt_repetition"] = audit_prompt_self_repetition(prompt_items)
     sft_path = data_dir / "sft_train.jsonl"
     sft_path.write_text("\n".join(json.dumps(r) for r in sft_rows) + ("\n" if sft_rows else ""), encoding="utf-8")
     (data_dir / "hygiene_audit.json").write_text(json.dumps(hygiene_audit, indent=2) + "\n", encoding="utf-8")
@@ -212,6 +232,24 @@ def run_autonomous_campaign(
         scorecard = evaluate_all_gates(blueprint, run_out["artifacts"], baseline_metrics=baseline_metrics)
         decision = diagnose_and_mutate(blueprint, iteration, current_stage, scorecard)
 
+        # Pillar 5 automatic trajectory failure autopsy whenever episodes are emitted (or failed gates exist).
+        autopsy_report = None
+        if isinstance(run_out.get("episodes"), list) and run_out["episodes"]:
+            autopsy_report = analyze_episodes(run_out["episodes"])
+        elif not scorecard["all_passed"]:
+            synth_eps = [
+                {
+                    "case_id": f"gate:{g}",
+                    "solved": False,
+                    "reward": 0.0,
+                    "prompt": f"Satisfy campaign gate {g}",
+                    "verifier_log": f"Gate {g} failed at iteration {iteration} stage {current_stage}",
+                }
+                for g in scorecard.get("failed_gates", [])
+            ]
+            if synth_eps:
+                autopsy_report = analyze_episodes(synth_eps)
+
         entry = {
             "iteration": iteration,
             "stage": current_stage,
@@ -220,6 +258,7 @@ def run_autonomous_campaign(
             "cumulative_usd": round(spent_usd, 4),
             "dpo_summary": dpo_summary,
             "scorecard": scorecard,
+            "failure_autopsy": autopsy_report,
             "next_action": {
                 "action": decision.action,
                 "stage": decision.stage,

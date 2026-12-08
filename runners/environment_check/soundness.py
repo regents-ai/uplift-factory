@@ -37,6 +37,7 @@ from harbor.models.trial.result import TrialResult
 
 from autofa_preflight import screen_harbor_dir, sha256_report
 from no_network_docker import Refused
+from reward_probes import audit_harbor_verifier_static
 from trials import Broken, Containers, failure, reward, run, started, task_files, trial, versions
 
 TRIALS = Path("trials")
@@ -62,7 +63,10 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
     report: dict[str, Any] = {**versions(), "sound_bar": bar}
 
     planned, refused = [], []
+    verifier_audits: dict[str, dict[str, Any]] = {}
     for folder in folders:
+        static_audit = audit_harbor_verifier_static(folder)
+        verifier_audits[folder.name] = static_audit
         try:
             hashes = task_files(folder)
             planned.append(
@@ -83,7 +87,17 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
             "contaminated_pass_count": 0,
             "digest": sha256_report({"rollouts_checked": 0, "flagged_count": 0, "clean": True}),
         }
-        return {**report, "refused": refused, "tasks": [], "containers": None, "autofa": empty_autofa}
+        return {
+            **report,
+            "refused": refused,
+            "tasks": [],
+            "containers": None,
+            "verifier_audit": {
+                "hardened": all(a["hardened"] for a in verifier_audits.values()),
+                "tasks": verifier_audits,
+            },
+            "autofa": empty_autofa,
+        }
 
     sem = asyncio.Semaphore(max(1, concurrency))
 
@@ -110,9 +124,14 @@ async def soundness(tasks: Path, bar: float, *, concurrency: int = 4) -> dict[st
             **verdict(name, oracle, nop, bar),
             "image": task.config.environment.docker_image,
             "file_hashes": hashes,
+            "verifier_audit": verifier_audits.get(name),
         }
         for name, oracle, nop, task, hashes in results
     ]
+    report["verifier_audit"] = {
+        "hardened": all(a["hardened"] for a in verifier_audits.values()),
+        "tasks": verifier_audits,
+    }
     # Run AutoFA deterministic cheating preflight on non-oracle trials (e.g. nop)
     # so any reward-file tampering or skip injection is surfaced in the soundness report.
     autofa_report = screen_harbor_dir(

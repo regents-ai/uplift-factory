@@ -285,6 +285,32 @@ if config_env() == :dev and not UpliftFactory.DatabaseConfig.remote?() do
   config :uplift_factory, Oban, notifier: Oban.Notifiers.Postgres
 end
 
+# Runtime-configurable parallel Colab GPU concurrency (`UPLIFT_FACTORY_GPU_CONCURRENCY`, clamped 1..12).
+# Leaves `:factory` pinned at 1 for local Ollama/Docker safety and never re-enables queues when
+# `queues: false` (e.g. dev pointed at the remote database).
+case System.get_env("UPLIFT_FACTORY_GPU_CONCURRENCY") do
+  raw when is_binary(raw) and raw != "" ->
+    case Integer.parse(String.trim(raw)) do
+      {parsed, ""} when parsed >= 1 ->
+        clamped = min(max(parsed, 1), 12)
+        oban_cfg = Application.get_env(:uplift_factory, Oban, [])
+
+        case Keyword.get(oban_cfg, :queues) do
+          queues when is_list(queues) ->
+            config :uplift_factory, Oban, queues: Keyword.put(queues, :factory_gpu, clamped)
+
+          _disabled ->
+            :ok
+        end
+
+      _invalid ->
+        raise "UPLIFT_FACTORY_GPU_CONCURRENCY must be an integer between 1 and 12, got: #{inspect(raw)}"
+    end
+
+  _unset ->
+    :ok
+end
+
 unless migrating? do
   config :uplift_factory,
          UpliftFactory.Notifications,
