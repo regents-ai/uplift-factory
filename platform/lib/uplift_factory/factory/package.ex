@@ -482,6 +482,13 @@ defmodule UpliftFactory.Factory.Package do
 
   @doc "Returns true when `value` contains any factory-internal cost or CU key."
   @spec has_internal_cost_key?(term()) :: boolean()
+  def has_internal_cost_key?(%{__struct__: mod})
+      when mod in [DateTime, NaiveDateTime, Date, Time, Decimal, URI],
+      do: false
+
+  def has_internal_cost_key?(%_{} = struct),
+    do: struct |> Map.from_struct() |> has_internal_cost_key?()
+
   def has_internal_cost_key?(value) when is_map(value) do
     Enum.any?(value, fn {k, v} ->
       internal_cost_key?(k) or has_internal_cost_key?(v)
