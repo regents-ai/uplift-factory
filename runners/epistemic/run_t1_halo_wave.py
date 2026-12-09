@@ -389,6 +389,11 @@ if __name__ == "__main__":
 '''
 
 
+def _git_head_sha(repo_dir: Path) -> str:
+    proc = subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else "unknown"
+
+
 def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     """Upload both Halo worktrees, run remote VRAM-aware GPU driver, download full telemetry."""
     state_dir = Path(
@@ -397,6 +402,11 @@ def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -
         or (PORTFOLIO_STORE / "runs" / CAMPAIGN_SLUG / f"wave_{int(task.get('wave', 0)):02d}")
     )
     state_dir.mkdir(parents=True, exist_ok=True)
+    git_provenance = {
+        "opt_nemotron_sha": _git_head_sha(NEMOTRON_WORKTREE),
+        "ft_gpt_oss_sha": _git_head_sha(FT_WORKTREE),
+        "uplift_factory_sha": _git_head_sha(ROOT),
+    }
     with tempfile.TemporaryDirectory(prefix="t1_pack_") as td:
         td_p = Path(td)
         nem_tar = _pack_worktree(NEMOTRON_WORKTREE, td_p / "opt_nemotron.tar.gz")
@@ -418,28 +428,51 @@ def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -
 
     summary_path = extract_dir / "t1_results" / "t1_wave1_summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["git_provenance"] = git_provenance
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     sha = hashlib.sha256(summary_path.read_bytes()).hexdigest()
 
     phases = summary.get("phases", {})
-    par_ok = bool(phases.get("nemotron_sm120_parity", {}).get("all_passed", False))
-    geomean = phases.get("nemotron_1gpu_sft_ab", {}).get("geomean_speedup")
-    ft_ok = phases.get("ft_gptoss_sm120_smoke", {}).get("smoke_rc") == 0
-    survived = par_ok and (geomean is not None and float(geomean) >= 1.15)
+    par_phase = phases.get("nemotron_sm120_parity", {})
+    ab_phase = phases.get("nemotron_1gpu_sft_ab", {})
+    ft_phase = phases.get("ft_gptoss_sm120_smoke", {})
+    par_ok = bool(par_phase.get("all_passed", False))
+    geomean = ab_phase.get("geomean_speedup")
+    ft_ok = ft_phase.get("smoke_rc") == 0 and ft_phase.get("sft_data_rc") == 0
+    gpu_actual = str(summary.get("gpu_info") or "unknown GPU")
+    rt_probe = summary.get("runtime_probe") or "{}"
+    try:
+        rt_obj = json.loads(rt_probe)
+        cc_str = f"SM{rt_obj['cc'][0]}{rt_obj['cc'][1]}" if isinstance(rt_obj.get("cc"), list) and len(rt_obj["cc"]) == 2 else "unknown SM"
+        triton_v = rt_obj.get("triton", "?")
+        torch_v = rt_obj.get("torch", "?")
+    except Exception:
+        cc_str, triton_v, torch_v = "unknown SM", "?", "?"
+    checks_dict = par_phase.get("checks") or {}
+    n_checks = len(checks_dict)
+    n_passed = sum(1 for v in checks_dict.values() if isinstance(v, dict) and v.get("passed"))
+    sft_rows_n = ft_phase.get("sft_train_rows", 0)
+    ab_status = f"geomean={geomean}x" if geomean is not None else f"skipped ({ab_phase.get('skipped_reason', 'vram')})"
+    ft_mode = ft_phase.get("smoke_mode", "unknown")
+    nem_sha = git_provenance["opt_nemotron_sha"][:10]
+    ft_sha = git_provenance["ft_gpt_oss_sha"][:10]
 
     return {
         "killed_by_control": not (par_ok or ft_ok),
         "first_unjustified_step": (
-            f"SM120 parity={par_ok}, 1-GPU Nemotron SFT geomean={geomean}, gpt-oss-20b 5-step smoke={ft_ok}; "
-            "full 8-GPU ep8 Nemotron reference row and full 3-seed sealed Aegis-RL (Control vs Guarded GRPO + SMPO) remain to run."
+            f"Ran on {gpu_actual} ({cc_str}, torch={torch_v}, triton={triton_v}, opt-nemotron@{nem_sha}, ft-gpt-oss@{ft_sha}); "
+            f"isolated kernel parity={par_ok} ({n_passed}/{n_checks} checks), Nemotron 30B SFT A/B={ab_status}, "
+            f"Aegis pipeline={ft_ok} ({sft_rows_n} rows, mode={ft_mode}). "
+            "SM120 Blackwell (96GB) codegen, 1-GPU/8-GPU Nemotron-30B SFT A/B, and gpt-oss-20b-BF16 training remain unexecuted due to Colab VRAM/entitlement limits."
         ),
         "control_result": summary,
-        "suspected_mechanism": "" if (par_ok or ft_ok) else "sm120_env_or_vram_or_parity_failure",
-        "retest_triggers": ["triton_or_cuda_version_updated", "attn_implementation_eager_fallback"],
+        "suspected_mechanism": "" if (par_ok or ft_ok) else "env_or_vram_or_parity_failure",
+        "retest_triggers": ["blackwell_g4_or_h100_96gb_available", "triton_or_cuda_version_updated"],
         "claim_statement": (
-            f"On 1x Colab Blackwell G4 (RTX PRO 6000 96GB), opt-nemotron Triton kernels passed strict SM120 IEEE fp32 parity "
-            f"with 1-GPU Nemotron-3.5-Lightning-30B-A3B-BF16 LoRA SFT interleaved A/B geomean speedup={geomean}x; "
-            f"unsloth/gpt-oss-20b-BF16 flex_attention + reset_sinks=false 5-step SFT smoke={ft_ok}."
-            if (survived or ft_ok)
+            f"On {gpu_actual} ({cc_str}, torch={torch_v}, triton={triton_v}), opt-nemotron@{nem_sha} passed {n_passed}/{n_checks} "
+            f"strict IEEE-FP32/BF16 Triton forward+backward kernel parity checks (all_passed={par_ok}); Nemotron-30B SFT A/B={ab_status}; "
+            f"ft-gpt-oss@{ft_sha} Aegis task+canonical synthesis produced {sft_rows_n} verified rows ({ft_mode})."
+            if (par_ok or ft_ok)
             else ""
         ),
         "artifact_path": str(summary_path),
