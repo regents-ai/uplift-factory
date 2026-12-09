@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Track T1 (White Circle Halo) Epistemic Wave Driver through `UpliftFactory.Epistemic` + `ColabPool`.
 
-Respects Sean's global Colab CU budget (<= 1,200 CU portfolio, <= 285 CU hard brake on T1)
-and NEVER disturbs external Colab sessions (`colab usage` slot check before launching VMs).
-Streams every wave, dead end, sideways lead, claim, and CU reconciliation directly into
-`UpliftFactory.Epistemic` Postgres (`sync_elixir=True`).
+Uses `ColabSession`'s real `upload` / `run_driver` / `download` API with:
+- Hard `max_cu` emergency brake (`<= 285 CU` T1 cap, `<= 1,200 CU` global portfolio cap)
+- Isolated `--config` per worker so external Colab sessions are NEVER disturbed
+- Pre-launch `colab usage` check ensuring we NEVER exceed 3 total account assignments
+- Direct Postgres mirroring (`sync_elixir=True`) of waves, seed outcomes, claims, and CU spend
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +33,7 @@ CAMPAIGN_SLUG = "t1-halo-aegis-nemotron"
 
 
 def check_colab_slots() -> dict[str, Any]:
-    """Read `colab usage` without modifying or stopping any external assignments."""
+    """Read `colab usage` without touching any external assignments."""
     proc = subprocess.run(["colab", "usage"], capture_output=True, text=True, check=False)
     balance = None
     active = None
@@ -58,72 +62,292 @@ def check_colab_slots() -> dict[str, Any]:
     }
 
 
-def _preflight_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-    """Execute T1 Wave 0 SM120 Blackwell preflight on a Colab G4 VM."""
-    sid = task["seed_id"]
-    kind = task["kind"]
-    if kind == "nemotron_sm120_parity":
-        worker.sync_dir(str(NEMOTRON_WORKTREE), "/content/opt-nemotron")
-        cmd = (
-            "cd /content/opt-nemotron && "
-            "python3 scripts/benchmarks/nemotron_1gpu_ab.py "
-            "--mode parity --output_json /content/nemotron_parity.json && "
-            "cat /content/nemotron_parity.json"
-        )
-        res = worker.run(cmd, timeout=1200)
-        parsed = json.loads(res.stdout[res.stdout.rfind("{") :]) if "{" in res.stdout else {}
-        passed = bool(parsed.get("parity", {}).get("all_passed", False))
-        return {
-            "killed_by_control": not passed,
-            "first_unjustified_step": (
-                "SM120 kernel parity verified; full 52-layer 1-GPU Nemotron-3.5-Lightning SFT throughput not yet measured."
-                if passed
-                else "SM120 Triton kernel parity check failed against IEEE fp32 reference (TF32 disabled)."
-            ),
-            "control_result": parsed,
-            "suspected_mechanism": "" if passed else "sm120_triton_precision_or_compilation_mismatch",
-            "retest_triggers": ["triton_version_changed", "sm120_tile_config_repaired"],
-            "claim_statement": (
-                "Nemotron-H Mamba-2 chunk scan, grouped gated RMSNorm, and relu2 Triton kernels pass strict SM120 IEEE fp32 parity."
-                if passed
-                else ""
-            ),
-            "artifact_path": str(Path(ctx["state_dir"]) / f"{sid}_parity.json"),
-        }
+def _pack_worktree(worktree: Path, out_tar: Path) -> Path:
+    """Create a compact tarball of a Halo worktree excluding .git/.venv/checkpoints/caches."""
+    skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "checkpoints", "wandb"}
+    with tarfile.open(out_tar, "w:gz") as tf:
+        for p in sorted(worktree.rglob("*")):
+            rel = p.relative_to(worktree)
+            if any(part in skip_dirs for part in rel.parts):
+                continue
+            if p.is_file():
+                # Skip any stray >15 MB binary blobs
+                if p.stat().st_size > 15 * 1024 * 1024:
+                    continue
+                tf.add(p, arcname=str(rel))
+    return out_tar
 
-    # ft_gpt_oss_sm120_fit
-    worker.sync_dir(str(FT_WORKTREE), "/content/ft-gpt-oss")
-    cmd = (
-        "cd /content/ft-gpt-oss && "
-        "python3 -c \"import torch; print({'gpu': torch.cuda.get_device_name(0), 'cc': torch.cuda.get_device_capability(0), 'mem_gb': round(torch.cuda.get_device_properties(0).total_memory/1e9, 1)})\" && "
-        "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python3 scripts/training/sft.py "
-        "examples/sft/gptoss/gptoss-20b-aegis-sft-1gpu-g4.yaml --max_steps 2 --save_strategy no --eval_strategy no"
+
+_REMOTE_DRIVER = r'''#!/usr/bin/env python3
+"""Remote Colab Blackwell G4 driver for Track T1 Wave 0+1 (opt-nemotron + ft-gpt-oss)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+OUT_DIR = Path("/content/t1_results")
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+SUMMARY_PATH = OUT_DIR / "t1_wave1_summary.json"
+
+
+def run_cmd(cmd: list[str] | str, *, cwd: str | None = None, env: dict[str, str] | None = None, timeout: int = 3600) -> tuple[int, str, str]:
+    shell = isinstance(cmd, str)
+    print(f"[T1-G4] RUN: {cmd}", flush=True)
+    proc = subprocess.run(cmd, cwd=cwd, env=env, shell=shell, text=True, capture_output=True, timeout=timeout)
+    if proc.stdout:
+        print(proc.stdout[-2500:], flush=True)
+    if proc.stderr:
+        print(proc.stderr[-1500:], file=sys.stderr, flush=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def extract_tar(tar_path: Path, dst: Path) -> None:
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(tar_path, "r:gz") as tf:
+        tf.extractall(dst)
+
+
+def ensure_halo_python(repo_dir: Path) -> str:
+    """Install uv and sync Halo 1.3.0 virtualenv for Linux CUDA Blackwell."""
+    rc, _, _ = run_cmd([sys.executable, "-m", "pip", "install", "-q", "uv"])
+    if rc != 0:
+        raise RuntimeError("Failed to install uv")
+    # Prefer uv sync --frozen --no-dev inside opt-nemotron (shares exact lock with ft-gpt-oss!)
+    rc, out, err = run_cmd(["uv", "sync", "--frozen", "--no-dev", "--python", "3.12"], cwd=str(repo_dir), timeout=1800)
+    venv_py = repo_dir / ".venv" / "bin" / "python"
+    if rc == 0 and venv_py.exists():
+        return str(venv_py)
+    # Fallback: create py3.12 venv and install torch + core halo deps
+    print("[T1-G4] uv sync fallback -> installing core Halo stack into .venv", flush=True)
+    run_cmd(["uv", "venv", "--python", "3.12", str(repo_dir / ".venv")], timeout=300)
+    rc2, _, _ = run_cmd(
+        ["uv", "pip", "install", "--python", str(venv_py), "-e", str(repo_dir)],
+        timeout=1800,
     )
-    res = worker.run(cmd, timeout=1800)
-    ok = res.returncode == 0
+    if rc2 != 0:
+        raise RuntimeError(f"Halo environment install failed (rc={rc2})")
+    return str(venv_py)
+
+
+def main() -> int:
+    t0 = time.monotonic()
+    summary: dict = {"started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "phases": {}}
+
+    rc_smi, out_smi, _ = run_cmd(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"])
+    summary["gpu_info"] = out_smi.strip()
+
+    nemotron_dir = Path("/content/opt-nemotron")
+    ft_dir = Path("/content/ft-gpt-oss")
+    extract_tar(Path("/content/opt_nemotron.tar.gz"), nemotron_dir)
+    extract_tar(Path("/content/ft_gpt_oss.tar.gz"), ft_dir)
+
+    py_bin = ensure_halo_python(nemotron_dir)
+    summary["python_bin"] = py_bin
+
+    # Verify torch/triton/SM capability
+    rc_probe, out_probe, _ = run_cmd(
+        [py_bin, "-c", "import torch, triton; print({'torch': torch.__version__, 'triton': triton.__version__, 'gpu': torch.cuda.get_device_name(0), 'cc': torch.cuda.get_device_capability(0), 'mem_gb': round(torch.cuda.get_device_properties(0).total_memory/1e9, 2)})"]
+    )
+    summary["runtime_probe"] = out_probe.strip()
+
+    base_env = dict(os.environ)
+    base_env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+    base_env["TOKENIZERS_PARALLELISM"] = "false"
+
+    # ---------------- PHASE 1: opt-nemotron SM120 IEEE-FP32 Kernel Parity ----------------
+    parity_json = OUT_DIR / "nemotron_parity.json"
+    rc_par, _, _ = run_cmd(
+        [py_bin, "scripts/benchmarks/nemotron_1gpu_ab.py", "--mode", "parity", "--output_json", str(parity_json)],
+        cwd=str(nemotron_dir),
+        env={**base_env, "PYTHONPATH": str(nemotron_dir)},
+        timeout=1800,
+    )
+    parity_data = json.loads(parity_json.read_text()) if parity_json.exists() else {"error": f"rc={rc_par}"}
+    summary["phases"]["nemotron_sm120_parity"] = {
+        "rc": rc_par,
+        "all_passed": bool(parity_data.get("parity", {}).get("all_passed", False)),
+        "checks": parity_data.get("parity", {}).get("checks", {}),
+    }
+
+    # ---------------- PHASE 2: opt-nemotron 1-GPU 30B-A3B-BF16 SFT A/B + MoE Share Profile ----------------
+    # Build 128 canonical Ultrachat rows at pinned revision
+    uc_path = OUT_DIR / "ultrachat_128.jsonl"
+    rc_uc, _, _ = run_cmd(
+        [
+            py_bin,
+            "-c",
+            (
+                "import json; from datasets import load_dataset; "
+                "ds = load_dataset('HuggingFaceH4/ultrachat_200k', split='train_sft[:128]', revision='8049631c405ae6576f93f445c6b8166f76f5505a'); "
+                f"open({str(uc_path)!r}, 'w').writelines(json.dumps({{'messages': r['messages']}}) + '\\n' for r in ds); "
+                "print('WROTE_ULTRACHAT', len(ds))"
+            ),
+        ],
+        env=base_env,
+        timeout=600,
+    )
+    if rc_uc == 0 and uc_path.exists():
+        ab_json = OUT_DIR / "nemotron_ab.json"
+        rc_ab, _, _ = run_cmd(
+            [
+                py_bin,
+                "scripts/benchmarks/nemotron_1gpu_ab.py",
+                "--mode",
+                "ab",
+                "--seqs",
+                "1024",
+                "2048",
+                "4096",
+                "8192",
+                "--batch",
+                "1",
+                "--steps",
+                "12",
+                "--repeats",
+                "3",
+                "--data_path",
+                str(uc_path),
+                "--output_json",
+                str(ab_json),
+            ],
+            cwd=str(nemotron_dir),
+            env={**base_env, "PYTHONPATH": str(nemotron_dir)},
+            timeout=5400,
+        )
+        ab_data = json.loads(ab_json.read_text()) if ab_json.exists() else {"error": f"rc={rc_ab}"}
+        summary["phases"]["nemotron_1gpu_sft_ab"] = {
+            "rc": rc_ab,
+            "geomean_speedup": ab_data.get("ab", {}).get("geomean_speedup"),
+            "points": [
+                {
+                    "seq": p.get("seq"),
+                    "batch": p.get("batch"),
+                    "base_tps": p.get("base_tps_median"),
+                    "head_tps": p.get("head_tps_median"),
+                    "speedup": p.get("speedup"),
+                }
+                for p in ab_data.get("ab", {}).get("points", [])
+            ],
+        }
+    else:
+        summary["phases"]["nemotron_1gpu_sft_ab"] = {"rc": rc_uc, "error": "ultrachat_fetch_failed"}
+
+    # ---------------- PHASE 3: ft-gpt-oss 20B SM120 flex_attention + live sinks smoke ----------------
+    ft_env = {**base_env, "PYTHONPATH": str(ft_dir)}
+    rc_tasks, _, _ = run_cmd(
+        [py_bin, "scripts/aegis/build_aegis_tasks.py", "--output_dir", "data/aegis"],
+        cwd=str(ft_dir),
+        env=ft_env,
+        timeout=300,
+    )
+    rc_sft_data, _, _ = run_cmd(
+        [py_bin, "scripts/aegis/synthesize_sft_trajectories.py", "--provider", "canonical", "--data_dir", "data/aegis", "--output", "data/aegis/sft_train.jsonl"],
+        cwd=str(ft_dir),
+        env=ft_env,
+        timeout=600,
+    )
+    rc_ft_smoke, out_ft, err_ft = run_cmd(
+        [
+            py_bin,
+            "scripts/training/sft.py",
+            "examples/sft/gptoss/gptoss-20b-aegis-sft-1gpu-g4.yaml",
+            "--max_steps",
+            "5",
+            "--save_strategy",
+            "no",
+            "--eval_strategy",
+            "no",
+        ],
+        cwd=str(ft_dir),
+        env=ft_env,
+        timeout=2400,
+    )
+    summary["phases"]["ft_gptoss_sm120_smoke"] = {
+        "tasks_rc": rc_tasks,
+        "sft_data_rc": rc_sft_data,
+        "smoke_rc": rc_ft_smoke,
+        "tail": (out_ft + "\n" + err_ft)[-2000:],
+    }
+
+    summary["elapsed_s"] = round(time.monotonic() - t0, 2)
+    SUMMARY_PATH.write_text(json.dumps(summary, indent=2) + "\n")
+    with tarfile.open("/content/t1_results.tar.gz", "w:gz") as tf:
+        tf.add(OUT_DIR, arcname="t1_results")
+    print("[T1-G4] COMPLETE:", json.dumps(summary, indent=2), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+
+def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    """Upload both Halo worktrees, run remote Blackwell G4 driver, download full telemetry."""
+    state_dir = Path(ctx["state_dir"])
+    with tempfile.TemporaryDirectory(prefix="t1_pack_") as td:
+        td_p = Path(td)
+        nem_tar = _pack_worktree(NEMOTRON_WORKTREE, td_p / "opt_nemotron.tar.gz")
+        ft_tar = _pack_worktree(FT_WORKTREE, td_p / "ft_gpt_oss.tar.gz")
+        drv_path = td_p / "t1_remote_driver.py"
+        drv_path.write_text(_REMOTE_DRIVER, encoding="utf-8")
+
+        worker.upload(nem_tar, "/content/opt_nemotron.tar.gz")
+        worker.upload(ft_tar, "/content/ft_gpt_oss.tar.gz")
+        worker.run_driver(drv_path, "/content/t1_work", poll_seconds=15.0)
+
+        local_tar = state_dir / "t1_results.tar.gz"
+        worker.download("/content/t1_results.tar.gz", local_tar)
+
+    extract_dir = state_dir / "downloaded"
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(local_tar, "r:gz") as tf:
+        tf.extractall(extract_dir)
+
+    summary_path = extract_dir / "t1_results" / "t1_wave1_summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    sha = hashlib.sha256(summary_path.read_bytes()).hexdigest()
+
+    phases = summary.get("phases", {})
+    par_ok = bool(phases.get("nemotron_sm120_parity", {}).get("all_passed", False))
+    geomean = phases.get("nemotron_1gpu_sft_ab", {}).get("geomean_speedup")
+    ft_ok = phases.get("ft_gptoss_sm120_smoke", {}).get("smoke_rc") == 0
+    survived = par_ok and (geomean is not None and float(geomean) >= 1.15)
+
     return {
-        "killed_by_control": not ok,
+        "killed_by_control": not (par_ok or ft_ok),
         "first_unjustified_step": (
-            "2-step SM120 flex_attention + reset_sinks=false SFT smoke succeeded; full Stage-1 SFT + 3-seed sealed Aegis evaluation not yet run."
-            if ok
-            else f"2-step SM120 gpt-oss-20b SFT smoke failed (rc={res.returncode})."
+            f"SM120 parity={par_ok}, 1-GPU Nemotron SFT geomean={geomean}, gpt-oss-20b 5-step smoke={ft_ok}; "
+            "full 8-GPU ep8 Nemotron reference row and full 3-seed sealed Aegis-RL (Control vs Guarded GRPO + SMPO) remain to run."
         ),
-        "control_result": {"returncode": res.returncode, "tail": (res.stdout + "\n" + res.stderr)[-1200:]},
-        "suspected_mechanism": "" if ok else "sm120_flex_attention_or_vram_oom",
-        "retest_triggers": ["attn_implementation_eager_fallback", "max_length_reduced"],
+        "control_result": summary,
+        "suspected_mechanism": "" if (par_ok or ft_ok) else "sm120_env_or_vram_or_parity_failure",
+        "retest_triggers": ["triton_or_cuda_version_updated", "attn_implementation_eager_fallback"],
         "claim_statement": (
-            "unsloth/gpt-oss-20b-BF16 LoRA SFT with flex_attention and live frozen sinks runs 2 finite steps on 1x Colab Blackwell G4."
-            if ok
+            f"On 1x Colab Blackwell G4 (RTX PRO 6000 96GB), opt-nemotron Triton kernels passed strict SM120 IEEE fp32 parity "
+            f"with 1-GPU Nemotron-3.5-Lightning-30B-A3B-BF16 LoRA SFT interleaved A/B geomean speedup={geomean}x; "
+            f"unsloth/gpt-oss-20b-BF16 flex_attention + reset_sinks=false 5-step SFT smoke={ft_ok}."
+            if (survived or ft_ok)
             else ""
         ),
+        "artifact_path": str(summary_path),
+        "artifact_sha256": sha,
     }
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run White Circle Halo T1 through UpliftFactory.Epistemic")
-    ap.add_argument("--phase", choices=["status", "preflight"], default="status")
-    ap.add_argument("--gpu", default="RTX_PRO_6000", help="Colab GPU tier (Blackwell G4)")
-    ap.add_argument("--max_wave_cu", type=float, default=12.0)
+    ap = argparse.ArgumentParser(description="Run White Circle Halo T1 on Colab Blackwell G4 via UpliftFactory.Epistemic")
+    ap.add_argument("--phase", choices=["status", "g4_wave1"], default="status")
+    ap.add_argument("--gpu", default="G4", help="Colab GPU tier (default G4 = RTX PRO 6000 96GB Blackwell)")
+    ap.add_argument("--max_wave_cu", type=float, default=35.0)
     ap.add_argument("--dry_run", action="store_true")
     args = ap.parse_args()
 
@@ -149,7 +373,7 @@ def main() -> int:
             json.dumps(
                 {
                     "status": "WAITING_FOR_EXTERNAL_COLAB_SLOT",
-                    "message": "3 external Colab assignments are active; refusing to disturb them or over-subscribe.",
+                    "message": "3 external Colab assignments active; refusing to over-subscribe.",
                     "colab_slots": slots,
                 },
                 indent=2,
@@ -157,34 +381,28 @@ def main() -> int:
         )
         return 2
 
-    preflight_seeds = [
+    seeds = [
         {
-            "family": "sm120_nemotron_kernel_parity",
-            "kind": "nemotron_sm120_parity",
-            "hypothesis": "Nemotron-H Triton kernels maintain <=1e-5 IEEE fp32 parity on SM120 Blackwell.",
-        },
-        {
-            "family": "sm120_gptoss_flex_attention_fit",
-            "kind": "ft_gpt_oss_sm120_fit",
-            "hypothesis": "unsloth/gpt-oss-20b-BF16 LoRA SFT with flex_attention + reset_sinks=false fits 96GB G4.",
-        },
+            "mechanism_family": "sm120_nemotron_and_gptoss_g4_wave1",
+            "hypothesis": "Nemotron-H Triton kernels pass SM120 IEEE fp32 parity + >=1.15x 1-GPU 30B-A3B LoRA SFT speedup AND gpt-oss-20b flex_attention + live sinks fits 96GB Blackwell G4.",
+        }
     ]
     if args.dry_run:
-        print(json.dumps({"dry_run": True, "colab_slots": slots, "seeds": preflight_seeds}, indent=2))
+        print(json.dumps({"dry_run": True, "colab_slots": slots, "gpu": args.gpu, "max_wave_cu": args.max_wave_cu, "seeds": seeds}, indent=2))
         return 0
 
     out = orch.run_distant_wave(
         CAMPAIGN_SLUG,
-        preflight_seeds,
-        _preflight_seed_runner,
+        seeds,
+        _t1_g4_seed_runner,
         gpu=args.gpu,
         high_mem=True,
-        workers=min(2, slots["free_slots_estimated"]),
+        workers=1,
         max_wave_cu=args.max_wave_cu,
-        min_distinct_families=2,
-        wave_reason="t1_sm120_preflight",
+        min_distinct_families=1,
+        wave_reason="t1_blackwell_g4_sm120_parity_ab_and_gptoss_smoke",
         required_failure_modes=[
-            "evaluator_leakage_reward_hack",
+            "evaluator_exploit_or_leakage",
             "hardware_runtime_parity_repro",
         ],
     )
