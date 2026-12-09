@@ -134,7 +134,19 @@ class EpistemicBackend:
         self.campaigns_dir = self.store_dir / "campaigns"
         self.campaigns_dir.mkdir(parents=True, exist_ok=True)
         self.events_wal = self.store_dir / "epistemic_events.jsonl"
-        self.elixir_platform_dir = Path(elixir_platform_dir).resolve() if elixir_platform_dir else None
+        if elixir_platform_dir:
+            self.elixir_platform_dir = Path(elixir_platform_dir).resolve()
+        elif sync_elixir:
+            candidate = Path(__file__).resolve().parents[2] / "platform"
+            if (candidate / "mix.exs").is_file():
+                self.elixir_platform_dir = candidate
+            else:
+                raise EpistemicError(
+                    "sync_elixir=True requested, but no elixir_platform_dir was provided and "
+                    f"default {candidate} has no mix.exs"
+                )
+        else:
+            self.elixir_platform_dir = None
         self.sync_elixir = bool(sync_elixir and self.elixir_platform_dir)
 
     # ------------------------------------------------------------------
