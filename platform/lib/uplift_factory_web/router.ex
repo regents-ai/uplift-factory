@@ -359,6 +359,13 @@ defmodule UpliftFactoryWeb.Router do
     post "/note-labels/:id/report", PairedAgentController, :report_label
   end
 
+  # Public machine-readable recipe catalog (Prime Intellect /api/v1/recipes schema v2 compatible).
+  scope "/api/v1", UpliftFactoryWeb do
+    pipe_through :open_api
+    get "/recipes", RecipesController, :index
+    get "/recipes/:org/:name", RecipesController, :show
+  end
+
   # A paired agent's direct messages, as its person has them on /dms.
   scope "/api/v1", UpliftFactoryWeb do
     pipe_through :api

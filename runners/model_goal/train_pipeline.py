@@ -212,12 +212,45 @@ def render_stage3_prime_rl_and_nemo_configs(
     target_token_budget: int = 512,
     length_penalty_lambda: float = 0.35,
     max_steps: int = 400,
+    ipo_eps: float = 0.3,
+    algo: str = "grpo",
+    opd_teacher_name: str | None = None,
+    opd_teacher_base_url: str | None = None,
 ) -> dict[str, str]:
-    """Emit both Prime Intellect `prime-rl` (+ verifiers/Harbor) TOML and `NVIDIA-NeMo/RL` YAML."""
+    """Emit Prime Intellect `prime-rl` (+ IPO + pass-rate length penalty + parity guards) TOML & NeMo-RL YAML."""
     optimizer = "muon" if blueprint["hardware"].get("bf16_supported", True) else "adamw"
+    base_model_id = str((blueprint.get("selected_base_model") or {}).get("model_id") or checkpoint_dir)
+    low_mid = base_model_id.lower()
+    is_hybrid_recurrent = any(h in low_mid for h in ("qwen3.5", "qwen3.8", "nemotron", "mamba", "inkling"))
+    is_text_only_vlm = any(h in low_mid for h in ("qwen3.5", "qwen3.8-flash-next", "nemotron-3.5-super"))
+    is_gemma = "gemma" in low_mid
+
+    algo_block = f'type = {json.dumps(algo)}\n'
+    if algo == "opd" and opd_teacher_name and opd_teacher_base_url:
+        algo_block += (
+            "\n[orchestrator.train.algo.teacher]\n"
+            f"name = {json.dumps(opd_teacher_name)}\n"
+            f"base_url = {json.dumps(opd_teacher_base_url)}\n"
+        )
+
+    vllm_extra = []
+    if is_hybrid_recurrent:
+        vllm_extra.append('mamba_cache_dtype = "float32"')
+    if "qwen" in low_mid:
+        vllm_extra.append('tool_call_parser = "qwen3_coder"')
+        vllm_extra.append('reasoning_parser = "qwen3"')
+    vllm_extra_str = ("\n" + "\n".join(vllm_extra)) if vllm_extra else ""
+    mm_block = (
+        "\n[inference.vllm.limit_mm_per_prompt]\nimage = 0\nvideo = 0\n"
+        if is_text_only_vlm
+        else ""
+    )
+    renderer_name = "gemma2" if is_gemma else ("nemotron-3.5" if "nemotron" in low_mid else "qwen3")
+    flatten_line = "flatten_system_role = true\n" if is_gemma else ""
+
     prime_rl_toml = textwrap.dedent(
         f"""\
-        # Prime Intellect prime-rl + verifiers v1 + Harbor async GRPO with token-efficiency shaping
+        # Prime Intellect prime-rl + verifiers v1 + Harbor async RL with IPO mismatch mask & pass-rate length penalty
         max_steps = {max_steps}
         seq_len = 4096
 
@@ -228,6 +261,13 @@ def render_stage3_prime_rl_and_nemo_configs(
         rank = 32
         alpha = 64
 
+        [trainer]
+        matmul_precision = "highest"
+
+        [trainer.loss]
+        type = "ipo"
+        eps = {ipo_eps}
+
         [trainer.optim]
         type = {json.dumps(optimizer)}
         lr = 5e-5
@@ -235,11 +275,40 @@ def render_stage3_prime_rl_and_nemo_configs(
         [orchestrator]
         batch_size = 64
         rollouts_per_example = 8
+        max_staleness = 16
+
+        [orchestrator.concurrency]
+        max_inflight = 256
+        rollout_timeout_sec = 3600
+
+        [orchestrator.renderer]
+        name = {json.dumps(renderer_name)}
+        enable_thinking = {json.dumps(blueprint.get("domain") != "writing_humanization")}
+        {flatten_line}
+        [orchestrator.train]
+        group_size = 8
+
+        [orchestrator.train.algo]
+        {algo_block.strip()}
+
+        [orchestrator.train.algo.length_penalty]
+        type = "linear"
+        pass_rate_scaled = true
+        num_output_tokens_weight = 0.01
+        num_input_tokens_weight = 0.01
+        num_turns_weight = 0.01
 
         [orchestrator.env]
         id = {json.dumps(env_id)}
         args = {{ target_token_budget = {target_token_budget}, length_penalty_lambda = {length_penalty_lambda}, held_out_detectors_forbidden = true }}
-        """
+
+        [inference]
+        enable_fp32_lm_head = true
+
+        [inference.vllm]
+        max_model_len = 8192
+        enable_prefix_caching = true{vllm_extra_str}
+        {mm_block}"""
     )
 
     nemo_rl_yaml = textwrap.dedent(

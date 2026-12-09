@@ -1,0 +1,36 @@
+# Gemma-2-9B-IT Fact-Anchored On-Policy DPO recipe (eager attention + flattened system role parity).
+
+[meta]
+org = "google"
+name = "Gemma 2 9B IT"
+slug = "google/gemma-2-9b-it"
+tier = "specialist"
+params = "9B"
+modality = "Text"
+architecture = "gemma2"
+status = "tested"
+summary = "Cross-family 9B writing specialist with eager attention and flattened system-role parity (73.6% LC win-rate, 1.42 slop vs cadence-9b 6.51 on Colab L4)."
+
+seq_len = 2048
+
+[model]
+name = "unsloth/gemma-2-9b-it"
+attn_implementation = "eager"
+
+[trainer]
+completion_only_loss = true
+sft_lora_rank = 64
+dpo_lora_rank = 32
+dpo_beta = 0.10
+sft_lr = 1.5e-4
+dpo_lr = 4.0e-5
+
+[orchestrator.renderer]
+name = "gemma2"
+flatten_system_role = true
+tool_call_parser = "none"
+reasoning_parser = "none"
+
+[inference.vllm]
+max_model_len = 4096
+enable_prefix_caching = true

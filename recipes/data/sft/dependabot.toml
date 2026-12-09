@@ -1,0 +1,9 @@
+# Techtree Dependabot 2x2 Prompt-Compatibility SFT data overlay (requires >= 6144 context for 13.8KB SKILL.md!).
+
+[data]
+domain = "dependabot"
+min_required_max_length = 6144
+completion_only_loss = true
+s0_bare_schema_required = true
+train_seeds = [20261209, 20261210]
+repeats = 2

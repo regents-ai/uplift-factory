@@ -1,0 +1,10 @@
+# Writing Specialist DPO data overlay (4x working anchors + zero-em-dash SHP + 3x boosted fact/format violation contrasts).
+
+[data]
+domain = "writing_9b"
+working_anchor_multiplier = 4
+filter_public_em_dash = true
+public_min_words = 45
+public_max_words = 165
+violation_contrast_multiplier = 3
+held_out_detectors_forbidden = true

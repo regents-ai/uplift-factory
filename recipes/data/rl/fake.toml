@@ -1,0 +1,14 @@
+# Preflight "Fit-a-Trainer" fake-data overlay (runs 2 worst-case max_length steps + balanced routing check before real RL).
+
+[data]
+domain = "fake"
+mode = "preflight_fit"
+synthetic_batch_size = 2
+synthetic_steps = 2
+force_balanced_routing = true
+min_free_vram_fraction = 0.10
+require_nonempty_completion_only_dataset = true
+
+[orchestrator]
+batch_size = 8
+max_staleness = 1

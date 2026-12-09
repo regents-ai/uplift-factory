@@ -1,0 +1,23 @@
+# Colab L4 (24GB) compute overlay for Qwen3.5-9B DPO (NF4 QLoRA + BF16 compute + CPU merge).
+
+[deployment]
+type = "single_gpu"
+gpu = "L4 (24GB)"
+min_gpus = 1
+max_gpus = 1
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[trainer.model]
+quantization = "qlora_nf4"
+compute_dtype = "bfloat16"
+gradient_checkpointing = true
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 16
+max_length = 2048
+
+[telemetry]
+status = "tested"
+peak_allocated_gib = 18.4
+tok_per_sec_per_gpu = 310
+verified_campaign = "t2-writing-9b-2026-12"

@@ -1,0 +1,23 @@
+# Colab A100 (40GB) compute overlay for Nemotron-3-Nano-4B rsLoRA SFT.
+
+[deployment]
+type = "single_gpu"
+gpu = "A100 (40GB)"
+min_gpus = 1
+max_gpus = 1
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[trainer.model]
+quantization = "bf16_lora"
+compute_dtype = "bfloat16"
+gradient_checkpointing = true
+per_device_train_batch_size = 2
+gradient_accumulation_steps = 4
+max_length = 4096
+
+[telemetry]
+status = "tested"
+peak_allocated_gib = 21.8
+tok_per_sec_per_gpu = 1890
+verified_campaign = "campaign11-lane6c-nemotron-sql"

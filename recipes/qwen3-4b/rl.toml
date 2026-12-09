@@ -1,0 +1,43 @@
+# Qwen3-4B-Instruct-2507 SFT & RL recipe (verified on Campaign 11 Lane 4C Muon RL + Track T5 2x2 Prompt-Compatibility Factorial).
+
+[meta]
+org = "Qwen"
+name = "Qwen3 4B Instruct"
+slug = "qwen/qwen3-4b"
+tier = "specialist"
+params = "4B"
+modality = "Text"
+architecture = "qwen3"
+status = "tested"
+summary = "Fast 4B specialist for 2x2 prompt-compatibility SFT (100% matched T1_S1 on payment-terms, 65.2% on dependabot) and Muon multi-turn RL."
+
+seq_len = 6144
+
+[model]
+name = "Qwen/Qwen3-4B-Instruct-2507"
+revision = "cdbee75f17c01a7cc42f958dc650907174af0554"
+
+[trainer]
+completion_only_loss = true
+lora_rank = 16
+lr = 2e-4
+
+[trainer.loss]
+type = "ipo"
+eps = 0.3
+
+[trainer.optim]
+type = "muon"
+lr = 5e-5
+
+[orchestrator.renderer]
+name = "qwen3"
+enable_thinking = false
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+
+[inference.vllm]
+max_model_len = 8192
+enable_prefix_caching = true
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"

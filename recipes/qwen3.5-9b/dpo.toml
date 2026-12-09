@@ -1,0 +1,43 @@
+# Qwen3.5 9B Stage-1 SFT + Stage-2 Fact-Anchored Zero-Em-Dash On-Policy DPO recipe.
+# Verified live on Colab L4 (T2 Wave 5 Seed 5A: 84.0% blind LC win-rate vs live BF16 cadence-9b, 1.98 slop vs 6.51).
+
+[meta]
+org = "Qwen"
+name = "Qwen3.5 9B"
+slug = "qwen/qwen3.5-9b"
+tier = "specialist"
+params = "9B (Gated DeltaNet hybrid)"
+modality = "Text"
+architecture = "hybrid_deltanet_vlm"
+status = "tested"
+summary = "Stage-1 completion-only SFT + Stage-2 fact/format/zero-em-dash on-policy DPO on Qwen3.5-9B (84.0% LC win-rate vs cadence-9b on Colab L4)."
+
+seq_len = 2048
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+
+[trainer]
+completion_only_loss = true
+sft_lora_rank = 64
+dpo_lora_rank = 32
+dpo_beta = 0.10
+sft_lr = 1.5e-4
+dpo_lr = 4.0e-5
+
+[orchestrator.renderer]
+name = "qwen3"
+enable_thinking = false
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+
+[inference.vllm]
+max_model_len = 4096
+enable_prefix_caching = true
+mamba_cache_dtype = "float32"
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0

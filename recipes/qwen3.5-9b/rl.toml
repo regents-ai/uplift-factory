@@ -1,0 +1,52 @@
+# Qwen3.5 9B (dense hybrid Gated DeltaNet) RL recipe with IPO mismatch guard and text-only VLM memory savings.
+# Compose with a compute overlay (`gpu/rl/<hw>.toml`) and a data overlay (`recipes/data/rl/<domain>.toml`).
+
+[meta]
+org = "Qwen"
+name = "Qwen3.5 9B"
+slug = "qwen/qwen3.5-9b"
+tier = "specialist"
+params = "9B (Gated DeltaNet hybrid)"
+modality = "Text"
+architecture = "hybrid_deltanet_vlm"
+status = "tested"
+summary = "Dense 9B hybrid Gated DeltaNet post-training (SFT/DPO/RL) with FP32 recurrent cache, vision-encoder skip, and IPO mismatch masking."
+
+seq_len = 4096
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+
+[trainer]
+matmul_precision = "highest"
+
+[trainer.loss]
+type = "ipo"
+eps = 0.3
+
+[trainer.optim]
+type = "adamw"
+lr = 1e-6
+
+[orchestrator.renderer]
+name = "qwen3"
+enable_thinking = false
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+
+[inference]
+enable_fp32_lm_head = true
+enable_fp32_router_logits = false
+
+[inference.vllm]
+max_model_len = 8192
+enable_prefix_caching = true
+mamba_cache_dtype = "float32"
+tool_call_parser = "qwen3_coder"
+reasoning_parser = "qwen3"
+override_generation_config = { skip_special_tokens = false }
+
+# Text-only post-training: skip loading the multimodal vision tower (saves VRAM on L4/A100/G4).
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0

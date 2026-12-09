@@ -9,6 +9,13 @@ from .engines import (
     ControlEvolutionProbe,
     SaturationMonitor,
 )
+from .traces_loop import (
+    VERIFIERS_TRACE_SCHEMA,
+    TraceStore,
+    VerifiersV1Trace,
+    feed_failures_to_epistemic_campaign,
+    mine_failure_clusters,
+)
 
 __all__ = [
     "BasinExitEngine",
@@ -20,4 +27,9 @@ __all__ = [
     "EpistemicContract",
     "EpistemicError",
     "SaturationMonitor",
+    "TraceStore",
+    "VERIFIERS_TRACE_SCHEMA",
+    "VerifiersV1Trace",
+    "feed_failures_to_epistemic_campaign",
+    "mine_failure_clusters",
 ]

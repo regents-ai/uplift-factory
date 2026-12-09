@@ -68,8 +68,27 @@ class EpistemicColabOrchestrator:
         min_distinct_families: int = 4,
         wave_reason: str = "distant_seed_exploration",
         required_failure_modes: list[str] | None = None,
+        composed_recipe: dict[str, Any] | None = None,
+        preflight_sample_examples: list[dict[str, Any]] | None = None,
+        preflight_params_billions: float | None = None,
     ) -> dict[str, Any]:
-        """Execute a parallel distant-seed wave on ColabPool with hard CU caps."""
+        """Execute a parallel distant-seed wave on ColabPool with hard CU caps and optional recipe preflight."""
+        if composed_recipe is not None:
+            from recipes.parity_contract import validate_train_serve_parity  # type: ignore[import-not-found]
+            from recipes.preflight_fit import run_preflight_fit  # type: ignore[import-not-found]
+
+            parity = validate_train_serve_parity(composed_recipe)
+            if not parity.passed:
+                raise EpistemicError(f"Train-serve parity preflight failed before Colab boot: {parity.errors}")
+            fit = run_preflight_fit(
+                composed_recipe,
+                sample_examples=preflight_sample_examples,
+                params_billions=preflight_params_billions or 9.0,
+                gpu_tier=gpu,
+            )
+            if not fit.passed:
+                raise EpistemicError(f"Fit-a-trainer preflight failed before Colab boot: {fit.errors}")
+
         port = self.allocator.portfolio_status()
         camp = self.backend.get_campaign(slug)
         camp_rem = max(0.0, float(camp["contract"]["cu_budget"]) - float(camp["cu_spent"]))
