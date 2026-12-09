@@ -361,6 +361,16 @@ class EpistemicBackend:
         self._emit_event(state, "split_accessed", actor_role="firewall", payload=rec)
         state["updated_at"] = _utc_now()
         self._save(state)
+        self._mirror_to_elixir(
+            "event",
+            {
+                "slug": slug,
+                "event_type": "split_accessed",
+                "actor_role": "firewall",
+                "wave": state["current_wave"],
+                "payload": rec,
+            },
+        )
         return {"access": rec, "retired_now": retired_now}
 
     # ------------------------------------------------------------------
@@ -807,20 +817,28 @@ class EpistemicBackend:
         state["status"] = status
         if handover_packet is not None:
             state["handover_packet"] = handover_packet
-        if status == "saturated_handover":
-            self._emit_event(
-                state,
-                "saturation_handover",
-                actor_role="coordinator",
-                payload=handover_packet or {"status": status},
-            )
-        else:
-            self._emit_event(
-                state,
-                "campaign_finalized",
-                actor_role="coordinator",
-                payload={"status": status, "handover_packet": handover_packet},
-            )
+        ev_type = "handover_sealed" if status == "saturated_handover" else "campaign_finalized"
+        ev_payload = (
+            (handover_packet or {"status": status})
+            if status == "saturated_handover"
+            else {"status": status, "handover_packet": handover_packet}
+        )
+        self._emit_event(
+            state,
+            ev_type,
+            actor_role="coordinator",
+            payload=ev_payload,
+        )
         state["updated_at"] = _utc_now()
         self._save(state)
+        self._mirror_to_elixir(
+            "event",
+            {
+                "slug": slug,
+                "event_type": ev_type,
+                "actor_role": "coordinator",
+                "wave": state["current_wave"],
+                "payload": ev_payload,
+            },
+        )
         return state

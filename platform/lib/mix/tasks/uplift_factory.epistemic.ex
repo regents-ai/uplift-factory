@@ -124,7 +124,7 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
     end
   end
 
-  defp project_campaign_state(camp, :split_access_logged, _cu, payload, actor) do
+  defp project_campaign_state(camp, :split_accessed, _cu, payload, actor) do
     Epistemic.record_split_access(
       camp,
       %{
@@ -154,7 +154,8 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
     Epistemic.record_basin_exit(camp, %{basin_exit: payload}, actor: actor)
   end
 
-  defp project_campaign_state(camp, :saturation_handover, _cu, payload, actor) do
+  defp project_campaign_state(camp, ev_type, _cu, payload, actor)
+       when ev_type in [:handover_sealed, :saturation_handover] do
     Epistemic.saturate_and_handover(camp, %{handover_packet: payload}, actor: actor)
   end
 
