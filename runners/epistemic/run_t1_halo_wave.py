@@ -303,8 +303,13 @@ if __name__ == "__main__":
 
 
 def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-    """Upload both Halo worktrees, run remote Blackwell G4 driver, download full telemetry."""
-    state_dir = Path(ctx["state_dir"])
+    """Upload both Halo worktrees, run remote VRAM-aware GPU driver, download full telemetry."""
+    state_dir = Path(
+        ctx.get("state_dir")
+        or ctx.get("worker_dir")
+        or (PORTFOLIO_STORE / "runs" / CAMPAIGN_SLUG / f"wave_{int(task.get('wave', 0)):02d}")
+    )
+    state_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="t1_pack_") as td:
         td_p = Path(td)
         nem_tar = _pack_worktree(NEMOTRON_WORKTREE, td_p / "opt_nemotron.tar.gz")
