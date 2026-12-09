@@ -451,6 +451,7 @@ defmodule UpliftFactoryWeb.Router do
       ] do
       live "/messages", AdminMessagesLive, :index
       live "/factory", AdminFactoryLive, :index
+      live "/epistemic", AdminEpistemicLive, :index
     end
   end
 

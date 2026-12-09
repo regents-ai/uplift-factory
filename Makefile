@@ -46,6 +46,7 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_model_goal_factory.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_rl_rigor_10x.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_colab_pool_and_tournament.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_epistemic_search.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
 check-dependency-parity:

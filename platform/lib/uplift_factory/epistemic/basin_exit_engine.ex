@@ -1,0 +1,248 @@
+defmodule UpliftFactory.Epistemic.BasinExitEngine do
+  @moduledoc """
+  Thermodynamic idea-basin exit controller and conditional dead-end resurrection
+  matcher for `UpliftFactory.Epistemic`.
+
+  Operationalizes the B.6 distant-seed and idea-basin-exit discipline:
+  1. Validates that parallel waves span distinct mechanism families (`>= min_families`).
+  2. Detects local-basin trapping via rolling novelty collapse and zero recent
+     verified promotions per compute unit.
+  3. Emits deterministic escape directives cycling through four orthogonal
+     operators: `:inversion`, `:dual_flip`, `:cross_campaign_transplant`, and
+     `:worst_slice_refocus`.
+  4. Resurfaces dormant conditional dead ends whenever changed hardware,
+     base model, upstream head, or parser satisfies their `retest_triggers`.
+  """
+
+  @escape_operators [
+    :inversion,
+    :dual_flip,
+    :cross_campaign_transplant,
+    :worst_slice_refocus
+  ]
+
+  @doc "Validates that a proposed wave explores distinct mechanism families."
+  @spec validate_distant_wave([map()], pos_integer()) ::
+          {:ok, [String.t()]} | {:error, String.t()}
+  def validate_distant_wave(seeds, min_families \\ 4) when is_list(seeds) do
+    families =
+      Enum.map(seeds, fn seed ->
+        seed
+        |> stringify_keys()
+        |> Map.get("mechanism_family", "")
+        |> to_string()
+        |> String.trim()
+      end)
+
+    unique_count = families |> Enum.uniq() |> length()
+
+    cond do
+      Enum.count_until(seeds, min_families) < min_families ->
+        {:error,
+         "distant-seed wave requires at least #{min_families} seeds; got #{length(seeds)}"}
+
+      Enum.any?(families, &(&1 == "")) ->
+        {:error, "every seed must declare a non-empty mechanism_family"}
+
+      unique_count < min_families ->
+        {:error,
+         "local-basin clone rejected: only #{unique_count} distinct families < #{min_families}"}
+
+      true ->
+        {:ok, families}
+    end
+  end
+
+  @doc """
+  Evaluates whether a campaign is trapped in a local idea basin and, if so,
+  returns the next escape operator and structured directive.
+  """
+  @spec evaluate_basin(map(), [map()], [map()], keyword()) :: map()
+  def evaluate_basin(campaign, claims, other_verified_claims \\ [], opts \\ []) do
+    waves = Map.get(campaign, :wave_history) || []
+
+    case waves do
+      [_, _ | _] ->
+        evaluate_mature_basin(campaign, waves, claims, other_verified_claims, opts)
+
+      _too_few ->
+        %{
+          trapped: false,
+          reason: "insufficient_waves_for_basin_detection",
+          novelty_ratio: 1.0,
+          operator: nil,
+          directive: nil
+        }
+    end
+  end
+
+  @doc "Returns conditional dead ends whose retest_triggers overlap with `active_triggers`."
+  @spec resurface_dead_ends([map()], [String.t()]) :: [map()]
+  def resurface_dead_ends(dead_ends, active_triggers)
+      when is_list(dead_ends) and is_list(active_triggers) do
+    trigger_set = MapSet.new(active_triggers)
+
+    Enum.flat_map(dead_ends, fn raw ->
+      de = stringify_keys(raw)
+      triggers = Map.get(de, "retest_triggers", [])
+
+      matched =
+        triggers |> Enum.filter(&MapSet.member?(trigger_set, &1)) |> Enum.uniq() |> Enum.sort()
+
+      maybe_resurface_entry(de, matched)
+    end)
+  end
+
+  defp evaluate_mature_basin(campaign, waves, claims, other_verified_claims, opts) do
+    novelty_floor = Keyword.get(opts, :novelty_floor, 0.5)
+    min_gain_per_cu = Keyword.get(opts, :min_gain_per_cu, 0.0005)
+    recent_waves = waves |> Enum.take(-2) |> Enum.map(&stringify_keys/1)
+
+    novelty_ratio = compute_novelty_ratio(recent_waves)
+    promoted_recent = count_recent_promotions(claims, Map.get(campaign, :current_wave, 0))
+    recent_cu = sum_recent_cu(recent_waves)
+    gain_per_cu = promoted_recent / max(1.0, recent_cu)
+
+    trapped =
+      novelty_ratio < novelty_floor or promoted_recent == 0 or
+        (recent_cu >= 10.0 and gain_per_cu < min_gain_per_cu)
+
+    if trapped do
+      build_escape_result(campaign, claims, other_verified_claims, novelty_ratio, promoted_recent)
+    else
+      %{
+        trapped: false,
+        reason: "healthy_exploration_frontier",
+        novelty_ratio: Float.round(novelty_ratio, 4),
+        operator: nil,
+        directive: nil
+      }
+    end
+  end
+
+  defp build_escape_result(
+         campaign,
+         claims,
+         other_verified_claims,
+         novelty_ratio,
+         promoted_recent
+       ) do
+    exits = Map.get(campaign, :basin_exits) || []
+    operator = Enum.at(@escape_operators, rem(length(exits), length(@escape_operators)))
+    directive = build_directive(operator, campaign, claims, other_verified_claims)
+
+    %{
+      trapped: true,
+      exit_index: length(exits) + 1,
+      wave: Map.get(campaign, :current_wave, 0),
+      operator: Atom.to_string(operator),
+      novelty_ratio: Float.round(novelty_ratio, 4),
+      promoted_recent: promoted_recent,
+      directive: directive
+    }
+  end
+
+  defp compute_novelty_ratio(recent_waves) do
+    families = Enum.flat_map(recent_waves, &Map.get(&1, "families", []))
+
+    case families do
+      [] -> 1.0
+      list -> (list |> Enum.uniq() |> length()) / length(list)
+    end
+  end
+
+  defp count_recent_promotions(claims, current_wave) do
+    Enum.count(claims, fn c ->
+      Map.get(c, :wave, 0) >= current_wave - 1 and Map.get(c, :state) == :verified_promoted
+    end)
+  end
+
+  defp sum_recent_cu(recent_waves) do
+    Enum.reduce(recent_waves, 0.0, fn w, acc ->
+      acc + to_float(Map.get(w, "cu_spent", 0.0))
+    end)
+  end
+
+  defp maybe_resurface_entry(_de, []), do: []
+
+  defp maybe_resurface_entry(de, matched) do
+    [
+      %{
+        "dead_end_id" => Map.get(de, "id"),
+        "mechanism_family" => Map.get(de, "mechanism_family"),
+        "hypothesis" => Map.get(de, "hypothesis"),
+        "suspected_mechanism" => Map.get(de, "suspected_mechanism"),
+        "matched_triggers" => matched
+      }
+    ]
+  end
+
+  defp build_directive(:inversion, campaign, _claims, _others) do
+    %{
+      "operator" => "inversion",
+      "instruction" =>
+        "Negate the dominant assumption of the prior two waves; forbid repeated mechanism families.",
+      "forbidden_families" => recent_dead_families(campaign, 8)
+    }
+  end
+
+  defp build_directive(:dual_flip, _campaign, claims, _others) do
+    sideways_ids =
+      claims
+      |> Enum.filter(fn c ->
+        Map.get(c, :kind) == :sideways_dual and Map.get(c, :state) == :sideways_cleared
+      end)
+      |> Enum.map(&Map.get(&1, :id))
+
+    %{
+      "operator" => "dual_flip",
+      "instruction" =>
+        "Switch optimization space (primal latency -> memory/occupancy dual; raw completions -> redline edit diffs; reactive control -> offline trajectory + residual).",
+      "cleared_sideways_claim_ids" => sideways_ids
+    }
+  end
+
+  defp build_directive(:cross_campaign_transplant, _campaign, _claims, other_verified_claims) do
+    donors =
+      other_verified_claims
+      |> Enum.take(5)
+      |> Enum.map(fn c ->
+        %{
+          "claim_id" => Map.get(c, :id),
+          "mechanism_family" => Map.get(c, :mechanism_family),
+          "claim_statement" => Map.get(c, :claim_statement)
+        }
+      end)
+
+    %{
+      "operator" => "cross_campaign_transplant",
+      "instruction" => "Transplant a verified mechanism from another Epistemic campaign.",
+      "verified_donors" => donors
+    }
+  end
+
+  defp build_directive(:worst_slice_refocus, campaign, _claims, _others) do
+    %{
+      "operator" => "worst_slice_refocus",
+      "instruction" =>
+        "Re-weight the working split onto the hardest 20% failure cluster hidden by aggregate means.",
+      "forbidden_families" => recent_dead_families(campaign, 4)
+    }
+  end
+
+  defp recent_dead_families(campaign, limit) do
+    (Map.get(campaign, :dead_ends) || [])
+    |> Enum.map(fn raw -> raw |> stringify_keys() |> Map.get("mechanism_family") end)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.take(-limit)
+  end
+
+  defp stringify_keys(map) when is_map(map) do
+    Map.new(map, fn {k, v} -> {to_string(k), v} end)
+  end
+
+  defp to_float(v) when is_float(v), do: v
+  defp to_float(v) when is_integer(v), do: v * 1.0
+  defp to_float(_), do: 0.0
+end

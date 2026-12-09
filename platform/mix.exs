@@ -226,7 +226,8 @@ defmodule UpliftFactory.MixProject do
         # A Skill job's terms add two: Job keeps them (SkillTerms) and they keep the job's
         # improver (Improver), embedded resources Ash reads at compile time, each calling
         # the factory's own code (Sizing, Workspace; Measurement's cost).
-        "xref graph --label compile-connected --fail-above 54",
+        # UpliftFactory.Epistemic adds three (Campaign, Claim, Event) as Ash domain resources.
+        "xref graph --label compile-connected --fail-above 57",
         "ash.codegen --check",
         "usage_rules.sync --check",
         "uplift_factory.route_handoff --check",
