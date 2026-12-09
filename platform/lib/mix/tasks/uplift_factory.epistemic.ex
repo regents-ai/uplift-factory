@@ -101,6 +101,8 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
   defp handle_event(input, actor) do
     slug = Map.fetch!(input, "slug")
     ev_type = String.to_existing_atom(Map.fetch!(input, "event_type"))
+    cu_delta = to_float(Map.get(input, "cu_delta", 0.0))
+    payload = Map.get(input, "payload", %{})
 
     with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor),
          {:ok, ev} <-
@@ -112,14 +114,44 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
                wave: Map.get(input, "wave", camp.current_wave),
                seed_id: Map.get(input, "seed_id"),
                mechanism_family: Map.get(input, "mechanism_family"),
-               cu_delta: to_float(Map.get(input, "cu_delta", 0.0)),
-               payload: Map.get(input, "payload", %{})
+               cu_delta: cu_delta,
+               payload: payload
              },
              actor: actor
            ) do
+      _ = project_campaign_state(camp, ev_type, cu_delta, payload, actor)
       {:ok, %{id: ev.id, event_type: to_string(ev.event_type), wave: ev.wave}}
     end
   end
+
+  defp project_campaign_state(camp, :wave_spawned, _cu, payload, actor) do
+    Epistemic.record_wave(camp, %{wave_entry: payload}, actor: actor)
+  end
+
+  defp project_campaign_state(camp, :cu_spend_recorded, cu_delta, _payload, actor) when cu_delta > 0.0 do
+    Epistemic.record_cu_spend(camp, %{cu_delta: cu_delta}, actor: actor)
+  end
+
+  defp project_campaign_state(camp, :dead_end_recorded, _cu, payload, actor) do
+    Epistemic.record_dead_end(camp, %{dead_end: payload}, actor: actor)
+  end
+
+  defp project_campaign_state(camp, :basin_exit_triggered, _cu, payload, actor) do
+    Epistemic.record_basin_exit(camp, %{basin_exit: payload}, actor: actor)
+  end
+
+  defp project_campaign_state(camp, :saturation_handover, _cu, payload, actor) do
+    Epistemic.saturate_and_handover(camp, %{handover_packet: payload}, actor: actor)
+  end
+
+  defp project_campaign_state(camp, :campaign_finalized, _cu, payload, actor) do
+    status_str = Map.get(payload, "status", "completed_inconclusive")
+    status = String.to_existing_atom(status_str)
+    handover = Map.get(payload, "handover_packet")
+    Epistemic.finalize_campaign(camp, %{status: status, handover_packet: handover}, actor: actor)
+  end
+
+  defp project_campaign_state(_camp, _other, _cu, _payload, _actor), do: :ok
 
   defp handle_claim(input, actor) do
     slug = Map.fetch!(input, "slug")
