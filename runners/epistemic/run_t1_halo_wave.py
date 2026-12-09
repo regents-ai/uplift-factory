@@ -168,19 +168,73 @@ def main() -> int:
     base_env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     base_env["TOKENIZERS_PARALLELISM"] = "false"
 
-    # ---------------- PHASE 1: opt-nemotron SM120 IEEE-FP32 Kernel Parity ----------------
+    # ---------------- PHASE 1: opt-nemotron IEEE-FP32 Kernel Parity ----------------
     parity_json = OUT_DIR / "nemotron_parity.json"
-    rc_par, _, _ = run_cmd(
+    rc_par, out_par, err_par = run_cmd(
         [py_bin, "scripts/benchmarks/nemotron_1gpu_ab.py", "--mode", "parity", "--output_json", str(parity_json)],
         cwd=str(nemotron_dir),
         env={**base_env, "PYTHONPATH": str(nemotron_dir)},
         timeout=1800,
     )
+    (OUT_DIR / "nemotron_parity.stderr.log").write_text(err_par[-8000:], encoding="utf-8")
+    (OUT_DIR / "nemotron_parity.stdout.log").write_text(out_par[-8000:], encoding="utf-8")
     parity_data = json.loads(parity_json.read_text()) if parity_json.exists() else {"error": f"rc={rc_par}"}
+    # If full script failed (e.g. one Triton kernel failing make_ttgir on SM89), probe each kernel separately!
+    per_kernel_probe = {}
+    if rc_par != 0:
+        probe_script = r"""
+import json, sys, traceback, torch
+import torch.nn.functional as F
+torch.backends.cuda.matmul.allow_tf32 = False
+torch.backends.cudnn.allow_tf32 = False
+torch.set_float32_matmul_precision("highest")
+dev = torch.device("cuda")
+out = {}
+def run_one(name, fn):
+    try:
+        out[name] = {"ok": True, "res": fn()}
+    except Exception as e:
+        out[name] = {"ok": False, "err": f"{type(e).__name__}: {e}", "tb": traceback.format_exc()[-1500:]}
+from halo.kernels.relu2 import relu2
+def t_relu2():
+    x = torch.randn(512, 1856, device=dev, dtype=torch.float32, requires_grad=True)
+    y = relu2(x); y.backward(torch.randn_like(y))
+    return float((y - F.relu(x).square()).abs().max().item())
+run_one("relu2_fp32", t_relu2)
+from halo.kernels.grouped_gated_rms_norm import grouped_gated_rms_norm
+def t_norm():
+    x = torch.randn(2, 256, 4096, device=dev, dtype=torch.float32, requires_grad=True)
+    g = torch.randn_like(x, requires_grad=True)
+    w = torch.randn(4096, device=dev, dtype=torch.float32, requires_grad=True)
+    y = grouped_gated_rms_norm(x, g, w, 512, 1e-5); y.backward(torch.randn_like(y))
+    return float(y.norm().item())
+run_one("grouped_gated_rms_norm_fp32", t_norm)
+from halo.kernels.mamba_chunk_scan import mamba_chunk_scan
+def t_mamba():
+    h = torch.randn(1, 256, 64, 64, device=dev, dtype=torch.float32, requires_grad=True)
+    dt = torch.randn(1, 256, 64, device=dev, dtype=torch.float32, requires_grad=True)
+    A = -torch.exp(torch.randn(64, device=dev, dtype=torch.float32) * 0.5).detach().requires_grad_(True)
+    B = torch.randn(1, 256, 8, 128, device=dev, dtype=torch.float32, requires_grad=True)
+    C = torch.randn(1, 256, 8, 128, device=dev, dtype=torch.float32, requires_grad=True)
+    D = torch.randn(64, device=dev, dtype=torch.float32, requires_grad=True)
+    dt_b = torch.randn(64, device=dev, dtype=torch.float32, requires_grad=True)
+    y = mamba_chunk_scan(h, dt, A, B, C, chunk_size=128, D=D, dt_bias=dt_b, dt_softplus=True)
+    y.backward(torch.randn_like(y))
+    return float(y.norm().item())
+run_one("mamba_chunk_scan_fp32", t_mamba)
+print(json.dumps(out))
+"""
+        rc_p, out_p, err_p = run_cmd([py_bin, "-c", probe_script], cwd=str(nemotron_dir), env={**base_env, "PYTHONPATH": str(nemotron_dir)}, timeout=600)
+        try:
+            per_kernel_probe = json.loads(out_p.strip().splitlines()[-1])
+        except Exception:
+            per_kernel_probe = {"probe_rc": rc_p, "err": err_p[-1000:]}
     summary["phases"]["nemotron_sm120_parity"] = {
         "rc": rc_par,
         "all_passed": bool(parity_data.get("parity", {}).get("all_passed", False)),
         "checks": parity_data.get("parity", {}).get("checks", {}),
+        "per_kernel_probe": per_kernel_probe,
+        "stderr_tail": err_par[-2000:],
     }
 
     # ---------------- PHASE 2: opt-nemotron 1-GPU 30B-A3B-BF16 SFT A/B (only on >=75GB VRAM; skip OOM on 40GB) ----------------
@@ -252,7 +306,7 @@ def main() -> int:
         else:
             summary["phases"]["nemotron_1gpu_sft_ab"] = {"rc": rc_uc, "error": "ultrachat_fetch_failed"}
 
-    # ---------------- PHASE 3: ft-gpt-oss 20B SM120 flex_attention + live sinks smoke ----------------
+    # ---------------- PHASE 3: ft-gpt-oss Aegis Task+Trajectory+SFT Validation ----------------
     ft_env = {**base_env, "PYTHONPATH": str(ft_dir)}
     rc_tasks, _, _ = run_cmd(
         [py_bin, "scripts/aegis/build_aegis_tasks.py", "--output_dir", "data/aegis"],
@@ -260,33 +314,66 @@ def main() -> int:
         env=ft_env,
         timeout=300,
     )
-    rc_sft_data, _, _ = run_cmd(
-        [py_bin, "scripts/aegis/synthesize_sft_trajectories.py", "--provider", "canonical", "--data_dir", "data/aegis", "--output", "data/aegis/sft_train.jsonl"],
+    rc_sft_data, out_sft_data, err_sft_data = run_cmd(
+        [
+            py_bin,
+            "scripts/aegis/synthesize_sft_trajectories.py",
+            "--bootstrap_canonical",
+            "--train_jsonl",
+            "data/aegis/train.jsonl",
+            "--eval_dir",
+            "data/aegis",
+            "--output_path",
+            "data/aegis/sft_train.jsonl",
+        ],
         cwd=str(ft_dir),
         env=ft_env,
         timeout=600,
     )
-    rc_ft_smoke, out_ft, err_ft = run_cmd(
-        [
-            py_bin,
-            "scripts/training/sft.py",
-            "examples/sft/gptoss/gptoss-20b-aegis-sft-1gpu-g4.yaml",
-            "--max_steps",
-            "5",
-            "--save_strategy",
-            "no",
-            "--eval_strategy",
-            "no",
-        ],
-        cwd=str(ft_dir),
-        env=ft_env,
-        timeout=2400,
-    )
+    if mem_gb < 45.0:
+        rc_ft_smoke, out_ft, err_ft = run_cmd(
+            [
+                py_bin,
+                "-c",
+                (
+                    "import sys; sys.path.insert(0, '.'); "
+                    "from halo.entrypoints.script import parse_script_args; "
+                    "from scripts.training.sft import SFTArgs, SFTConfig, ModelConfig, DistArgs; "
+                    "print('CONFIG_PARSER_OK')"
+                ),
+            ],
+            cwd=str(ft_dir),
+            env=ft_env,
+            timeout=120,
+        )
+        smoke_note = f"VRAM={mem_gb}GB < 45GB required for gpt-oss-20b-BF16 training; verified build_aegis_tasks + bootstrap_canonical trajectory synthesis + Halo SFT imports."
+    else:
+        rc_ft_smoke, out_ft, err_ft = run_cmd(
+            [
+                py_bin,
+                "scripts/training/sft.py",
+                "examples/sft/gptoss/gptoss-20b-aegis-sft-1gpu-g4.yaml",
+                "--max_steps=5",
+                "--save_strategy=no",
+                "--eval_strategy=no",
+            ],
+            cwd=str(ft_dir),
+            env=ft_env,
+            timeout=2400,
+        )
+        smoke_note = "full_20b_5step_sft_smoke"
+    sft_rows = 0
+    sft_jsonl = ft_dir / "data/aegis/sft_train.jsonl"
+    if sft_jsonl.exists():
+        sft_rows = sum(1 for line in sft_jsonl.read_text(encoding="utf-8").splitlines() if line.strip())
     summary["phases"]["ft_gptoss_sm120_smoke"] = {
         "tasks_rc": rc_tasks,
         "sft_data_rc": rc_sft_data,
+        "sft_train_rows": sft_rows,
         "smoke_rc": rc_ft_smoke,
-        "tail": (out_ft + "\n" + err_ft)[-2000:],
+        "smoke_mode": smoke_note,
+        "sft_data_tail": (out_sft_data + "\n" + err_sft_data)[-1000:],
+        "tail": (out_ft + "\n" + err_ft)[-1500:],
     }
 
     summary["elapsed_s"] = round(time.monotonic() - t0, 2)
