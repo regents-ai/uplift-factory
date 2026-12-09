@@ -214,8 +214,14 @@ class EpistemicBackend:
         )
         if proc.returncode != 0:
             raise EpistemicError(f"Elixir backend sync failed ({command}): {proc.stderr.strip() or proc.stdout.strip()}")
-        out = proc.stdout.strip().splitlines()
-        return json.loads(out[-1]) if out else None
+        for line in reversed(proc.stdout.splitlines()):
+            s = line.strip()
+            if s.startswith("{") and s.endswith("}"):
+                try:
+                    return json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+        return None
 
     # ------------------------------------------------------------------
     # Phase 1: Epistemic Contract & Split Firewall
