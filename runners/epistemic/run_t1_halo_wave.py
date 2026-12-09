@@ -362,6 +362,7 @@ def main() -> int:
     ap.add_argument("--max_wave_cu", type=float, default=35.0)
     ap.add_argument("--dry_run", action="store_true")
     ap.add_argument("--high_mem", action="store_true", help="Request high-mem runtime shape (may 503 on A100)")
+    ap.add_argument("--max_account_slots", type=int, default=8, help="Safety cap on total account Colab assignments")
     args = ap.parse_args()
 
     slots = check_colab_slots()
@@ -381,12 +382,12 @@ def main() -> int:
         )
         return 0
 
-    if not args.dry_run and slots["free_slots_estimated"] <= 0:
+    if not args.dry_run and (slots.get("active_assignments") or 0) >= args.max_account_slots:
         print(
             json.dumps(
                 {
                     "status": "WAITING_FOR_EXTERNAL_COLAB_SLOT",
-                    "message": "3 external Colab assignments active; refusing to over-subscribe.",
+                    "message": f"{slots.get('active_assignments')} active Colab assignments >= max_account_slots={args.max_account_slots}.",
                     "colab_slots": slots,
                 },
                 indent=2,
