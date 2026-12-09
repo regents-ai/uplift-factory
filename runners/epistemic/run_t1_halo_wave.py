@@ -361,6 +361,7 @@ def main() -> int:
     ap.add_argument("--gpu", default="A100", help="Colab GPU tier (A100/L4; G4/H100 currently rejected by account entitlement)")
     ap.add_argument("--max_wave_cu", type=float, default=35.0)
     ap.add_argument("--dry_run", action="store_true")
+    ap.add_argument("--high_mem", action="store_true", help="Request high-mem runtime shape (may 503 on A100)")
     args = ap.parse_args()
 
     slots = check_colab_slots()
@@ -408,7 +409,7 @@ def main() -> int:
         seeds,
         _t1_g4_seed_runner,
         gpu=args.gpu,
-        high_mem=True,
+        high_mem=args.high_mem,
         workers=1,
         max_wave_cu=args.max_wave_cu,
         min_distinct_families=1,
