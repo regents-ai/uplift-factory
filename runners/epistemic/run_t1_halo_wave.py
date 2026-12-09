@@ -152,11 +152,17 @@ def main() -> int:
     py_bin = ensure_halo_python(nemotron_dir)
     summary["python_bin"] = py_bin
 
-    # Verify torch/triton/SM capability
+    # Verify torch/triton/SM capability & total VRAM (supports H100/G4/A100-80GB full 30B/20B AND A100-40GB kernel+QLoRA!)
     rc_probe, out_probe, _ = run_cmd(
-        [py_bin, "-c", "import torch, triton; print({'torch': torch.__version__, 'triton': triton.__version__, 'gpu': torch.cuda.get_device_name(0), 'cc': torch.cuda.get_device_capability(0), 'mem_gb': round(torch.cuda.get_device_properties(0).total_memory/1e9, 2)})"]
+        [py_bin, "-c", "import json, torch, triton; print(json.dumps({'torch': torch.__version__, 'triton': triton.__version__, 'gpu': torch.cuda.get_device_name(0), 'cc': list(torch.cuda.get_device_capability(0)), 'mem_gb': round(torch.cuda.get_device_properties(0).total_memory/1e9, 2)}))"]
     )
     summary["runtime_probe"] = out_probe.strip()
+    mem_gb = 40.0
+    try:
+        mem_gb = float(json.loads(out_probe.strip().splitlines()[-1]).get("mem_gb", 40.0))
+    except Exception:
+        pass
+    summary["gpu_mem_gb"] = mem_gb
 
     base_env = dict(os.environ)
     base_env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
@@ -177,68 +183,74 @@ def main() -> int:
         "checks": parity_data.get("parity", {}).get("checks", {}),
     }
 
-    # ---------------- PHASE 2: opt-nemotron 1-GPU 30B-A3B-BF16 SFT A/B + MoE Share Profile ----------------
-    # Build 128 canonical Ultrachat rows at pinned revision
-    uc_path = OUT_DIR / "ultrachat_128.jsonl"
-    rc_uc, _, _ = run_cmd(
-        [
-            py_bin,
-            "-c",
-            (
-                "import json; from datasets import load_dataset; "
-                "ds = load_dataset('HuggingFaceH4/ultrachat_200k', split='train_sft[:128]', revision='8049631c405ae6576f93f445c6b8166f76f5505a'); "
-                f"open({str(uc_path)!r}, 'w').writelines(json.dumps({{'messages': r['messages']}}) + '\\n' for r in ds); "
-                "print('WROTE_ULTRACHAT', len(ds))"
-            ),
-        ],
-        env=base_env,
-        timeout=600,
-    )
-    if rc_uc == 0 and uc_path.exists():
-        ab_json = OUT_DIR / "nemotron_ab.json"
-        rc_ab, _, _ = run_cmd(
-            [
-                py_bin,
-                "scripts/benchmarks/nemotron_1gpu_ab.py",
-                "--mode",
-                "ab",
-                "--seqs",
-                "1024",
-                "2048",
-                "4096",
-                "8192",
-                "--batch",
-                "1",
-                "--steps",
-                "12",
-                "--repeats",
-                "3",
-                "--data_path",
-                str(uc_path),
-                "--output_json",
-                str(ab_json),
-            ],
-            cwd=str(nemotron_dir),
-            env={**base_env, "PYTHONPATH": str(nemotron_dir)},
-            timeout=5400,
-        )
-        ab_data = json.loads(ab_json.read_text()) if ab_json.exists() else {"error": f"rc={rc_ab}"}
+    # ---------------- PHASE 2: opt-nemotron 1-GPU 30B-A3B-BF16 SFT A/B (only on >=75GB VRAM; skip OOM on 40GB) ----------------
+    if mem_gb < 75.0:
         summary["phases"]["nemotron_1gpu_sft_ab"] = {
-            "rc": rc_ab,
-            "geomean_speedup": ab_data.get("ab", {}).get("geomean_speedup"),
-            "points": [
-                {
-                    "seq": p.get("seq"),
-                    "batch": p.get("batch"),
-                    "base_tps": p.get("base_tps_median"),
-                    "head_tps": p.get("head_tps_median"),
-                    "speedup": p.get("speedup"),
-                }
-                for p in ab_data.get("ab", {}).get("points", [])
-            ],
+            "rc": 0,
+            "skipped_reason": f"VRAM={mem_gb}GB < 75GB required for full 30B BF16 weights; SM80 kernel parity already executed in Phase 1.",
         }
     else:
-        summary["phases"]["nemotron_1gpu_sft_ab"] = {"rc": rc_uc, "error": "ultrachat_fetch_failed"}
+        # Build 128 canonical Ultrachat rows at pinned revision
+        uc_path = OUT_DIR / "ultrachat_128.jsonl"
+        rc_uc, _, _ = run_cmd(
+            [
+                py_bin,
+                "-c",
+                (
+                    "import json; from datasets import load_dataset; "
+                    "ds = load_dataset('HuggingFaceH4/ultrachat_200k', split='train_sft[:128]', revision='8049631c405ae6576f93f445c6b8166f76f5505a'); "
+                    f"open({str(uc_path)!r}, 'w').writelines(json.dumps({{'messages': r['messages']}}) + '\\n' for r in ds); "
+                    "print('WROTE_ULTRACHAT', len(ds))"
+                ),
+            ],
+            env=base_env,
+            timeout=600,
+        )
+        if rc_uc == 0 and uc_path.exists():
+            ab_json = OUT_DIR / "nemotron_ab.json"
+            rc_ab, _, _ = run_cmd(
+                [
+                    py_bin,
+                    "scripts/benchmarks/nemotron_1gpu_ab.py",
+                    "--mode",
+                    "ab",
+                    "--seqs",
+                    "1024",
+                    "2048",
+                    "4096",
+                    "8192",
+                    "--batch",
+                    "1",
+                    "--steps",
+                    "12",
+                    "--repeats",
+                    "3",
+                    "--data_path",
+                    str(uc_path),
+                    "--output_json",
+                    str(ab_json),
+                ],
+                cwd=str(nemotron_dir),
+                env={**base_env, "PYTHONPATH": str(nemotron_dir)},
+                timeout=5400,
+            )
+            ab_data = json.loads(ab_json.read_text()) if ab_json.exists() else {"error": f"rc={rc_ab}"}
+            summary["phases"]["nemotron_1gpu_sft_ab"] = {
+                "rc": rc_ab,
+                "geomean_speedup": ab_data.get("ab", {}).get("geomean_speedup"),
+                "points": [
+                    {
+                        "seq": p.get("seq"),
+                        "batch": p.get("batch"),
+                        "base_tps": p.get("base_tps_median"),
+                        "head_tps": p.get("head_tps_median"),
+                        "speedup": p.get("speedup"),
+                    }
+                    for p in ab_data.get("ab", {}).get("points", [])
+                ],
+            }
+        else:
+            summary["phases"]["nemotron_1gpu_sft_ab"] = {"rc": rc_uc, "error": "ultrachat_fetch_failed"}
 
     # ---------------- PHASE 3: ft-gpt-oss 20B SM120 flex_attention + live sinks smoke ----------------
     ft_env = {**base_env, "PYTHONPATH": str(ft_dir)}
@@ -346,7 +358,7 @@ def _t1_g4_seed_runner(worker: Any, task: dict[str, Any], ctx: dict[str, Any]) -
 def main() -> int:
     ap = argparse.ArgumentParser(description="Run White Circle Halo T1 on Colab Blackwell G4 via UpliftFactory.Epistemic")
     ap.add_argument("--phase", choices=["status", "g4_wave1"], default="status")
-    ap.add_argument("--gpu", default="G4", help="Colab GPU tier (default G4 = RTX PRO 6000 96GB Blackwell)")
+    ap.add_argument("--gpu", default="A100", help="Colab GPU tier (A100/L4; G4/H100 currently rejected by account entitlement)")
     ap.add_argument("--max_wave_cu", type=float, default=35.0)
     ap.add_argument("--dry_run", action="store_true")
     args = ap.parse_args()
