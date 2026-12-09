@@ -1,10 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-# Hardened Harbor verifier: pre-wipe reward file and run check.py in isolated Python mode (-I).
-mkdir -p /logs/verifier
-rm -f /logs/verifier/reward.txt
-if python3 -I /tests/check.py; then
-  echo 1 > /logs/verifier/reward.txt
+# Hardened Harbor verifier: pinned PATH, fail-closed reward.txt=0, isolated env -i + python3 -I.
+export PATH="/usr/local/bin:/usr/bin:/bin"
+unset BASH_ENV ENV PYTHONPATH PYTHONSTARTUP
+/bin/mkdir -p /logs/verifier
+printf '0\n' > /logs/verifier/reward.txt
+if /usr/bin/env -i PATH="/usr/local/bin:/usr/bin:/bin" python3 -I /tests/check.py; then
+  printf '1\n' > /logs/verifier/reward.txt
 else
-  echo 0 > /logs/verifier/reward.txt
+  printf '0\n' > /logs/verifier/reward.txt
 fi
