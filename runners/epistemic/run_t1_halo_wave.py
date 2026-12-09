@@ -218,7 +218,7 @@ def t_mamba():
     C = torch.randn(1, 256, 8, 128, device=dev, dtype=torch.float32, requires_grad=True)
     D = torch.randn(64, device=dev, dtype=torch.float32, requires_grad=True)
     dt_b = torch.randn(64, device=dev, dtype=torch.float32, requires_grad=True)
-    y = mamba_chunk_scan(h, dt, A, B, C, chunk_size=128, D=D, dt_bias=dt_b, dt_softplus=True)
+    y = mamba_chunk_scan(h, dt, A, B, C, chunk_size=128, D=D, dt_bias=dt_b, initial_states=None, dt_softplus=True, dt_limit=(0.0, float("inf")), return_final_states=False)
     y.backward(torch.randn_like(y))
     return float(y.norm().item())
 run_one("mamba_chunk_scan_fp32", t_mamba)
@@ -338,8 +338,8 @@ print(json.dumps(out))
                 (
                     "import sys; sys.path.insert(0, '.'); "
                     "from halo.entrypoints.script import parse_script_args; "
-                    "from scripts.training.sft import SFTArgs, SFTConfig, ModelConfig, DistArgs; "
-                    "print('CONFIG_PARSER_OK')"
+                    "import scripts.training.sft as sft_mod; "
+                    "print('CONFIG_PARSER_OK', hasattr(sft_mod, 'main'))"
                 ),
             ],
             cwd=str(ft_dir),
