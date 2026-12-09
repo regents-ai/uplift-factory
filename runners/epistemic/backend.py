@@ -625,7 +625,10 @@ class EpistemicBackend:
         )
         state["updated_at"] = _utc_now()
         self._save(state)
-        self._mirror_to_elixir("claim", {"slug": slug, "claim": claim})
+        mirrored = self._mirror_to_elixir("claim", {"slug": slug, "claim": claim})
+        if isinstance(mirrored, dict) and mirrored.get("id"):
+            claim["elixir_id"] = mirrored["id"]
+            self._save(state)
         return claim
 
     def get_blind_review_packet(self, slug: str, claim_id: str, failure_mode: str) -> dict[str, Any]:
@@ -715,7 +718,10 @@ class EpistemicBackend:
         )
         state["updated_at"] = _utc_now()
         self._save(state)
-        self._mirror_to_elixir("review", {"slug": slug, "claim_id": claim_id, "review": review})
+        self._mirror_to_elixir(
+            "review",
+            {"slug": slug, "claim_id": claim.get("elixir_id") or claim_id, "review": review},
+        )
         return claim
 
     def get_reproducer_packet(self, slug: str, claim_id: str) -> dict[str, Any]:
@@ -786,7 +792,10 @@ class EpistemicBackend:
         )
         state["updated_at"] = _utc_now()
         self._save(state)
-        self._mirror_to_elixir("reproduce", {"slug": slug, "claim_id": claim_id, "reproduction": repro})
+        self._mirror_to_elixir(
+            "reproduce",
+            {"slug": slug, "claim_id": claim.get("elixir_id") or claim_id, "reproduction": repro},
+        )
         return claim
 
     def finalize_campaign(self, slug: str, status: str, *, handover_packet: dict[str, Any] | None = None) -> dict[str, Any]:
