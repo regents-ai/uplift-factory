@@ -124,11 +124,25 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
     end
   end
 
+  defp project_campaign_state(camp, :split_access_logged, _cu, payload, actor) do
+    Epistemic.record_split_access(
+      camp,
+      %{
+        split_name: Map.get(payload, "split"),
+        accessor_id: Map.get(payload, "accessor_id", "unknown"),
+        purpose: Map.get(payload, "purpose", "diagnostic"),
+        item_level_feedback_exposed: Map.get(payload, "item_level_feedback_exposed", false)
+      },
+      actor: actor
+    )
+  end
+
   defp project_campaign_state(camp, :wave_spawned, _cu, payload, actor) do
     Epistemic.record_wave(camp, %{wave_entry: payload}, actor: actor)
   end
 
-  defp project_campaign_state(camp, :cu_spend_recorded, cu_delta, _payload, actor) when cu_delta > 0.0 do
+  defp project_campaign_state(camp, :cu_spend_recorded, cu_delta, _payload, actor)
+       when cu_delta > 0.0 do
     Epistemic.record_cu_spend(camp, %{cu_delta: cu_delta}, actor: actor)
   end
 

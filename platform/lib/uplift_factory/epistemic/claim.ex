@@ -196,10 +196,11 @@ defmodule UpliftFactory.Epistemic.Claim do
         existing_modes = Enum.map(reviews, &Map.get(&1, "failure_mode"))
 
         cond do
-          claim.state != :pending_blind_review ->
+          claim.state not in [:pending_blind_review, :blind_review_failed] ->
             Ash.Changeset.add_error(changeset,
               field: :state,
-              message: "claim is in state #{claim.state}, not pending_blind_review"
+              message:
+                "claim is in state #{claim.state}, not pending_blind_review or blind_review_failed"
             )
 
           joint_status not in ["cleared", "broken", "uncertain"] ->
@@ -313,21 +314,23 @@ defmodule UpliftFactory.Epistemic.Claim do
     end
   end
 
-  defp compute_post_review_state(_claim, _reviews, "broken"), do: :blind_review_failed
-
-  defp compute_post_review_state(claim, reviews, _status) do
-    cleared =
-      reviews
-      |> Enum.filter(&(Map.get(&1, "joint_status") == "cleared"))
-      |> Enum.map(&Map.get(&1, "failure_mode"))
-      |> MapSet.new()
-
-    required = MapSet.new(claim.required_failure_modes || [])
-
-    if MapSet.subset?(required, cleared) do
-      if claim.kind == :sideways_dual, do: :sideways_cleared, else: :pending_reproduction
+  defp compute_post_review_state(claim, reviews, status) do
+    if status == "broken" or Enum.any?(reviews, &(Map.get(&1, "joint_status") == "broken")) do
+      :blind_review_failed
     else
-      :pending_blind_review
+      cleared =
+        reviews
+        |> Enum.filter(&(Map.get(&1, "joint_status") == "cleared"))
+        |> Enum.map(&Map.get(&1, "failure_mode"))
+        |> MapSet.new()
+
+      required = MapSet.new(claim.required_failure_modes || [])
+
+      if MapSet.subset?(required, cleared) do
+        if claim.kind == :sideways_dual, do: :sideways_cleared, else: :pending_reproduction
+      else
+        :pending_blind_review
+      end
     end
   end
 

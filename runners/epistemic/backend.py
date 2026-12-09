@@ -669,8 +669,10 @@ class EpistemicBackend:
         if claim_id not in state["claims"]:
             raise EpistemicError(f"Unknown claim_id {claim_id!r}")
         claim = state["claims"][claim_id]
-        if claim["state"] not in {"pending_blind_review"}:
-            raise EpistemicError(f"Claim {claim_id} is in state {claim['state']}, not pending_blind_review")
+        if claim["state"] not in {"pending_blind_review", "blind_review_failed"}:
+            raise EpistemicError(
+                f"Claim {claim_id} is in state {claim['state']}, not pending_blind_review or blind_review_failed"
+            )
         if reviewer_id == claim["claimant_id"]:
             raise EpistemicError("Route around the claimant: claimant cannot review their own claim")
         existing_reviewers = {r["reviewer_id"] for r in claim["reviews"]}
@@ -693,7 +695,7 @@ class EpistemicBackend:
         }
         claim["reviews"].append(review)
 
-        if joint_status == "broken":
+        if joint_status == "broken" or any(r["joint_status"] == "broken" for r in claim["reviews"]):
             claim["state"] = "blind_review_failed"
             if claim.get("sideways_lead_id") in state["sideways_leads"]:
                 state["sideways_leads"][claim["sideways_lead_id"]]["status"] = "rejected_by_blind_review"
@@ -805,12 +807,20 @@ class EpistemicBackend:
         state["status"] = status
         if handover_packet is not None:
             state["handover_packet"] = handover_packet
-        self._emit_event(
-            state,
-            "handover_sealed" if status == "saturated_handover" else "campaign_finalized",
-            actor_role="coordinator",
-            payload={"status": status, "has_handover": handover_packet is not None},
-        )
+        if status == "saturated_handover":
+            self._emit_event(
+                state,
+                "saturation_handover",
+                actor_role="coordinator",
+                payload=handover_packet or {"status": status},
+            )
+        else:
+            self._emit_event(
+                state,
+                "campaign_finalized",
+                actor_role="coordinator",
+                payload={"status": status, "handover_packet": handover_packet},
+            )
         state["updated_at"] = _utc_now()
         self._save(state)
         return state
