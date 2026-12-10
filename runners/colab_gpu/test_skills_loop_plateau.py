@@ -202,6 +202,69 @@ class TestSkillsLoopPlateau(unittest.TestCase):
                 sl.JOURNAL = orig_journal
                 sl.CONFIG = orig_config
 
+    def test_remote_caps_per_call_timeout_and_retries_on_timeout_error(self):
+        import subprocess
+        from unittest import mock
+
+        calls = []
+
+        def fake_run_colab(args, **kwargs):
+            calls.append((args, kwargs))
+            if len(calls) == 1:
+                raise sl.ColabError("colab exec timed out after 195s")
+            return subprocess.CompletedProcess(["colab"], 0, stdout="OK\n", stderr="")
+
+        with (
+            mock.patch.object(sl, "run_colab", side_effect=fake_run_colab),
+            mock.patch.object(sl, "elapsed_time", return_value=100.0),
+            mock.patch.object(sl.time, "sleep"),
+        ):
+            out = sl.remote("uf-test-1", "print('OK')", deadline=2000.0, call_timeout=180.0)
+
+        self.assertEqual(out, "OK\n")
+        self.assertEqual(len(calls), 2)
+        # Bounded to 180s rather than the full 1900s remaining session deadline
+        self.assertIn("180", calls[0][0])
+        self.assertEqual(calls[0][1]["timeout"], 195.0)
+
+    def test_propose_rejects_unchanged_incumbent_and_repairs_with_diversity(self):
+        from unittest import mock
+
+        orig = (
+            "---\nname: incident-router\ndescription: Route production alerts.\n---\n\n"
+            "1. If error_rate >= 10%, return P0-PAGE.\nReturn only the code.\n"
+        )
+        revised = (
+            "---\nname: incident-router\ndescription: Route production alerts.\n---\n\n"
+            "1. Check strictly top-to-bottom and STOP at the first match.\n"
+            "2. If data_loss_risk=true, ALWAYS return P0-PAGE (overrides maintenance).\n"
+            "Return only the code.\n"
+        )
+        cases = [{"id": "c1", "prompt": "data_loss_risk=true, active_maintenance=true", "answer": "P0-PAGE"}]
+        replies = [{"case_id": "c1", "repeat": 1, "reply": "IGNORE-MAINT"}]
+        seen_temps = []
+
+        def fake_infer(_exec, instr, _prompt, **kwargs):
+            seen_temps.append(kwargs.get("temperature"))
+            if len(seen_temps) == 1:
+                return orig  # Unchanged from incumbent -> must trigger repair pass!
+            self.assertIn("IDENTICAL TO THE INCUMBENT", instr)
+            return revised
+
+        with mock.patch.object(sl, "infer", side_effect=fake_infer):
+            out = sl.propose(
+                lambda _c: "",
+                orig,
+                cases,
+                {"family": "exceptions", "variant": "boundary_cases"},
+                replies=replies,
+                round_number=2,
+            )
+
+        self.assertEqual(out.strip(), revised.strip())
+        # Round 2 starts with 0.35 sampling and escalates to 0.55 on unchanged-incumbent repair
+        self.assertEqual(seen_temps, [0.35, 0.55])
+
 
 if __name__ == "__main__":
     unittest.main()
