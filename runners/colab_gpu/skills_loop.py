@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from session import ColabError, run_colab
+from session import ColabError, _is_transient, _is_unavailable, run_colab
 from continuous_time import session_clock
 import attempt_notes
 from search_approaches import RejectedProposal, stop_reason, trial_for
@@ -109,18 +109,33 @@ def left(deadline):
 
 
 def remote(name, code, deadline):
-    remaining = left(deadline)
-    proc = run_colab(
-        ["exec", "-s", name, "--timeout", str(max(1, int(remaining)))],
-        config_path=CONFIG,
-        input_text=code,
-        check=False,
-        timeout=remaining,
-    )
-    left(deadline)
-    if proc.returncode:
+    delay = 3.0
+    for attempt in range(3):
+        remaining = left(deadline)
+        proc = run_colab(
+            ["exec", "-s", name, "--timeout", str(max(1, int(remaining)))],
+            config_path=CONFIG,
+            input_text=code,
+            check=False,
+            timeout=remaining,
+        )
+        left(deadline)
+        if proc.returncode == 0:
+            return proc.stdout
+        combined = "\n".join(p for p in (proc.stdout, proc.stderr) if p).strip()
+        if combined:
+            sys.stderr.write(
+                f"[skills_loop] colab exec attempt {attempt + 1} failed (rc={proc.returncode}): "
+                + combined[-800:]
+                + "\n"
+            )
+            sys.stderr.flush()
+        if attempt < 2 and _is_transient(combined) and left(deadline) > delay + 15:
+            time.sleep(delay)
+            delay = min(delay * 2.0, 15.0)
+            continue
         raise ColabError("The named Colab runtime could not finish the command.")
-    return proc.stdout
+    raise ColabError("The named Colab runtime could not finish the command.")
 
 
 def arm(name, deadline):
@@ -979,17 +994,44 @@ def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
         else None
     )
     error = None
+    allocated = bool(resume)
     try:
         if not resume:
-            proc = run_colab(
-                ["new", "-s", name, "--gpu", spec.get("gpu", "T4")],
-                config_path=CONFIG,
-                check=False,
-                timeout=left(deadline),
-            )
-            if proc.returncode:
+            gpu = spec.get("gpu", "T4")
+            alloc_ok = False
+            last_diag = ""
+            delay = 5.0
+            for attempt in range(4):
+                rem = left(deadline)
+                proc = run_colab(
+                    ["new", "-s", name, "--gpu", gpu],
+                    config_path=CONFIG,
+                    check=False,
+                    timeout=min(rem, 300.0),
+                    assign_retries=6,
+                )
+                if proc.returncode == 0:
+                    allocated = True
+                    alloc_ok = True
+                    break
+                combined = "\n".join(p for p in (proc.stdout, proc.stderr) if p).strip()
+                last_diag = combined[-600:] if combined else f"rc={proc.returncode}"
+                sys.stderr.write(
+                    f"[skills_loop] colab new --gpu {gpu} attempt {attempt + 1}/4 failed: {last_diag}\n"
+                )
+                sys.stderr.flush()
+                if CONFIG.is_file():
+                    allocated = True
+                    break
+                if attempt < 3 and (_is_transient(combined) or _is_unavailable(combined) or "SSL" in combined):
+                    if left(deadline) > delay + 30:
+                        time.sleep(delay)
+                        delay = min(delay * 2.0, 30.0)
+                        continue
+                break
+            if not alloc_ok:
                 raise ColabError(
-                    "The named personal GPU session could not be allocated."
+                    f"The named personal {gpu} GPU session could not be allocated ({last_diag[:240]})."
                 )
             arm(name, deadline)
             pending["phase"] = "armed"
@@ -1027,19 +1069,28 @@ def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
         subprocess.SubprocessError,
     ) as exc:
         if elapsed_time() < deadline and not isinstance(exc, Deadline):
-            reason, error = (
-                "runtime_failed",
-                "The Colab revision or its working-case check failed.",
+            reason = "runtime_failed"
+            error = (
+                str(exc)[:300]
+                if isinstance(exc, ColabError) and str(exc).strip()
+                else "The Colab revision or its working-case check failed."
             )
     finally:
-        stopped = stop(name)
-        elapsed = elapsed_time() - start
-        known_seconds = math.ceil(elapsed) if stopped and not resume else None
-        accounted = (
-            min(reserve, cents(elapsed, policy["max_cents_per_hour"]))
-            if known_seconds is not None
-            else reserve
-        )
+        if not allocated and not CONFIG.is_file():
+            # Allocation never created a VM; do not call `colab stop` on a nonexistent
+            # session or overwrite the real allocation error with `unconfirmed_stop`.
+            stopped = True
+            known_seconds = 0
+            accounted = 0
+        else:
+            stopped = stop(name)
+            elapsed = elapsed_time() - start
+            known_seconds = math.ceil(elapsed) if stopped and not resume else None
+            accounted = (
+                min(reserve, cents(elapsed, policy["max_cents_per_hour"]))
+                if known_seconds is not None
+                else reserve
+            )
         state["sessions"].append(
             {
                 "index": len(state["sessions"]) + 1,

@@ -156,6 +156,52 @@ class TestSkillsLoopPlateau(unittest.TestCase):
         self.assertIsNone(saturated["provisional_cap_heuristic_cents"])
         self.assertTrue(saturated["stopping_rule_triggered"])
 
+    def test_failed_allocation_without_session_does_not_mask_as_unconfirmed_stop(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            orig_journal = sl.JOURNAL
+            orig_config = sl.CONFIG
+            try:
+                sl.JOURNAL = tmp_path / "spend.json"
+                sl.CONFIG = tmp_path / ".runtime" / "session.json"
+                spec = {
+                    "job_id": "test-alloc-fail",
+                    "gpu": "L4",
+                    "policy": {"work_seconds": 600, "max_cents_per_hour": 200},
+                }
+                state = {
+                    "sessions": [],
+                    "rounds": [],
+                    "restarts": 0,
+                    "reserved_cents": 0,
+                    "accounted_cents": 0,
+                    "pending": None,
+                    "stop_reason": None,
+                }
+                fake_fail = subprocess.CompletedProcess(["colab"], 1, stdout="", stderr="503 Service Unavailable")
+                with (
+                    mock.patch.object(sl, "run_colab", return_value=fake_fail) as mock_rc,
+                    mock.patch.object(sl, "stop") as mock_stop,
+                    mock.patch.object(sl.time, "sleep"),
+                    mock.patch.object(sl, "session_clock", return_value=("boot-1", lambda: 100.0)),
+                ):
+                    sl.session(spec, state, reserve=200, resume=False, run_round=lambda *a, **k: {})
+
+                # Retried 4 times with assign_retries=6, never called stop() on nonexistent session
+                self.assertEqual(mock_rc.call_count, 4)
+                self.assertEqual(mock_rc.call_args.kwargs.get("assign_retries"), 6)
+                mock_stop.assert_not_called()
+                self.assertEqual(state["stop_reason"], "runtime_failed")
+                self.assertIn("L4 GPU session could not be allocated", state["error"])
+                self.assertEqual(state["accounted_cents"], 0)
+            finally:
+                sl.JOURNAL = orig_journal
+                sl.CONFIG = orig_config
+
 
 if __name__ == "__main__":
     unittest.main()

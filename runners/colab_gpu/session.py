@@ -92,6 +92,7 @@ def run_colab(
     input_text: str | None = None,
     retries: int = 0,
     timeout: float | None = 240.0,
+    assign_retries: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = ["colab"]
     if config_path is not None:
@@ -101,9 +102,13 @@ def run_colab(
     env = dict(os.environ)
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{_DNS_SHIM}:{existing_pp}" if existing_pp else str(_DNS_SHIM)
-    # Fail fast on 503 capacity misses so GPU tier cascade takes seconds, not 15 minutes.
-    env.setdefault("COLAB_CLI_ASSIGN_RETRIES", "0")
-    env.setdefault("COLAB_CLI_RETRY_BACKOFF", "1")
+    if assign_retries is not None:
+        env["COLAB_CLI_ASSIGN_RETRIES"] = str(assign_retries)
+        env["COLAB_CLI_RETRY_BACKOFF"] = "3"
+    else:
+        # Fail fast on 503 capacity misses so GPU tier cascade takes seconds, not 15 minutes.
+        env.setdefault("COLAB_CLI_ASSIGN_RETRIES", "0")
+        env.setdefault("COLAB_CLI_RETRY_BACKOFF", "1")
 
     delay = 3.0
     for attempt in range(retries + 1):
