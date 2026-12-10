@@ -1029,6 +1029,9 @@ defmodule UpliftFactory.Factory.Measurement do
 
   defp sha256(content), do: :sha256 |> :crypto.hash(content) |> Base.encode16(case: :lower)
 
+  @doc false
+  def digest_map(map), do: digest(map)
+
   # The sha256 of a map as JSON with its keys in order at every level, so the
   # same inputs or settings always give the same digest.
   defp digest(map), do: map |> ordered() |> Jason.encode!() |> sha256()

@@ -30,7 +30,7 @@ defmodule UpliftFactory.Factory.Baseline do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{ManagedOrder, Measurement, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{ManagedOrder, Measurement, SkillTerms, TargetProfile, Workspace}
 
   require ManagedOrder
 
@@ -44,20 +44,23 @@ defmodule UpliftFactory.Factory.Baseline do
   @impl true
   def inputs(job) do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
+    target_eval = TargetProfile.certifying_target_for_job(job, ollama)
 
-    %{
+    base = %{
       "skill" => Workspace.intake(job.id, "skill"),
       "set" => SkillTerms.folder(job.id, :working),
       "repeats" => job.success.repeats,
       "scorer" => Atom.to_string(job.success.scorer || :exact),
-      "model" => ollama[:model],
+      "model" => (target_eval && target_eval["model"]) || ollama[:model],
       "ollama" => ollama[:address]
     }
+
+    if is_map(target_eval), do: Map.put(base, "target_eval", target_eval), else: base
   end
 
   @impl true
   def design(inputs) do
-    %{
+    base = %{
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
@@ -68,6 +71,10 @@ defmodule UpliftFactory.Factory.Baseline do
         Measurement.arm("with_skill", inputs["model"], skill: inputs["skill"])
       ]
     }
+
+    if is_map(inputs["target_eval"]),
+      do: Map.put(base, "target_eval", inputs["target_eval"]),
+      else: base
   end
 
   # The fixed report filename is under the step directory supplied by Step.Complete.

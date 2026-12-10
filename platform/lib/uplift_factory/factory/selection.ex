@@ -35,6 +35,7 @@ defmodule UpliftFactory.Factory.Selection do
     Measurement,
     Rewrite,
     SkillTerms,
+    TargetProfile,
     Workspace
   }
 
@@ -54,21 +55,24 @@ defmodule UpliftFactory.Factory.Selection do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
     candidates = Enum.reject(job.skill_terms.candidates, &refused?(&1, steps))
+    target_eval = TargetProfile.certifying_target_for_job(job, ollama)
 
-    %{
+    base = %{
       "set" => SkillTerms.folder(job.id, :selection),
       "candidates" => candidates,
       "skills" => Map.new(candidates, &{&1, skill(&1, job.id, steps)}),
       "repeats" => job.success.repeats,
       "scorer" => Atom.to_string(job.success.scorer || :exact),
-      "model" => ollama[:model],
+      "model" => (target_eval && target_eval["model"]) || ollama[:model],
       "ollama" => ollama[:address]
     }
+
+    if is_map(target_eval), do: Map.put(base, "target_eval", target_eval), else: base
   end
 
   @impl true
   def design(inputs) do
-    %{
+    base = %{
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
@@ -80,6 +84,10 @@ defmodule UpliftFactory.Factory.Selection do
           &Measurement.arm(&1, inputs["model"], skill: inputs["skills"][&1])
         )
     }
+
+    if is_map(inputs["target_eval"]),
+      do: Map.put(base, "target_eval", inputs["target_eval"]),
+      else: base
   end
 
   # The report names no paths but the selected Skill's folder, relative to the workspace.

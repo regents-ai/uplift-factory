@@ -19,7 +19,7 @@ defmodule UpliftFactory.Factory.Step.Plan do
 
   alias Ash.Error.Unknown.UnknownError
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.{Attempt, Measurement, ModelBaseline}
+  alias UpliftFactory.Factory.{Attempt, Measurement, ModelBaseline, TargetEval}
   alias UpliftFactory.Factory.Step.{Kind, Run}
 
   @impl true
@@ -42,18 +42,36 @@ defmodule UpliftFactory.Factory.Step.Plan do
     started_at = DateTime.utc_now()
     design = Kind.measurer(step.kind).design(step.inputs)
 
-    with {:ok, source} <- prepare(step, dir),
-         {:ok, served} <- Measurement.served(design, workspace, dir),
-         :ok <- check_source(step, source, served),
-         {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
-      plan = if source, do: Map.put(plan, "model_source", source), else: plan
-
-      changeset
-      |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
-      |> Ash.Changeset.put_context(:attempts, attempts)
+    if is_map(design["target_eval"]) do
+      with {:ok, batch} <-
+             TargetEval.run_batch(design, workspace, dir,
+               job_id: step.job_id,
+               step_id: step.id,
+               step_kind: step.kind
+             ),
+           {:ok, plan, finished_attempts} <-
+             TargetEval.build_plan_and_attempts(design, batch, workspace) do
+        changeset
+        |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
+        |> Ash.Changeset.put_context(:batch_attempts, finished_attempts)
+      else
+        {:error, reason} ->
+          Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+      end
     else
-      {:error, reason} ->
-        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+      with {:ok, source} <- prepare(step, dir),
+           {:ok, served} <- Measurement.served(design, workspace, dir),
+           :ok <- check_source(step, source, served),
+           {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
+        plan = if source, do: Map.put(plan, "model_source", source), else: plan
+
+        changeset
+        |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
+        |> Ash.Changeset.put_context(:attempts, attempts)
+      else
+        {:error, reason} ->
+          Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+      end
     end
   end
 
@@ -66,6 +84,19 @@ defmodule UpliftFactory.Factory.Step.Plan do
     do: ModelBaseline.check_source(source, served)
 
   defp check_source(_step, _source, _served), do: :ok
+
+  defp queue(%{context: %{batch_attempts: attempts}}, step) do
+    attempts
+    |> Enum.map(&Map.merge(&1, %{step_id: step.id, job_id: step.job_id}))
+    |> Ash.bulk_create!(Attempt, :record_batch,
+      actor: %System{},
+      return_errors?: true,
+      stop_on_error?: true
+    )
+
+    AshOban.run_trigger(step, :complete)
+    {:ok, step}
+  end
 
   defp queue(%{context: %{attempts: attempts}}, step) do
     attempts

@@ -1343,12 +1343,26 @@ def run(spec, allowance):
         collateral_context = load_collateral_context(Path(spec["skill"]), spec)
 
         def init_colab_baseline(execute, deadline):
-            if spec.get("eval_mode") != "colab_local":
+            eval_mode = spec.get("eval_mode")
+            if eval_mode not in ("colab_local", "frontier_api"):
                 return None
-            obs, replies = measure_colab_local(execute, spec, original, cases, deadline)
+            if eval_mode == "frontier_api":
+                from target_eval import measure_frontier_api_cases
+
+                profile = spec.get("target_profile") or {}
+                obs, replies = measure_frontier_api_cases(
+                    profile=profile,
+                    skill_text=original,
+                    cases=cases,
+                    repeats=int(spec["repeats"]),
+                    temperature_override=0.0,
+                )
+                eval_model = profile.get("model_label") or profile.get("api_model") or spec.get("preferred_model") or MODEL
+            else:
+                obs, replies = measure_colab_local(execute, spec, original, cases, deadline)
+                eval_model = spec.get("eval_hf_model") or spec.get("model") or MODEL
             solved = sum(item["score"] for item in obs)
             attempts = len(obs)
-            eval_model = spec.get("eval_hf_model") or spec.get("model") or MODEL
             ref = state_holder["ref"]
             ref["best_score"] = solved
             ref["best_replies"] = replies
@@ -1376,7 +1390,18 @@ def run(spec, allowance):
                 collateral_context=collateral_context,
                 round_number=number,
             )
-            if spec.get("eval_mode") == "colab_local":
+            eval_mode = spec.get("eval_mode")
+            if eval_mode == "frontier_api":
+                from target_eval import measure_frontier_api_cases
+
+                observations, replies = measure_frontier_api_cases(
+                    profile=spec.get("target_profile") or {},
+                    skill_text=candidate,
+                    cases=cases,
+                    repeats=int(spec["repeats"]),
+                    temperature_override=0.0,
+                )
+            elif eval_mode == "colab_local":
                 observations, replies = measure_colab_local(
                     execute, spec, candidate, cases, deadline
                 )

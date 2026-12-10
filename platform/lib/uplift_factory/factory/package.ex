@@ -675,6 +675,8 @@ defmodule UpliftFactory.Factory.Package do
     cases = length(final["results"])
     name = name(job)
     model = final["model"]
+    final_step = step(job, :final_test)
+    eval_engine = get_in((final_step && final_step.plan) || %{}, ["target_eval_engine"])
 
     versions =
       if final["selected"] == "original",
@@ -684,36 +686,64 @@ defmodule UpliftFactory.Factory.Package do
 
     arms = if final["selected"] == "original", do: 1, else: 2
 
-    """
-    # Rerun
+    case eval_engine do
+      "colab_transformers" ->
+        """
+        # Rerun
 
-    This folder repeats the final test on your own computer: #{versions} each on the #{cases} final cases in `cases/final/`, every case asked #{success.repeats} times with each, with the same model and settings as our test. It needs nothing but this package and the two programs below.
+        This folder holds the sealed final cases (`cases/final/`) and both Skills (`original/` and `selected/`) needed to repeat the final test: #{versions} each on the #{cases} final cases, asked #{success.repeats} times per arm (#{cases * success.repeats * arms} total evaluations) against `#{model}` (`#{final["weights"]}`).
 
-    ## Requirements
+        ## Target Runtime
 
-    - Ollama (https://ollama.com), running on this computer, with the model the test used: `ollama pull #{model}`
-    - uv (https://docs.astral.sh/uv/), which fetches the right Python and the pinned measuring tool the first time it runs
-    - An internet connection for that first run only. The model runs on your computer, so nothing else leaves it.
+        - Pinned Hugging Face checkpoint: `#{model}` (`#{final["weights"]}`)
+        - Precision & settings: see `manifest.json` (`setup.limits`) for exact temperature, top-p, max-tokens, and thinking-mode configuration.
+        - To rerun locally against an OpenAI-compatible or Ollama server serving the same model, use `sh #{name}/rerun/check.sh` or `cd #{name}/rerun && uv run --frozen python final_test.py --ollama <address>`.
+        """
 
-    ## Command
+      "frontier_api" ->
+        """
+        # Rerun
 
-    The package unpacks into one folder, `#{name}`, which holds all of it. From the folder you unpacked it in:
+        This folder holds the sealed final cases (`cases/final/`) and both Skills (`original/` and `selected/`) needed to repeat the final test: #{versions} each on the #{cases} final cases, asked #{success.repeats} times per arm (#{cases * success.repeats * arms} total evaluations) directly against `#{model}` (`#{final["weights"]}`).
 
-        sh #{name}/rerun/check.sh
+        ## Target Runtime
 
-    Or directly inside `rerun/`:
+        - Provider model: `#{model}` (`#{final["weights"]}`)
+        - Settings: see `manifest.json` (`setup.limits`) for exact temperature, top-p, max-tokens, and thinking-mode configuration.
+        """
 
-        cd #{name}/rerun
-        uv run --frozen python final_test.py
+      _ ->
+        """
+        # Rerun
 
-    If Ollama is not at http://127.0.0.1:11434, add `--ollama <its address>`. When your model, Skill, or regression cases change later, run `uv run --frozen python requalify.py --help` inside `rerun/`.
+        This folder repeats the final test on your own computer: #{versions} each on the #{cases} final cases in `cases/final/`, every case asked #{success.repeats} times with each, with the same model and settings as our test. It needs nothing but this package and the two programs below.
 
-    ## Output
+        ## Requirements
 
-    It asks the model #{cases * success.repeats * arms} times, one attempt at a time, each within the same time limit as ours, trying an attempt again, up to three tries, when it ends in an error or runs out of time. Then it prints each case's solved attempts beside ours, the totals, how sure the difference is, and the verdict by the agreed rule, and writes them, with every reply, to `rerun/result.json`.
+        - Ollama (https://ollama.com), running on this computer, with the model the test used: `ollama pull #{model}`
+        - uv (https://docs.astral.sh/uv/), which fetches the right Python and the pinned measuring tool the first time it runs
+        - An internet connection for that first run only. The model runs on your computer, so nothing else leaves it.
 
-    The model's answers vary from one asking to the next, so your numbers will differ somewhat from ours: a difference of a few attempts either way is expected, and the verdict can change when the result was close to the line.
-    """
+        ## Command
+
+        The package unpacks into one folder, `#{name}`, which holds all of it. From the folder you unpacked it in:
+
+            sh #{name}/rerun/check.sh
+
+        Or directly inside `rerun/`:
+
+            cd #{name}/rerun
+            uv run --frozen python final_test.py
+
+        If Ollama is not at http://127.0.0.1:11434, add `--ollama <its address>`. When your model, Skill, or regression cases change later, run `uv run --frozen python requalify.py --help` inside `rerun/`.
+
+        ## Output
+
+        It asks the model #{cases * success.repeats * arms} times, one attempt at a time, each within the same time limit as ours, trying an attempt again, up to three tries, when it ends in an error or runs out of time. Then it prints each case's solved attempts beside ours, the totals, how sure the difference is, and the verdict by the agreed rule, and writes them, with every reply, to `rerun/result.json`.
+
+        The model's answers vary from one asking to the next, so your numbers will differ somewhat from ours: a difference of a few attempts either way is expected, and the verdict can change when the result was close to the line.
+        """
+    end
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))

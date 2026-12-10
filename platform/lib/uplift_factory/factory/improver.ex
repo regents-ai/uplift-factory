@@ -304,6 +304,10 @@ defmodule UpliftFactory.Factory.Improver do
   @spec runs_with(map()) :: keyword()
   def runs_with(%{"lane" => "model"}), do: [env: ["HF_HUB_CACHE"]]
 
+  def runs_with(%{"eval_mode" => "frontier_api", "target_profile" => %{"api_key_env" => key_env}})
+      when is_binary(key_env) and key_env != "",
+      do: [env: [key_env]]
+
   def runs_with(%{"improver" => %{"address" => address, "key_env" => key_env}}),
     do: [env: List.wrap(key_env), ports: [URI.parse(address).port]]
 
