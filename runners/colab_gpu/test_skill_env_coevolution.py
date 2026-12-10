@@ -58,6 +58,11 @@ class SkillEnvCoevolutionTest(unittest.TestCase):
         self.assertFalse(res_bad["passed"])
         self.assertLess(res_bad["score"], 0.5)
 
+        # Empty reply must fail closed with 0.0 (never pass regex_must_not_match vacuously)
+        res_empty = sec.evaluate_rubric_task(task, "   ")
+        self.assertFalse(res_empty["passed"])
+        self.assertEqual(res_empty["score"], 0.0)
+
         # Trivial task where nop passes must be rejected
         trivial = dict(task, nop_response=task["oracle_response"])
         ok2, reason2 = sec.qualify_task_oracle_and_nop(trivial)

@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -87,33 +88,36 @@ class CostLedger:
     api_cents: float = 0.0
     gpu_cents: float = 0.0
     call_log: list[dict[str, Any]] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def assert_within_budget(self, model: str, est_prompt_tokens: int, est_completion_tokens: int) -> None:
         if self.max_api_cents <= 0:
             return
         p_rate, c_rate = _price_for_model(model)
         est_cost = (est_prompt_tokens * p_rate + est_completion_tokens * c_rate) / 1_000_000.0
-        if self.api_cents + est_cost > self.max_api_cents:
-            raise BudgetLimitReached(
-                f"API budget cap reached ({self.api_cents:.2f}c spent + {est_cost:.2f}c est > {self.max_api_cents:.2f}c cap)"
-            )
+        with self._lock:
+            if self.api_cents + est_cost > self.max_api_cents:
+                raise BudgetLimitReached(
+                    f"API budget cap reached ({self.api_cents:.2f}c spent + {est_cost:.2f}c est > {self.max_api_cents:.2f}c cap)"
+                )
 
     def record_api(self, role: str, model: str, prompt_tokens: int, completion_tokens: int) -> float:
         p_rate, c_rate = _price_for_model(model)
         cost = (prompt_tokens * p_rate + completion_tokens * c_rate) / 1_000_000.0
-        self.api_calls += 1
-        self.prompt_tokens += int(prompt_tokens)
-        self.completion_tokens += int(completion_tokens)
-        self.api_cents += cost
-        self.call_log.append(
-            {
-                "role": role,
-                "model": model,
-                "prompt_tokens": int(prompt_tokens),
-                "completion_tokens": int(completion_tokens),
-                "cents": round(cost, 4),
-            }
-        )
+        with self._lock:
+            self.api_calls += 1
+            self.prompt_tokens += int(prompt_tokens)
+            self.completion_tokens += int(completion_tokens)
+            self.api_cents += cost
+            self.call_log.append(
+                {
+                    "role": role,
+                    "model": model,
+                    "prompt_tokens": int(prompt_tokens),
+                    "completion_tokens": int(completion_tokens),
+                    "cents": round(cost, 4),
+                }
+            )
         return cost
 
     def record_gpu_seconds(self, seconds: float, cents_per_hour: float) -> float:

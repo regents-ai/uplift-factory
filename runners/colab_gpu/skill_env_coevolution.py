@@ -498,6 +498,24 @@ def evaluate_rubric_task(task: dict[str, Any], reply: str) -> dict[str, Any]:
             "criteria_results": [{"id": "exact_match", "passed": passed, "detail": f"expected={expected!r}"}],
         }
 
+    if not text:
+        return {
+            "score": 0.0,
+            "passed": False,
+            "passed_checks": 0,
+            "total_checks": len(checks),
+            "criteria_results": [
+                {
+                    "id": str(chk.get("id") or f"chk_{idx + 1}"),
+                    "type": str(chk.get("type") or "").strip().lower(),
+                    "description": str(chk.get("description") or "empty_reply"),
+                    "passed": False,
+                    "weight": float(chk.get("weight", 1.0)),
+                }
+                for idx, chk in enumerate(checks)
+            ],
+        }
+
     results: list[dict[str, Any]] = []
     for idx, chk in enumerate(checks):
         cid = str(chk.get("id") or f"chk_{idx + 1}")
@@ -596,6 +614,36 @@ def qualify_task_oracle_and_nop(task: dict[str, Any]) -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 
 
+def _recover_tasks_from_json_text(raw: str) -> list[dict[str, Any]]:
+    """Parse JSON tasks array cleanly, with partial-object recovery if output truncated."""
+    try:
+        parsed = spo.extract_json_payload(raw)
+        items = parsed.get("tasks") if isinstance(parsed, dict) else parsed
+        if isinstance(items, list):
+            return [x for x in items if isinstance(x, dict)]
+    except Exception:  # noqa: BLE001
+        pass
+    # Fallback: scan balanced top-level task objects containing `"checks"` and `"prompt"`
+    recovered: list[dict[str, Any]] = []
+    decoder = json.JSONDecoder()
+    idx = 0
+    n = len(raw)
+    while idx < n:
+        pos = raw.find('{"id"', idx)
+        if pos == -1:
+            pos = raw.find("{", idx)
+            if pos == -1:
+                break
+        try:
+            obj, end = decoder.raw_decode(raw, pos)
+            if isinstance(obj, dict) and obj.get("prompt") and obj.get("checks"):
+                recovered.append(obj)
+            idx = max(end, pos + 1)
+        except json.JSONDecodeError:
+            idx = pos + 1
+    return recovered
+
+
 def synthesize_skill2env_tasks(
     synthesizer: spo.FrontierRoleClient,
     *,
@@ -607,9 +655,9 @@ def synthesize_skill2env_tasks(
 ) -> list[dict[str, Any]]:
     """Use NVlabs/Skill2Env-style synthesis to generate objective, verifiable multi-check tasks.
 
-    Every returned task is strictly qualified with `oracle == PASS` and `nop == FAIL`
-    and uses deterministic programmatic checks (regex/substrings/JSON keys/bounds) so
-    evaluation is fast, reproducible, and immune to LLM-judge self-preference bias.
+    Synthesizes in bounded batches (<= 8 tasks per call) with resilient JSON parsing so
+    outputs never truncate, and strictly qualifies every task with `oracle == PASS` and
+    `nop == FAIL` using deterministic programmatic checks.
     """
     system = (
         "You are an expert RL/Eval environment designer implementing NVlabs/Skill2Env.\n"
@@ -620,66 +668,73 @@ def synthesize_skill2env_tasks(
         "CRITICAL DESIGN RULES:\n"
         "1. Avoid trivial trivia or generic boilerplate questions that a model answers without reading the Skill.\n"
         "2. Focus on subtle, concrete, realistic user tasks where an unguided or poorly-guided model makes "
-        "predictable mistakes (e.g., uses deprecated APIs, forgets required flags/guards, skips mandatory workflow steps, "
+        "predictable mistakes (uses deprecated APIs, forgets required flags/guards, skips mandatory workflow steps, "
         "violates Skill-specific constraints, outputs wrong structure).\n"
-        "3. Every task MUST include 3 to 5 objective, deterministic programmatic `checks` of types:\n"
-        "   - `regex_must_match` (with a clean, non-brittle Python regex `pattern` matching exact technical constructs)\n"
+        "3. Every task MUST include 3 to 4 objective, deterministic programmatic `checks` of types:\n"
+        "   - `regex_must_match` (clean, non-brittle Python regex `pattern` matching exact technical constructs)\n"
         "   - `regex_must_not_match` (catching concrete anti-patterns forbidden by the Skill)\n"
         "   - `any_of_substrings` (list of acceptable exact equivalent tokens in `values`)\n"
         "   - `all_of_substrings` (list of required exact tokens in `values`)\n"
         "   - `json_keys_present` (when asking for structured JSON output, list required `keys`)\n"
-        "   - `max_words` (optional conciseness cap)\n"
         "4. Every task MUST include:\n"
-        "   - `id`: short slug\n"
-        "   - `category`: distinct domain sub-skill / rule cluster (spread across at least 4 categories)\n"
-        "   - `prompt`: realistic user request an engineer/operator would actually ask an agent using this Skill\n"
-        "   - `oracle_response`: a realistic, concise reference response that MUST pass 100% of `checks`\n"
-        "   - `nop_response`: a realistic naive/generic LLM response (without the Skill) that MUST FAIL at least 2 `checks`\n"
-        "   - `checks`: array of 3-5 check objects (`id`, `type`, `description`, plus `pattern`/`values`/`keys`/`value`).\n"
+        "   - `id`: short unique slug\n"
+        "   - `category`: distinct domain sub-skill / rule cluster (spread across >= 4 categories)\n"
+        "   - `prompt`: concise realistic user request (<= 80 words)\n"
+        "   - `oracle_response`: concise reference answer (<= 90 words) that MUST pass 100% of `checks`\n"
+        "   - `nop_response`: concise naive/generic LLM answer (<= 50 words) that MUST FAIL >= 2 `checks`\n"
+        "   - `checks`: array of 3-4 check objects (`id`, `type`, `description`, plus `pattern`/`values`/`keys`/`value`).\n"
         "5. Make regex patterns forgiving of formatting/whitespace/backticks while strictly verifying the technical behavior.\n"
-        "6. Return ONLY valid JSON: {\"tasks\": [...]}.\n"
+        "6. Output ONLY raw valid JSON: {\"tasks\": [...]} — no prose outside JSON.\n"
         f"{HONESTY_LINE}"
     )
 
-    user_payload: dict[str, Any] = {
-        "skill_name": skill_name,
-        "target_task_count": target_count,
-        "skill_md": skill_text[:18000],
-    }
-    if repo_context and repo_context.get("attached"):
-        user_payload["repo_context"] = repo_context
-    if traces:
-        user_payload["trace_failure_hints"] = [
-            {"task_id": t["task_id"], "prompt": t["prompt"][:300], "failure_note": t["failure_note"][:200]}
-            for t in traces[:10]
-        ]
-
-    raw = synthesizer.call(
-        role="skill2env_initial_synth",
-        system_prompt=system,
-        user_prompt=json.dumps(user_payload, indent=2),
-        max_tokens=8192,
-        temperature=0.2,
-    )
-    parsed = spo.extract_json_payload(raw)
-    raw_tasks = parsed.get("tasks") if isinstance(parsed, dict) else parsed
-    if not isinstance(raw_tasks, list):
-        return []
-
     qualified: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    for idx, t in enumerate(raw_tasks):
-        if not isinstance(t, dict) or not t.get("prompt") or not t.get("checks"):
-            continue
-        tid = re.sub(r"[^a-z0-9_-]+", "_", str(t.get("id") or f"task_{idx + 1}").lower()).strip("_") or f"task_{idx + 1}"
-        if tid in seen_ids:
-            tid = f"{tid}_{idx + 1}"
-        seen_ids.add(tid)
-        t["id"] = tid
-        t.setdefault("category", "general")
-        ok, _reason = qualify_task_oracle_and_nop(t)
-        if ok:
-            qualified.append(t)
+    existing_summaries: list[str] = []
+    batch_plan = [min(8, target_count)]
+    if target_count > 8:
+        batch_plan.append(target_count - 8)
+
+    for b_idx, batch_n in enumerate(batch_plan, start=1):
+        if len(qualified) >= target_count:
+            break
+        user_payload: dict[str, Any] = {
+            "skill_name": skill_name,
+            "batch": b_idx,
+            "target_task_count": batch_n,
+            "skill_md": skill_text[:16000],
+        }
+        if existing_summaries:
+            user_payload["already_covered_do_not_duplicate"] = existing_summaries[:12]
+        if repo_context and repo_context.get("attached"):
+            user_payload["repo_context"] = repo_context
+        if traces:
+            user_payload["trace_failure_hints"] = [
+                {"task_id": t["task_id"], "prompt": t["prompt"][:300], "failure_note": t["failure_note"][:200]}
+                for t in traces[:8]
+            ]
+
+        raw = synthesizer.call(
+            role=f"skill2env_initial_synth_b{b_idx}",
+            system_prompt=system,
+            user_prompt=json.dumps(user_payload, indent=2),
+            max_tokens=8192,
+            temperature=0.2,
+        )
+        raw_tasks = _recover_tasks_from_json_text(raw)
+        for idx, t in enumerate(raw_tasks):
+            if not isinstance(t, dict) or not t.get("prompt") or not t.get("checks"):
+                continue
+            tid = re.sub(r"[^a-z0-9_-]+", "_", str(t.get("id") or f"b{b_idx}_task_{idx + 1}").lower()).strip("_") or f"b{b_idx}_task_{idx + 1}"
+            if tid in seen_ids:
+                tid = f"{tid}_b{b_idx}_{idx + 1}"
+            seen_ids.add(tid)
+            t["id"] = tid
+            t.setdefault("category", f"cat_{b_idx}")
+            ok, _reason = qualify_task_oracle_and_nop(t)
+            if ok:
+                qualified.append(t)
+                existing_summaries.append(f"{t['category']}: {str(t['prompt'])[:100]}")
     return qualified
 
 
@@ -820,20 +875,25 @@ def build_final_env(
                 max_tokens=4096,
                 temperature=0.2,
             )
-            parsed = spo.extract_json_payload(raw)
-            cand_probes = parsed.get("probes") if isinstance(parsed, dict) else parsed
-            if isinstance(cand_probes, list):
-                for idx, p in enumerate(cand_probes):
-                    if not isinstance(p, dict) or not p.get("prompt") or not p.get("checks"):
-                        continue
-                    p["id"] = re.sub(r"[^a-z0-9_-]+", "_", str(p.get("id") or f"probe_{idx + 1}").lower()).strip("_") or f"probe_{idx + 1}"
-                    p.setdefault("category", "regression_probe")
-                    ok, _ = qualify_task_oracle_and_nop(p)
-                    if ok:
-                        probes.append(p)
+            cand_probes: list[dict[str, Any]] = []
+            try:
+                parsed = spo.extract_json_payload(raw)
+                items = parsed.get("probes") if isinstance(parsed, dict) else parsed
+                if isinstance(items, list):
+                    cand_probes = [x for x in items if isinstance(x, dict)]
+            except Exception:  # noqa: BLE001
+                cand_probes = _recover_tasks_from_json_text(raw)
+            for idx, p in enumerate(cand_probes):
+                if not isinstance(p, dict) or not p.get("prompt") or not p.get("checks"):
+                    continue
+                p["id"] = re.sub(r"[^a-z0-9_-]+", "_", str(p.get("id") or f"probe_{idx + 1}").lower()).strip("_") or f"probe_{idx + 1}"
+                p.setdefault("category", "regression_probe")
+                ok, _ = qualify_task_oracle_and_nop(p)
+                if ok:
+                    probes.append(p)
         except Exception:  # noqa: BLE001
             pass
-    elif skill_changed:
+    if skill_changed and not probes:
         # Offline deterministic fallback probe anchored directly on newly added protected rules
         orig_rules = {r.rule_id: r for r in spo.extract_protected_rules(original_skill)}
         new_rules = [r for r in spo.extract_protected_rules(improved_skill) if r.rule_id not in orig_rules]

@@ -121,9 +121,14 @@ def call_frontier_api(
 
     if prov == "anthropic":
         no_temp_model = any(tok in model.lower() for tok in ("opus-5", "sonnet-5", "haiku-5", "fable-5"))
+        eff_max_tokens = int(max_tokens)
+        # Adaptive thinking shares max_tokens on Opus 5 / Fable 5; reserve headroom so text never truncates empty
+        if no_temp_model and effort in ("medium", "high"):
+            floor = 4096 if effort == "high" else 2048
+            eff_max_tokens = max(eff_max_tokens, floor)
         body: dict[str, Any] = {
             "model": model,
-            "max_tokens": int(max_tokens),
+            "max_tokens": eff_max_tokens,
             "messages": [{"role": "user", "content": user_prompt}],
         }
         if not no_temp_model and temperature is not None:
@@ -559,7 +564,7 @@ print('TARGET_EVAL_WATCHDOG_ARMED')
             raise ColabError("Could not arm remote watchdog timer for target_eval.")
 
         eval_code = f"""# TARGET_EVAL_BATCH
-import json, torch
+import json, torch, transformers
 from datetime import datetime, timezone
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -569,13 +574,24 @@ _tok = AutoTokenizer.from_pretrained(_cfg['model'], revision=_cfg['revision'], t
 _tok.padding_side = 'left'
 if _tok.pad_token_id is None and _tok.eos_token_id is not None:
     _tok.pad_token_id = _tok.eos_token_id
-_mdl = AutoModelForCausalLM.from_pretrained(
-    _cfg['model'],
-    revision=_cfg['revision'],
-    torch_dtype=_dtype,
-    trust_remote_code=False,
-    use_safetensors=True,
-).to('cuda').eval()
+_mdl = None
+for _cls in [AutoModelForCausalLM] + [getattr(transformers, _n, None) for _n in ('AutoModelForMultimodalLM', 'AutoModelForImageTextToText')]:
+    if _cls is None:
+        continue
+    try:
+        _mdl = _cls.from_pretrained(
+            _cfg['model'],
+            revision=_cfg['revision'],
+            torch_dtype=_dtype,
+            trust_remote_code=False,
+            use_safetensors=True,
+            device_map='auto',
+        ).eval()
+        break
+    except ValueError:
+        continue
+if _mdl is None:
+    raise RuntimeError(f"Unsupported architecture for {{_cfg['model']}}")
 print('[target_eval] model loaded', flush=True)
 
 _temp = float(_cfg['temperature'])

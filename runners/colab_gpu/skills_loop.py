@@ -788,7 +788,7 @@ def measure_colab_local(execute, spec, candidate, cases, deadline):
         "max_tokens": max_tokens,
     }
     code = f"""# SKILLS_COLAB_LOCAL_EVAL
-import json, torch
+import json, torch, transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 _cfg = json.loads({json.dumps(payload)!r})
 if '_skills_models' not in globals():
@@ -797,8 +797,18 @@ _key = (_cfg['model'], _cfg['revision'])
 if _key not in _skills_models:
     _dtype = torch.bfloat16 if torch.cuda.get_device_capability(0)[0] >= 8 else torch.float16
     _tok = AutoTokenizer.from_pretrained(_cfg['model'], revision=_cfg['revision'], trust_remote_code=False)
-    _mdl = AutoModelForCausalLM.from_pretrained(_cfg['model'], revision=_cfg['revision'],
-        torch_dtype=_dtype, trust_remote_code=False, use_safetensors=True).to('cuda').eval()
+    _mdl = None
+    for _cls in [AutoModelForCausalLM] + [getattr(transformers, _n, None) for _n in ('AutoModelForMultimodalLM', 'AutoModelForImageTextToText')]:
+        if _cls is None:
+            continue
+        try:
+            _mdl = _cls.from_pretrained(_cfg['model'], revision=_cfg['revision'],
+                torch_dtype=_dtype, trust_remote_code=False, use_safetensors=True, device_map='auto').eval()
+            break
+        except ValueError:
+            continue
+    if _mdl is None:
+        raise RuntimeError(f"Unsupported architecture for {{_cfg['model']}}")
     _skills_models[_key] = (_tok, _mdl)
 _tok, _mdl = _skills_models[_key]
 _tok.padding_side = 'left'
