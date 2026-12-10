@@ -212,11 +212,13 @@ defmodule UpliftFactory.Factory.Package do
     orig_files = copied("original", orig_dir)
     sel_files = copied("selected", sel_dir)
     patch_entry = skill_patch_entry(final.summary["selected"], orig_files, sel_files)
+    env_files = coupled_env_files(job, workspace)
 
     receipt ++
       patch_entry ++
       orig_files ++
       sel_files ++
+      env_files ++
       copied("cases/final", Path.join(workspace, SkillTerms.folder(job.id, :final))) ++
       [
         {"ADOPTION.md", adoption_markdown(final.summary)},
@@ -471,6 +473,28 @@ defmodule UpliftFactory.Factory.Package do
   # sobelow_skip ["Traversal.FileModule"]
   defp copied(prefix, dir),
     do: Enum.map(Workspace.files(dir), &{Path.join(prefix, &1), File.read!(Path.join(dir, &1))})
+
+  # Include customer-safe coupled Initial Env & Final Env snapshots when emitted by SkillColab.
+  # Never copies working/selection splits into the package — only manifests, SkillEvaluator audits,
+  # frozen_final metadata, and Final Env regression_probes.
+  # sobelow_skip ["Traversal.FileModule"]
+  defp coupled_env_files(job, workspace) do
+    case step(job, :skill_colab) do
+      %{id: step_id} ->
+        env_root = Path.join([workspace, "jobs", job.id, "steps", step_id, "env"])
+
+        for snap <- ["initial", "final"],
+            snap_dir = Path.join(env_root, snap),
+            File.dir?(snap_dir),
+            rel <- Workspace.files(snap_dir),
+            not String.starts_with?(rel, ["working/", "selection/", "ingested_traces"]) do
+          {Path.join(["env", snap, rel]), File.read!(Path.join(snap_dir, rel))}
+        end
+
+      _ ->
+        []
+    end
+  end
 
   defp names_this_machine?({_path, data}) do
     runners = :uplift_factory |> Application.fetch_env!(:factory_runners) |> Path.expand()

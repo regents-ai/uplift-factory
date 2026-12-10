@@ -41,7 +41,7 @@ async function main() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Agent Skill Uplift (x402 v2)",
-      preferred_model: process.env.PREFERRED_MODEL ?? "qwen3-8b",
+      preferred_model: process.env.PREFERRED_MODEL ?? "gemini-4-neon",
       skill_md: skillMd,
       cases,
     }),

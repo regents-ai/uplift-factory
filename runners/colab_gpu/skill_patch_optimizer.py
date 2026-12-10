@@ -56,12 +56,15 @@ class BudgetLimitReached(RuntimeError):
 # Per-million token prices in USD cents (aligned with platform/config/config.exs).
 MODEL_PRICES_CENTS_PER_M: dict[str, tuple[float, float]] = {
     "claude-opus-5-5": (400.0, 2000.0),
+    "claude-fable-5-2": (800.0, 4000.0),
     "claude-opus-4-6": (500.0, 2500.0),
     "claude-opus-4": (1500.0, 7500.0),
     "claude-sonnet-4-6": (300.0, 1500.0),
     "claude-sonnet-4": (300.0, 1500.0),
     "gemini-4-neon": (200.0, 1200.0),
     "gemini-2.5-pro": (125.0, 1000.0),
+    "gpt-6.2-astra": (800.0, 4000.0),
+    "gpt-6.2-sol": (200.0, 1000.0),
     "gpt-5": (125.0, 1000.0),
 }
 

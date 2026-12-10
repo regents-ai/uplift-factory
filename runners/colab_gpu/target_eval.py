@@ -120,7 +120,7 @@ def call_frontier_api(
         raise ValueError(f"Unsupported frontier provider {prov!r}")
 
     if prov == "anthropic":
-        no_temp_model = any(tok in model.lower() for tok in ("opus-5", "sonnet-5", "haiku-5"))
+        no_temp_model = any(tok in model.lower() for tok in ("opus-5", "sonnet-5", "haiku-5", "fable-5"))
         body: dict[str, Any] = {
             "model": model,
             "max_tokens": int(max_tokens),
@@ -167,25 +167,45 @@ def call_frontier_api(
         }
 
     if prov == "gemini":
+        gen_cfg: dict[str, Any] = {
+            "topP": float(top_p),
+            "maxOutputTokens": int(max_tokens),
+        }
+        if temperature is not None:
+            gen_cfg["temperature"] = float(temperature)
+        if effort:
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": str(effort).upper()}
         body = {
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-            "generationConfig": {
-                "temperature": float(temperature),
-                "topP": float(top_p),
-                "maxOutputTokens": int(max_tokens),
-            },
+            "generationConfig": gen_cfg,
         }
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
-        data = _http_post_json(
-            f"{root}/models/{model}:generateContent",
-            {"x-goog-api-key": api_key},
-            body,
-            timeout=timeout,
-        )
+        try:
+            data = _http_post_json(
+                f"{root}/models/{model}:generateContent",
+                {"x-goog-api-key": api_key},
+                body,
+                timeout=timeout,
+            )
+        except RuntimeError as exc:
+            if "thinking" in str(exc).lower() and "thinkingConfig" in gen_cfg:
+                gen_cfg.pop("thinkingConfig", None)
+                data = _http_post_json(
+                    f"{root}/models/{model}:generateContent",
+                    {"x-goog-api-key": api_key},
+                    body,
+                    timeout=timeout,
+                )
+            else:
+                raise
         candidates = data.get("candidates") or []
         parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-        text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict) and "text" in p)
+        text = "".join(
+            str(p.get("text") or "")
+            for p in parts
+            if isinstance(p, dict) and "text" in p and not p.get("thought")
+        )
         usage = data.get("usageMetadata") or {}
         return {
             "reply": text,
@@ -202,16 +222,39 @@ def call_frontier_api(
         body = {
             "model": model,
             "messages": messages,
-            "temperature": float(temperature),
-            "top_p": float(top_p),
             "max_tokens": int(max_tokens),
         }
-        data = _http_post_json(
-            f"{root}/chat/completions",
-            {"Authorization": f"Bearer {api_key}"},
-            body,
-            timeout=timeout,
-        )
+        if temperature is not None:
+            body["temperature"] = float(temperature)
+            body["top_p"] = float(top_p)
+        if effort and prov in ("openai", "openrouter"):
+            body["reasoning_effort"] = str(effort).lower()
+        try:
+            data = _http_post_json(
+                f"{root}/chat/completions",
+                {"Authorization": f"Bearer {api_key}"},
+                body,
+                timeout=timeout,
+            )
+        except RuntimeError as exc:
+            err_l = str(exc).lower()
+            if ("reasoning_effort" in err_l or "temperature" in err_l or "max_tokens" in err_l) and (
+                "reasoning_effort" in body or "temperature" in body
+            ):
+                body.pop("reasoning_effort", None)
+                if "temperature" in err_l:
+                    body.pop("temperature", None)
+                    body.pop("top_p", None)
+                if "max_completion_tokens" in err_l and "max_tokens" in body:
+                    body["max_completion_tokens"] = body.pop("max_tokens")
+                data = _http_post_json(
+                    f"{root}/chat/completions",
+                    {"Authorization": f"Bearer {api_key}"},
+                    body,
+                    timeout=timeout,
+                )
+            else:
+                raise
         choices = data.get("choices") or []
         text = str(((choices[0].get("message") or {}).get("content") or "")) if choices else ""
         usage = data.get("usage") or {}
@@ -248,6 +291,7 @@ def measure_frontier_api_cases(
     )
     top_p = float(profile.get("top_p", 0.95))
     max_tokens = int(profile.get("max_new_tokens", 512))
+    effort = profile.get("effort") or profile.get("default_effort")
 
     observations: list[dict[str, Any]] = []
     replies: list[dict[str, Any]] = []
@@ -264,6 +308,7 @@ def measure_frontier_api_cases(
                 temperature=0.0,
                 top_p=top_p,
                 max_tokens=max_tokens,
+                effort=effort,
                 base_url=base_url,
             )
             reply_text = res["reply"]
@@ -282,6 +327,7 @@ def measure_frontier_api_cases(
                     temperature=temp,
                     top_p=top_p,
                     max_tokens=max_tokens,
+                    effort=effort,
                     base_url=base_url,
                 )
                 reply_text = res["reply"]
@@ -307,8 +353,9 @@ def _eval_frontier_batch(spec: dict[str, Any]) -> dict[str, Any]:
     temperature = float(profile.get("certify_temperature", default_temp))
     top_p = float(profile.get("certify_top_p", profile.get("top_p", 0.9)))
     max_tokens = int(profile.get("max_new_tokens", 512))
+    effort = profile.get("effort") or profile.get("default_effort")
     base_url = profile.get("api_base_url")
-    weights_tag = f"api:{provider}/{api_model}"
+    weights_tag = f"api:{provider}/{api_model}" + (f":effort={effort}" if effort else "")
     set_name = str(spec["set_name"])
     cases = spec["cases"]
 
@@ -329,6 +376,7 @@ def _eval_frontier_batch(spec: dict[str, Any]) -> dict[str, Any]:
                     temperature=temperature,
                     top_p=top_p,
                     max_tokens=max_tokens,
+                    effort=effort,
                     base_url=base_url,
                 )
                 finished_at = utc_now()

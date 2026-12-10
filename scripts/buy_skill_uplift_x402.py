@@ -1303,7 +1303,7 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--preferred-model",
         dest="preferred_model",
-        help="Optional preferred production model ID (defaults to qwen3-4b on server)",
+        help="Target model this Skill runs on most (default & recommended: gemini-4-neon at high effort; also claude-opus-5-5, claude-fable-5-2, gpt-6.2-astra, gpt-6.2-sol, inkling-2-mini, qwen4-35b-a3b)",
     )
     parser.add_argument(
         "--collateral-url",

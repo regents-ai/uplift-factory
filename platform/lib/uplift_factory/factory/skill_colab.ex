@@ -31,7 +31,8 @@ defmodule UpliftFactory.Factory.SkillColab do
     target_gpu = resolve_target_gpu(job.runbook.recommended_gpu, eval_hf_model, target_profile)
     {gpu, policy} = TargetProfile.select_certified_policy(raw_policy, target_gpu)
     search_mode = if job.runbook.max_gpu_cents >= 500, do: "deep", else: "standard"
-    {proposer_provider, proposer_model, proposer_key_env} = resolve_proposer_config(gpu)
+    {proposer_provider, proposer_model, proposer_key_env} =
+      resolve_proposer_config(gpu, job.runbook.preferred_model)
     batch_certify? = TargetProfile.certifying_target_for_job(job, ollama) != nil
 
     target_eval_contract =
@@ -78,18 +79,28 @@ defmodule UpliftFactory.Factory.SkillColab do
   def target_profile(preferred_model, eval_hf_model),
     do: TargetProfile.resolve(preferred_model, eval_hf_model)
 
-  defp resolve_proposer_config(gpu) do
-    cond do
+  defp resolve_proposer_config(gpu, preferred_model) do
+    pref = String.downcase(to_string(preferred_model || ""))
+    has_gemini? =
+      is_binary(Elixir.System.get_env("GEMINI_API_KEY")) and
+        String.trim(Elixir.System.get_env("GEMINI_API_KEY")) != ""
+
+    has_anthropic? =
       is_binary(Elixir.System.get_env("ANTHROPIC_API_KEY")) and
-          String.trim(Elixir.System.get_env("ANTHROPIC_API_KEY")) != "" ->
+        String.trim(Elixir.System.get_env("ANTHROPIC_API_KEY")) != ""
+
+    cond do
+      String.contains?(pref, "gemini") and has_gemini? ->
+        {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
+
+      has_anthropic? ->
         model =
           Application.get_env(:uplift_factory, :skills_colab_frontier_proposer) ||
             "claude-opus-5-5"
 
         {"anthropic", model, "ANTHROPIC_API_KEY"}
 
-      is_binary(Elixir.System.get_env("GEMINI_API_KEY")) and
-          String.trim(Elixir.System.get_env("GEMINI_API_KEY")) != "" ->
+      has_gemini? ->
         {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
 
       true ->

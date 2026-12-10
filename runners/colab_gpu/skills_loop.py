@@ -38,6 +38,9 @@ CONFIG = (
 MODEL = "Qwen/Qwen3-4B-Instruct-2507"
 REVISION = "cdbee75f17c01a7cc42f958dc650907174af0554"
 PROPOSER_MODELS = {
+    "thinkingmachines/Inkling-2-Mini": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+    "Qwen/Qwen4-35B-A3B-FP8": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+    "Qwen/Qwen4-35B-A3B": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
     "Qwen/Qwen3-4B-Instruct-2507": "cdbee75f17c01a7cc42f958dc650907174af0554",
     "Qwen/Qwen3-8B": "b968826d9c46dd6066d109eabc6255188de91218",
     "Qwen/Qwen3-14B": "main",
@@ -1157,7 +1160,7 @@ def commit_trial(state, saved, lane, spec=None):
     )
 
 
-def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
+def session(spec, state, reserve, resume, run_round, init_colab_baseline=None, run_promoted_engine=None):
     policy = spec["policy"]
     settled = sum(item["accounted_cents"] for item in state["sessions"])
     if resume:
@@ -1256,6 +1259,24 @@ def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
             init_reason = init_colab_baseline(exec_remote, deadline)
             if init_reason:
                 reason = init_reason
+                pending["phase"] = reason
+            write(JOURNAL, state)
+        # Stage 1 production promotion: when a frontier proposer key is available on a Skill job,
+        # run GEPA Pareto (primary winner) + optional Microsoft SkillOpt fallback directly inside
+        # this session before falling back to single-step search rounds.
+        if (
+            not reason
+            and spec.get("lane", "skill") == "skill"
+            and spec.get("proposer_provider")
+            and spec.get("proposer_key_env")
+            and os.environ.get(str(spec.get("proposer_key_env") or ""), "").strip()
+            and not state.get("promoted_engine_done")
+            and callable(run_promoted_engine)
+        ):
+            promo_reason = run_promoted_engine(exec_remote, deadline, start, settled)
+            state["promoted_engine_done"] = True
+            if promo_reason:
+                reason = promo_reason
                 pending["phase"] = reason
             write(JOURNAL, state)
         while not reason:
@@ -1398,6 +1419,128 @@ def run(spec, allowance):
                 return "working_saturated"
             return None
 
+        def run_promoted_engine(execute, deadline, session_start, settled_cents):
+            """Stage 1 production engine: GEPA Pareto (primary) + Microsoft SkillOpt (fallback)."""
+            import skill_patch_optimizer as spo
+
+            prov = str(spec["proposer_provider"])
+            key_env = str(spec["proposer_key_env"])
+            teacher_model = str(spec.get("proposer_model") or "claude-opus-5-5")
+            # Pair frontier Teacher with cost-efficient Proposer when Anthropic; Gemini uses neon for both
+            proposer_fast = (
+                "claude-sonnet-4-6"
+                if prov == "anthropic" and "opus" in teacher_model.lower()
+                else teacher_model
+            )
+            max_api_cents = float(min(spec.get("max_api_cents", 500.0), max(150.0, float(cap) * 0.5)))
+            ledger = spo.CostLedger(max_api_cents=max_api_cents)
+            teacher_client = spo.FrontierRoleClient(
+                provider=prov,
+                model=teacher_model,
+                api_key_env=key_env,
+                ledger=ledger,
+                effort="medium" if prov == "anthropic" else "high",
+            )
+            proposer_client = spo.FrontierRoleClient(
+                provider=prov,
+                model=proposer_fast,
+                api_key_env=key_env,
+                ledger=ledger,
+                effort=None if prov == "anthropic" else "high",
+            )
+
+            eval_mode = spec.get("eval_mode")
+
+            def _eval_working(cand_text: str, sub_cases: list[dict]):
+                left(deadline)
+                if eval_mode == "frontier_api":
+                    from target_eval import measure_frontier_api_cases
+
+                    return measure_frontier_api_cases(
+                        profile=spec.get("target_profile") or {},
+                        skill_text=cand_text,
+                        cases=sub_cases,
+                        repeats=int(spec["repeats"]),
+                        temperature_override=0.0,
+                    )
+                if eval_mode == "colab_local":
+                    return measure_colab_local(execute, spec, cand_text, sub_cases, deadline)
+                return measure(spec, cand_text, sub_cases, deadline)
+
+            ref = state_holder["ref"]
+            before = ref.get("best_score") or 0
+            started = now()
+            gepa_res = spo.run_gepa_pareto(
+                original_skill=ref["best"],
+                cases=cases,
+                eval_fn=_eval_working,
+                teacher=teacher_client,
+                proposer=proposer_client,
+                generations=4,
+                max_protected_drop=0,
+            )
+            best_skill = gepa_res["best_skill"]
+            best_solved = int(gepa_res["best_solved"])
+            best_backend = "gepa_pareto"
+            engine_trace = {"gepa_pareto": gepa_res.get("rounds", [])}
+
+            # Optional Microsoft SkillOpt fallback if headroom remains & budget allows
+            if best_solved < len(cases) * int(spec["repeats"]) and ledger.api_cents < max_api_cents * 0.65:
+                try:
+                    so_res = spo.run_frontier_bounded_patch(
+                        original_skill=best_skill,
+                        cases=cases,
+                        eval_fn=_eval_working,
+                        teacher=teacher_client,
+                        proposer=proposer_client,
+                        rounds=2,
+                        max_protected_drop=0,
+                        enable_loo_ablation=True,
+                        collateral_notes=json.dumps(collateral_context)[:3000] if collateral_context else "",
+                    )
+                    engine_trace["bounded_patch_loo_fallback"] = so_res.get("rounds", [])
+                    if int(so_res["best_solved"]) > best_solved:
+                        best_skill = so_res["best_skill"]
+                        best_solved = int(so_res["best_solved"])
+                        best_backend = "gepa_pareto+bounded_patch_loo"
+                except Exception as exc:  # noqa: BLE001
+                    engine_trace["fallback_error"] = str(exc)[:240]
+
+            elapsed_sess = max(0.0, elapsed_time() - session_start) if session_start is not None else 0.0
+            prior_secs = sum(int(s.get("seconds") or 0) for s in ref.get("sessions") or [])
+            rate = int((spec.get("policy") or {}).get("max_cents_per_hour") or 100)
+            cum_cents = int(settled_cents) + (cents(elapsed_sess, rate) if elapsed_sess > 0 else 0)
+            kept = best_skill.strip() != ref["best"].strip() and best_solved > before
+            if kept:
+                ref["best"] = best_skill
+                ref["best_score"] = best_solved
+            ref["rounds"].append(
+                {
+                    "round": len(ref["rounds"]) + 1,
+                    "family": "gepa_pareto_promoted",
+                    "family_attempt": 1,
+                    "variant": best_backend,
+                    "status": "measured",
+                    "score_before": before,
+                    "observed_score": best_solved,
+                    "solved": best_solved,
+                    "attempts": len(cases) * int(spec["repeats"]),
+                    "metric": "solved",
+                    "kept": kept,
+                    "started_at": started,
+                    "finished_at": now(),
+                    "elapsed_seconds_cumulative": round(prior_secs + elapsed_sess, 2),
+                    "estimated_cents_cumulative": cum_cents,
+                    "api_ledger": ledger.summary(),
+                    "engine_trace": engine_trace,
+                }
+            )
+            if best_solved >= len(cases) * int(spec["repeats"]):
+                return "working_saturated"
+            if kept:
+                return "plateau"
+            return None
+
         def run_round(best, number, trial, execute, deadline):
             prior_replies = (state_holder.get("ref") or {}).get("best_replies") or spec.get("baseline_replies")
             candidate = propose(
@@ -1441,6 +1584,7 @@ def run(spec, allowance):
             }
     else:
         init_colab_baseline = None
+        run_promoted_engine = None
         if lane == "forecasting":
             import managed_forecasting as adapter
 
@@ -1559,12 +1703,41 @@ def run(spec, allowance):
             pending is not None,
             run_round,
             init_colab_baseline=init_colab_baseline,
+            run_promoted_engine=run_promoted_engine,
         )
     if not state.get("error"):
         if lane == "skill":
             dest = Path("candidate")
             shutil.copytree(spec["skill"], dest, dirs_exist_ok=True)
             write(dest / "SKILL.md", state["best"])
+            # Emit strictly TWO coupled Env snapshots (`env/initial/` and `env/final/`)
+            try:
+                import skill_env_coevolution as sec
+
+                skill_slug = Path(spec["skill"]).name or "skill"
+                init_env_dir = Path("env") / "initial"
+                final_env_dir = Path("env") / "final"
+                init_m = sec.build_initial_env(
+                    env_dir=init_env_dir,
+                    skill_name=skill_slug,
+                    skill_text=original,
+                    cases=cases,
+                )
+                final_m = sec.build_final_env(
+                    initial_env_dir=init_env_dir,
+                    final_env_dir=final_env_dir,
+                    skill_name=skill_slug,
+                    original_skill=original,
+                    improved_skill=state["best"],
+                    synthesizer=None,
+                )
+                state["env_evolution"] = {
+                    "initial": init_m,
+                    "final": final_m,
+                }
+            except Exception as exc:  # noqa: BLE001
+                sys.stderr.write(f"[skills_loop] non-fatal env coevolution warning: {exc}\n")
+                sys.stderr.flush()
         elif lane == "forecasting":
             state["winner"] = state["best"]
         else:

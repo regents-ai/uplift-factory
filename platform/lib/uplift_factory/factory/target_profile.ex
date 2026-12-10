@@ -23,6 +23,38 @@ defmodule UpliftFactory.Factory.TargetProfile do
   require ManagedOrder
 
   @open_weight_profiles %{
+    "inkling-2-mini" => %{
+      "model_id" => "inkling-2-mini",
+      "model_label" => "thinkingmachines/Inkling-2-Mini",
+      "kind" => "open_weight",
+      "hf_model" => "thinkingmachines/Inkling-2-Mini",
+      "revision" => "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "precision" => "bf16_or_fp8",
+      "engine" => "transformers",
+      "thinking_mode" => "disabled",
+      "temperature" => 0.0,
+      "certify_temperature" => 0.2,
+      "certify_top_p" => 0.9,
+      "top_p" => 0.95,
+      "max_new_tokens" => 512,
+      "required_gpu" => "A100"
+    },
+    "qwen4-35b-a3b" => %{
+      "model_id" => "qwen4-35b-a3b",
+      "model_label" => "Qwen/Qwen4-35B-A3B-FP8",
+      "kind" => "open_weight",
+      "hf_model" => "Qwen/Qwen4-35B-A3B-FP8",
+      "revision" => "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+      "precision" => "fp8",
+      "engine" => "transformers",
+      "thinking_mode" => "disabled",
+      "temperature" => 0.0,
+      "certify_temperature" => 0.2,
+      "certify_top_p" => 0.9,
+      "top_p" => 0.95,
+      "max_new_tokens" => 512,
+      "required_gpu" => "A100"
+    },
     "qwen3-4b" => %{
       "model_id" => "qwen3-4b",
       "model_label" => "Qwen/Qwen3-4B-Instruct-2507",
@@ -90,16 +122,6 @@ defmodule UpliftFactory.Factory.TargetProfile do
   }
 
   @frontier_profiles %{
-    "claude-opus-5-5" => %{
-      "model_id" => "claude-opus-5-5",
-      "model_label" => "claude-opus-5-5",
-      "kind" => "frontier_target",
-      "api_provider" => "anthropic",
-      "api_model" => "claude-opus-5-5",
-      "api_key_env" => "ANTHROPIC_API_KEY",
-      "openrouter_model" => "anthropic/claude-opus-5-5",
-      "surrogate_id" => "qwen3-8b"
-    },
     "gemini-4-neon" => %{
       "model_id" => "gemini-4-neon",
       "model_label" => "gemini-4-neon",
@@ -108,7 +130,53 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "api_model" => "gemini-4-neon",
       "api_key_env" => "GEMINI_API_KEY",
       "openrouter_model" => "google/gemini-4-neon",
-      "surrogate_id" => "qwen3-8b"
+      "default_effort" => "high",
+      "recommended" => true,
+      "surrogate_id" => "inkling-2-mini"
+    },
+    "claude-opus-5-5" => %{
+      "model_id" => "claude-opus-5-5",
+      "model_label" => "claude-opus-5-5",
+      "kind" => "frontier_target",
+      "api_provider" => "anthropic",
+      "api_model" => "claude-opus-5-5",
+      "api_key_env" => "ANTHROPIC_API_KEY",
+      "openrouter_model" => "anthropic/claude-opus-5-5",
+      "default_effort" => "high",
+      "surrogate_id" => "inkling-2-mini"
+    },
+    "claude-fable-5-2" => %{
+      "model_id" => "claude-fable-5-2",
+      "model_label" => "claude-fable-5-2",
+      "kind" => "frontier_target",
+      "api_provider" => "anthropic",
+      "api_model" => "claude-fable-5-2",
+      "api_key_env" => "ANTHROPIC_API_KEY",
+      "openrouter_model" => "anthropic/claude-fable-5-2",
+      "default_effort" => "high",
+      "surrogate_id" => "inkling-2-mini"
+    },
+    "gpt-6.2-astra" => %{
+      "model_id" => "gpt-6.2-astra",
+      "model_label" => "gpt-6.2-astra",
+      "kind" => "frontier_target",
+      "api_provider" => "openai",
+      "api_model" => "gpt-6.2-astra",
+      "api_key_env" => "OPENAI_API_KEY",
+      "openrouter_model" => "openai/gpt-6.2-astra",
+      "default_effort" => "high",
+      "surrogate_id" => "inkling-2-mini"
+    },
+    "gpt-6.2-sol" => %{
+      "model_id" => "gpt-6.2-sol",
+      "model_label" => "gpt-6.2-sol",
+      "kind" => "frontier_target",
+      "api_provider" => "openai",
+      "api_model" => "gpt-6.2-sol",
+      "api_key_env" => "OPENAI_API_KEY",
+      "openrouter_model" => "openai/gpt-6.2-sol",
+      "default_effort" => "high",
+      "surrogate_id" => "inkling-2-mini"
     },
     "claude-sonnet-4" => %{
       "model_id" => "claude-sonnet-4",
@@ -386,6 +454,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
   defp resolve_frontier(meta, env_fn) do
     native_key = present_env?(env_fn.(meta["api_key_env"]))
     openrouter_key = present_env?(env_fn.("OPENROUTER_API_KEY"))
+    effort = meta["default_effort"] || "high"
 
     cond do
       native_key ->
@@ -398,7 +467,8 @@ defmodule UpliftFactory.Factory.TargetProfile do
           "api_provider" => meta["api_provider"],
           "api_model" => meta["api_model"],
           "api_key_env" => meta["api_key_env"],
-          "thinking_mode" => "disabled",
+          "effort" => effort,
+          "thinking_mode" => if(effort == "high", do: "enabled", else: "disabled"),
           "temperature" => 0.0,
           "certify_temperature" => 0.7,
           "certify_top_p" => 0.9,
@@ -417,7 +487,8 @@ defmodule UpliftFactory.Factory.TargetProfile do
           "api_provider" => "openrouter",
           "api_model" => meta["openrouter_model"],
           "api_key_env" => "OPENROUTER_API_KEY",
-          "thinking_mode" => "disabled",
+          "effort" => effort,
+          "thinking_mode" => if(effort == "high", do: "enabled", else: "disabled"),
           "temperature" => 0.0,
           "certify_temperature" => 0.7,
           "certify_top_p" => 0.9,
@@ -443,6 +514,17 @@ defmodule UpliftFactory.Factory.TargetProfile do
   defp normalize(val) when is_binary(val) do
     case val |> String.trim() |> String.downcase() do
       "" -> nil
+      "qwen4" -> "qwen4-35b-a3b"
+      "gemini-4-neon-high" -> "gemini-4-neon"
+      "opus-5.5" -> "claude-opus-5-5"
+      "opus-5-5" -> "claude-opus-5-5"
+      "fable-5.2" -> "claude-fable-5-2"
+      "fable-5-2" -> "claude-fable-5-2"
+      "claude-fable-5.2" -> "claude-fable-5-2"
+      "astra-6.2" -> "gpt-6.2-astra"
+      "astra-6-2" -> "gpt-6.2-astra"
+      "sol-6.2" -> "gpt-6.2-sol"
+      "sol-6-2" -> "gpt-6.2-sol"
       other -> other
     end
   end
