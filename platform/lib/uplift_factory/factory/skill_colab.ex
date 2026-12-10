@@ -25,7 +25,11 @@ defmodule UpliftFactory.Factory.SkillColab do
     receipt = Enum.find(steps, &(&1.kind == :baseline)).summary["qualification"]
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
 
-    policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+    raw_policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+    eval_hf_model = job.runbook.eval_hf_model
+    target_gpu = resolve_target_gpu(job.runbook.recommended_gpu, eval_hf_model)
+    {gpu, policy} = select_certified_policy(raw_policy, target_gpu)
+    search_mode = if job.runbook.max_gpu_cents >= 500, do: "deep", else: "standard"
 
     base = %{
       "skill" => Workspace.intake(job.id, "skill"),
@@ -36,17 +40,75 @@ defmodule UpliftFactory.Factory.SkillColab do
       "order_id" => job.external_order_id,
       "cap_cents" => job.runbook.max_gpu_cents,
       "repeats" => job.success.repeats,
+      "gpu" => gpu,
       "policy" => policy,
+      "search_mode" => search_mode,
       "baseline_solved" => receipt["solved"],
       "baseline_attempts" => receipt["attempts"]
     }
 
     base
     |> maybe_put_input("preferred_model", job.runbook.preferred_model)
-    |> maybe_put_input("eval_hf_model", job.runbook.eval_hf_model)
+    |> maybe_put_input("eval_hf_model", eval_hf_model)
+    |> maybe_put_input("proposer_model", eval_hf_model)
+    |> maybe_put_colab_eval_mode(eval_hf_model)
     |> maybe_put_input("collateral_urls", job.runbook.collateral_urls)
     |> maybe_put_input("input_fileverse_url", job.runbook.input_fileverse_url)
   end
+
+  defp maybe_put_colab_eval_mode(map, model) when is_binary(model) and model != "",
+    do: Map.put(map, "eval_mode", "colab_local")
+
+  defp maybe_put_colab_eval_mode(map, _), do: map
+
+  defp resolve_target_gpu(rec, _eval_hf_model) when rec in ["T4", "L4", "A100", "H100", "G4"],
+    do: rec
+
+  defp resolve_target_gpu(_rec, eval_hf_model) when is_binary(eval_hf_model) do
+    lower = String.downcase(eval_hf_model)
+
+    cond do
+      String.contains?(lower, ["35b", "32b", "14b"]) -> "A100"
+      String.contains?(lower, ["8b", "9b", "7b"]) -> "L4"
+      true -> "T4"
+    end
+  end
+
+  defp resolve_target_gpu(_rec, _eval_hf_model), do: "T4"
+
+  # Supports both legacy single-GPU policy maps (%{"tier" => "T4", ...}) and
+  # per-GPU maps (%{"T4" => %{...}, "L4" => %{...}, "A100" => %{...}}).
+  # May upgrade a T4 request to L4 if only L4 is certified, but never silently
+  # downgrades an L4/A100 model onto a smaller VRAM GPU that would OOM.
+  defp select_certified_policy(%{"tier" => _} = single, target_gpu) do
+    cert_gpu = Map.get(single, "gpu") || Map.get(single, "tier") || "T4"
+
+    if target_gpu == "T4" and cert_gpu in ["T4", "L4"] do
+      {cert_gpu, Map.put(single, "gpu", cert_gpu)}
+    else
+      {target_gpu, Map.put_new(single, "gpu", cert_gpu)}
+    end
+  end
+
+  defp select_certified_policy(%{} = by_gpu, target_gpu) when map_size(by_gpu) > 0 do
+    candidates =
+      case target_gpu do
+        "T4" -> ["T4", "L4", "A100"]
+        "L4" -> ["L4", "A100"]
+        "A100" -> ["A100", "H100"]
+        other -> [other]
+      end
+
+    case Enum.find(candidates, &is_map(Map.get(by_gpu, &1))) do
+      nil ->
+        {target_gpu, %{}}
+
+      chosen ->
+        {chosen, by_gpu |> Map.fetch!(chosen) |> Map.put("gpu", chosen)}
+    end
+  end
+
+  defp select_certified_policy(_empty, target_gpu), do: {target_gpu, %{}}
 
   defp maybe_put_input(map, _key, nil), do: map
   defp maybe_put_input(map, _key, ""), do: map

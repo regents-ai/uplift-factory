@@ -1,10 +1,23 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "eth-account>=0.13.0",
+# ]
+# ///
 """Permissionless multi-rail client for Techtree's Agent Skill Uplift ($1.00 USDC).
 
 Supports all three shareable endpoints on https://regents.sh:
   - Base x402 v2 (`--rail x402`): https://regents.sh/api/v1/techtree/skills/uplift/x402
   - Tempo MPP    (`--rail mpp`):  https://regents.sh/api/v1/techtree/skills/uplift/mpp
   - Dual-rail    (`--rail dual`): https://regents.sh/api/v1/techtree/skills/uplift
+
+Modes:
+  - `discover` / `preflight` / `submit` / `status` / `download`: work on stock Python 3 stdlib.
+  - `pay`: one-command end-to-end purchase with built-in Base x402 EIP-3009 or Tempo MPP
+    TIP-20 `transferWithMemo` signing (run via `uv run scripts/buy_skill_uplift_x402.py pay ...`,
+    or with `eth-account` installed / Foundry `cast` fallback), optional `--wait` polling, and
+    automatic SHA-256-verified `.tar.gz` download.
 
 No Regents account or SIWA sign-in is required — pay 1.00 USDC directly from any
 Base or Tempo wallet, poll live status with your signed `status_token`, and download
@@ -20,25 +33,38 @@ import io
 import json
 import os
 import re
+import secrets
+import shutil
+import subprocess
+import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 DEFAULT_ORIGIN = "https://regents.sh"
+DEFAULT_TEMPO_RPC_URL = "https://rpc.tempo.xyz"
+TEMPO_CHAIN_ID = 4217
+BASE_CHAIN_ID = 8453
+# keccak256("transferWithMemo(address,uint256,bytes32)")[:4]
+TIP20_TRANSFER_WITH_MEMO_SELECTOR = "95777d59"
+RECOMMENDED_MIN_CASES = 12
 RAIL_ENDPOINTS = {
     "dual": "/api/v1/techtree/skills/uplift",
     "x402": "/api/v1/techtree/skills/uplift/x402",
     "mpp": "/api/v1/techtree/skills/uplift/mpp",
 }
 MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
+TERMINAL_STATES = {"delivered", "failed", "cancelled", "refused", "expired"}
 
 
 def endpoint_for_rail(rail: str) -> str:
     return RAIL_ENDPOINTS.get(rail, RAIL_ENDPOINTS["dual"])
 
 
-def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> bytes:
+def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> tuple[bytes, int]:
     """Create a deterministic .tar.gz containing SKILL.md and cases/*.json."""
     skill_md = folder / "SKILL.md" if folder.is_dir() else folder
     cases_dir = cases_override if cases_override is not None else (folder / "cases")
@@ -76,16 +102,30 @@ def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> bytes:
     archive = buf.getvalue()
     if len(archive) > MAX_ARCHIVE_BYTES:
         raise SystemExit(f"Archive exceeds 5 MiB cap ({len(archive)} bytes)")
-    return archive
+    return archive, len(case_files)
 
 
-def load_archive_bytes(path: Path, cases_override: Path | None = None) -> bytes:
+def count_cases_in_archive(archive_bytes: bytes) -> int | None:
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as tf:
+            return sum(
+                1
+                for m in tf.getmembers()
+                if m.isfile()
+                and m.name.endswith(".json")
+                and ("/cases/" in f"/{m.name}")
+            )
+    except tarfile.TarError:
+        return None
+
+
+def load_archive_bytes(path: Path, cases_override: Path | None = None) -> tuple[bytes, int | None]:
     if path.is_dir() or cases_override is not None:
         return pack_skill_dir(path, cases_override=cases_override)
     data = path.read_bytes()
     if len(data) > MAX_ARCHIVE_BYTES:
         raise SystemExit(f"Archive exceeds 5 MiB cap ({len(data)} bytes)")
-    return data
+    return data, count_cases_in_archive(data)
 
 
 def http_raw(
@@ -94,8 +134,9 @@ def http_raw(
     payload: dict | None = None,
     headers: dict[str, str] | None = None,
     accept: str = "application/json",
+    timeout: int = 60,
 ) -> tuple[int, dict[str, list[str]], bytes]:
-    req_headers = {"Accept": accept, "User-Agent": "uplift-factory-multirail-client/2.0"}
+    req_headers = {"Accept": accept, "User-Agent": "uplift-factory-multirail-client/3.0"}
     if headers:
         req_headers.update(headers)
     body = None
@@ -105,7 +146,7 @@ def http_raw(
 
     req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             status = resp.status
             raw_headers = resp.headers.items()
             raw = resp.read()
@@ -126,14 +167,31 @@ def http_json(
     url: str,
     payload: dict | None = None,
     headers: dict[str, str] | None = None,
+    timeout: int = 60,
 ) -> tuple[int, dict[str, list[str]], dict]:
-    status, resp_headers, raw_bytes = http_raw(method, url, payload=payload, headers=headers)
+    status, resp_headers, raw_bytes = http_raw(
+        method, url, payload=payload, headers=headers, timeout=timeout
+    )
     raw = raw_bytes.decode("utf-8", errors="replace")
     try:
         parsed = json.loads(raw) if raw else {}
     except json.JSONDecodeError:
         parsed = {"raw": raw}
     return status, resp_headers, parsed
+
+
+def rpc_call(rpc_url: str, method: str, params: list) -> object:
+    status, _headers, body = http_json(
+        "POST",
+        rpc_url,
+        payload={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+        timeout=20,
+    )
+    if status != 200 or not isinstance(body, dict):
+        raise SystemExit(f"RPC {method} failed (HTTP {status}): {body}")
+    if "error" in body and body["error"] is not None:
+        raise SystemExit(f"RPC {method} error: {json.dumps(body['error'])}")
+    return body.get("result")
 
 
 def first_header(headers: dict[str, list[str]], name: str) -> str | None:
@@ -151,6 +209,11 @@ def decode_b64_json(value: str | None) -> dict | None:
         except Exception:
             continue
     return None
+
+
+def encode_b64_json(obj: dict) -> str:
+    raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+    return base64.b64encode(raw).decode("ascii")
 
 
 def encode_b64url_json(obj: dict) -> str:
@@ -172,8 +235,326 @@ def parse_mpp_challenges(headers: dict[str, list[str]]) -> list[dict]:
     return challenges
 
 
+def parse_max_price_atomic(max_price_usdc: str) -> int:
+    try:
+        dec = Decimal(str(max_price_usdc).strip())
+    except InvalidOperation as exc:
+        raise SystemExit(f"Invalid --max-price-usdc value: {max_price_usdc!r}") from exc
+    if dec <= 0:
+        raise SystemExit(f"--max-price-usdc must be positive; got {max_price_usdc!r}")
+    return int((dec * Decimal("1000000")).to_integral_exact())
+
+
+def normalize_private_key(raw: str) -> str:
+    trimmed = raw.strip()
+    if not trimmed.startswith("0x"):
+        trimmed = "0x" + trimmed
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", trimmed):
+        raise SystemExit("Private key must be a 32-byte (64-hex-char) EVM private key.")
+    return trimmed
+
+
+def load_private_key(args: argparse.Namespace) -> str:
+    env_name = getattr(args, "private_key_env", "PAYER_PRIVATE_KEY") or "PAYER_PRIVATE_KEY"
+    key = os.environ.get(env_name, "").strip()
+    if not key and getattr(args, "private_key_file", None):
+        key = Path(args.private_key_file).expanduser().read_text(encoding="utf-8").strip()
+    if not key:
+        raise SystemExit(
+            f"No signing key found. Export {env_name}=0x... or pass --private-key-file <path>."
+        )
+    return normalize_private_key(key)
+
+
+def _try_import_eth_account():
+    try:
+        from eth_account import Account
+        from eth_account.messages import encode_typed_data
+
+        return Account, encode_typed_data
+    except ImportError:
+        return None, None
+
+
+def encode_tip20_transfer_with_memo(recipient: str, amount_atomic: int, memo_hex: str) -> str:
+    """ABI-encode TIP-20 transferWithMemo(address to, uint256 amount, bytes32 memo)."""
+    addr = recipient.strip().lower().removeprefix("0x")
+    if not re.fullmatch(r"[0-9a-f]{40}", addr):
+        raise ValueError(f"Invalid EVM recipient address: {recipient!r}")
+    if not isinstance(amount_atomic, int) or amount_atomic <= 0:
+        raise ValueError(f"amount_atomic must be a positive int, got {amount_atomic!r}")
+    memo = memo_hex.strip().lower().removeprefix("0x")
+    if not re.fullmatch(r"[0-9a-f]{64}", memo):
+        raise ValueError(f"memo must be a 32-byte hex string, got {memo_hex!r}")
+    word_to = addr.rjust(64, "0")
+    word_amount = f"{amount_atomic:064x}"
+    return "0x" + TIP20_TRANSFER_WITH_MEMO_SELECTOR + word_to + word_amount + memo
+
+
+def parse_caip2_chain_id(network: str) -> int:
+    m = re.fullmatch(r"eip155:(\d+)", (network or "").strip())
+    if not m:
+        raise ValueError(f"Expected CAIP-2 EVM network 'eip155:<chainId>', got {network!r}")
+    return int(m.group(1))
+
+
+def sign_x402_eip3009(
+    requirement: dict,
+    resource: dict | None,
+    private_key: str,
+    *,
+    now: int | None = None,
+    nonce_hex: str | None = None,
+) -> tuple[str, dict, str]:
+    """Sign an x402 v2 Exact EVM EIP-3009 TransferWithAuthorization header."""
+    Account, encode_typed_data = _try_import_eth_account()
+    chain_id = parse_caip2_chain_id(requirement["network"])
+    extra = requirement.get("extra") or {}
+    domain_name = extra.get("name", "USD Coin")
+    domain_version = extra.get("version", "2")
+    verifying_contract = requirement["asset"]
+    pay_to = requirement["payTo"]
+    value_int = int(requirement["amount"])
+    max_timeout = int(requirement.get("maxTimeoutSeconds", 300))
+
+    ts = int(time.time()) if now is None else int(now)
+    valid_after = max(0, ts - 60)
+    valid_before = ts + min(max_timeout, 300)
+    nonce = nonce_hex or ("0x" + secrets.token_hex(32))
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", nonce):
+        raise ValueError(f"Invalid EIP-3009 nonce: {nonce!r}")
+
+    if Account is not None and encode_typed_data is not None:
+        acct = Account.from_key(private_key)
+        payer = acct.address
+        typed = {
+            "types": {
+                "EIP712Domain": [
+                    {"name": "name", "type": "string"},
+                    {"name": "version", "type": "string"},
+                    {"name": "chainId", "type": "uint256"},
+                    {"name": "verifyingContract", "type": "address"},
+                ],
+                "TransferWithAuthorization": [
+                    {"name": "from", "type": "address"},
+                    {"name": "to", "type": "address"},
+                    {"name": "value", "type": "uint256"},
+                    {"name": "validAfter", "type": "uint256"},
+                    {"name": "validBefore", "type": "uint256"},
+                    {"name": "nonce", "type": "bytes32"},
+                ],
+            },
+            "primaryType": "TransferWithAuthorization",
+            "domain": {
+                "name": domain_name,
+                "version": domain_version,
+                "chainId": chain_id,
+                "verifyingContract": verifying_contract,
+            },
+            "message": {
+                "from": payer,
+                "to": pay_to,
+                "value": value_int,
+                "validAfter": valid_after,
+                "validBefore": valid_before,
+                "nonce": bytes.fromhex(nonce.removeprefix("0x")),
+            },
+        }
+        signable = encode_typed_data(full_message=typed)
+        signed = acct.sign_message(signable)
+        sig_hex = "0x" + signed.signature.hex().removeprefix("0x")
+        recovered = Account.recover_message(signable, signature=sig_hex)
+        if recovered.lower() != payer.lower():
+            raise RuntimeError("Local EIP-3009 signature recovery mismatch.")
+    elif shutil.which("cast"):
+        env = dict(os.environ)
+        env["ETH_PRIVATE_KEY"] = private_key
+        payer = subprocess.check_output(
+            ["cast", "wallet", "address", "--private-key", private_key],
+            text=True,
+            stderr=subprocess.PIPE,
+        ).strip()
+        typed_json = json.dumps(
+            {
+                "types": {
+                    "EIP712Domain": [
+                        {"name": "name", "type": "string"},
+                        {"name": "version", "type": "string"},
+                        {"name": "chainId", "type": "uint256"},
+                        {"name": "verifyingContract", "type": "address"},
+                    ],
+                    "TransferWithAuthorization": [
+                        {"name": "from", "type": "address"},
+                        {"name": "to", "type": "address"},
+                        {"name": "value", "type": "uint256"},
+                        {"name": "validAfter", "type": "uint256"},
+                        {"name": "validBefore", "type": "uint256"},
+                        {"name": "nonce", "type": "bytes32"},
+                    ],
+                },
+                "primaryType": "TransferWithAuthorization",
+                "domain": {
+                    "name": domain_name,
+                    "version": domain_version,
+                    "chainId": chain_id,
+                    "verifyingContract": verifying_contract,
+                },
+                "message": {
+                    "from": payer,
+                    "to": pay_to,
+                    "value": str(value_int),
+                    "validAfter": str(valid_after),
+                    "validBefore": str(valid_before),
+                    "nonce": nonce,
+                },
+            }
+        )
+        sig_hex = subprocess.check_output(
+            ["cast", "wallet", "sign", "--data", typed_json, "--private-key", private_key],
+            text=True,
+            stderr=subprocess.PIPE,
+        ).strip()
+    else:
+        raise SystemExit(
+            "EIP-3009 signing requires `eth-account` (run via `uv run scripts/buy_skill_uplift_x402.py pay ...`) "
+            "or Foundry `cast` on PATH."
+        )
+
+    authorization = {
+        "from": payer,
+        "to": pay_to,
+        "value": str(value_int),
+        "validAfter": str(valid_after),
+        "validBefore": str(valid_before),
+        "nonce": nonce.lower(),
+    }
+    payment_obj: dict[str, object] = {
+        "x402Version": 2,
+        "accepted": requirement,
+        "payload": {
+            "signature": sig_hex,
+            "authorization": authorization,
+        },
+    }
+    if resource:
+        payment_obj["resource"] = resource
+    return encode_b64_json(payment_obj), payment_obj, payer
+
+
+def sign_tempo_mpp_transaction(
+    challenge: dict,
+    private_key: str,
+    *,
+    rpc_url: str = DEFAULT_TEMPO_RPC_URL,
+    nonce: int | None = None,
+    gas_price: int | None = None,
+    gas_limit: int | None = None,
+) -> tuple[str, str, str]:
+    """Sign a Tempo Mainnet (4217) TIP-20 transferWithMemo raw transaction."""
+    Account, _ = _try_import_eth_account()
+    if Account is None:
+        raise SystemExit(
+            "Tempo MPP transaction signing requires `eth-account`. "
+            "Run via `uv run scripts/buy_skill_uplift_x402.py pay --rail mpp ...`."
+        )
+
+    req_obj = challenge.get("request_decoded") or decode_b64_json(challenge.get("request"))
+    if not isinstance(req_obj, dict):
+        raise SystemExit("Invalid Tempo MPP challenge request payload.")
+    currency = req_obj["currency"]
+    recipient = req_obj["recipient"]
+    amount_atomic = int(req_obj["amount"])
+    details = req_obj.get("methodDetails") or {}
+    chain_id = int(details.get("chainId", TEMPO_CHAIN_ID))
+    memo = details.get("memo")
+    if not memo:
+        raise SystemExit("Tempo MPP challenge is missing methodDetails.memo archive digest.")
+
+    acct = Account.from_key(private_key)
+    payer = acct.address
+    calldata = encode_tip20_transfer_with_memo(recipient, amount_atomic, memo)
+
+    if nonce is None:
+        chain_hex = rpc_call(rpc_url, "eth_chainId", [])
+        if not isinstance(chain_hex, str) or int(chain_hex, 16) != chain_id:
+            raise SystemExit(f"Tempo RPC {rpc_url} returned unexpected chainId {chain_hex!r}")
+        nonce_hex = rpc_call(rpc_url, "eth_getTransactionCount", [payer, "pending"])
+        nonce = int(str(nonce_hex), 16)
+
+    if gas_price is None:
+        gp_hex = rpc_call(rpc_url, "eth_gasPrice", [])
+        gas_price = max(int(str(gp_hex), 16), 1)
+
+    if gas_limit is None:
+        try:
+            est_hex = rpc_call(
+                rpc_url,
+                "eth_estimateGas",
+                [{"from": payer, "to": currency, "data": calldata, "value": "0x0"}],
+            )
+            gas_limit = max(int(int(str(est_hex), 16) * 1.25), 120_000)
+        except SystemExit:
+            gas_limit = 180_000
+
+    tx = {
+        "chainId": chain_id,
+        "nonce": nonce,
+        "to": Account._parse_private_key if False else currency,  # noqa: SIM210
+        "value": 0,
+        "gas": gas_limit,
+        "gasPrice": gas_price,
+        "data": calldata,
+    }
+    # Normalize checksum address for eth_account when possible.
+    try:
+        from eth_utils import to_checksum_address
+
+        tx["to"] = to_checksum_address(currency)
+    except Exception:
+        pass
+
+    signed = acct.sign_transaction(tx)
+    raw_hex = "0x" + signed.raw_transaction.hex().removeprefix("0x")
+    tx_hash = "0x" + signed.hash.hex().removeprefix("0x")
+    return raw_hex, tx_hash.lower(), payer
+
+
+def broadcast_tempo_and_wait_receipt(
+    rpc_url: str, raw_tx_hex: str, *, timeout_s: int = 30
+) -> str:
+    tx_hash = str(rpc_call(rpc_url, "eth_sendRawTransaction", [raw_tx_hex])).lower()
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        receipt = rpc_call(rpc_url, "eth_getTransactionReceipt", [tx_hash])
+        if isinstance(receipt, dict):
+            if receipt.get("status") != "0x1":
+                raise SystemExit(f"Tempo transaction reverted on-chain: {tx_hash}")
+            return tx_hash
+        time.sleep(0.5)
+    raise SystemExit(
+        f"Tempo tx {tx_hash} broadcast but receipt timed out after {timeout_s}s. "
+        f"Once confirmed, retry cleanly with: submit --rail mpp --tempo-tx-hash {tx_hash}"
+    )
+
+
+def build_mpp_credential_header(match: dict, proof: dict) -> str:
+    credential = {
+        "challenge": {
+            "id": match["id"],
+            "realm": match.get("realm", ""),
+            "method": match["method"],
+            "intent": match["intent"],
+            "expires": match["expires"],
+            "request": match["request"],
+        },
+        "payload": proof,
+    }
+    return "Payment " + encode_b64url_json(credential)
+
+
 def build_payload(args: argparse.Namespace) -> dict:
     payload: dict[str, object] = {}
+    case_count: int | None = None
 
     if getattr(args, "inline_skill_md", None) or getattr(args, "inline_cases_json", None):
         if not args.inline_skill_md or not args.inline_cases_json:
@@ -184,17 +565,25 @@ def build_payload(args: argparse.Namespace) -> dict:
         cases_data = json.loads(Path(args.inline_cases_json).read_text(encoding="utf-8"))
         if not isinstance(cases_data, list) or len(cases_data) < 3:
             raise SystemExit("--cases-json must contain a JSON array of at least 3 case objects")
+        case_count = len(cases_data)
         payload["skill_md"] = skill_text
         payload["cases"] = cases_data
     elif getattr(args, "archive", None):
         cases_override = Path(args.cases) if getattr(args, "cases", None) else None
-        archive = load_archive_bytes(Path(args.archive), cases_override=cases_override)
+        archive, case_count = load_archive_bytes(Path(args.archive), cases_override=cases_override)
         sha256 = hashlib.sha256(archive).hexdigest()
         payload["material_archive_base64"] = base64.b64encode(archive).decode("ascii")
         payload["material_sha256"] = sha256
     else:
         raise SystemExit(
             "Provide either an archive/folder path or --skill-md + --cases-json for inline submission."
+        )
+
+    if case_count is not None and case_count < RECOMMENDED_MIN_CASES:
+        print(
+            f"[advisory] Submitted {case_count} cases. The minimum is 3, but <{RECOMMENDED_MIN_CASES} cases "
+            f"produce tiny held-out splits with low CMH statistical power; >= {RECOMMENDED_MIN_CASES} cases are recommended.",
+            file=sys.stderr,
         )
 
     if getattr(args, "preferred_model", None):
@@ -293,18 +682,220 @@ def build_mpp_authorization(
         if tx_hash
         else {"type": "transaction", "signature": raw_tx}
     )
-    credential = {
-        "challenge": {
-            "id": match["id"],
-            "realm": match.get("realm", ""),
-            "method": match["method"],
-            "intent": match["intent"],
-            "expires": match["expires"],
-            "request": match["request"],
-        },
-        "payload": proof,
+    return build_mpp_credential_header(match, proof)
+
+
+def download_verified_package(
+    origin: str,
+    rail: str,
+    order_id: str,
+    token: str,
+    out_path: Path,
+) -> dict:
+    url = f"{origin.rstrip('/')}{endpoint_for_rail(rail)}/{order_id}/package"
+    status, resp_headers, raw = http_raw(
+        "GET",
+        url,
+        headers={"Authorization": f"Bearer {token.strip()}"},
+        accept="application/gzip, application/json",
+    )
+    if status != 200:
+        try:
+            body = json.loads(raw.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            body = {"raw": raw.decode("utf-8", errors="replace")}
+        return {"ok": False, "url": url, "status": status, "body": body}
+
+    expected_sha = first_header(resp_headers, "x-package-sha256")
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    if expected_sha and expected_sha.lower() != actual_sha.lower():
+        raise SystemExit(
+            f"SHA-256 mismatch on downloaded package: header={expected_sha} actual={actual_sha}"
+        )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(raw)
+    return {
+        "ok": True,
+        "url": url,
+        "status": status,
+        "output_path": str(out_path.resolve()),
+        "size_bytes": len(raw),
+        "sha256": actual_sha,
     }
-    return "Payment " + encode_b64url_json(credential)
+
+
+def wait_for_order(
+    origin: str,
+    rail: str,
+    order_id: str,
+    token: str,
+    *,
+    poll_interval_s: float = 15.0,
+    timeout_s: float = 3600.0,
+    download_out: Path | None = None,
+) -> dict:
+    status_url = f"{origin.rstrip('/')}{endpoint_for_rail(rail)}/{order_id}"
+    deadline = time.monotonic() + timeout_s
+    last_stage = None
+    last_body: dict = {}
+
+    while True:
+        st, _hdrs, body = http_json(
+            "GET", status_url, headers={"Authorization": f"Bearer {token.strip()}"}
+        )
+        if st != 200:
+            raise SystemExit(f"Status poll returned HTTP {st}: {json.dumps(body)}")
+        last_body = body
+        state = str(body.get("state") or "")
+        progress = body.get("live_progress") or {}
+        stage_line = f"{state} | {progress.get('stage') or '-'}: {progress.get('message') or ''}"
+        if stage_line != last_stage:
+            print(f"[poll {order_id}] {stage_line}", file=sys.stderr, flush=True)
+            last_stage = stage_line
+
+        if state in TERMINAL_STATES:
+            result: dict[str, object] = {"final_status": body}
+            if state == "delivered" and download_out is not None:
+                dl = download_verified_package(origin, rail, order_id, token, download_out)
+                result["download"] = dl
+            return result
+
+        if time.monotonic() >= deadline:
+            return {
+                "timed_out": True,
+                "final_status": last_body,
+            }
+        time.sleep(max(1.0, poll_interval_s))
+
+
+def cmd_pay(args: argparse.Namespace) -> int:
+    """Preflight ($0), enforce max price, sign Base x402 or Tempo MPP, submit, and optionally wait/download."""
+    rail = args.rail
+    if rail == "dual":
+        rail = "x402"
+    url = args.origin.rstrip("/") + endpoint_for_rail(rail)
+    payload = build_payload(args)
+    headers = parse_extra_headers(args)
+    max_atomic = parse_max_price_atomic(args.max_price_usdc)
+    private_key = load_private_key(args)
+
+    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=headers)
+    if pre_status != 402:
+        print(json.dumps({"stage": "preflight", "url": url, "status": pre_status, "body": pre_body}, indent=2))
+        return 1
+
+    receipt_meta: dict[str, object] = {
+        "rail": rail,
+        "url": url,
+        "material_sha256": payload.get("material_sha256") or pre_body.get("material_sha256"),
+    }
+
+    if rail == "x402":
+        pr_decoded = decode_b64_json(first_header(pre_headers, "payment-required")) or pre_body.get(
+            "payment_required"
+        )
+        if not isinstance(pr_decoded, dict):
+            raise SystemExit("402 response did not contain a decodable PAYMENT-REQUIRED header.")
+        accepts = pr_decoded.get("accepts") or []
+        req = next(
+            (a for a in accepts if a.get("network") == f"eip155:{BASE_CHAIN_ID}" and a.get("scheme") == "exact"),
+            None,
+        )
+        if not req:
+            raise SystemExit(
+                f"No exact Base Mainnet (eip155:{BASE_CHAIN_ID}) requirement found in 402 PAYMENT-REQUIRED."
+            )
+        amount_atomic = int(req["amount"])
+        if amount_atomic > max_atomic:
+            raise SystemExit(
+                f"Refusing to sign: server requested {amount_atomic} atomic USDC, "
+                f"exceeding --max-price-usdc {args.max_price_usdc} ({max_atomic})."
+            )
+        sig_header, _payment_obj, payer = sign_x402_eip3009(
+            req, pr_decoded.get("resource"), private_key
+        )
+        headers["PAYMENT-SIGNATURE"] = sig_header
+        receipt_meta.update(payer=payer, amount_atomic=str(amount_atomic), network=req["network"])
+    elif rail == "mpp":
+        challenges = parse_mpp_challenges(pre_headers)
+        match = next(
+            (c for c in challenges if c.get("method") == "tempo" and c.get("intent") == "charge"),
+            None,
+        )
+        if not match:
+            raise SystemExit("No Tempo MPP charge challenge advertised in 402 WWW-Authenticate header.")
+        req_decoded = match.get("request_decoded") or {}
+        amount_atomic = int(req_decoded["amount"])
+        if amount_atomic > max_atomic:
+            raise SystemExit(
+                f"Refusing to sign: server requested {amount_atomic} atomic USDC.e, "
+                f"exceeding --max-price-usdc {args.max_price_usdc} ({max_atomic})."
+            )
+        raw_tx, tx_hash, payer = sign_tempo_mpp_transaction(
+            match, private_key, rpc_url=args.tempo_rpc_url
+        )
+        receipt_meta.update(
+            payer=payer,
+            amount_atomic=str(amount_atomic),
+            network=f"eip155:{TEMPO_CHAIN_ID}",
+            signed_tx_hash=tx_hash,
+        )
+        if args.tempo_mode == "hash":
+            confirmed_hash = broadcast_tempo_and_wait_receipt(args.tempo_rpc_url, raw_tx)
+            proof = {"type": "hash", "hash": confirmed_hash}
+        else:
+            proof = {"type": "transaction", "signature": raw_tx}
+        headers["Authorization"] = build_mpp_credential_header(match, proof)
+    else:
+        raise SystemExit(f"Unsupported --rail for pay: {rail}")
+
+    status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers, timeout=90)
+    pr_header = first_header(resp_headers, "payment-response") or first_header(
+        resp_headers, "x-payment-response"
+    )
+    mpp_receipt = first_header(resp_headers, "payment-receipt")
+    out: dict[str, object] = {
+        "url": url,
+        "status": status,
+        "meta": receipt_meta,
+        "x402_payment_response_decoded": decode_b64_json(pr_header),
+        "mpp_payment_receipt_decoded": decode_b64_json(mpp_receipt),
+        "body": body,
+    }
+
+    if args.receipt_out:
+        receipt_path = Path(args.receipt_out)
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+        receipt_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+
+    if status not in (200, 201):
+        if status == 502 and receipt_meta.get("signed_tx_hash"):
+            print(
+                f"[recovery] Settlement uncertain for tx {receipt_meta['signed_tx_hash']}. "
+                f"DO NOT pay again; once confirmed, retry with `submit --rail mpp --tempo-tx-hash {receipt_meta['signed_tx_hash']}`.",
+                file=sys.stderr,
+            )
+        print(json.dumps(out, indent=2))
+        return 1
+
+    if args.wait and isinstance(body, dict) and body.get("order_id") and body.get("status_token"):
+        dl_out = Path(args.out) if args.out else Path(f"skill-uplift-{body['order_id']}.tar.gz")
+        wait_res = wait_for_order(
+            args.origin,
+            rail,
+            str(body["order_id"]),
+            str(body["status_token"]),
+            poll_interval_s=args.poll_interval,
+            timeout_s=args.wait_timeout,
+            download_out=dl_out if not args.no_download else None,
+        )
+        out["wait"] = wait_res
+        if args.receipt_out:
+            Path(args.receipt_out).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+
+    print(json.dumps(out, indent=2))
+    return 0
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
@@ -340,7 +931,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
         raise SystemExit(
             "Provide one payment proof: --payment-signature (Base/Arc x402), "
             "--mpp-credential (Authorization: Payment), --tempo-tx-hash / --tempo-raw-tx (Tempo MPP), "
-            "or --arc-tx-hash / --arc-raw-tx (Arc USDC)."
+            "or --arc-tx-hash / --arc-raw-tx (Arc USDC). Or use the `pay` subcommand for automatic signing."
         )
 
     status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers)
@@ -348,13 +939,30 @@ def cmd_submit(args: argparse.Namespace) -> int:
         resp_headers, "x-payment-response"
     )
     mpp_receipt = first_header(resp_headers, "payment-receipt")
-    out = {
+    out: dict[str, object] = {
         "url": url,
         "status": status,
         "x402_payment_response_decoded": decode_b64_json(pr_header),
         "mpp_payment_receipt_decoded": decode_b64_json(mpp_receipt),
         "body": body,
     }
+    if (
+        status in (200, 201)
+        and getattr(args, "wait", False)
+        and isinstance(body, dict)
+        and body.get("order_id")
+        and body.get("status_token")
+    ):
+        dl_out = Path(args.out) if getattr(args, "out", None) else Path(f"skill-uplift-{body['order_id']}.tar.gz")
+        out["wait"] = wait_for_order(
+            args.origin,
+            rail,
+            str(body["order_id"]),
+            str(body["status_token"]),
+            poll_interval_s=args.poll_interval,
+            timeout_s=args.wait_timeout,
+            download_out=dl_out,
+        )
     print(json.dumps(out, indent=2))
     return 0 if status in (200, 201) else 1
 
@@ -363,6 +971,20 @@ def cmd_status(args: argparse.Namespace) -> int:
     token = args.status_token or os.environ.get("TECHTREE_ORDER_STATUS_TOKEN")
     if not token:
         raise SystemExit("Provide --status-token or set TECHTREE_ORDER_STATUS_TOKEN.")
+    if getattr(args, "wait", False):
+        dl_out = Path(args.out) if getattr(args, "out", None) else None
+        res = wait_for_order(
+            args.origin,
+            args.rail,
+            args.order_id,
+            token,
+            poll_interval_s=args.poll_interval,
+            timeout_s=args.wait_timeout,
+            download_out=dl_out,
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if not res.get("timed_out") else 1
+
     url = f"{args.origin.rstrip('/')}{endpoint_for_rail(args.rail)}/{args.order_id}"
     status, _headers, body = http_json(
         "GET", url, headers={"Authorization": f"Bearer {token.strip()}"}
@@ -375,43 +997,10 @@ def cmd_download(args: argparse.Namespace) -> int:
     token = args.status_token or os.environ.get("TECHTREE_ORDER_STATUS_TOKEN")
     if not token:
         raise SystemExit("Provide --status-token or set TECHTREE_ORDER_STATUS_TOKEN.")
-    url = f"{args.origin.rstrip('/')}{endpoint_for_rail(args.rail)}/{args.order_id}/package"
-    status, resp_headers, raw = http_raw(
-        "GET",
-        url,
-        headers={"Authorization": f"Bearer {token.strip()}"},
-        accept="application/gzip, application/json",
-    )
-    if status != 200:
-        try:
-            body = json.loads(raw.decode("utf-8", errors="replace"))
-        except json.JSONDecodeError:
-            body = {"raw": raw.decode("utf-8", errors="replace")}
-        print(json.dumps({"url": url, "status": status, "body": body}, indent=2))
-        return 1
-
-    expected_sha = first_header(resp_headers, "x-package-sha256")
-    actual_sha = hashlib.sha256(raw).hexdigest()
-    if expected_sha and expected_sha.lower() != actual_sha.lower():
-        raise SystemExit(
-            f"SHA-256 mismatch on downloaded package: header={expected_sha} actual={actual_sha}"
-        )
-
     out_path = Path(args.out or f"skill-uplift-{args.order_id}.tar.gz")
-    out_path.write_bytes(raw)
-    print(
-        json.dumps(
-            {
-                "url": url,
-                "status": status,
-                "output_path": str(out_path.resolve()),
-                "size_bytes": len(raw),
-                "sha256": actual_sha,
-            },
-            indent=2,
-        )
-    )
-    return 0
+    res = download_verified_package(args.origin, args.rail, args.order_id, token, out_path)
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ok") else 1
 
 
 def add_submission_args(parser: argparse.ArgumentParser) -> None:
@@ -470,6 +1059,23 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--request-id", dest="request_id", help="Optional idempotency UUID")
 
 
+def add_wait_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--wait", action="store_true", help="Poll status_url until terminal state")
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=15.0,
+        help="Seconds between status polls when --wait is enabled (default: 15)",
+    )
+    parser.add_argument(
+        "--wait-timeout",
+        type=float,
+        default=3600.0,
+        help="Maximum seconds to wait for order completion (default: 3600)",
+    )
+    parser.add_argument("-o", "--out", help="Output .tar.gz path when downloading delivered package")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Permissionless multi-rail Skill Uplift client (Base x402, Tempo MPP, Arc USDC)."
@@ -496,10 +1102,53 @@ def main() -> int:
     add_submission_args(p_pre)
     p_pre.set_defaults(func=cmd_preflight)
 
+    p_pay = sub.add_parser(
+        "pay",
+        help="One-command purchase: $0 preflight, sign Base x402 EIP-3009 or Tempo MPP transferWithMemo, submit, optionally wait & download",
+    )
+    add_submission_args(p_pay)
+    add_wait_args(p_pay)
+    p_pay.add_argument(
+        "--private-key-env",
+        default="PAYER_PRIVATE_KEY",
+        help="Environment variable holding 0x-prefixed EVM private key (default: PAYER_PRIVATE_KEY)",
+    )
+    p_pay.add_argument(
+        "--private-key-file",
+        help="Optional file path holding 0x-prefixed EVM private key (read only if env var unset)",
+    )
+    p_pay.add_argument(
+        "--max-price-usdc",
+        default="1.00",
+        help="Client safety cap in USDC; refuses to sign if server quotes more (default: 1.00)",
+    )
+    p_pay.add_argument(
+        "--tempo-rpc-url",
+        default=DEFAULT_TEMPO_RPC_URL,
+        help=f"Tempo Mainnet RPC URL for --rail mpp (default: {DEFAULT_TEMPO_RPC_URL})",
+    )
+    p_pay.add_argument(
+        "--tempo-mode",
+        choices=("transaction", "hash"),
+        default="transaction",
+        help="Tempo MPP proof mode: 'transaction' (server broadcasts signed raw tx) or 'hash' (client broadcasts first)",
+    )
+    p_pay.add_argument(
+        "--receipt-out",
+        help="Optional JSON file path to persist order_id + status_token immediately after 201",
+    )
+    p_pay.add_argument(
+        "--no-download",
+        action="store_true",
+        help="When --wait reaches delivered, skip downloading the .tar.gz archive",
+    )
+    p_pay.set_defaults(func=cmd_pay)
+
     p_sub = sub.add_parser(
-        "submit", help="Submit Skill intake with Base/Arc x402, Tempo MPP, or Arc USDC proof"
+        "submit", help="Submit Skill intake with pre-signed Base/Arc x402, Tempo MPP, or Arc USDC proof"
     )
     add_submission_args(p_sub)
+    add_wait_args(p_sub)
     p_sub.add_argument(
         "--payment-signature",
         help="Base64-encoded x402 v2 PAYMENT-SIGNATURE header (Base or Arc)",
@@ -520,14 +1169,15 @@ def main() -> int:
     p_sub.set_defaults(func=cmd_submit)
 
     p_stat = sub.add_parser("status", help="Check order status using your private status_token")
-    p_stat.add_argument("order_id", help="Order UUID returned by submit")
+    p_stat.add_argument("order_id", help="Order UUID returned by submit/pay")
     p_stat.add_argument("--status-token", help="Private status_token returned on creation")
+    add_wait_args(p_stat)
     p_stat.set_defaults(func=cmd_status)
 
     p_dl = sub.add_parser(
         "download", help="Download verified uplift .tar.gz package using your private status_token"
     )
-    p_dl.add_argument("order_id", help="Order UUID returned by submit")
+    p_dl.add_argument("order_id", help="Order UUID returned by submit/pay")
     p_dl.add_argument("--status-token", help="Private status_token returned on creation")
     p_dl.add_argument("-o", "--out", help="Output .tar.gz path")
     p_dl.set_defaults(func=cmd_download)

@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Unit tests for deep skill search variants, working_saturated stop, and spend-vs-uplift plateau math."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import search_approaches as sa  # noqa: E402
+import skills_loop as sl  # noqa: E402
+
+
+class TestSkillsLoopPlateau(unittest.TestCase):
+    def test_deep_variants_stay_in_canonical_pilot_families(self):
+        trials = [sa.trial_for("skill", i, mode="deep") for i in range(1, 9)]
+        families = {t["family"] for t in trials}
+        variants = [t["variant"] for t in trials]
+        self.assertEqual(families, {"decision_rules", "exceptions"})
+        self.assertEqual(len(set(variants)), 8)
+        for v in variants:
+            self.assertIn(v, sl.SKILL_APPROACH)
+
+    def test_working_saturated_stops_immediately(self):
+        rounds = [{"family": "decision_rules", "kept": True, "observed_score": 12}]
+        reason = sa.stop_reason("skill", rounds, mode="deep", max_working_score=12, best_score=12)
+        self.assertEqual(reason, "working_saturated")
+
+    def test_deep_plateau_requires_full_8_variant_sweep(self):
+        seven_misses = [{"family": "decision_rules", "kept": False} for _ in range(7)]
+        self.assertIsNone(sa.stop_reason("skill", seven_misses, mode="deep", max_working_score=12, best_score=6))
+        eight_misses = seven_misses + [{"family": "exceptions", "kept": False}]
+        self.assertEqual(
+            sa.stop_reason("skill", eight_misses, mode="deep", max_working_score=12, best_score=6),
+            "plateau",
+        )
+
+    def test_compute_spend_plateau_identifies_elbow_and_waste(self):
+        spec = {
+            "lane": "skill",
+            "gpu": "L4",
+            "eval_mode": "colab_local",
+            "eval_hf_model": "Qwen/Qwen3-8B",
+            "proposer_model": "Qwen/Qwen3-8B",
+            "search_mode": "deep",
+            "cap_cents": 1000,
+            "baseline_solved": 4,
+            "baseline_attempts": 12,
+        }
+        state = {
+            "accounted_cents": 320,
+            "stop_reason": "plateau",
+            "colab_baseline": {"model": "Qwen/Qwen3-8B", "solved": 3, "attempts": 12, "rate": 0.25},
+            "rounds": [
+                {
+                    "family": "decision_rules",
+                    "variant": "ordered_steps",
+                    "kept": True,
+                    "observed_score": 8,
+                    "elapsed_seconds_cumulative": 180,
+                    "estimated_cents_cumulative": 40,
+                },
+                {
+                    "family": "exceptions",
+                    "variant": "boundary_cases",
+                    "kept": True,
+                    "observed_score": 11,
+                    "elapsed_seconds_cumulative": 420,
+                    "estimated_cents_cumulative": 110,
+                },
+                {
+                    "family": "decision_rules",
+                    "variant": "decision_table",
+                    "kept": False,
+                    "observed_score": 10,
+                    "elapsed_seconds_cumulative": 900,
+                    "estimated_cents_cumulative": 220,
+                },
+                {
+                    "family": "exceptions",
+                    "variant": "counterexamples",
+                    "kept": False,
+                    "observed_score": 11,
+                    "elapsed_seconds_cumulative": 1300,
+                    "estimated_cents_cumulative": 320,
+                },
+            ],
+        }
+        plateau = sl.compute_spend_plateau(spec, state)
+        # Uses apples-to-apples colab_baseline (3/12 = 25%) rather than Ollama baseline (4/12)
+        self.assertEqual(plateau["baseline_score"], 3)
+        self.assertAlmostEqual(plateau["baseline_rate"], 0.25)
+        self.assertEqual(plateau["peak_score"], 11)
+        self.assertEqual(plateau["peak_reached_round"], 2)
+        self.assertEqual(plateau["peak_reached_cents"], 110)
+        self.assertEqual(plateau["first_gain_round"], 1)
+        self.assertEqual(plateau["first_gain_cents"], 40)
+        self.assertEqual(plateau["post_peak_wasted_cents"], 210)
+        self.assertTrue(plateau["plateau_detected"])
+        self.assertEqual(plateau["recommended_cap_cents"], 165)
+        self.assertEqual(len(plateau["curve"]), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

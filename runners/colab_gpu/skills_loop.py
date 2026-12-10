@@ -25,6 +25,7 @@ from search_approaches import RejectedProposal, stop_reason, trial_for
 
 REPORT = Path("improvement.json")
 JOURNAL = Path("spend.json")
+PLATEAU_REPORT = Path("spend_plateau.json")
 _ENV_CONFIG = os.environ.get("COLAB_CONFIG_PATH", "").strip()
 _OWNS_CONFIG = not bool(_ENV_CONFIG)
 CONFIG = (
@@ -38,6 +39,7 @@ REVISION = "cdbee75f17c01a7cc42f958dc650907174af0554"
 PROPOSER_MODELS = {
     "Qwen/Qwen3-4B-Instruct-2507": "cdbee75f17c01a7cc42f958dc650907174af0554",
     "Qwen/Qwen3-8B": "b968826d9c46dd6066d109eabc6255188de91218",
+    "Qwen/Qwen3-14B": "main",
     "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f",
 }
 
@@ -143,8 +145,12 @@ print('SKILLS_WATCHDOG_ARMED')
 SKILL_APPROACH = {
     "ordered_steps": "Rewrite the Skill as an ordered decision procedure. Put the most discriminative checks first and make the required answer format explicit.",
     "decision_table": "Rewrite the Skill as a compact decision table mapping observable conditions to actions. Resolve overlapping conditions explicitly.",
+    "diagnostic_patch": "Make targeted surgical edits that directly fix the top recurring failure_clusters and precedence ambiguities without bloating working rules.",
+    "format_canonicalizer": "Specify an explicit output-normalization and canonicalization contract (exact casing, delimiters, no wrappers/explanations) before applying core decision rules.",
     "boundary_cases": "Rewrite the Skill around exceptions and boundary conditions. State when a general rule does not apply and what to check instead.",
     "counterexamples": "Rewrite the Skill as a short checklist that tests for plausible counterexamples before answering. Give a general corrective rule for each failure pattern.",
+    "minimal_diff": "Keep the strongest existing structure intact and make the smallest possible high-precision edits to eliminate remaining failure modes.",
+    "verification_checklist": "Add a terse 3-step self-verification gate (precedence check, exception override check, exact-output format check) to run before emitting the final answer.",
 }
 
 
@@ -678,6 +684,128 @@ def stop(name):
         return False
 
 
+def compute_spend_plateau(spec, state):
+    """Compute empirical spend-vs-uplift plateau metrics for internal COGS optimization."""
+    lane = spec.get("lane", "skill")
+    cap_cents = int(spec.get("cap_cents") or 0)
+    accounted_cents = int(state.get("accounted_cents") or 0)
+    rounds = state.get("rounds") or []
+    colab_base = state.get("colab_baseline")
+    max_attempts = (
+        int(colab_base["attempts"])
+        if isinstance(colab_base, dict) and colab_base.get("attempts")
+        else int(spec.get("baseline_attempts") or 0)
+    )
+    baseline_score = (
+        colab_base["solved"]
+        if isinstance(colab_base, dict) and colab_base.get("solved") is not None
+        else spec.get("baseline_solved")
+    )
+    if lane != "skill" or not max_attempts or baseline_score is None:
+        return {
+            "lane": lane,
+            "gpu": spec.get("gpu", "T4"),
+            "eval_model": spec.get("eval_hf_model") or spec.get("model") or MODEL,
+            "proposer_model": spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL,
+            "search_mode": spec.get("search_mode", "standard"),
+            "cap_cents": cap_cents,
+            "accounted_cents": accounted_cents,
+            "rounds_measured": len(rounds),
+            "stop_reason": state.get("stop_reason"),
+            "curve": [],
+        }
+
+    baseline_rate = baseline_score / max_attempts
+    best_score = baseline_score
+    peak_round = 0
+    peak_cents = 0
+    first_gain_round = None
+    first_gain_cents = None
+    curve = []
+    prev_cents = 0
+
+    for idx, item in enumerate(rounds, start=1):
+        cum_cents = int(item.get("estimated_cents_cumulative") or prev_cents)
+        round_cents = max(0, cum_cents - prev_cents)
+        prev_cents = cum_cents
+        obs = item.get("observed_score")
+        kept = bool(item.get("kept"))
+        prev_best = best_score
+        if kept and isinstance(obs, (int, float)) and obs > best_score:
+            best_score = obs
+            if first_gain_round is None:
+                first_gain_round = idx
+                first_gain_cents = cum_cents
+            peak_round = idx
+            peak_cents = cum_cents
+        gain_pp = round(((best_score - prev_best) / max_attempts) * 100.0, 2)
+        cum_gain_pp = round(((best_score - baseline_score) / max_attempts) * 100.0, 2)
+        curve.append(
+            {
+                "round": idx,
+                "family": item.get("family"),
+                "variant": item.get("variant"),
+                "kept": kept,
+                "elapsed_seconds_cumulative": item.get("elapsed_seconds_cumulative"),
+                "estimated_cents_cumulative": cum_cents,
+                "round_cents": round_cents,
+                "working_rate": round(obs / max_attempts, 4) if isinstance(obs, (int, float)) else None,
+                "best_working_rate": round(best_score / max_attempts, 4),
+                "marginal_gain_pp": gain_pp,
+                "cumulative_gain_pp": cum_gain_pp,
+                "cents_per_pp_to_date": (
+                    round(cum_cents / cum_gain_pp, 3) if cum_gain_pp > 0 else None
+                ),
+            }
+        )
+
+    peak_rate = best_score / max_attempts
+    total_gain_pp = round((peak_rate - baseline_rate) * 100.0, 2)
+    ninety_five_cents = None
+    if total_gain_pp > 0:
+        target_pp = total_gain_pp * 0.95
+        for point in curve:
+            if point["cumulative_gain_pp"] >= target_pp:
+                ninety_five_cents = point["estimated_cents_cumulative"]
+                break
+
+    post_peak_wasted_cents = max(0, accounted_cents - peak_cents) if peak_round > 0 else accounted_cents
+    rec_cap = (
+        max(100, min(cap_cents, math.ceil(peak_cents * 1.5)))
+        if peak_round > 0 and peak_cents > 0 and cap_cents > 0
+        else (min(cap_cents, 500) if cap_cents > 0 else 500)
+    )
+    return {
+        "lane": lane,
+        "gpu": spec.get("gpu", "T4"),
+        "eval_mode": spec.get("eval_mode", "ollama_local"),
+        "eval_model": spec.get("eval_hf_model") or spec.get("model") or MODEL,
+        "proposer_model": spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL,
+        "search_mode": spec.get("search_mode", "standard"),
+        "cap_cents": cap_cents,
+        "accounted_cents": accounted_cents,
+        "baseline_score": baseline_score,
+        "baseline_attempts": max_attempts,
+        "baseline_rate": round(baseline_rate, 4),
+        "peak_score": best_score,
+        "peak_rate": round(peak_rate, 4),
+        "total_gain_pp": total_gain_pp,
+        "first_gain_round": first_gain_round,
+        "first_gain_cents": first_gain_cents,
+        "peak_reached_round": peak_round,
+        "peak_reached_cents": peak_cents,
+        "ninety_five_pct_gain_cents": ninety_five_cents,
+        "post_peak_wasted_cents": post_peak_wasted_cents,
+        "cents_per_pp_to_peak": (
+            round(peak_cents / total_gain_pp, 3) if total_gain_pp > 0 and peak_cents > 0 else None
+        ),
+        "plateau_detected": state.get("stop_reason") in ("plateau", "working_saturated"),
+        "stop_reason": state.get("stop_reason"),
+        "recommended_cap_cents": rec_cap,
+        "curve": curve,
+    }
+
+
 def finish(state, reason, error=None):
     state["stop_reason"] = reason
     if error:
@@ -685,11 +813,12 @@ def finish(state, reason, error=None):
     write(JOURNAL, state)
 
 
-def run_trial(spec, state, run_round, name, deadline):
+def run_trial(spec, state, run_round, name, deadline, session_start=None, settled_cents=0):
     lane = spec.get("lane", "skill")
+    search_mode = spec.get("search_mode", "standard")
     number = len(state["rounds"]) + 1
     index = 1 + sum("family" in r for r in state["rounds"])
-    trial = trial_for(lane, index)
+    trial = trial_for(lane, index, mode=search_mode)
     incumbent, before = state["best"], state["best_score"]
     checkpoints = Path(".measured-trials")
     checkpoints.mkdir(exist_ok=True)
@@ -732,6 +861,11 @@ def run_trial(spec, state, run_round, name, deadline):
             }
             if lane == "skill":
                 result.update(solved=None, attempts=0)
+        elapsed_sess = max(0.0, elapsed_time() - session_start) if session_start is not None else 0.0
+        prior_secs = sum(int(s.get("seconds") or 0) for s in state.get("sessions") or [])
+        cum_secs = round(prior_secs + elapsed_sess, 2)
+        rate = int((spec.get("policy") or {}).get("max_cents_per_hour") or 100)
+        cum_cents = int(settled_cents) + (cents(elapsed_sess, rate) if elapsed_sess > 0 else 0)
         result.update(
             trial,
             round=number,
@@ -741,6 +875,8 @@ def run_trial(spec, state, run_round, name, deadline):
             kept=keep,
             started_at=started,
             finished_at=now(),
+            elapsed_seconds_cumulative=cum_secs,
+            estimated_cents_cumulative=cum_cents,
         )
         saved = {
             "ticket": ticket,
@@ -751,10 +887,10 @@ def run_trial(spec, state, run_round, name, deadline):
         # Durable evidence precedes promotion. A restart in either following
         # write finishes the same measured trial without another provider call.
         write(path, saved)
-    return commit_trial(state, saved, lane)
+    return commit_trial(state, saved, lane, spec=spec)
 
 
-def commit_trial(state, saved, lane):
+def commit_trial(state, saved, lane, spec=None):
     incumbent = state["best"]
     item = saved["item"]
     retained = saved["candidate"] if item["kept"] else incumbent
@@ -773,17 +909,30 @@ def commit_trial(state, saved, lane):
                 state["best_replies"] = replies
     state["rounds"].append(item)
     state["pending"].pop("attempt_id", None)
-    return stop_reason(lane, state["rounds"])
+    search_mode = (spec or {}).get("search_mode", "standard")
+    colab_base = state.get("colab_baseline")
+    max_working = (
+        int(colab_base["attempts"])
+        if isinstance(colab_base, dict) and colab_base.get("attempts")
+        else (spec or {}).get("baseline_attempts")
+    )
+    return stop_reason(
+        lane,
+        state["rounds"],
+        mode=search_mode,
+        max_working_score=max_working,
+        best_score=state.get("best_score"),
+    )
 
 
-def session(spec, state, reserve, resume, run_round):
+def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
     policy = spec["policy"]
     settled = sum(item["accounted_cents"] for item in state["sessions"])
     if resume:
         pending = state["pending"]
         name = pending["name"]
         if (
-            pending["phase"] not in ("armed", "plateau", "approaches_exhausted")
+            pending["phase"] not in ("armed", "plateau", "approaches_exhausted", "working_saturated")
             or not CONFIG.is_file()
             or pending.get("boot") != session_clock()[0]
             or "deadline" not in pending
@@ -813,7 +962,7 @@ def session(spec, state, reserve, resume, run_round):
     start = elapsed_time()
     reason = (
         pending["phase"]
-        if pending["phase"] in ("plateau", "approaches_exhausted")
+        if pending["phase"] in ("plateau", "approaches_exhausted", "working_saturated")
         else None
     )
     error = None
@@ -832,9 +981,23 @@ def session(spec, state, reserve, resume, run_round):
             arm(name, deadline)
             pending["phase"] = "armed"
             write(JOURNAL, state)
+        if init_colab_baseline is not None and not state.get("colab_baseline_done") and not state["rounds"]:
+            init_reason = init_colab_baseline(lambda code: remote(name, code, deadline), deadline)
+            if init_reason:
+                reason = init_reason
+                pending["phase"] = reason
+            write(JOURNAL, state)
         while not reason:
             left(deadline)
-            reason = run_trial(spec, state, run_round, name, deadline)
+            reason = run_trial(
+                spec,
+                state,
+                run_round,
+                name,
+                deadline,
+                session_start=start,
+                settled_cents=settled,
+            )
             if reason:
                 pending["phase"] = reason
             write(JOURNAL, state)
@@ -910,9 +1073,30 @@ def run(spec, allowance):
             "score": spec["baseline_solved"],
             "metric": "solved",
         }
-        proposer_model = spec.get("proposer_model", MODEL)
+        proposer_model = spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL
         proposer_revision = spec.get("proposer_revision")
         collateral_context = load_collateral_context(Path(spec["skill"]), spec)
+
+        def init_colab_baseline(execute, deadline):
+            if spec.get("eval_mode") != "colab_local":
+                return None
+            obs, replies = measure_colab_local(execute, spec, original, cases, deadline)
+            solved = sum(item["score"] for item in obs)
+            attempts = len(obs)
+            eval_model = spec.get("eval_hf_model") or spec.get("model") or MODEL
+            ref = state_holder["ref"]
+            ref["best_score"] = solved
+            ref["best_replies"] = replies
+            ref["colab_baseline_done"] = True
+            ref["colab_baseline"] = {
+                "model": eval_model,
+                "solved": solved,
+                "attempts": attempts,
+                "rate": round(solved / attempts, 4) if attempts else 0.0,
+            }
+            if attempts > 0 and solved >= attempts:
+                return "working_saturated"
+            return None
 
         def run_round(best, _number, trial, execute, deadline):
             prior_replies = (state_holder.get("ref") or {}).get("best_replies") or spec.get("baseline_replies")
@@ -942,6 +1126,7 @@ def run(spec, allowance):
                 "observations": observations,
             }
     else:
+        init_colab_baseline = None
         if lane == "forecasting":
             import managed_forecasting as adapter
 
@@ -969,9 +1154,14 @@ def run(spec, allowance):
             return adapter.run_round(spec, best, number, execute, trial)
 
     spec["working_metric"] = first["metric"]
+    resolved_proposer = spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL
     state = {
         "provider": "personal_colab_" + spec.get("gpu", "T4").lower(),
-        "proposer_model": spec.get("proposer_model", MODEL),
+        "gpu": spec.get("gpu", "T4"),
+        "eval_mode": spec.get("eval_mode", "ollama_local"),
+        "eval_hf_model": spec.get("eval_hf_model"),
+        "proposer_model": resolved_proposer,
+        "search_mode": spec.get("search_mode", "standard"),
         "cap_cents": spec["cap_cents"],
         "reserved_cents": 0,
         "accounted_cents": 0,
@@ -983,6 +1173,8 @@ def run(spec, allowance):
         "best": first["candidate"],
         "best_score": first["score"],
         "best_replies": spec.get("baseline_replies"),
+        "colab_baseline_done": False,
+        "colab_baseline": None,
     }
     if JOURNAL.exists():
         state = json.loads(JOURNAL.read_text())
@@ -1000,7 +1192,7 @@ def run(spec, allowance):
             pending["phase"] = "armed"
         cached = Path(".measured-trials") / f"{len(state['rounds']) + 1}.json"
         if state["pending"] and cached.exists():
-            reason = commit_trial(state, json.loads(cached.read_text()), lane)
+            reason = commit_trial(state, json.loads(cached.read_text()), lane, spec=spec)
             if reason:
                 state["pending"]["phase"] = reason
             write(JOURNAL, state)
@@ -1044,7 +1236,14 @@ def run(spec, allowance):
             max_cents_per_hour=policy["max_cents_per_hour"],
             max_lifetime_seconds=policy["lifetime_seconds"],
         )
-        session(spec, state, reserve, pending is not None, run_round)
+        session(
+            spec,
+            state,
+            reserve,
+            pending is not None,
+            run_round,
+            init_colab_baseline=init_colab_baseline,
+        )
     if not state.get("error"):
         if lane == "skill":
             dest = Path("candidate")
@@ -1064,6 +1263,8 @@ def run(spec, allowance):
                     "The selected checkpoint could not be verified or packaged.",
                 )
         state["changed"] = state["best"] != first["candidate"]
+    state["spend_plateau"] = compute_spend_plateau(spec, state)
+    write(PLATEAU_REPORT, state["spend_plateau"])
     write(JOURNAL, state)
     write(
         REPORT,

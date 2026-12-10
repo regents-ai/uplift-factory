@@ -1,4 +1,11 @@
-"""The two approach families and their first two variants for each managed lane."""
+"""The approach families and variants for each managed lane.
+
+Note on attempt-note catalog compatibility:
+Regents `PilotAttemptNotes` validates `family` against `priv/techtree/attempt_note_catalog.json`
+(`decision_rules`, `exceptions` for the `skill` lane) while accepting any snake_case `variant`.
+Deep-search variants therefore live inside the two canonical skill families so every attempt
+note remains 100% verifiable across both old and updated Regents releases.
+"""
 
 FAMILIES = {
     "skill": (
@@ -23,10 +30,29 @@ FAMILIES = {
     ),
 }
 
+DEEP_FAMILIES = {
+    "skill": (
+        (
+            "decision_rules",
+            ("ordered_steps", "decision_table", "diagnostic_patch", "format_canonicalizer"),
+        ),
+        (
+            "exceptions",
+            ("boundary_cases", "counterexamples", "minimal_diff", "verification_checklist"),
+        ),
+    ),
+}
 
-def trial_for(lane, index):
+
+def families_for(lane, mode="standard"):
+    if mode == "deep" and lane in DEEP_FAMILIES:
+        return DEEP_FAMILIES[lane]
+    return FAMILIES[lane]
+
+
+def trial_for(lane, index, mode="standard"):
     """Return a reproducible round-robin trial from a one-based search cursor."""
-    families = FAMILIES[lane]
+    families = families_for(lane, mode=mode)
     visit, slot = divmod(index - 1, len(families))
     family, variants = families[slot]
     return {
@@ -36,11 +62,26 @@ def trial_for(lane, index):
     }
 
 
-def stop_reason(lane, rounds):
+def stop_reason(lane, rounds, *, mode="standard", max_working_score=None, best_score=None):
+    # Stop immediately once the working split is 100% solved to avoid wasting Colab credits.
+    if (
+        lane == "skill"
+        and max_working_score is not None
+        and best_score is not None
+        and max_working_score > 0
+        and best_score >= max_working_score
+    ):
+        return "working_saturated"
+
     # Rows written by the earlier worker remain real historical observations,
     # but never count as a visit to an approach the earlier worker did not use.
     search = [r for r in rounds if "family" in r]
-    patience = 2 * len(FAMILIES[lane])
+    families = families_for(lane, mode=mode)
+    if lane == "skill" and mode == "deep":
+        # Full sweep of all 8 orthogonal variants without any improvement signals plateau.
+        patience = sum(len(variants) for _fam, variants in families)
+    else:
+        patience = 2 * len(families)
     if len(search) >= patience and not any(r["kept"] for r in search[-patience:]):
         return "plateau"
     if lane == "forecasting" and len(search) == patience:
