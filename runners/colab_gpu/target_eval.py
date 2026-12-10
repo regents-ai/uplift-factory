@@ -497,6 +497,9 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 _cfg = json.loads({json.dumps(remote_payload)!r})
 _dtype = torch.bfloat16 if torch.cuda.get_device_capability(0)[0] >= 8 else torch.float16
 _tok = AutoTokenizer.from_pretrained(_cfg['model'], revision=_cfg['revision'], trust_remote_code=False)
+_tok.padding_side = 'left'
+if _tok.pad_token_id is None and _tok.eos_token_id is not None:
+    _tok.pad_token_id = _tok.eos_token_id
 _mdl = AutoModelForCausalLM.from_pretrained(
     _cfg['model'],
     revision=_cfg['revision'],
@@ -504,81 +507,77 @@ _mdl = AutoModelForCausalLM.from_pretrained(
     trust_remote_code=False,
     use_safetensors=True,
 ).to('cuda').eval()
+print('[target_eval] model loaded', flush=True)
+
+_temp = float(_cfg['temperature'])
+_repeats = int(_cfg['repeats'])
+_stochastic = _temp > 0.0
+_batch_size = 8
 
 _attempts = []
 for _arm in _cfg['arms']:
+    _work = []
     for _c in _cfg['cases']:
         _msgs = []
         if _arm['skill'] is not None:
             _msgs.append(dict(role='system', content=_arm['skill']))
         _msgs.append(dict(role='user', content=_c['prompt']))
         try:
-            _enc = _tok.apply_chat_template(
+            _text = _tok.apply_chat_template(
                 _msgs,
                 add_generation_prompt=True,
-                return_tensors='pt',
-                return_dict=True,
+                tokenize=False,
                 enable_thinking=bool(_cfg['enable_thinking']),
             )
         except TypeError:
-            _enc = _tok.apply_chat_template(
+            _text = _tok.apply_chat_template(
                 _msgs,
                 add_generation_prompt=True,
-                return_tensors='pt',
-                return_dict=True,
+                tokenize=False,
             )
-        _ids = _enc['input_ids'].to('cuda')
-        _prompt_toks = int(_ids.shape[1])
-        _attn = _enc.get('attention_mask')
-        _gkw = dict(max_new_tokens=int(_cfg['max_tokens']))
-        if _attn is not None:
-            _gkw['attention_mask'] = _attn.to('cuda')
-        if _tok.pad_token_id is not None:
-            _gkw['pad_token_id'] = _tok.pad_token_id
-        elif _tok.eos_token_id is not None:
-            _gkw['pad_token_id'] = _tok.eos_token_id
+        if _stochastic:
+            for _r in range(1, _repeats + 1):
+                _work.append((_c, _r, _text))
+        else:
+            _work.append((_c, 1, _text))
 
-        _expected = str(_c['answer']).strip()
-        if float(_cfg['temperature']) > 0.0:
-            _gkw.update(do_sample=True, temperature=float(_cfg['temperature']), top_p=float(_cfg['top_p']))
-            for _r in range(1, int(_cfg['repeats']) + 1):
-                _t0 = datetime.now(timezone.utc).isoformat()
-                with torch.inference_mode():
-                    _out = _mdl.generate(_ids, **_gkw)
-                _t1 = datetime.now(timezone.utc).isoformat()
-                _gen_ids = _out[0][_prompt_toks:]
-                _ans = _tok.decode(_gen_ids, skip_special_tokens=True)
-                _solved = (_ans.strip() == _expected)
-                _attempts.append(dict(
-                    case_set=_cfg['set_name'],
-                    case_id=_c['id'],
-                    arm=_arm['name'],
-                    repeat=_r,
-                    answer=_expected,
-                    reply=_ans,
-                    reward=1.0 if _solved else 0.0,
-                    solved=_solved,
-                    prompt_tokens=_prompt_toks,
-                    completion_tokens=int(_gen_ids.shape[0]),
-                    weights=_cfg['weights'],
-                    started_at=_t0,
-                    finished_at=_t1,
-                ))
+    for _start in range(0, len(_work), _batch_size):
+        _chunk = _work[_start:_start + _batch_size]
+        _texts = [_item[2] for _item in _chunk]
+        _enc = _tok(_texts, return_tensors='pt', padding=True)
+        _ids = _enc['input_ids'].to('cuda')
+        _attn = _enc['attention_mask'].to('cuda')
+        _pad_len = int(_ids.shape[1])
+        _gkw = dict(
+            max_new_tokens=int(_cfg['max_tokens']),
+            attention_mask=_attn,
+            pad_token_id=_tok.pad_token_id,
+        )
+        if _stochastic:
+            _gkw.update(do_sample=True, temperature=_temp, top_p=float(_cfg['top_p']))
         else:
             _gkw.update(do_sample=False)
-            _t0 = datetime.now(timezone.utc).isoformat()
-            with torch.inference_mode():
-                _out = _mdl.generate(_ids, **_gkw)
-            _t1 = datetime.now(timezone.utc).isoformat()
-            _gen_ids = _out[0][_prompt_toks:]
+        _t0 = datetime.now(timezone.utc).isoformat()
+        with torch.inference_mode():
+            _outs = _mdl.generate(_ids, **_gkw)
+        _t1 = datetime.now(timezone.utc).isoformat()
+        for _idx, (_c, _r, _text) in enumerate(_chunk):
+            _prompt_toks = int(_attn[_idx].sum().item())
+            _gen_ids = _outs[_idx][_pad_len:]
+            if _tok.eos_token_id is not None:
+                _eos_pos = (_gen_ids == _tok.eos_token_id).nonzero(as_tuple=False)
+                if _eos_pos.numel() > 0:
+                    _gen_ids = _gen_ids[:int(_eos_pos[0].item()) + 1]
             _ans = _tok.decode(_gen_ids, skip_special_tokens=True)
+            _expected = str(_c['answer']).strip()
             _solved = (_ans.strip() == _expected)
-            for _r in range(1, int(_cfg['repeats']) + 1):
+            _rep_list = [_r] if _stochastic else list(range(1, _repeats + 1))
+            for _rep_num in _rep_list:
                 _attempts.append(dict(
                     case_set=_cfg['set_name'],
                     case_id=_c['id'],
                     arm=_arm['name'],
-                    repeat=_r,
+                    repeat=_rep_num,
                     answer=_expected,
                     reply=_ans,
                     reward=1.0 if _solved else 0.0,
@@ -589,10 +588,11 @@ for _arm in _cfg['arms']:
                     started_at=_t0,
                     finished_at=_t1,
                 ))
+        print(f"[target_eval] arm={{_arm['name']}} progress={{min(_start + _batch_size, len(_work))}}/{{len(_work)}}", flush=True)
 
 print('TARGET_EVAL_RESULT=' + json.dumps(dict(attempts=_attempts)))
 """
-        cold_cap = 480.0 if gpu in ("A100", "H100") else 360.0
+        cold_cap = 600.0 if gpu in ("A100", "H100") else 480.0
         stdout = _remote_exec(name, config_path, eval_code, deadline, cold_cap)
         result_obj = None
         for line in stdout.splitlines():
