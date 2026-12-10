@@ -282,6 +282,10 @@ class TestSkillsLoopPlateau(unittest.TestCase):
         self.assertIn("Current reply: IGNORE-MAINT", prompt)
         self.assertIn("## PASSING WORKING CASES (1 of 2", prompt)
         self.assertLess(prompt.index("## FAILING WORKING CASES"), prompt.index("## PASSING WORKING CASES"))
+        # Disjoint label classification task must NOT emit spurious dropped_tokens_always_remove noise
+        self.assertEqual(diag["dropped_tokens_always_remove"], [])
+        self.assertEqual(diag["preserved_tokens_never_drop"], [])
+        self.assertNotIn("Tokens always removed", prompt)
 
 
 if __name__ == "__main__":

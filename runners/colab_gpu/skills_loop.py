@@ -382,13 +382,17 @@ def cluster_failure_signals(cases: list[dict], replies: list[dict] | None) -> di
     symbol_counts: Counter[str] = Counter()
     dropped_prompt_tokens: Counter[str] = Counter()
     preserved_prompt_tokens: Counter[str] = Counter()
+    overlap_ratios: list[float] = []
     for c in cases:
         p_toks = set(re.findall(r"[a-z0-9]+", str(c.get("prompt", "")).lower()))
         a_toks = set(re.findall(r"[a-z0-9]+", str(c.get("answer", "")).lower()))
+        if a_toks:
+            overlap_ratios.append(len(p_toks & a_toks) / len(a_toks))
         for tok in p_toks & a_toks:
             preserved_prompt_tokens[tok] += 1
         for tok in p_toks - a_toks:
             dropped_prompt_tokens[tok] += 1
+    is_text_transform = bool(overlap_ratios) and (sum(overlap_ratios) / len(overlap_ratios)) >= 0.5
     for rep in replies:
         cid = str(rep.get("case_id", ""))
         case = by_id.get(cid)
@@ -433,12 +437,24 @@ def cluster_failure_signals(cases: list[dict], replies: list[dict] | None) -> di
         "failing_cases": len(failing_ids),
         "recurring_extra_tokens_in_wrong_replies": extra_token_counts.most_common(8),
         "recurring_missing_tokens_in_wrong_replies": missing_token_counts.most_common(8),
-        "preserved_tokens_never_drop": [
-            tok for tok, cnt in preserved_prompt_tokens.most_common(12) if dropped_prompt_tokens.get(tok, 0) == 0 and cnt >= 2
-        ],
-        "dropped_tokens_always_remove": [
-            tok for tok, cnt in dropped_prompt_tokens.most_common(8) if preserved_prompt_tokens.get(tok, 0) == 0 and cnt >= 2
-        ],
+        "preserved_tokens_never_drop": (
+            [
+                tok
+                for tok, cnt in preserved_prompt_tokens.most_common(12)
+                if dropped_prompt_tokens.get(tok, 0) == 0 and cnt >= 2
+            ]
+            if is_text_transform
+            else []
+        ),
+        "dropped_tokens_always_remove": (
+            [
+                tok
+                for tok, cnt in dropped_prompt_tokens.most_common(8)
+                if preserved_prompt_tokens.get(tok, 0) == 0 and cnt >= 2
+            ]
+            if is_text_transform
+            else []
+        ),
         "recurring_prompt_symbols": symbol_counts.most_common(6),
         "clusters": [
             {
