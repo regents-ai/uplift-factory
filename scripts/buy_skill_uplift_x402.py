@@ -13,11 +13,19 @@ Supports all three shareable endpoints on https://regents.sh:
   - Dual-rail    (`--rail dual`): https://regents.sh/api/v1/techtree/skills/uplift
 
 Modes:
-  - `discover` / `preflight` / `submit` / `status` / `download`: work on stock Python 3 stdlib.
-  - `pay`: one-command end-to-end purchase with built-in Base x402 EIP-3009 or Tempo MPP
-    TIP-20 `transferWithMemo` signing (run via `uv run scripts/buy_skill_uplift_x402.py pay ...`,
-    or with `eth-account` installed / Foundry `cast` fallback), optional `--wait` polling, and
-    automatic SHA-256-verified `.tar.gz` download.
+  - `discover` / `preflight` / `submit` / `recover` / `status` / `download`: work on stock Python 3 stdlib.
+  - `pay`: one-command end-to-end purchase with durable pre-submission purchase journal, full
+    challenge-term validation, built-in Base x402 EIP-3009 or Tempo MPP pull-mode (`type: "transaction"`)
+    TIP-20 `transferWithMemo` signing (`uv run scripts/buy_skill_uplift_x402.py pay ...`), optional
+    `--wait` polling, and SHA-256-verified `.tar.gz` download.
+
+Production SDK note:
+  - Base x402 v2: prefer the official Python `x402` SDK (`ExactEvmScheme`) or TypeScript
+    `@x402/fetch` + `@x402/evm` (`scripts/examples/buy_skill_x402_fetch.ts`).
+  - Tempo MPP: Tempo's native AA transaction format is TIP-0001 Type `0x76` (`fee_token`,
+    `valid_before`, `feePayer`), supported natively by `wevm/mppx` (`scripts/examples/buy_skill_tempo_mppx.ts`).
+    Python `eth-account` signs standard EVM Type 0 transactions accepted by Tempo's EVM-compatible RPC
+    for plain EOA `transferWithMemo` pull payments (without Type `0x76` AA extensions).
 
 No Regents account or SIWA sign-in is required — pay 1.00 USDC directly from any
 Base or Tempo wallet, poll live status with your signed `status_token`, and download
@@ -41,6 +49,8 @@ import tarfile
 import time
 import urllib.error
 import urllib.request
+import uuid
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -48,9 +58,13 @@ DEFAULT_ORIGIN = "https://regents.sh"
 DEFAULT_TEMPO_RPC_URL = "https://rpc.tempo.xyz"
 TEMPO_CHAIN_ID = 4217
 BASE_CHAIN_ID = 8453
+BASE_USDC_ASSET = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+TEMPO_USDCE_ASSET = "0x20c000000000000000000000b9537d11c60e8b50"
+ZERO_ADDRESS = "0x" + "0" * 40
 # keccak256("transferWithMemo(address,uint256,bytes32)")[:4]
 TIP20_TRANSFER_WITH_MEMO_SELECTOR = "95777d59"
-RECOMMENDED_MIN_CASES = 12
+WORKFLOW_MIN_CASES = 12
+EVIDENCE_RECOMMENDED_CASES = 28
 RAIL_ENDPOINTS = {
     "dual": "/api/v1/techtree/skills/uplift",
     "x402": "/api/v1/techtree/skills/uplift/x402",
@@ -243,6 +257,139 @@ def parse_max_price_atomic(max_price_usdc: str) -> int:
     if dec <= 0:
         raise SystemExit(f"--max-price-usdc must be positive; got {max_price_usdc!r}")
     return int((dec * Decimal("1000000")).to_integral_exact())
+
+
+def parse_exact_atomic_int(raw: object, label: str) -> int:
+    if not isinstance(raw, str) or not re.fullmatch(r"[0-9]+", raw.strip()):
+        raise SystemExit(f"Refusing to sign: {label} is not an exact decimal integer string ({raw!r}).")
+    val = int(raw.strip())
+    if val <= 0:
+        raise SystemExit(f"Refusing to sign: {label} must be positive ({raw!r}).")
+    return val
+
+
+def is_valid_nonzero_evm_address(addr: object) -> bool:
+    if not isinstance(addr, str):
+        return False
+    low = addr.strip().lower()
+    return bool(re.fullmatch(r"0x[0-9a-f]{40}", low)) and low != ZERO_ADDRESS
+
+
+def validate_x402_terms(
+    req: dict, max_atomic: int, *, expected_pay_to: str | None = None
+) -> dict[str, object]:
+    """Validate full Base x402 v2 challenge terms before signing anything."""
+    scheme = req.get("scheme")
+    network = req.get("network")
+    asset = str(req.get("asset") or "").strip().lower()
+    pay_to = str(req.get("payTo") or "").strip().lower()
+    if scheme != "exact":
+        raise SystemExit(f"Refusing to sign: unexpected x402 scheme {scheme!r} (expected 'exact').")
+    if network != f"eip155:{BASE_CHAIN_ID}":
+        raise SystemExit(
+            f"Refusing to sign: unexpected x402 network {network!r} (expected eip155:{BASE_CHAIN_ID})."
+        )
+    if asset != BASE_USDC_ASSET:
+        raise SystemExit(
+            f"Refusing to sign: unexpected Base USDC asset {asset!r} (expected {BASE_USDC_ASSET})."
+        )
+    if not is_valid_nonzero_evm_address(pay_to):
+        raise SystemExit(f"Refusing to sign: invalid payTo address {pay_to!r}.")
+    if expected_pay_to and pay_to != expected_pay_to.strip().lower():
+        raise SystemExit(
+            f"Refusing to sign: payTo {pay_to} does not match --expected-pay-to {expected_pay_to}."
+        )
+    amount_atomic = parse_exact_atomic_int(req.get("amount"), "x402 amount")
+    if amount_atomic > max_atomic:
+        raise SystemExit(
+            f"Refusing to sign: server requested {amount_atomic} atomic USDC, "
+            f"exceeding --max-price-usdc cap ({max_atomic})."
+        )
+    return {
+        "scheme": scheme,
+        "network": network,
+        "asset": asset,
+        "pay_to": pay_to,
+        "amount_atomic": str(amount_atomic),
+    }
+
+
+def validate_tempo_mpp_terms(
+    match: dict,
+    max_atomic: int,
+    *,
+    expected_material_sha256: str | None = None,
+    expected_pay_to: str | None = None,
+) -> dict[str, object]:
+    """Validate full Tempo MPP charge challenge terms (draft-tempo-charge-00) before signing."""
+    if match.get("method") != "tempo" or match.get("intent") != "charge":
+        raise SystemExit(f"Refusing to sign: unexpected MPP method/intent {match.get('method')}/{match.get('intent')}.")
+    req_decoded = match.get("request_decoded") or decode_b64_json(match.get("request"))
+    if not isinstance(req_decoded, dict):
+        raise SystemExit("Refusing to sign: unreadable Tempo MPP challenge request.")
+    details = req_decoded.get("methodDetails") or {}
+    network = req_decoded.get("network")
+    chain_id = details.get("chainId")
+    currency = str(req_decoded.get("currency") or "").strip().lower()
+    recipient = str(req_decoded.get("recipient") or "").strip().lower()
+    memo = str(details.get("memo") or "").strip().lower()
+    supported_modes = details.get("supportedModes")
+
+    if network != f"eip155:{TEMPO_CHAIN_ID}" or chain_id != TEMPO_CHAIN_ID:
+        raise SystemExit(
+            f"Refusing to sign: unexpected Tempo network/chainId ({network!r}, {chain_id!r})."
+        )
+    if currency != TEMPO_USDCE_ASSET:
+        raise SystemExit(
+            f"Refusing to sign: unexpected Tempo currency {currency!r} (expected {TEMPO_USDCE_ASSET})."
+        )
+    if not is_valid_nonzero_evm_address(recipient):
+        raise SystemExit(f"Refusing to sign: invalid Tempo recipient address {recipient!r}.")
+    if expected_pay_to and recipient != expected_pay_to.strip().lower():
+        raise SystemExit(
+            f"Refusing to sign: recipient {recipient} does not match --expected-pay-to {expected_pay_to}."
+        )
+    if not re.fullmatch(r"0x[0-9a-f]{64}", memo):
+        raise SystemExit(f"Refusing to sign: invalid or missing Tempo methodDetails.memo ({memo!r}).")
+    if expected_material_sha256 and memo != "0x" + expected_material_sha256.strip().lower():
+        raise SystemExit(
+            f"Refusing to sign: Tempo challenge memo {memo} does not match submitted archive digest 0x{expected_material_sha256}."
+        )
+    amount_atomic = parse_exact_atomic_int(req_decoded.get("amount"), "Tempo MPP amount")
+    if amount_atomic > max_atomic:
+        raise SystemExit(
+            f"Refusing to sign: server requested {amount_atomic} atomic USDC.e, "
+            f"exceeding --max-price-usdc cap ({max_atomic})."
+        )
+    return {
+        "method": "tempo",
+        "intent": "charge",
+        "network": network,
+        "chain_id": chain_id,
+        "currency": currency,
+        "recipient": recipient,
+        "memo": memo,
+        "supported_modes": supported_modes,
+        "amount_atomic": str(amount_atomic),
+    }
+
+
+def write_json_atomic(path: Path, data: dict, *, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
 
 
 def normalize_private_key(raw: str) -> str:
@@ -579,10 +726,16 @@ def build_payload(args: argparse.Namespace) -> dict:
             "Provide either an archive/folder path or --skill-md + --cases-json for inline submission."
         )
 
-    if case_count is not None and case_count < RECOMMENDED_MIN_CASES:
+    if case_count is not None and case_count < WORKFLOW_MIN_CASES:
         print(
-            f"[advisory] Submitted {case_count} cases. The minimum is 3, but <{RECOMMENDED_MIN_CASES} cases "
-            f"produce tiny held-out splits with low CMH statistical power; >= {RECOMMENDED_MIN_CASES} cases are recommended.",
+            f"[advisory] Submitted {case_count} cases. The smoke minimum is 3; >= {WORKFLOW_MIN_CASES} cases are "
+            f"recommended for workflow validation and >= {EVIDENCE_RECOMMENDED_CASES} distinct cases for paired binary statistical power.",
+            file=sys.stderr,
+        )
+    elif case_count is not None and case_count < EVIDENCE_RECOMMENDED_CASES:
+        print(
+            f"[advisory] Submitted {case_count} cases (workflow-grade split). For statistically powered paired binary proof "
+            f"(>= 7 independent final cases, exact two-sided McNemar p < 0.05), submit >= {EVIDENCE_RECOMMENDED_CASES} distinct cases.",
             file=sys.stderr,
         )
 
@@ -770,25 +923,34 @@ def wait_for_order(
 
 
 def cmd_pay(args: argparse.Namespace) -> int:
-    """Preflight ($0), enforce max price, sign Base x402 or Tempo MPP, submit, and optionally wait/download."""
-    rail = args.rail
-    if rail == "dual":
-        rail = "x402"
+    """Preflight ($0), validate terms, write durable purchase journal BEFORE POST, sign Base x402 or Tempo MPP pull tx, submit, and optionally wait/download."""
+    # Lock dual to one explicit rail before signing; NEVER switch rails after an ambiguous outcome.
+    rail = "x402" if args.rail == "dual" else args.rail
     url = args.origin.rstrip("/") + endpoint_for_rail(rail)
     payload = build_payload(args)
-    headers = parse_extra_headers(args)
+    if not payload.get("request_id"):
+        payload["request_id"] = str(uuid.uuid4())
+    request_id = str(payload["request_id"])
+
+    extra_headers = parse_extra_headers(args)
     max_atomic = parse_max_price_atomic(args.max_price_usdc)
+    expected_pay_to = getattr(args, "expected_pay_to", None)
     private_key = load_private_key(args)
 
-    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=headers)
+    pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=extra_headers)
     if pre_status != 402:
         print(json.dumps({"stage": "preflight", "url": url, "status": pre_status, "body": pre_body}, indent=2))
         return 1
 
+    material_sha = payload.get("material_sha256") or pre_body.get("material_sha256")
+    payment_header_name: str
+    payment_header_value: str
+    accepted_terms: dict[str, object]
     receipt_meta: dict[str, object] = {
         "rail": rail,
         "url": url,
-        "material_sha256": payload.get("material_sha256") or pre_body.get("material_sha256"),
+        "request_id": request_id,
+        "material_sha256": material_sha,
     }
 
     if rail == "x402":
@@ -806,17 +968,17 @@ def cmd_pay(args: argparse.Namespace) -> int:
             raise SystemExit(
                 f"No exact Base Mainnet (eip155:{BASE_CHAIN_ID}) requirement found in 402 PAYMENT-REQUIRED."
             )
-        amount_atomic = int(req["amount"])
-        if amount_atomic > max_atomic:
-            raise SystemExit(
-                f"Refusing to sign: server requested {amount_atomic} atomic USDC, "
-                f"exceeding --max-price-usdc {args.max_price_usdc} ({max_atomic})."
-            )
+        accepted_terms = validate_x402_terms(req, max_atomic, expected_pay_to=expected_pay_to)
         sig_header, _payment_obj, payer = sign_x402_eip3009(
             req, pr_decoded.get("resource"), private_key
         )
-        headers["PAYMENT-SIGNATURE"] = sig_header
-        receipt_meta.update(payer=payer, amount_atomic=str(amount_atomic), network=req["network"])
+        payment_header_name = "PAYMENT-SIGNATURE"
+        payment_header_value = sig_header
+        receipt_meta.update(
+            payer=payer,
+            amount_atomic=accepted_terms["amount_atomic"],
+            network=accepted_terms["network"],
+        )
     elif rail == "mpp":
         challenges = parse_mpp_challenges(pre_headers)
         match = next(
@@ -825,32 +987,111 @@ def cmd_pay(args: argparse.Namespace) -> int:
         )
         if not match:
             raise SystemExit("No Tempo MPP charge challenge advertised in 402 WWW-Authenticate header.")
-        req_decoded = match.get("request_decoded") or {}
-        amount_atomic = int(req_decoded["amount"])
-        if amount_atomic > max_atomic:
-            raise SystemExit(
-                f"Refusing to sign: server requested {amount_atomic} atomic USDC.e, "
-                f"exceeding --max-price-usdc {args.max_price_usdc} ({max_atomic})."
-            )
+        accepted_terms = validate_tempo_mpp_terms(
+            match,
+            max_atomic,
+            expected_material_sha256=str(material_sha) if material_sha else None,
+            expected_pay_to=expected_pay_to,
+        )
         raw_tx, tx_hash, payer = sign_tempo_mpp_transaction(
             match, private_key, rpc_url=args.tempo_rpc_url
         )
+        # draft-tempo-charge-00: memo-bound challenges strictly use pull mode (type: "transaction")
+        proof = {"type": "transaction", "signature": raw_tx}
+        payment_header_name = "Authorization"
+        payment_header_value = build_mpp_credential_header(match, proof)
         receipt_meta.update(
             payer=payer,
-            amount_atomic=str(amount_atomic),
-            network=f"eip155:{TEMPO_CHAIN_ID}",
+            amount_atomic=accepted_terms["amount_atomic"],
+            network=accepted_terms["network"],
             signed_tx_hash=tx_hash,
         )
-        if args.tempo_mode == "hash":
-            confirmed_hash = broadcast_tempo_and_wait_receipt(args.tempo_rpc_url, raw_tx)
-            proof = {"type": "hash", "hash": confirmed_hash}
-        else:
-            proof = {"type": "transaction", "signature": raw_tx}
-        headers["Authorization"] = build_mpp_credential_header(match, proof)
     else:
         raise SystemExit(f"Unsupported --rail for pay: {rail}")
 
-    status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers, timeout=90)
+    # Persist durable client purchase journal BEFORE sending the paid HTTP POST
+    # (NEVER contains the private key) so any dropped 201 or 502 settlement_uncertain
+    # can be recovered safely via `recover <journal.json>` without re-signing.
+    journal_path = resolve_journal_path(args, request_id)
+    journal_record: dict[str, object] = {
+        "version": 2,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "pending_submission",
+        "origin": args.origin.rstrip("/"),
+        "rail": rail,
+        "url": url,
+        "request_id": request_id,
+        "material_sha256": material_sha,
+        "accepted_terms": accepted_terms,
+        "meta": receipt_meta,
+        "extra_headers": extra_headers,
+        "payment_header_name": payment_header_name,
+        "payment_header_value": payment_header_value,
+        "payload": payload,
+    }
+    write_json_atomic(journal_path, journal_record)
+    receipt_meta["journal_path"] = str(journal_path.resolve())
+
+    send_headers = dict(extra_headers)
+    send_headers[payment_header_name] = payment_header_value
+    return _submit_and_finalize_journal(
+        journal_path,
+        journal_record,
+        send_headers,
+        origin=args.origin,
+        rail=rail,
+        receipt_out=args.receipt_out,
+        wait=args.wait,
+        poll_interval=args.poll_interval,
+        wait_timeout=args.wait_timeout,
+        out_path=args.out,
+        no_download=args.no_download,
+    )
+
+
+def resolve_journal_path(args: argparse.Namespace, request_id: str) -> Path:
+    if getattr(args, "journal", None):
+        return Path(args.journal)
+    if getattr(args, "receipt_out", None):
+        rp = Path(args.receipt_out)
+        return rp.with_suffix(".journal.json")
+    return Path(f".techtree-purchase-{request_id[:8]}.journal.json")
+
+
+def _submit_and_finalize_journal(
+    journal_path: Path,
+    journal_record: dict[str, object],
+    send_headers: dict[str, str],
+    *,
+    origin: str,
+    rail: str,
+    receipt_out: str | None,
+    wait: bool,
+    poll_interval: float,
+    wait_timeout: float,
+    out_path: str | None,
+    no_download: bool,
+) -> int:
+    url = str(journal_record["url"])
+    payload = journal_record["payload"]
+    assert isinstance(payload, dict)
+
+    try:
+        status, resp_headers, body = http_json(
+            "POST", url, payload=payload, headers=send_headers, timeout=90
+        )
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        journal_record["status"] = "transport_error"
+        journal_record["last_error"] = str(exc)
+        write_json_atomic(journal_path, journal_record)
+        print(
+            f"[recovery] Network error while submitting paid request: {exc}\n"
+            f"[recovery] DO NOT pay again. Recover your order safely with:\n"
+            f"  python3 {Path(__file__).name} recover {journal_path.resolve()} --wait",
+            file=sys.stderr,
+        )
+        return 1
+
     pr_header = first_header(resp_headers, "payment-response") or first_header(
         resp_headers, "x-payment-response"
     )
@@ -858,44 +1099,81 @@ def cmd_pay(args: argparse.Namespace) -> int:
     out: dict[str, object] = {
         "url": url,
         "status": status,
-        "meta": receipt_meta,
+        "journal_path": str(journal_path.resolve()),
+        "meta": journal_record.get("meta") or {},
         "x402_payment_response_decoded": decode_b64_json(pr_header),
         "mpp_payment_receipt_decoded": decode_b64_json(mpp_receipt),
         "body": body,
     }
 
-    if args.receipt_out:
-        receipt_path = Path(args.receipt_out)
-        receipt_path.parent.mkdir(parents=True, exist_ok=True)
-        receipt_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    journal_record["status"] = "confirmed" if status in (200, 201) else f"http_{status}"
+    journal_record["last_response"] = out
+    write_json_atomic(journal_path, journal_record)
+
+    if receipt_out:
+        write_json_atomic(Path(receipt_out), out)
 
     if status not in (200, 201):
-        if status == 502 and receipt_meta.get("signed_tx_hash"):
+        if status in (409, 502):
             print(
-                f"[recovery] Settlement uncertain for tx {receipt_meta['signed_tx_hash']}. "
-                f"DO NOT pay again; once confirmed, retry with `submit --rail mpp --tempo-tx-hash {receipt_meta['signed_tx_hash']}`.",
+                f"[recovery] HTTP {status} received. DO NOT sign a second payment. "
+                f"To reconcile or recover your existing purchase using the exact original credential, run:\n"
+                f"  python3 {Path(__file__).name} recover {journal_path.resolve()} --wait",
                 file=sys.stderr,
             )
         print(json.dumps(out, indent=2))
         return 1
 
-    if args.wait and isinstance(body, dict) and body.get("order_id") and body.get("status_token"):
-        dl_out = Path(args.out) if args.out else Path(f"skill-uplift-{body['order_id']}.tar.gz")
+    if wait and isinstance(body, dict) and body.get("order_id") and body.get("status_token"):
+        dl_out = Path(out_path) if out_path else Path(f"skill-uplift-{body['order_id']}.tar.gz")
         wait_res = wait_for_order(
-            args.origin,
+            origin,
             rail,
             str(body["order_id"]),
             str(body["status_token"]),
-            poll_interval_s=args.poll_interval,
-            timeout_s=args.wait_timeout,
-            download_out=dl_out if not args.no_download else None,
+            poll_interval_s=poll_interval,
+            timeout_s=wait_timeout,
+            download_out=dl_out if not no_download else None,
         )
         out["wait"] = wait_res
-        if args.receipt_out:
-            Path(args.receipt_out).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+        journal_record["last_response"] = out
+        write_json_atomic(journal_path, journal_record)
+        if receipt_out:
+            write_json_atomic(Path(receipt_out), out)
 
     print(json.dumps(out, indent=2))
     return 0
+
+
+def cmd_recover(args: argparse.Namespace) -> int:
+    """Safely recover a dropped 201 or reconcile a pending 502 settlement from a pre-written purchase journal (stdlib only, zero re-signing)."""
+    journal_path = Path(args.journal_file)
+    if not journal_path.is_file():
+        raise SystemExit(f"Purchase journal not found: {journal_path}")
+    journal_record = json.loads(journal_path.read_text(encoding="utf-8"))
+    if not isinstance(journal_record, dict) or not journal_record.get("payment_header_name"):
+        raise SystemExit(f"Invalid purchase journal: {journal_path}")
+
+    origin = str(journal_record.get("origin") or args.origin)
+    rail = str(journal_record.get("rail") or "x402")
+    send_headers = dict(journal_record.get("extra_headers") or {})
+    send_headers[str(journal_record["payment_header_name"])] = str(
+        journal_record["payment_header_value"]
+    )
+
+    return _submit_and_finalize_journal(
+        journal_path,
+        journal_record,
+        send_headers,
+        origin=origin,
+        rail=rail,
+        receipt_out=args.receipt_out,
+        wait=args.wait,
+        poll_interval=args.poll_interval,
+        wait_timeout=args.wait_timeout,
+        out_path=args.out,
+        no_download=args.no_download,
+    )
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
@@ -1123,15 +1401,17 @@ def main() -> int:
         help="Client safety cap in USDC; refuses to sign if server quotes more (default: 1.00)",
     )
     p_pay.add_argument(
+        "--expected-pay-to",
+        help="Optional expected treasury 0x address; refuses to sign if server challenge payTo/recipient differs",
+    )
+    p_pay.add_argument(
         "--tempo-rpc-url",
         default=DEFAULT_TEMPO_RPC_URL,
         help=f"Tempo Mainnet RPC URL for --rail mpp (default: {DEFAULT_TEMPO_RPC_URL})",
     )
     p_pay.add_argument(
-        "--tempo-mode",
-        choices=("transaction", "hash"),
-        default="transaction",
-        help="Tempo MPP proof mode: 'transaction' (server broadcasts signed raw tx) or 'hash' (client broadcasts first)",
+        "--journal",
+        help="Path for durable pre-submission purchase journal JSON (written BEFORE paid POST; never stores private key)",
     )
     p_pay.add_argument(
         "--receipt-out",
@@ -1143,6 +1423,16 @@ def main() -> int:
         help="When --wait reaches delivered, skip downloading the .tar.gz archive",
     )
     p_pay.set_defaults(func=cmd_pay)
+
+    p_rec = sub.add_parser(
+        "recover",
+        help="Recover a dropped 201 or reconcile a pending 502 settlement from a pre-written purchase journal without re-signing",
+    )
+    p_rec.add_argument("journal_file", help="Path to purchase journal JSON created by `pay`")
+    add_wait_args(p_rec)
+    p_rec.add_argument("--receipt-out", help="Optional JSON file path to save recovered receipt")
+    p_rec.add_argument("--no-download", action="store_true", help="Skip downloading .tar.gz after --wait")
+    p_rec.set_defaults(func=cmd_recover)
 
     p_sub = sub.add_parser(
         "submit", help="Submit Skill intake with pre-signed Base/Arc x402, Tempo MPP, or Arc USDC proof"

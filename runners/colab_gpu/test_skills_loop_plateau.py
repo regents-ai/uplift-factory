@@ -91,15 +91,70 @@ class TestSkillsLoopPlateau(unittest.TestCase):
         # Uses apples-to-apples colab_baseline (3/12 = 25%) rather than Ollama baseline (4/12)
         self.assertEqual(plateau["baseline_score"], 3)
         self.assertAlmostEqual(plateau["baseline_rate"], 0.25)
-        self.assertEqual(plateau["peak_score"], 11)
-        self.assertEqual(plateau["peak_reached_round"], 2)
-        self.assertEqual(plateau["peak_reached_cents"], 110)
+        self.assertEqual(plateau["best_working_score"], 11)
+        self.assertEqual(plateau["best_working_reached_round"], 2)
+        self.assertEqual(plateau["best_working_reached_cents"], 110)
         self.assertEqual(plateau["first_gain_round"], 1)
         self.assertEqual(plateau["first_gain_cents"], 40)
-        self.assertEqual(plateau["post_peak_wasted_cents"], 210)
-        self.assertTrue(plateau["plateau_detected"])
-        self.assertEqual(plateau["recommended_cap_cents"], 165)
+        self.assertEqual(plateau["post_best_exploration_cents"], 210)
+        self.assertTrue(plateau["stopping_rule_triggered"])
+        self.assertEqual(plateau["provisional_cap_heuristic_cents"], 165)
         self.assertEqual(len(plateau["curve"]), 4)
+
+    def test_provisional_cap_heuristic_is_none_when_undefined(self):
+        base_spec = {
+            "lane": "skill",
+            "gpu": "L4",
+            "eval_mode": "colab_local",
+            "eval_hf_model": "Qwen/Qwen3-8B",
+            "proposer_model": "Qwen/Qwen3-4B-Instruct-2507",
+            "search_mode": "deep",
+            "cap_cents": 1000,
+            "baseline_solved": 4,
+            "baseline_attempts": 12,
+        }
+        # 1. No-gain run
+        no_gain = sl.compute_spend_plateau(
+            base_spec,
+            {
+                "accounted_cents": 200,
+                "stop_reason": "plateau",
+                "colab_baseline": {"solved": 4, "attempts": 12},
+                "rounds": [
+                    {"family": "decision_rules", "variant": "ordered_steps", "kept": False, "observed_score": 4, "estimated_cents_cumulative": 200}
+                ],
+            },
+        )
+        self.assertIsNone(no_gain["provisional_cap_heuristic_cents"])
+        self.assertEqual(no_gain["proposer_model"], "Qwen/Qwen3-4B-Instruct-2507")
+
+        # 2. Budget-exhausted run (peak unknown beyond budget)
+        budget_hit = sl.compute_spend_plateau(
+            base_spec,
+            {
+                "accounted_cents": 1000,
+                "stop_reason": "budget_limit",
+                "colab_baseline": {"solved": 4, "attempts": 12},
+                "rounds": [
+                    {"family": "decision_rules", "variant": "ordered_steps", "kept": True, "observed_score": 9, "estimated_cents_cumulative": 950}
+                ],
+            },
+        )
+        self.assertIsNone(budget_hit["provisional_cap_heuristic_cents"])
+        self.assertFalse(budget_hit["stopping_rule_triggered"])
+
+        # 3. Baseline-saturated run
+        saturated = sl.compute_spend_plateau(
+            base_spec,
+            {
+                "accounted_cents": 25,
+                "stop_reason": "working_saturated",
+                "colab_baseline": {"solved": 12, "attempts": 12},
+                "rounds": [],
+            },
+        )
+        self.assertIsNone(saturated["provisional_cap_heuristic_cents"])
+        self.assertTrue(saturated["stopping_rule_triggered"])
 
 
 if __name__ == "__main__":

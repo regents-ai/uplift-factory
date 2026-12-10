@@ -769,39 +769,52 @@ def compute_spend_plateau(spec, state):
                 ninety_five_cents = point["estimated_cents_cumulative"]
                 break
 
-    post_peak_wasted_cents = max(0, accounted_cents - peak_cents) if peak_round > 0 else accounted_cents
-    rec_cap = (
+    post_best_exploration_cents = (
+        max(0, accounted_cents - peak_cents) if peak_round > 0 else accounted_cents
+    )
+    stop = state.get("stop_reason")
+    baseline_saturated = baseline_rate >= 1.0
+    provisional_cap_heuristic = (
         max(100, min(cap_cents, math.ceil(peak_cents * 1.5)))
-        if peak_round > 0 and peak_cents > 0 and cap_cents > 0
-        else (min(cap_cents, 500) if cap_cents > 0 else 500)
+        if (
+            total_gain_pp > 0
+            and not baseline_saturated
+            and peak_round > 0
+            and peak_cents > 0
+            and cap_cents > 0
+            and stop != "budget_limit"
+        )
+        else None
     )
     return {
         "lane": lane,
         "gpu": spec.get("gpu", "T4"),
         "eval_mode": spec.get("eval_mode", "ollama_local"),
         "eval_model": spec.get("eval_hf_model") or spec.get("model") or MODEL,
-        "proposer_model": spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL,
+        "proposer_model": spec.get("proposer_model") or MODEL,
+        "target_profile": spec.get("target_profile"),
+        "target_eval_contract": spec.get("target_eval_contract"),
         "search_mode": spec.get("search_mode", "standard"),
         "cap_cents": cap_cents,
         "accounted_cents": accounted_cents,
         "baseline_score": baseline_score,
         "baseline_attempts": max_attempts,
         "baseline_rate": round(baseline_rate, 4),
-        "peak_score": best_score,
-        "peak_rate": round(peak_rate, 4),
+        "best_working_score": best_score,
+        "best_working_rate": round(peak_rate, 4),
         "total_gain_pp": total_gain_pp,
         "first_gain_round": first_gain_round,
         "first_gain_cents": first_gain_cents,
-        "peak_reached_round": peak_round,
-        "peak_reached_cents": peak_cents,
+        "best_working_reached_round": peak_round,
+        "best_working_reached_cents": peak_cents,
         "ninety_five_pct_gain_cents": ninety_five_cents,
-        "post_peak_wasted_cents": post_peak_wasted_cents,
-        "cents_per_pp_to_peak": (
+        "post_best_exploration_cents": post_best_exploration_cents,
+        "cents_per_pp_to_best": (
             round(peak_cents / total_gain_pp, 3) if total_gain_pp > 0 and peak_cents > 0 else None
         ),
-        "plateau_detected": state.get("stop_reason") in ("plateau", "working_saturated"),
-        "stop_reason": state.get("stop_reason"),
-        "recommended_cap_cents": rec_cap,
+        "stopping_rule_triggered": stop in ("plateau", "working_saturated"),
+        "stop_reason": stop,
+        "provisional_cap_heuristic_cents": provisional_cap_heuristic,
         "curve": curve,
     }
 
@@ -1073,7 +1086,7 @@ def run(spec, allowance):
             "score": spec["baseline_solved"],
             "metric": "solved",
         }
-        proposer_model = spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL
+        proposer_model = spec.get("proposer_model") or MODEL
         proposer_revision = spec.get("proposer_revision")
         collateral_context = load_collateral_context(Path(spec["skill"]), spec)
 
@@ -1154,13 +1167,15 @@ def run(spec, allowance):
             return adapter.run_round(spec, best, number, execute, trial)
 
     spec["working_metric"] = first["metric"]
-    resolved_proposer = spec.get("proposer_model") or spec.get("eval_hf_model") or MODEL
+    resolved_proposer = spec.get("proposer_model") or MODEL
     state = {
         "provider": "personal_colab_" + spec.get("gpu", "T4").lower(),
         "gpu": spec.get("gpu", "T4"),
         "eval_mode": spec.get("eval_mode", "ollama_local"),
         "eval_hf_model": spec.get("eval_hf_model"),
         "proposer_model": resolved_proposer,
+        "target_profile": spec.get("target_profile"),
+        "target_eval_contract": spec.get("target_eval_contract"),
         "search_mode": spec.get("search_mode", "standard"),
         "cap_cents": spec["cap_cents"],
         "reserved_cents": 0,
