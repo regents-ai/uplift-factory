@@ -498,6 +498,7 @@ def skill_instruction(trial, diagnostics=None):
         )
     parts.append(
         "Keep the Skill compact (NVlabs/SoL-Pi). Return ONLY the complete revised SKILL.md Markdown and nothing else. "
+        "Another agent will check over the work. Be honest. "
         + SKILL_APPROACH[trial["variant"]]
     )
     return " ".join(parts)
@@ -626,6 +627,8 @@ def propose(
     replies=None,
     proposer_model=None,
     proposer_revision=None,
+    proposer_provider=None,
+    proposer_key_env=None,
     collateral_context=None,
     round_number: int = 1,
 ):
@@ -636,16 +639,37 @@ def propose(
     # orthogonal search variants explore distinct rule revisions rather than repeating the incumbent.
     temperature = 0.0 if int(round_number) <= 1 else 0.35
     seed = None if int(round_number) <= 1 else 1000 + int(round_number) * 37
-    candidate_raw = infer(
-        execute,
-        instr,
-        prompt,
-        model=proposer_model,
-        revision=proposer_revision,
-        temperature=temperature,
-        top_p=0.9,
-        seed=seed,
-    )
+
+    def _call_proposer(system_msg: str, temp_val: float, seed_val: int | None) -> str:
+        if proposer_provider and proposer_key_env:
+            api_key = os.environ.get(str(proposer_key_env), "").strip()
+            if api_key:
+                from target_eval import call_frontier_api
+
+                res = call_frontier_api(
+                    provider=str(proposer_provider),
+                    model=str(proposer_model or "claude-opus-5-5"),
+                    api_key=api_key,
+                    system_prompt=system_msg,
+                    user_prompt=prompt,
+                    temperature=temp_val,
+                    max_tokens=4096,
+                    effort="medium",
+                    timeout=180.0,
+                )
+                return str(res.get("reply") or "")
+        return infer(
+            execute,
+            system_msg,
+            prompt,
+            model=proposer_model,
+            revision=proposer_revision,
+            temperature=temp_val,
+            top_p=0.9,
+            seed=seed_val,
+        )
+
+    candidate_raw = _call_proposer(instr, temperature, seed)
     if not candidate_raw.strip():
         raise RejectedProposal(candidate_raw, "invalid_format")
     try:
@@ -662,21 +686,12 @@ def propose(
         else:
             repair_detail = (
                 f" PREVIOUS DRAFT REJECTED ({first_reject.reason}): remove any copied prompts/answers/examples, "
-                "preserve YAML frontmatter verbatim, and keep only concise general rules."
+                "preserve YAML frontmatter verbatim, preserve all existing protected rules, and keep only concise general rules."
             )
             repair_temp = 0.4
         # One local repair pass before spending any measurement attempts.
         repair_instr = instr + repair_detail
-        repaired_raw = infer(
-            execute,
-            repair_instr,
-            prompt,
-            model=proposer_model,
-            revision=proposer_revision,
-            temperature=repair_temp,
-            top_p=0.9,
-            seed=2000 + int(round_number) * 53,
-        )
+        repaired_raw = _call_proposer(repair_instr, repair_temp, 2000 + int(round_number) * 53)
         if not repaired_raw.strip():
             raise RejectedProposal(repaired_raw, "invalid_format") from None
         return verify_skill_proposal(repaired_raw, skill, cases, require_changed=True)
@@ -783,39 +798,43 @@ if _key not in _skills_models:
         torch_dtype=_dtype, trust_remote_code=False, use_safetensors=True).to('cuda').eval()
     _skills_models[_key] = (_tok, _mdl)
 _tok, _mdl = _skills_models[_key]
+_tok.padding_side = 'left'
+if _tok.pad_token_id is None and _tok.eos_token_id is not None:
+    _tok.pad_token = _tok.eos_token
 _obs, _reps = [], []
+_prompts = []
 for _c in _cfg['cases']:
     _msgs = [dict(role='system', content=_cfg['skill']), dict(role='user', content=_c['prompt'])]
     try:
-        _enc = _tok.apply_chat_template(_msgs, add_generation_prompt=True, return_tensors='pt', return_dict=True, enable_thinking=False)
+        _txt = _tok.apply_chat_template(_msgs, add_generation_prompt=True, tokenize=False, enable_thinking=False)
     except TypeError:
-        _enc = _tok.apply_chat_template(_msgs, add_generation_prompt=True, return_tensors='pt', return_dict=True)
-    _ids = _enc['input_ids'].to('cuda')
-    _attn = _enc.get('attention_mask')
-    _gkw = dict(max_new_tokens=_cfg['max_tokens'])
-    if _attn is not None:
-        _gkw['attention_mask'] = _attn.to('cuda')
-    if _tok.pad_token_id is not None:
-        _gkw['pad_token_id'] = _tok.pad_token_id
-    elif _tok.eos_token_id is not None:
-        _gkw['pad_token_id'] = _tok.eos_token_id
+        _txt = _tok.apply_chat_template(_msgs, add_generation_prompt=True, tokenize=False)
+    _prompts.append((_c, _txt))
+_bsz = 8
+for _start in range(0, len(_prompts), _bsz):
+    _chunk = _prompts[_start : _start + _bsz]
+    _enc = _tok([t for _, t in _chunk], return_tensors='pt', padding=True).to('cuda')
+    _in_len = _enc['input_ids'].shape[1]
+    _gkw = dict(max_new_tokens=_cfg['max_tokens'], pad_token_id=_tok.pad_token_id)
     if _cfg['temperature'] > 0.0:
         _gkw.update(do_sample=True, temperature=_cfg['temperature'], top_p=_cfg['top_p'])
         for _r in range(1, _cfg['repeats'] + 1):
             with torch.inference_mode():
-                _out = _mdl.generate(_ids, **_gkw)
-            _ans = _tok.decode(_out[0][_ids.shape[1]:], skip_special_tokens=True)
-            _reps.append(dict(case_id=_c['id'], repeat=_r, reply=_ans))
-            _obs.append(dict(case_id=_c['id'], repeat=_r, score=int(_ans.strip() == _c['answer'])))
+                _out = _mdl.generate(**_enc, **_gkw)
+            for _bi, (_c, _) in enumerate(_chunk):
+                _ans = _tok.decode(_out[_bi][_in_len:], skip_special_tokens=True)
+                _reps.append(dict(case_id=_c['id'], repeat=_r, reply=_ans))
+                _obs.append(dict(case_id=_c['id'], repeat=_r, score=int(_ans.strip() == _c['answer'])))
     else:
         _gkw.update(do_sample=False)
         with torch.inference_mode():
-            _out = _mdl.generate(_ids, **_gkw)
-        _ans = _tok.decode(_out[0][_ids.shape[1]:], skip_special_tokens=True)
-        _score = int(_ans.strip() == _c['answer'])
-        for _r in range(1, _cfg['repeats'] + 1):
-            _reps.append(dict(case_id=_c['id'], repeat=_r, reply=_ans))
-            _obs.append(dict(case_id=_c['id'], repeat=_r, score=_score))
+            _out = _mdl.generate(**_enc, **_gkw)
+        for _bi, (_c, _) in enumerate(_chunk):
+            _ans = _tok.decode(_out[_bi][_in_len:], skip_special_tokens=True)
+            _score = int(_ans.strip() == _c['answer'])
+            for _r in range(1, _cfg['repeats'] + 1):
+                _reps.append(dict(case_id=_c['id'], repeat=_r, reply=_ans))
+                _obs.append(dict(case_id=_c['id'], repeat=_r, score=_score))
 print('SKILLS_EVAL_RESULT=' + json.dumps(dict(observations=_obs, replies=_reps)))
 """
     left(deadline)
@@ -1389,6 +1408,8 @@ def run(spec, allowance):
                 replies=prior_replies,
                 proposer_model=proposer_model,
                 proposer_revision=proposer_revision,
+                proposer_provider=spec.get("proposer_provider"),
+                proposer_key_env=spec.get("proposer_key_env"),
                 collateral_context=collateral_context,
                 round_number=number,
             )

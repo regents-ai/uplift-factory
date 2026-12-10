@@ -593,8 +593,87 @@ defmodule UpliftFactory.Factory.Measurement do
       "arms" => [a, b],
       "difference" => solved_sum(b_counts) - solved_sum(a_counts),
       "p_value" => p,
-      "within_chance" => p >= @level
+      "within_chance" => p >= @level,
+      "case_level" => case_level_compare(a_counts, b_counts)
     }
+  end
+
+  @doc """
+  Case-clustered paired inference over independent task cases: collapses repeats within
+  each case into one case pass rate before running a two-sided paired sign-flip
+  permutation test and exact discordant-case McNemar test so repeated askings never
+  inflate effective sample size.
+  """
+  @spec case_level_compare(map(), map()) :: map()
+  def case_level_compare(a_counts, b_counts) do
+    shared =
+      a_counts
+      |> Map.keys()
+      |> Enum.filter(&Map.has_key?(b_counts, &1))
+      |> Enum.sort()
+
+    {a_rates, b_rates, improved, regressed, tied} =
+      Enum.reduce(shared, {%{}, %{}, 0, 0, 0}, fn cid, {am, bm, imp, reg, tie} ->
+        {sa, na} = Map.fetch!(a_counts, cid)
+        {sb, nb} = Map.fetch!(b_counts, cid)
+        ra = if na > 0, do: sa / na, else: 0.0
+        rb = if nb > 0, do: sb / nb, else: 0.0
+
+        {next_imp, next_reg, next_tie} =
+          cond do
+            rb > ra + 1.0e-12 -> {imp + 1, reg, tie}
+            rb < ra - 1.0e-12 -> {imp, reg + 1, tie}
+            true -> {imp, reg, tie + 1}
+          end
+
+        {Map.put(am, cid, [ra]), Map.put(bm, cid, [rb]), next_imp, next_reg, next_tie}
+      end)
+
+    perm =
+      paired_permutation_test(a_rates, b_rates,
+        rule: "pass_rate",
+        direction: "higher_is_better"
+      )
+
+    n_cases = length(shared)
+
+    %{
+      "n_cases" => n_cases,
+      "improved_cases" => improved,
+      "regressed_cases" => regressed,
+      "tied_cases" => tied,
+      "baseline_rate" => perm["baseline_score"],
+      "candidate_rate" => perm["candidate_score"],
+      "delta_rate" => perm["delta"],
+      "paired_test" => perm["paired_test"],
+      "p_value" => perm["p_value"],
+      "mcnemar_p_value" => exact_mcnemar_p_value(improved, regressed),
+      "within_chance" => perm["within_chance"],
+      "underpowered_for_005" => n_cases < 6
+    }
+  end
+
+  @doc "Exact two-sided binomial (McNemar) p-value on discordant independent cases."
+  @spec exact_mcnemar_p_value(non_neg_integer(), non_neg_integer()) :: float()
+  def exact_mcnemar_p_value(improved, regressed) do
+    n = improved + regressed
+
+    if n <= 0 do
+      1.0
+    else
+      k = min(improved, regressed)
+      tail = Enum.reduce(0..k, 0, fn i, acc -> acc + n_choose_k(n, i) end) / :math.pow(2, n)
+      min(1.0, 2.0 * tail)
+    end
+  end
+
+  defp n_choose_k(n, k) when k < 0 or k > n, do: 0
+  defp n_choose_k(_n, 0), do: 1
+  defp n_choose_k(n, n), do: 1
+
+  defp n_choose_k(n, k) do
+    k = min(k, n - k)
+    Enum.reduce(1..k, 1, fn i, acc -> div(acc * (n - k + i), i) end)
   end
 
   @doc """

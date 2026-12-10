@@ -104,9 +104,10 @@ def call_frontier_api(
     api_key: str,
     system_prompt: str | None,
     user_prompt: str,
-    temperature: float = 0.0,
+    temperature: float | None = 0.0,
     top_p: float = 0.95,
     max_tokens: int = 512,
+    effort: str | None = None,
     base_url: str | None = None,
     timeout: float = 120.0,
 ) -> dict[str, Any]:
@@ -119,20 +120,40 @@ def call_frontier_api(
         raise ValueError(f"Unsupported frontier provider {prov!r}")
 
     if prov == "anthropic":
+        no_temp_model = any(tok in model.lower() for tok in ("opus-5", "sonnet-5", "haiku-5"))
         body: dict[str, Any] = {
             "model": model,
             "max_tokens": int(max_tokens),
-            "temperature": float(temperature),
             "messages": [{"role": "user", "content": user_prompt}],
         }
+        if not no_temp_model and temperature is not None:
+            body["temperature"] = float(temperature)
+        if effort:
+            body["output_config"] = {"effort": str(effort)}
         if system_prompt:
             body["system"] = system_prompt
-        data = _http_post_json(
-            f"{root}/messages",
-            {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
-            body,
-            timeout=timeout,
-        )
+        anth_headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
+        ws_id = os.environ.get("ANTHROPIC_WORKSPACE_ID", "").strip()
+        if ws_id:
+            anth_headers["anthropic-workspace-id"] = ws_id
+        try:
+            data = _http_post_json(
+                f"{root}/messages",
+                anth_headers,
+                body,
+                timeout=timeout,
+            )
+        except RuntimeError as exc:
+            if "temperature" in str(exc).lower() and "temperature" in body:
+                body.pop("temperature", None)
+                data = _http_post_json(
+                    f"{root}/messages",
+                    anth_headers,
+                    body,
+                    timeout=timeout,
+                )
+            else:
+                raise
         blocks = data.get("content") or []
         text = "".join(
             str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"

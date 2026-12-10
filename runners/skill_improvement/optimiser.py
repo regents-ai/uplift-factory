@@ -78,17 +78,19 @@ class Optimiser:
     ) -> tuple[str, dict[str, int]]:
         if self.ended:
             raise self.ended
+        honesty = "Another agent will check over the work. Be honest."
+        effective_system = system if honesty in (system or "") else f"{(system or '').strip()}\n{honesty}".strip()
         if self.chosen.protocol == "anthropic":
             limit = self.chosen.max_tokens
 
             def request() -> improver.Reply:
-                return improver.ask_anthropic(self.chosen, user, self.settings, system=system)
+                return improver.ask_anthropic(self.chosen, user, self.settings, system=effective_system)
         else:
             limit = min(max_completion_tokens, self.chosen.max_tokens)
 
             def request() -> improver.Reply:
                 text, usage = self.skillopts(
-                    system=system,
+                    system=effective_system,
                     user=user,
                     max_completion_tokens=max_completion_tokens,
                     retries=retries,
@@ -100,7 +102,7 @@ class Optimiser:
                 return improver.Reply(text, None, tokens, {})
 
         try:
-            reply = self.allowance.send(system + user, limit, request)
+            reply = self.allowance.send(effective_system + user, limit, request)
             if reply.stopped:
                 raise Stopped(reply.stopped)
         except (Refused, Stopped) as end:

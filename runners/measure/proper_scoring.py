@@ -31,6 +31,83 @@ def cmh_p_value(a: dict[str, tuple[int, int]], b: dict[str, tuple[int, int]]) ->
     return math.erfc(z / math.sqrt(2))
 
 
+def exact_mcnemar_p_value(improved_cases: int, regressed_cases: int) -> float:
+    """Exact two-sided binomial (McNemar) p-value on discordant independent cases."""
+    n = improved_cases + regressed_cases
+    if n <= 0:
+        return 1.0
+    k = min(improved_cases, regressed_cases)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
+    return min(1.0, 2.0 * tail)
+
+
+def case_level_paired_test(
+    a: dict[str, tuple[int, int]],
+    b: dict[str, tuple[int, int]],
+    *,
+    level: float = 0.05,
+    seed: int = 20261130,
+    n_perm: int = 10_000,
+    n_boot: int = 5_000,
+) -> dict[str, Any]:
+    """Case-clustered paired inference over independent task cases.
+
+    Collapses repeats within each case to a single case pass rate `r_i = solved_i / n_i`
+    before running a two-sided paired sign-flip permutation test, exact McNemar test on
+    discordant cases, and a case-clustered 95% bootstrap CI. Prevents repeated askings
+    of the same question from inflating the independent case count.
+    """
+    shared = sorted(set(a) & set(b))
+    if not shared:
+        raise ValueError("No shared cases between arm A and arm B")
+
+    base_rates: dict[str, list[float]] = {}
+    cand_rates: dict[str, list[float]] = {}
+    improved_cases = 0
+    regressed_cases = 0
+    tied_cases = 0
+    for cid in shared:
+        sa, na = a[cid]
+        sb, nb = b[cid]
+        ra = (sa / na) if na > 0 else 0.0
+        rb = (sb / nb) if nb > 0 else 0.0
+        base_rates[cid] = [ra]
+        cand_rates[cid] = [rb]
+        if rb > ra + 1e-12:
+            improved_cases += 1
+        elif rb < ra - 1e-12:
+            regressed_cases += 1
+        else:
+            tied_cases += 1
+
+    perm = paired_permutation_test(
+        base_rates,
+        cand_rates,
+        rule="pass_rate",
+        direction="higher_is_better",
+        seed=seed,
+        n_perm=n_perm,
+        n_boot=n_boot,
+    )
+    mcnemar_p = exact_mcnemar_p_value(improved_cases, regressed_cases)
+    n_cases = len(shared)
+    return {
+        "n_cases": n_cases,
+        "improved_cases": improved_cases,
+        "regressed_cases": regressed_cases,
+        "tied_cases": tied_cases,
+        "baseline_rate": perm["baseline_score"],
+        "candidate_rate": perm["candidate_score"],
+        "delta_rate": perm["delta"],
+        "paired_test": perm["paired_test"],
+        "p_value": perm["p_value"],
+        "mcnemar_p_value": mcnemar_p,
+        "ci_95": perm["ci_95"],
+        "within_chance": perm["p_value"] >= level,
+        "underpowered_for_005": n_cases < 6,
+    }
+
+
 def _strip_code_fence(text: str) -> str:
     cleaned = text.strip()
     if cleaned.startswith("```"):

@@ -31,7 +31,7 @@ defmodule UpliftFactory.Factory.SkillColab do
     target_gpu = resolve_target_gpu(job.runbook.recommended_gpu, eval_hf_model, target_profile)
     {gpu, policy} = TargetProfile.select_certified_policy(raw_policy, target_gpu)
     search_mode = if job.runbook.max_gpu_cents >= 500, do: "deep", else: "standard"
-    proposer_model = resolve_proposer_model(gpu)
+    {proposer_provider, proposer_model, proposer_key_env} = resolve_proposer_config(gpu)
     batch_certify? = TargetProfile.certifying_target_for_job(job, ollama) != nil
 
     target_eval_contract =
@@ -62,6 +62,8 @@ defmodule UpliftFactory.Factory.SkillColab do
     }
 
     base
+    |> maybe_put_input("proposer_provider", proposer_provider)
+    |> maybe_put_input("proposer_key_env", proposer_key_env)
     |> maybe_put_input("preferred_model", job.runbook.preferred_model)
     |> maybe_put_input("eval_hf_model", eval_hf_model)
     |> maybe_put_input("eval_hf_revision", target_profile && target_profile["revision"])
@@ -76,15 +78,28 @@ defmodule UpliftFactory.Factory.SkillColab do
   def target_profile(preferred_model, eval_hf_model),
     do: TargetProfile.resolve(preferred_model, eval_hf_model)
 
-  defp resolve_proposer_model(gpu) do
-    case Application.get_env(:uplift_factory, :skills_colab_proposer_model) do
-      model when is_binary(model) and model != "" ->
-        String.trim(model)
+  defp resolve_proposer_config(gpu) do
+    cond do
+      is_binary(Elixir.System.get_env("ANTHROPIC_API_KEY")) and
+          String.trim(Elixir.System.get_env("ANTHROPIC_API_KEY")) != "" ->
+        model =
+          Application.get_env(:uplift_factory, :skills_colab_frontier_proposer) ||
+            "claude-opus-5-5"
 
-      _ ->
-        if gpu in ["L4", "A100", "H100"],
-          do: "Qwen/Qwen3-8B",
-          else: "Qwen/Qwen3-4B-Instruct-2507"
+        {"anthropic", model, "ANTHROPIC_API_KEY"}
+
+      is_binary(Elixir.System.get_env("GEMINI_API_KEY")) and
+          String.trim(Elixir.System.get_env("GEMINI_API_KEY")) != "" ->
+        {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
+
+      true ->
+        model =
+          case Application.get_env(:uplift_factory, :skills_colab_proposer_model) do
+            m when is_binary(m) and m != "" -> String.trim(m)
+            _ -> if gpu in ["L4", "A100", "H100"], do: "Qwen/Qwen3-8B", else: "Qwen/Qwen3-4B-Instruct-2507"
+          end
+
+        {nil, model, nil}
     end
   end
 

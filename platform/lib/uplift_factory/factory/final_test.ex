@@ -118,7 +118,8 @@ defmodule UpliftFactory.Factory.FinalTest do
     measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
     Measurement.write!(dir, @measured, measured)
 
-    selected = step(job, :selection).summary["selected"]
+    selection = step(job, :selection).summary
+    selected = selection["selected"]
     pass_bar = job.success.pass_bar
     summary = Measurement.summary(measured)
 
@@ -126,6 +127,7 @@ defmodule UpliftFactory.Factory.FinalTest do
       Map.merge(summary, %{
         "selected" => selected,
         "verdict" => verdict(summary, selected, job.skill_terms.level),
+        "internal_verdict" => internal_verdict(summary, selected, selection, job.skill_terms.level),
         "regressions" => regressions(summary, selected),
         "pass_bar" => pass_bar,
         "pass_bar_met" => summary["arms"][selected][@set]["score"] >= pass_bar
@@ -153,6 +155,35 @@ defmodule UpliftFactory.Factory.FinalTest do
       comparison["p_value"] >= level -> "inconclusive"
       comparison["difference"] > 0 -> "improved"
       true -> "not_improved"
+    end
+  end
+
+  @doc """
+  Diagnostic internal verdict distinguishing no-candidate runs, selection rejections,
+  observed regressions, inconclusive results (including underpowered case-level splits),
+  and certified uplift (`certified_uplift`).
+  """
+  @spec internal_verdict(map(), String.t(), map(), float()) :: String.t()
+  def internal_verdict(_summary, "original", selection, _level) do
+    candidates = selection["candidates"] || []
+    if length(candidates) <= 1, do: "no_candidate_found", else: "candidate_rejected"
+  end
+
+  def internal_verdict(summary, selected, _selection, level) do
+    comp = comparison(summary, selected)
+    diff = comp["difference"] || 0
+    cmh_p = comp["p_value"] || 1.0
+    case_p = get_in(comp, ["case_level", "p_value"])
+
+    cond do
+      diff < 0 ->
+        "observed_regression"
+
+      diff > 0 and cmh_p < level and (is_nil(case_p) or case_p < level) ->
+        "certified_uplift"
+
+      true ->
+        "inconclusive"
     end
   end
 
@@ -487,13 +518,29 @@ defmodule UpliftFactory.Factory.FinalTest do
     if difference == 0 do
       "The two versions solved the same number of final attempts, so there is no difference to weigh."
     else
-      "If the two versions were equally good, a difference of #{count(abs(difference), "attempt", "attempts")} or more, either way, " <>
-        "would turn up by chance #{chance(comparison["p_value"])} times. The agreed line is #{in_100(level)} in 100: " <>
-        if(comparison["within_chance"],
-          do: "this difference is within chance.",
-          else: "this difference is beyond chance."
-        ) <>
-        " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
+      base_line =
+        "If the two versions were equally good, a difference of #{count(abs(difference), "attempt", "attempts")} or more, either way, " <>
+          "would turn up by chance #{chance(comparison["p_value"])} times. The agreed line is #{in_100(level)} in 100: " <>
+          if(comparison["within_chance"],
+            do: "this difference is within chance.",
+            else: "this difference is beyond chance."
+          ) <>
+          " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
+
+      case comparison["case_level"] do
+        %{"n_cases" => n_cases, "p_value" => cp, "improved_cases" => imp, "regressed_cases" => reg}
+        when is_integer(n_cases) and is_number(cp) ->
+          base_line <>
+            " Across #{count(n_cases, "independent final case", "independent final cases")} " <>
+            "(#{imp} improved, #{reg} regressed), the case-clustered paired test gives #{chance(cp)} times by chance" <>
+            if(n_cases < 6,
+              do: " (note: fewer than 6 independent cases cannot establish domain-level significance at 5 in 100).",
+              else: "."
+            )
+
+        _ ->
+          base_line
+      end
     end
   end
 
