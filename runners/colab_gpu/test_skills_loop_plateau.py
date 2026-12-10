@@ -265,6 +265,24 @@ class TestSkillsLoopPlateau(unittest.TestCase):
         # Round 2 starts with 0.35 sampling and escalates to 0.55 on unchanged-incumbent repair
         self.assertEqual(seen_temps, [0.35, 0.55])
 
+    def test_format_proposal_prompt_surfaces_failing_vs_passing_cases_cleanly(self):
+        orig = "---\nname: router\ndescription: Route alerts.\n---\n\nClassify alerts.\n"
+        cases = [
+            {"id": "c-fail", "prompt": "data_loss_risk=true, active_maintenance=true", "answer": "P0-PAGE"},
+            {"id": "c-pass", "prompt": "data_loss_risk=false, active_maintenance=true", "answer": "IGNORE-MAINT"},
+        ]
+        replies = [
+            {"case_id": "c-fail", "repeat": 1, "reply": "IGNORE-MAINT"},
+            {"case_id": "c-pass", "repeat": 1, "reply": "IGNORE-MAINT"},
+        ]
+        diag = sl.cluster_failure_signals(cases, replies)
+        prompt = sl._format_proposal_prompt(orig, cases, replies, diag)
+        self.assertIn("## FAILING WORKING CASES (1 of 2", prompt)
+        self.assertIn("Expected: P0-PAGE", prompt)
+        self.assertIn("Current reply: IGNORE-MAINT", prompt)
+        self.assertIn("## PASSING WORKING CASES (1 of 2", prompt)
+        self.assertLess(prompt.index("## FAILING WORKING CASES"), prompt.index("## PASSING WORKING CASES"))
+
 
 if __name__ == "__main__":
     unittest.main()

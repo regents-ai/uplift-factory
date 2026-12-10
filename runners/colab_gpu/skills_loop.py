@@ -515,6 +515,90 @@ def load_collateral_context(skill_dir: Path, spec: dict) -> dict:
     return ctx
 
 
+def _format_proposal_prompt(
+    skill: str,
+    cases: list[dict],
+    replies: list[dict] | None,
+    diagnostics: dict,
+    collateral_context: dict | None = None,
+) -> str:
+    """Format the incumbent skill and working-case diff as crisp Markdown instead of a raw JSON blob."""
+    reply_by_case: dict[str, list[str]] = defaultdict(list)
+    for rep in replies or []:
+        cid = str(rep.get("case_id", ""))
+        if cid:
+            reply_by_case[cid].append(str(rep.get("reply") or "").strip())
+
+    failing_lines: list[str] = []
+    passing_lines: list[str] = []
+    unmeasured_lines: list[str] = []
+    for case in cases:
+        cid = str(case.get("id", "unknown"))
+        prompt_text = str(case.get("prompt", "")).strip()
+        expected = str(case.get("answer", "")).strip()
+        reps = reply_by_case.get(cid)
+        if not reps:
+            unmeasured_lines.append(f"- [{cid}] Input: {prompt_text} | Expected: {expected}")
+            continue
+        wrong_reps = [r for r in reps if r != expected]
+        if wrong_reps:
+            sample_wrong = wrong_reps[0][:160]
+            failing_lines.append(
+                f"- [{cid}]\n"
+                f"  - Input: {prompt_text}\n"
+                f"  - Expected: {expected}\n"
+                f"  - Current reply: {sample_wrong or '(empty)'}"
+            )
+        else:
+            passing_lines.append(f"- [{cid}] Input: {prompt_text} | Expected: {expected}")
+
+    sections = [
+        f"## Current SKILL.md\n```markdown\n{skill.strip()}\n```",
+    ]
+    if failing_lines:
+        sections.append(
+            f"## FAILING WORKING CASES ({len(failing_lines)} of {len(cases)} — MUST FIX WITH GENERAL RULES)\n"
+            + "\n".join(failing_lines)
+        )
+    if passing_lines:
+        sections.append(
+            f"## PASSING WORKING CASES ({len(passing_lines)} of {len(cases)} — KEEP PASSING)\n"
+            + "\n".join(passing_lines)
+        )
+    if unmeasured_lines:
+        sections.append("## WORKING CASES\n" + "\n".join(unmeasured_lines))
+
+    diag_bits: list[str] = []
+    if diagnostics.get("dropped_tokens_always_remove"):
+        diag_bits.append(
+            "Tokens always removed: " + ", ".join(diagnostics["dropped_tokens_always_remove"])
+        )
+    if diagnostics.get("preserved_tokens_never_drop"):
+        diag_bits.append(
+            "Tokens never dropped: " + ", ".join(diagnostics["preserved_tokens_never_drop"])
+        )
+    if diagnostics.get("recurring_extra_tokens_in_wrong_replies"):
+        extras = [f"{tok} ({cnt})" for tok, cnt in diagnostics["recurring_extra_tokens_in_wrong_replies"][:6]]
+        diag_bits.append("Recurring extra tokens in wrong replies: " + ", ".join(extras))
+    if diagnostics.get("recurring_missing_tokens_in_wrong_replies"):
+        missing = [f"{tok} ({cnt})" for tok, cnt in diagnostics["recurring_missing_tokens_in_wrong_replies"][:6]]
+        diag_bits.append("Recurring missing tokens in wrong replies: " + ", ".join(missing))
+    if diag_bits:
+        sections.append("## DIAGNOSTIC SIGNALS\n" + "\n".join(f"- {b}" for b in diag_bits))
+
+    if collateral_context:
+        sections.append("## COLLATERAL CONTEXT\n" + json.dumps(collateral_context, ensure_ascii=True))
+
+    sections.append(
+        "## TASK\n"
+        "Compare FAILING vs PASSING cases above to infer EVERY missing rule, qualifying/disqualifying field, "
+        "threshold, or precedence override. Write a complete, compact, IMPROVED SKILL.md that fixes all failing "
+        "cases without breaking passing cases. Keep YAML frontmatter verbatim. No Examples section, no copied "
+        "case text or IDs, no markdown bold around literal output codes. Output ONLY the revised SKILL.md."
+    )
+    return "\n\n".join(sections)
+
+
 def propose(
     execute,
     skill,
@@ -528,14 +612,7 @@ def propose(
     round_number: int = 1,
 ):
     diagnostics = cluster_failure_signals(cases, replies)
-    payload = {
-        "skill": skill,
-        "working_examples": cases,
-        "failure_clusters": diagnostics,
-    }
-    if collateral_context:
-        payload["collateral_context"] = collateral_context
-    prompt = json.dumps(payload, ensure_ascii=True)
+    prompt = _format_proposal_prompt(skill, cases, replies, diagnostics, collateral_context)
     instr = skill_instruction(trial, diagnostics=diagnostics)
     # Round 1 uses deterministic greedy decoding; rounds >= 2 use mild seeded sampling so
     # orthogonal search variants explore distinct rule revisions rather than repeating the incumbent.
@@ -1131,9 +1208,11 @@ def session(spec, state, reserve, resume, run_round, init_colab_baseline=None):
         def exec_remote(code):
             nonlocal remote_calls
             remote_calls += 1
-            # First two calls in a fresh session may download/load HF checkpoints (allow 420s);
-            # subsequent cached-model calls are bounded to 210s so hung WebSockets retry fast.
-            step_cap = 420.0 if remote_calls <= 2 else 210.0
+            # First two calls in a fresh session may download/load HF checkpoints (allow 300s,
+            # or 420s on A100/14B+); subsequent cached-model calls are bounded to 90s so any
+            # colab-cli WebSocket handshake stall retries fast instead of idling for minutes.
+            cold_cap = 420.0 if spec.get("gpu") in ("A100", "H100") else 300.0
+            step_cap = cold_cap if remote_calls <= 2 else 90.0
             return remote(name, code, deadline, call_timeout=step_cap)
 
         if init_colab_baseline is not None and not state.get("colab_baseline_done") and not state["rounds"]:
