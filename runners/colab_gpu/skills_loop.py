@@ -610,7 +610,9 @@ def _format_proposal_prompt(
         "Compare FAILING vs PASSING cases above to infer EVERY missing rule, qualifying/disqualifying field, "
         "threshold, or precedence override. Write a complete, compact, IMPROVED SKILL.md that fixes all failing "
         "cases without breaking passing cases. Keep YAML frontmatter verbatim. No Examples section, no copied "
-        "case text or IDs, no markdown bold around literal output codes. Output ONLY the revised SKILL.md."
+        "case text or IDs, no markdown bold around literal output codes. Ensure rules are mutually consistent, "
+        "evaluated strictly top-to-bottom stopping at the first match, with any default/otherwise fallback strictly LAST. "
+        "Output ONLY the revised SKILL.md."
     )
     return "\n\n".join(sections)
 
