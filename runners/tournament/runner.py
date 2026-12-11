@@ -531,7 +531,7 @@ def run_tournament(
         "adapter": adapter.adapter_name,
         "generated_at": _utc_iso(),
         "baseline_id": baseline_id,
-        "winner_id": top_candidate_id,
+        "winner_id": top_candidate_id if any(not trial.get("error") for trial in held_out_attempts) else None,
         "host_health": host_health,
         "matched_conditions": cond_check,
         "split_leakage_audit": leakage_audit,
