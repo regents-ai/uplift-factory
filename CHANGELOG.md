@@ -11841,7 +11841,8 @@ All five managed lanes try two approaches and record the hypothesis, working mea
   (EEF-CVE-2026-121807) and phoenix_live_view 1.2.15 (EEF-CVE-2026-144442). Only those move: ash
   3.40.1, decimal 3.2.1 (pinned in `platform/mix.exs`), phoenix 1.8.18 and phoenix_live_view 1.2.16.
   hpax 1.1.0 gained three advisories on 11 December (EEF-CVE-2026-129527, EEF-CVE-2026-139970,
-  EEF-CVE-2026-144493) and moves to 1.1.1, released the same day.
+  EEF-CVE-2026-144493) and moves to 1.1.1, released the same day. plug moves from 1.20.4 to 1.20.5,
+  as in ash-template; it carries no advisory.
 - **regents-cli 2.0.2.** `REGENTS_CLI_REV` in `Makefile`, the install lines in
   `platform/priv/public/agents.md`, `platform/priv/public/llms.md` and `cli/COMMANDS.md`, and
   `platform/priv/capabilities.json` name release 2.0.2 (tag commit `65992d5c`).
