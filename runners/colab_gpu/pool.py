@@ -751,7 +751,7 @@ def run_successive_halving(
 
     final_leaderboard = stage_summaries[-1]["leaderboard"]
     non_baseline = [r for r in final_leaderboard if r["id"] not in baseline_set and r["ok"]]
-    winner_row = non_baseline[0] if non_baseline else (final_leaderboard[0] if final_leaderboard else None)
+    winner_row = non_baseline[0] if non_baseline else next((r for r in final_leaderboard if r["ok"]), None)
 
     return {
         "schema": SCHEMA_VERSION,
