@@ -101,7 +101,7 @@ class _LocalWorkerSession:
 
     def __init__(self, worker_id: str, state_dir: Path, gpu: str | None = None) -> None:
         self.name = f"local-{worker_id}-{uuid.uuid4().hex[:6]}"
-        self.gpu = "LOCAL_CPU"
+        self.gpu = gpu or "LOCAL_CPU"
         self.requested_gpu = gpu or "LOCAL_CPU"
         self.base_dir = state_dir
         self.config_path = state_dir / f"{self.name}.json"
@@ -246,14 +246,16 @@ class ColabPool:
         with self._lock:
             sessions = list(self._active_sessions.items())
         for wid, sess in sessions:
+            stopped = False
             try:
                 sess.stop(status_override=status_override)
+                stopped = getattr(sess, "stopped", True)
             except Exception as exc:  # pragma: no cover - defensive cleanup
                 sys.stderr.write(f"Warning: failed stopping pool worker {wid}: {exc}\n")
                 sys.stderr.flush()
             with self._lock:
                 if wid in self._worker_meta:
-                    self._worker_meta[wid]["status"] = (status_override or "stopped") if sess.stopped else "stop_failed"
+                    self._worker_meta[wid]["status"] = (status_override or "stopped") if stopped else "stop_failed"
                 self._active_sessions.pop(wid, None)
 
     def check_pool_budget(self, *, force: bool = False) -> float | None:
@@ -349,16 +351,14 @@ class ColabPool:
         *,
         on_task_done: Callable[[PoolTaskResult], None] | None = None,
     ) -> list[PoolTaskResult]:
-        """Start a fresh batch. Workers are reused within it. Existing reports do not resume work."""
-        with self._lock:
-            self._worker_meta.clear()
-            self._peak_concurrent = 0
-            self._tasks_total = len(tasks)
-            self._tasks_completed = self._tasks_failed = 0
+        """Run a fresh batch. Worker details describe this batch, task counts span the pool."""
         if not tasks:
             return []
 
         self._stop_event.clear()
+        with self._lock:
+            self._worker_meta.clear()
+            self._tasks_total += len(tasks)
 
         if self.backend == "colab" or self._usage_reader is not read_usage:
             before = self._usage_reader()
@@ -426,7 +426,10 @@ class ColabPool:
                     self._active_sessions[worker_id] = sess
                     if len(self._active_sessions) > self._peak_concurrent:
                         self._peak_concurrent = len(self._active_sessions)
-                    self._worker_meta[worker_id]["gpu"] = getattr(sess, "gpu", None) or "CPU"
+                    # Local evaluators may use the requested tier as a simulation input.
+                    self._worker_meta[worker_id]["gpu"] = (
+                        "LOCAL_CPU" if isinstance(sess, _LocalWorkerSession) else getattr(sess, "gpu", None) or "CPU"
+                    )
                     self._worker_meta[worker_id]["status"] = "warming"
                 self._write_ledger("running")
 
@@ -547,13 +550,15 @@ class ColabPool:
                     self._worker_meta[worker_id]["error"] = str(exc)
                 self._write_ledger("running")
             finally:
+                stopped = False
                 try:
                     sess.stop()
+                    stopped = getattr(sess, "stopped", True)
                 finally:
                     with self._lock:
                         self._active_sessions.pop(worker_id, None)
                         worker = self._worker_meta[worker_id]
-                        if worker["gpu"] != "unassigned" and not sess.stopped:
+                        if worker["gpu"] != "unassigned" and not stopped:
                             worker["status"] = "stop_failed"
                         elif worker["status"] in ("active", "warming"):
                             worker["status"] = "stopped"
@@ -564,16 +569,13 @@ class ColabPool:
                 futures = [ex.submit(_worker_loop, i) for i in range(n_workers)]
                 for fut in concurrent.futures.as_completed(futures):
                     fut.result()
-            self._tasks_failed += ordered_results.count(None)
+            if not fatal_budget_exc:
+                # All workers have joined. Missing rows become failed results below.
+                self._tasks_failed += ordered_results.count(None)
         except KeyboardInterrupt:
             status = "signal_stopped"
             raise
         finally:
-            if in_main:
-                if prev_sigterm is not None:
-                    signal.signal(signal.SIGTERM, prev_sigterm)
-                if prev_sigint is not None:
-                    signal.signal(signal.SIGINT, prev_sigint)
             try:
                 self.stop_all_workers()
                 if self.backend == "colab" or self._usage_reader is not read_usage:
@@ -582,9 +584,14 @@ class ColabPool:
                         self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
                     if after.get("active_assignments") is not None:
                         self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
-                if self._tasks_completed == self._tasks_total and status != "signal_stopped":
+                if all(r is not None and r.ok for r in ordered_results) and status != "signal_stopped":
                     status = "completed"
             finally:
+                if in_main:
+                    if prev_sigterm is not None:
+                        signal.signal(signal.SIGTERM, prev_sigterm)
+                    if prev_sigint is not None:
+                        signal.signal(signal.SIGINT, prev_sigint)
                 if self.budget_tripped:
                     status = "budget_stopped"
                 elif any(w["status"] == "stop_failed" for w in self._worker_meta.values()):
@@ -604,7 +611,7 @@ class ColabPool:
                         task_id=task_id,
                         worker_id="none",
                         session_name="none",
-                        gpu="unassigned",
+                        gpu=str(self.resolved_gpu or "CPU"),
                         ok=False,
                         elapsed_seconds=0.0,
                         error="No pool worker was available to execute task.",
@@ -678,7 +685,6 @@ def run_successive_halving(
                     "score": sc if (sc == sc and abs(sc) != float("inf")) else None,
                     "_sort_score": sc,
                     "worker_id": res.worker_id,
-                    "gpu": res.gpu,
                     "elapsed_seconds": res.elapsed_seconds,
                     "vm_reused": res.vm_reused,
                     "error": res.error,
@@ -698,8 +704,11 @@ def run_successive_halving(
                 survivor_ids.append(bid)
         survivor_set = set(survivor_ids)
 
+        pool_report = pool.public_telemetry()
+        worker_gpus = {w["worker_id"]: w["gpu"] for w in pool_report["workers"]}
         stage_pruned: list[dict[str, Any]] = []
         for rank, row in enumerate(scored_rows, 1):
+            row["gpu"] = worker_gpus.get(row["worker_id"], "unassigned")
             row["rank"] = rank
             row["survived"] = row["id"] in survivor_set
             del row["_sort_score"]
@@ -729,7 +738,7 @@ def run_successive_halving(
                 "keep_top_k": keep_k,
                 "survivor_ids": survivor_ids,
                 "pruned_ids": [p["candidate_id"] for p in stage_pruned],
-                "pool": pool.public_telemetry(),
+                "pool": pool_report,
                 "leaderboard": scored_rows,
             }
         )
@@ -741,15 +750,13 @@ def run_successive_halving(
             pass
 
     final_leaderboard = stage_summaries[-1]["leaderboard"]
-    successful = [r for r in final_leaderboard if r["ok"]]
-    winner_row = next((r for r in successful if r["id"] not in baseline_set), None)
-    if winner_row is None and successful:
-        winner_row = successful[0]
+    non_baseline = [r for r in final_leaderboard if r["id"] not in baseline_set and r["ok"]]
+    winner_row = non_baseline[0] if non_baseline else (final_leaderboard[0] if final_leaderboard else None)
 
     return {
         "schema": SCHEMA_VERSION,
         "stages": stage_summaries,
-        "survivors": [r["id"] for r in successful],
+        "survivors": [r["id"] for r in final_leaderboard],
         "winner": winner_row,
         "pruned_dead_ends": pruned,
         "internal_pool_ledgers": pool_ledgers,

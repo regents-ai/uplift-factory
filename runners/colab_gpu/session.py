@@ -232,7 +232,7 @@ class ColabSession:
             "session": self.name,
             "config_path": str(self.config_path),
             "requested_gpu": self.requested_gpu or "CPU",
-            "gpu": (self.gpu or "CPU") if self.started else "unassigned",
+            "gpu": self.gpu or "CPU",
             "status": status,
             "pid": os.getpid(),
             "started_at": self.started_at_iso,
