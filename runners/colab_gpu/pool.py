@@ -101,7 +101,7 @@ class _LocalWorkerSession:
 
     def __init__(self, worker_id: str, state_dir: Path, gpu: str | None = None) -> None:
         self.name = f"local-{worker_id}-{uuid.uuid4().hex[:6]}"
-        self.gpu = gpu or "LOCAL_CPU"
+        self.gpu = "LOCAL_CPU"
         self.requested_gpu = gpu or "LOCAL_CPU"
         self.base_dir = state_dir
         self.config_path = state_dir / f"{self.name}.json"
@@ -208,6 +208,10 @@ class ColabPool:
             return round(max(0.0, self.balance_before_cu - bal), 4)
         return None
 
+    def _assigned_gpu(self) -> str:
+        devices = {worker["gpu"] for worker in self._worker_meta.values()} - {"unassigned"}
+        return "mixed" if len(devices) > 1 else next(iter(devices), "unassigned")
+
     def _write_ledger(self, status: str) -> None:
         with self._lock:
             payload = {
@@ -219,7 +223,7 @@ class ColabPool:
                 "requested_workers": self.workers,
                 "peak_concurrent_workers": self._peak_concurrent,
                 "requested_gpu": self.requested_gpu or "CPU",
-                "resolved_gpu": self.resolved_gpu or "CPU",
+                "resolved_gpu": self._assigned_gpu(),
                 "high_mem": self.high_mem,
                 "started_at": self.started_at_iso,
                 "updated_at": _utc_iso(),
@@ -249,7 +253,7 @@ class ColabPool:
                 sys.stderr.flush()
             with self._lock:
                 if wid in self._worker_meta:
-                    self._worker_meta[wid]["status"] = status_override or "stopped"
+                    self._worker_meta[wid]["status"] = (status_override or "stopped") if sess.stopped else "stop_failed"
                 self._active_sessions.pop(wid, None)
 
     def check_pool_budget(self, *, force: bool = False) -> float | None:
@@ -281,7 +285,7 @@ class ColabPool:
             self.stop_all_workers(status_override="budget_stopped")
             self._write_ledger("budget_stopped")
             raise PoolBudgetExceeded(
-                f"ColabPool {self.pool_id} hit pool-wide max_cu hard brake ({used:.2f} >= {self.max_cu:.2f} CU); all VMs stopped."
+                f"ColabPool {self.pool_id} hit pool-wide max_cu hard brake ({used:.2f} >= {self.max_cu:.2f} CU); stop requested for all active VMs."
             )
         return used
 
@@ -331,7 +335,7 @@ class ColabPool:
                 "backend": self.backend,
                 "requested_workers": self.workers,
                 "peak_concurrent_workers": self._peak_concurrent,
-                "gpu": self.resolved_gpu or "CPU",
+                "gpu": self._assigned_gpu(),
                 "tasks_total": self._tasks_total,
                 "tasks_completed": self._tasks_completed,
                 "tasks_failed": self._tasks_failed,
@@ -345,13 +349,16 @@ class ColabPool:
         *,
         on_task_done: Callable[[PoolTaskResult], None] | None = None,
     ) -> list[PoolTaskResult]:
-        """Run `tasks` in parallel across up to `self.workers` warm VMs, reusing each VM."""
+        """Start a fresh batch. Workers are reused within it. Existing reports do not resume work."""
+        with self._lock:
+            self._worker_meta.clear()
+            self._peak_concurrent = 0
+            self._tasks_total = len(tasks)
+            self._tasks_completed = self._tasks_failed = 0
         if not tasks:
             return []
 
         self._stop_event.clear()
-        with self._lock:
-            self._tasks_total += len(tasks)
 
         if self.backend == "colab" or self._usage_reader is not read_usage:
             before = self._usage_reader()
@@ -363,10 +370,13 @@ class ColabPool:
         prev_sigterm = None
         prev_sigint = None
         in_main = threading.current_thread() is threading.main_thread()
+        status = "failed"
 
         def _on_signal(signum: int, _frame: Any) -> None:
-            self.stop_all_workers(status_override="signal_stopped")
-            self._write_ledger("signal_stopped")
+            nonlocal status
+            status = "signal_stopped"
+            self.stop_all_workers(status_override=status)
+            self._write_ledger(status)
             raise SystemExit(128 + signum)
 
         if in_main:
@@ -402,7 +412,7 @@ class ColabPool:
                 self._worker_meta[worker_id] = {
                     "session": sess.name,
                     "config_path": str(getattr(sess, "config_path", "")),
-                    "gpu": getattr(sess, "gpu", None) or "CPU",
+                    "gpu": "unassigned",
                     "status": "starting",
                     "tasks_handled": 0,
                     "bootstrap_cache_hit": False,
@@ -542,8 +552,11 @@ class ColabPool:
                 finally:
                     with self._lock:
                         self._active_sessions.pop(worker_id, None)
-                        if self._worker_meta[worker_id]["status"] not in ("budget_stopped", "boot_failed"):
-                            self._worker_meta[worker_id]["status"] = "stopped"
+                        worker = self._worker_meta[worker_id]
+                        if worker["gpu"] != "unassigned" and not sess.stopped:
+                            worker["status"] = "stop_failed"
+                        elif worker["status"] in ("active", "warming"):
+                            worker["status"] = "stopped"
                     self._write_ledger("running")
 
         try:
@@ -551,20 +564,32 @@ class ColabPool:
                 futures = [ex.submit(_worker_loop, i) for i in range(n_workers)]
                 for fut in concurrent.futures.as_completed(futures):
                     fut.result()
+            self._tasks_failed += ordered_results.count(None)
+        except KeyboardInterrupt:
+            status = "signal_stopped"
+            raise
         finally:
-            self.stop_all_workers()
-            if self.backend == "colab" or self._usage_reader is not read_usage:
-                after = self._usage_reader()
-                if after.get("balance_cu") is not None:
-                    self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
-                if after.get("active_assignments") is not None:
-                    self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
-            self._write_ledger("budget_stopped" if self.budget_tripped else "completed")
             if in_main:
                 if prev_sigterm is not None:
                     signal.signal(signal.SIGTERM, prev_sigterm)
                 if prev_sigint is not None:
                     signal.signal(signal.SIGINT, prev_sigint)
+            try:
+                self.stop_all_workers()
+                if self.backend == "colab" or self._usage_reader is not read_usage:
+                    after = self._usage_reader()
+                    if after.get("balance_cu") is not None:
+                        self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
+                    if after.get("active_assignments") is not None:
+                        self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
+                if self._tasks_completed == self._tasks_total and status != "signal_stopped":
+                    status = "completed"
+            finally:
+                if self.budget_tripped:
+                    status = "budget_stopped"
+                elif any(w["status"] == "stop_failed" for w in self._worker_meta.values()):
+                    status = "stop_failed"
+                self._write_ledger(status)
 
         if fatal_budget_exc:
             raise fatal_budget_exc[0]
@@ -579,7 +604,7 @@ class ColabPool:
                         task_id=task_id,
                         worker_id="none",
                         session_name="none",
-                        gpu=str(self.resolved_gpu or "CPU"),
+                        gpu="unassigned",
                         ok=False,
                         elapsed_seconds=0.0,
                         error="No pool worker was available to execute task.",
@@ -716,13 +741,15 @@ def run_successive_halving(
             pass
 
     final_leaderboard = stage_summaries[-1]["leaderboard"]
-    non_baseline = [r for r in final_leaderboard if r["id"] not in baseline_set and r["ok"]]
-    winner_row = non_baseline[0] if non_baseline else (final_leaderboard[0] if final_leaderboard else None)
+    successful = [r for r in final_leaderboard if r["ok"]]
+    winner_row = next((r for r in successful if r["id"] not in baseline_set), None)
+    if winner_row is None and successful:
+        winner_row = successful[0]
 
     return {
         "schema": SCHEMA_VERSION,
         "stages": stage_summaries,
-        "survivors": [r["id"] for r in final_leaderboard],
+        "survivors": [r["id"] for r in successful],
         "winner": winner_row,
         "pruned_dead_ends": pruned,
         "internal_pool_ledgers": pool_ledgers,

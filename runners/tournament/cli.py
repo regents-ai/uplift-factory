@@ -125,10 +125,13 @@ def main(argv: list[str] | None = None) -> int:
     p_race = sub.add_parser("race", help="Run a 2-stage Successive Halving + ABBA tournament.")
     p_race.add_argument("--adapter", choices=("vrc", "cmd", "harbor"), default="vrc")
     p_race.add_argument("--name", default=None)
-    p_race.add_argument("--out-dir", required=True)
+    p_race.add_argument(
+        "--out-dir", required=True,
+        help="Each run starts fresh. A completed run replaces tournament_report.json. Use a new directory to keep previous results.",
+    )
     p_race.add_argument("--backend", choices=("local", "colab"), default="local")
     p_race.add_argument("--workers", type=int, default=4)
-    p_race.add_argument("--gpu", default="CPU")
+    p_race.add_argument("--gpu", default="CPU", help="Colab GPU tier or auto for fallback. Local runs use the CPU.")
     p_race.add_argument("--high-mem", action="store_true")
     p_race.add_argument("--max-cu", type=float, default=20.0)
     p_race.add_argument("--keep-top-k", type=int, default=2)

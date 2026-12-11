@@ -1,9 +1,8 @@
 """Ephemeral Google Colab VM session lifecycle via the local `colab` CLI.
 
-Guarantees `colab stop` in both normal teardown and SIGTERM/SIGINT cancellation
-so an interrupted factory job never leaves a paid runtime idling, isolates each
-step's session state via `--config`, supports `:auto` GPU failover
-(`G4 -> H100 -> A100 -> L4`) with fast 503 failover (`COLAB_CLI_ASSIGN_RETRIES=0`),
+Requests `colab stop` on teardown and SIGTERM/SIGINT cancellation, isolates each
+step's session state via `--config`, supports `auto` GPU failover in AUTO_GPU_ORDER
+with fast 503 failover (`COLAB_CLI_ASSIGN_RETRIES=0`),
 writes an atomic write-ahead `spend.json` journal before allocating a VM so an
 orphan reconciler can always stop a crashed session and charge real Compute Units,
 and runs long GPU drivers detached with resilient log streaming (`run_driver`).
@@ -233,7 +232,7 @@ class ColabSession:
             "session": self.name,
             "config_path": str(self.config_path),
             "requested_gpu": self.requested_gpu or "CPU",
-            "gpu": self.gpu or "CPU",
+            "gpu": (self.gpu or "CPU") if self.started else "unassigned",
             "status": status,
             "pid": os.getpid(),
             "started_at": self.started_at_iso,
@@ -263,7 +262,7 @@ class ColabSession:
             self.balance_after = bal
             self.stop(status_override="budget_stopped")
             raise ColabBudgetExceeded(
-                f"Colab session {self.name} hit max_cu hard brake ({used:.2f} >= {self.max_cu:.2f} CU); VM stopped."
+                f"Colab session {self.name} hit max_cu hard brake ({used:.2f} >= {self.max_cu:.2f} CU); stop requested."
             )
         return used
 
@@ -320,7 +319,7 @@ class ColabSession:
                             pass
                     if _is_unavailable(str(error)):
                         if cascading:
-                            sys.stderr.write(f"Colab GPU {gpu_try} unavailable, trying next tier...\n")
+                            sys.stderr.write(f"Colab GPU {gpu_try} unavailable.\n")
                             sys.stderr.flush()
                         continue
                     self.balance_after = read_usage()["balance_cu"]
@@ -774,7 +773,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
         return {
             "session": self.name,
             "requested_gpu": self.requested_gpu or "CPU",
-            "gpu": self.gpu or "CPU",
+            "gpu": (self.gpu or "CPU") if self.started else "unassigned",
             "elapsed_seconds": elapsed,
             "balance_before_cu": self.balance_before,
             "balance_after_cu": self.balance_after,
