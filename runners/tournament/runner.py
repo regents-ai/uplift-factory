@@ -525,13 +525,20 @@ def run_tournament(
         candidate_arm=top_candidate_id,
     )
 
+    # Failed commands can record zero reward just like a completed trial.
+    measured_arms = {trial.get("arm") for trial in held_out_attempts if not trial.get("error")}
+    winner_id = next(
+        (finalist["arm"] for finalist in non_base_finalists if finalist["arm"] in measured_arms),
+        baseline_id if baseline_id in measured_arms else None,
+    )
+
     report = {
         "schema": SCHEMA_VERSION,
         "name": name,
         "adapter": adapter.adapter_name,
         "generated_at": _utc_iso(),
         "baseline_id": baseline_id,
-        "winner_id": top_candidate_id if any(not trial.get("error") for trial in held_out_attempts) else None,
+        "winner_id": winner_id,
         "host_health": host_health,
         "matched_conditions": cond_check,
         "split_leakage_audit": leakage_audit,
