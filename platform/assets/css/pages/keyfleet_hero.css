@@ -10,11 +10,11 @@
     --kf-field-line: var(--color-fg);
     --kf-field-deep: light-dark(
       color-mix(in oklab, var(--color-bg) 78%, var(--palette-charcoal)),
-      color-mix(in oklab, var(--palette-charcoal) 45%, #000)
+      color-mix(in oklab, var(--palette-charcoal) 45%, var(--palette-black))
     );
     --kf-field-light: var(--ash-signal);
     --kf-ease: cubic-bezier(.23, 1, .32, 1);
-    min-block-size: 100vh;
+    min-block-size: 100svh;
     padding-block-end: var(--space-8);
     background: var(--color-bg);
     color: var(--color-fg);
@@ -23,19 +23,19 @@
      on near white in light and pale blue lines on navy in dark, for the whole
      page and the hex field on it. */
   .kf-lab[data-palette="blueprint"] {
-    --kf-blueprint-paper: light-dark(#f2f5f7, #12264d);
-    --kf-blueprint-ink: light-dark(#1f4d9e, #a8d6ff);
+    --kf-blueprint-paper: light-dark(var(--rg-chainagent-scene-blueprint-paper-light), var(--rg-chainagent-scene-blueprint-paper-dark));
+    --kf-blueprint-ink: light-dark(var(--rg-chainagent-scene-blueprint-ink-light), var(--rg-chainagent-scene-blueprint-ink-dark));
     --color-bg: var(--kf-blueprint-paper);
     --color-fg: var(--kf-blueprint-ink);
     --color-fg-muted: color-mix(in oklab, var(--kf-blueprint-ink) 72%, var(--kf-blueprint-paper));
     --hairline: color-mix(in oklab, var(--kf-blueprint-ink) 28%, var(--kf-blueprint-paper));
     --hairline-strong: color-mix(in oklab, var(--kf-blueprint-ink) 45%, var(--kf-blueprint-paper));
-    --color-surface: light-dark(#fff, color-mix(in oklab, var(--kf-blueprint-paper) 90%, var(--kf-blueprint-ink)));
+    --color-surface: light-dark(var(--palette-white), color-mix(in oklab, var(--kf-blueprint-paper) 90%, var(--kf-blueprint-ink)));
     --kf-field-line: var(--kf-blueprint-ink);
     --kf-field-light: var(--kf-blueprint-ink);
     --kf-field-deep: light-dark(
       color-mix(in oklab, var(--kf-blueprint-paper) 84%, var(--kf-blueprint-ink)),
-      color-mix(in oklab, var(--kf-blueprint-paper) 62%, #000)
+      color-mix(in oklab, var(--kf-blueprint-paper) 62%, var(--palette-black))
     );
   }
 
@@ -139,7 +139,7 @@
       radial-gradient(
         ellipse calc(var(--kf-fade-width) * 100%) calc(var(--kf-fade-height) * 100%)
           at calc(var(--kf-fade-x) * 100%) calc(var(--kf-fade-y) * 100%) in oklch,
-        #000 calc(var(--kf-fade-from) * 100%), #00000000 calc(var(--kf-fade-to) * 100%)
+        var(--rg-mask-opaque) calc(var(--kf-fade-from) * 100%), var(--rg-mask-clear) calc(var(--kf-fade-to) * 100%)
       );
     mask-composite: intersect;
     transition: opacity 240ms ease;

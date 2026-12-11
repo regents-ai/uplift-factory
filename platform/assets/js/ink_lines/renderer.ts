@@ -13,10 +13,11 @@
  * over whenever it changes; nothing here moves by itself.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import type {Rgb} from "../token_colour"
+import {pageDevice} from "../value_cards/shared_device"
 
 /** The most straight pieces the strokes of the Lines view may be made of. */
 export const SEGMENT_SLOTS = 128
@@ -155,18 +156,22 @@ export async function createInkLinesRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<InkLinesRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still in use reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "ink-lines"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "ink-lines"})
     stage.resize([size[0], size[1]])
-    const shader = effect(gpu, prepareShader(inkLinesWgsl, "ink_lines.wgsl"), {label: "ink-lines.pass"})
+    shader = effect(gpu, prepareShader(inkLinesWgsl, "ink_lines.wgsl"), {label: "ink-lines.pass"})
     await shader.compile(stage)
+    const output = stage
+    const pass = shader
 
     const strokes = Array.from({length: STROKE_SLOTS / 2}, () => new Float32Array(4))
     const ends = Array.from({length: SEGMENT_SLOTS}, () => new Float32Array(4))
@@ -178,7 +183,7 @@ export async function createInkLinesRenderer(
         read = next
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       // Everything is moved by the hook's own animation; there is nothing to ease here.
       step() {
@@ -187,7 +192,7 @@ export async function createInkLinesRenderer(
       present() {
         if (!read) return
         const scene = read()
-        const [width] = stage.size
+        const [width] = output.size
         const count = Math.min(scene.segments.length, SEGMENT_SLOTS)
         for (let i = 0; i < count; i++) {
           const segment = scene.segments[i]!
@@ -198,7 +203,7 @@ export async function createInkLinesRenderer(
           strokes[k >> 1]![(k & 1) * 2] = scene.lengths[k] ?? 0
           strokes[k >> 1]![(k & 1) * 2 + 1] = scene.drawn[k] ?? 0
         }
-        shader.set({
+        pass.set({
           params: {
             frame: [width / scene.width, scene.width, scene.height, scene.view === "hero" ? 1 : 0],
             shape: [count, scene.widen, 0, 0],
@@ -209,7 +214,7 @@ export async function createInkLinesRenderer(
             pieces,
           },
         })
-        frame(gpu, current => current.pass(stage, shader))
+        frame(gpu, current => current.pass(output, pass))
       },
       settled() {
         return gpu.settled()
@@ -217,12 +222,16 @@ export async function createInkLinesRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    shader?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

@@ -6,10 +6,11 @@
  * changes; nothing here moves by itself.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import type {Rgb} from "../token_colour"
+import {pageDevice} from "../value_cards/shared_device"
 
 /** The most cards one picture holds. */
 export const CARD_SLOTS = 8
@@ -104,18 +105,22 @@ export async function createValueLightRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<ValueLightRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still in use reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "value-light"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "value-light"})
     stage.resize([size[0], size[1]])
-    const shader = effect(gpu, prepareShader(valueLightWgsl, "value_light.wgsl"), {label: "value-light.surface"})
+    shader = effect(gpu, prepareShader(valueLightWgsl, "value_light.wgsl"), {label: "value-light.surface"})
     await shader.compile(stage)
+    const output = stage
+    const pass = shader
 
     const cards = Array.from({length: CARD_SLOTS}, () => new Float32Array(4))
     let read: (() => ValueScene) | undefined
@@ -125,7 +130,7 @@ export async function createValueLightRenderer(
         read = next
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       // The light is moved by the hook's own animation; there is nothing to ease here.
       step() {
@@ -134,11 +139,11 @@ export async function createValueLightRenderer(
       present() {
         if (!read) return
         const scene = read()
-        const [width] = stage.size
+        const [width] = output.size
         const count = Math.min(scene.cards.length, CARD_SLOTS)
         for (let i = 0; i < count; i++) cards[i]!.set(scene.cards[i]!)
         const {light, colours} = scene
-        shader.set({
+        pass.set({
           params: {
             frame: [width / scene.width, scene.rule, count, 0],
             light: [light.x, light.y, light.on, light.energy],
@@ -150,7 +155,7 @@ export async function createValueLightRenderer(
             cards,
           },
         })
-        frame(gpu, current => current.pass(stage, shader))
+        frame(gpu, current => current.pass(output, pass))
       },
       settled() {
         return gpu.settled()
@@ -158,12 +163,16 @@ export async function createValueLightRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    shader?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

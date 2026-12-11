@@ -27,7 +27,7 @@ check-required-fixes:
 	&& elixir _build/check_required_fixes.exs "ash-template $$rev" < _build/required-fixes.json
 # The command description check is regents-cli's checker at the last 1.x commit
 # carrying check_commands (2.x removed the module); REGENTS_CLI_REV pins the newest release.
-REGENTS_CLI_REV := 921c42498e5c51a6990ad49521988a78b2acf4ff
+REGENTS_CLI_REV := 65992d5cf8000d1155ab437772340f7d39632756
 REGENTS_CLI_CHECK_REV := 9d3bd2b93e8def68242b67847392b54ee63ca3ab
 check-cli:
 	uv run --no-project --with "regents-cli[check] @ git+https://github.com/regents-ai/regents-cli@$(REGENTS_CLI_CHECK_REV)" \

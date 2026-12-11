@@ -19,10 +19,11 @@
  * (hooks/cells_meter.ts) reads the page.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {draw, effect, frame, init, storage, surface, type StorageBuffer} from "vgpu"
+import {draw, effect, frame, storage, surface, type StorageBuffer} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import {EASE_OUT} from "../hooks/motion/shared"
+import {pageDevice, release} from "../value_cards/shared_device"
 import {COLUMN_FLOATS, MOST_SPARKS, SPARK_FLOATS, createCellsPicture, type MeterScene} from "./picture"
 
 export type CellsMeterRenderer = IslandRenderer & {
@@ -207,27 +208,32 @@ export async function createCellsMeterRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<CellsMeterRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still in use reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let columnStore: StorageBuffer | undefined
+  let sparkStore: StorageBuffer | undefined
+  let cells: ReturnType<typeof effect> | undefined
+  let paintSparks: ReturnType<typeof draw> | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "cells-meter"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "cells-meter"})
     stage.resize([size[0], size[1]])
     // Room for a bar 256 cells across; a wider one makes room for twice as many.
-    let columnStore: StorageBuffer = storage(gpu, 256 * COLUMN_FLOATS * 4, "read")
-    const sparkStore = storage(gpu, MOST_SPARKS * SPARK_FLOATS * 4, "read")
-    const cells = effect(gpu, prepareShader(cellsWgsl, "cells_meter.wgsl"), {
+    columnStore = storage(gpu, 256 * COLUMN_FLOATS * 4, "read")
+    sparkStore = storage(gpu, MOST_SPARKS * SPARK_FLOATS * 4, "read")
+    cells = effect(gpu, prepareShader(cellsWgsl, "cells_meter.wgsl"), {
       label: "cells-meter.cells",
       set: {
         view: {size: [1, 1, 1, 0], grid: [3, 2, 10, 0], dim: [0, 0, 0, 0], fg: [1, 1, 1, UNLIT], extra: [0, 0, 0, 0]},
         columns: columnStore,
       },
     })
-    const paintSparks = draw(gpu, {
+    paintSparks = draw(gpu, {
       shader: prepareShader(sparksWgsl, "cells_meter_sparks.wgsl"),
       geometry: {topology: "triangle-strip"},
       vertices: 4,
@@ -238,6 +244,11 @@ export async function createCellsMeterRenderer(
       set: {view: {size: [1, 1, 1, 0], fg: [1, 1, 1, 0]}, sparks: sparkStore},
     })
     await Promise.all([cells.compile(stage), paintSparks.compile(stage)])
+    const output = stage
+    let activeColumnStore = columnStore
+    const activeSparkStore = sparkStore
+    const cellsPass = cells
+    const sparksDraw = paintSparks
 
     const picture = createCellsPicture(EASE_OUT)
     let read: (() => MeterScene) | undefined
@@ -251,7 +262,7 @@ export async function createCellsMeterRenderer(
         read = next
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       step() {
         if (!read) return false
@@ -268,30 +279,33 @@ export async function createCellsMeterRenderer(
       present() {
         const view = current ?? read?.()
         if (!view) return
-        const ratio = stage.size[0] / Math.max(view.width, 1)
+        const ratio = output.size[0] / Math.max(view.width, 1)
         const data = picture.columnData()
-        if (columnStore.size < data.byteLength) {
-          columnStore = storage(gpu, Math.max(data.byteLength, columnStore.size * 2), "read")
-          cells.set({columns: columnStore})
+        if (activeColumnStore.size < data.byteLength) {
+          const nextStore = storage(gpu, Math.max(data.byteLength, activeColumnStore.size * 2), "read")
+          cellsPass.set({columns: nextStore})
+          release(activeColumnStore)
+          activeColumnStore = nextStore
+          columnStore = nextStore
         }
-        columnStore.write(data)
+        activeColumnStore.write(data)
         const count = picture.sparkCount()
-        if (count > 0) sparkStore.write(picture.sparkData(view.grid).subarray(0, count * SPARK_FLOATS))
+        if (count > 0) activeSparkStore.write(picture.sparkData(view.grid).subarray(0, count * SPARK_FLOATS))
         const fg = view.fg
-        cells.set({
+        cellsPass.set({
           view: {
-            size: [stage.size[0], stage.size[1], ratio, picture.columns()],
+            size: [output.size[0], output.size[1], ratio, picture.columns()],
             grid: [view.grid.cell, view.grid.gap, view.grid.rows, clock],
             dim: rgba(view.dim, view.dimAlpha),
             fg: rgba(fg, UNLIT),
             extra: [clock - (settle ?? clock), view.headroom, 0, 0],
           },
         })
-        paintSparks.set({view: {size: [stage.size[0], stage.size[1], ratio, view.headroom], fg: rgba(fg, 0)}})
+        sparksDraw.set({view: {size: [output.size[0], output.size[1], ratio, view.headroom], fg: rgba(fg, 0)}})
         frame(gpu, f => {
-          f.pass({target: stage, clear: [0, 0, 0, 0]}, pass => {
-            pass.draw(cells)
-            if (count > 0) pass.draw(paintSparks, {instances: count})
+          f.pass({target: output, clear: [0, 0, 0, 0]}, pass => {
+            pass.draw(cellsPass)
+            if (count > 0) pass.draw(sparksDraw, {instances: count})
           })
         })
       },
@@ -301,12 +315,14 @@ export async function createCellsMeterRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        release(cellsPass, sparksDraw, activeColumnStore, activeSparkStore, output)
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    release(cells, paintSparks, columnStore, sparkStore, stage)
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

@@ -7,7 +7,7 @@
    wherever it cannot be drawn. Once it is drawn (`data-code-ready`), they step
    aside but stay in reach of the keyboard, and one with focus shows at the foot. */
 .code-cube {
-  --code-cube-ink: #e5e3d2;
+  --code-cube-ink: var(--palette-platinum);
   /* How large the cube is drawn, against the most its stage fits. */
   --code-cube-size: 1;
   position: relative;
@@ -16,7 +16,7 @@
   min-height: 30rem;
   padding: var(--space-3);
   overflow: hidden;
-  background: #07080c;
+  background: var(--rg-overlay-midnight);
   color: var(--code-cube-ink);
 }
 
@@ -82,9 +82,9 @@
 /* Each face's button in the colours of its code: the border and the words in
    its ink, the screen behind them a layer of its own. */
 .code-cube__face {
-  --code-face-top: #001b08;
-  --code-face-foot: #000502;
-  --code-face-ink: #2ff07a;
+  --code-face-top: var(--rg-chainagent-scene-code-4-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-4-foot);
+  --code-face-ink: var(--palette-code-card-accent);
   color: var(--code-face-ink);
   background: transparent;
   position: relative;
@@ -103,33 +103,33 @@
 }
 
 .code-cube__face[data-code-face="0"] {
-  --code-face-top: #1f0d00;
-  --code-face-foot: #070200;
-  --code-face-ink: #ff9a1f;
+  --code-face-top: var(--rg-chainagent-scene-code-0-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-0-foot);
+  --code-face-ink: var(--rg-chainagent-scene-code-0-ink);
 }
 
 .code-cube__face[data-code-face="1"] {
-  --code-face-top: #1c0029;
-  --code-face-foot: #05000d;
-  --code-face-ink: #ff3fa4;
+  --code-face-top: var(--rg-chainagent-scene-code-1-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-1-foot);
+  --code-face-ink: var(--rg-chainagent-scene-code-1-ink);
 }
 
 .code-cube__face[data-code-face="2"] {
-  --code-face-top: #001619;
-  --code-face-foot: #00030f;
-  --code-face-ink: #1fd8dd;
+  --code-face-top: var(--rg-chainagent-scene-code-2-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-2-foot);
+  --code-face-ink: var(--rg-chainagent-scene-code-2-ink);
 }
 
 .code-cube__face[data-code-face="3"] {
-  --code-face-top: #091233;
-  --code-face-foot: #000106;
-  --code-face-ink: #f4b63a;
+  --code-face-top: var(--rg-chainagent-scene-code-3-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-3-foot);
+  --code-face-ink: var(--rg-chainagent-scene-code-3-ink);
 }
 
 .code-cube__face[data-code-face="5"] {
-  --code-face-top: #070b16;
-  --code-face-foot: #141f36;
-  --code-face-ink: #9cc4ff;
+  --code-face-top: var(--rg-chainagent-scene-code-5-top);
+  --code-face-foot: var(--rg-chainagent-scene-code-5-foot);
+  --code-face-ink: var(--rg-chainagent-scene-code-5-ink);
 }
 
 .code-cube__face:focus-visible {
@@ -189,8 +189,8 @@
 /* A face's card: what it lists, in a column that scrolls, closed
    with its X or Escape. */
 .code-card {
-  --code-card-ink: #e5e3d2;
-  --code-card-accent: #2ff07a;
+  --code-card-ink: var(--palette-platinum);
+  --code-card-accent: var(--palette-code-card-accent);
   --rg-dialog-size: 46rem;
 }
 
@@ -201,23 +201,23 @@
 }
 
 .code-card[data-face="0"] {
-  --code-card-accent: #ff9a1f;
+  --code-card-accent: var(--rg-chainagent-scene-code-0-ink);
 }
 
 .code-card[data-face="1"] {
-  --code-card-accent: #ff3fa4;
+  --code-card-accent: var(--rg-chainagent-scene-code-1-ink);
 }
 
 .code-card[data-face="2"] {
-  --code-card-accent: #1fd8dd;
+  --code-card-accent: var(--rg-chainagent-scene-code-2-ink);
 }
 
 .code-card[data-face="3"] {
-  --code-card-accent: #f4b63a;
+  --code-card-accent: var(--rg-chainagent-scene-code-3-ink);
 }
 
 .code-card[data-face="5"] {
-  --code-card-accent: #9cc4ff;
+  --code-card-accent: var(--rg-chainagent-scene-code-5-ink);
 }
 
 /* The guide link and the close button hold the top right corner. On a phone the
@@ -264,9 +264,16 @@
   white-space: nowrap;
 }
 
-.code-card__link:is(:hover, :focus-visible) {
+.code-card__link:focus-visible {
   border-color: var(--code-card-accent);
   color: var(--code-card-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .code-card__link:hover {
+    border-color: var(--code-card-accent);
+    color: var(--code-card-accent);
+  }
 }
 
 @media (min-width: 48rem) {
@@ -363,17 +370,14 @@
 
 /* The shared frame's own rules sit outside any layer, so the card's colours on
    it, and its body's edge-to-edge padding, sit outside one too. The head stays
-   put and the list scrolls, clipped to the frame's cut corners. */
+   put and the list scrolls, inside the frame's rounded corners. */
 :root .code-card.rg-dialog {
-  --rg-dialog-fill: #0a0c11;
-  --rg-dialog-edge: color-mix(in srgb, var(--code-card-accent) 45%, #0a0c11);
-  --rg-dialog-cut-ink: var(--code-card-accent);
-  --rg-dialog-mark-ink: var(--code-card-accent);
+  border-color: color-mix(in srgb, var(--code-card-accent) 45%, var(--palette-code-card-bg));
+  background-color: var(--palette-code-card-bg);
   color: var(--code-card-ink);
 }
 
 .code-card .rg-dialog__body {
   padding: 0;
   overflow: hidden;
-  clip-path: polygon(var(--rg-dialog-cut) 0, 100% 0, 100% calc(100% - var(--rg-dialog-cut)), calc(100% - var(--rg-dialog-cut)) 100%, 0 100%, 0 var(--rg-dialog-cut));
 }

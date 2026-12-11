@@ -11825,3 +11825,47 @@ All five managed lanes try two approaches and record the hypothesis, working mea
   tests pass, the Cloak conformance check included.
 - Not changed: `scripts/regent-ui-update` and `skills/regent-workflow/scripts/worktrees.py` still
   hold a home-folder path. Nothing calls either; removing them is the lane owner's call.
+
+## 2026-12-11 — Shared libraries move to elixir-utils `a5afa2b` and design-system `f56749a`
+
+- **Agent sign-in key.** `platform/mix.exs` pins elixir-utils
+  `a5afa2b96ac2535c6414cc37081f69264b3c9956` (was `02a7a97f`). With it the site sends its own key
+  at the sign-in service with each agent request it asks the service to check, which the service
+  requires since 10 December. The key is `SIWA_SERVER_KEY`, now in the settings table of
+  `platform/README.md`. Nothing else about sign-in changes.
+- **Antigravity.** The same pin adds Antigravity to the agents a person can pair. `/agents/antigravity`
+  and its `skill.md` serve `platform/priv/public/agents/antigravity.md`, ash-template's guide with
+  this site's names, and the pairing box notes count eleven agents.
+- **Dependency advisories.** `mix hex.audit` reported five advisories on main: ash 3.39.2
+  (EEF-CVE-2026-141127, EEF-CVE-2026-118894), decimal 3.2.0 (EEF-CVE-2026-137152), phoenix 1.8.17
+  (EEF-CVE-2026-121807) and phoenix_live_view 1.2.15 (EEF-CVE-2026-144442). Only those move: ash
+  3.40.1, decimal 3.2.1 (pinned in `platform/mix.exs`), phoenix 1.8.18 and phoenix_live_view 1.2.16.
+- **regents-cli 2.0.2.** `REGENTS_CLI_REV` in `Makefile`, the install lines in
+  `platform/priv/public/agents.md`, `platform/priv/public/llms.md` and `cli/COMMANDS.md`, and
+  `platform/priv/capabilities.json` name release 2.0.2 (tag commit `65992d5c`).
+- **Design system `f56749a`: the rounded look.** `@design_system_ref` moves from `9f20103e` to
+  `f56749ab9a3899cf1a0508d653fc875d2210fdb1`, which drops the cut corners and the variables behind
+  them. The site follows the design system's style check, as ash-template did:
+  - Hex colours in site styles name the design-system token with the same value (102 values in 13
+    files). The two clear gradient stops in `wonders.css` are written from their token with no
+    opacity and draw pixel for pixel as before.
+  - Controls that used the removed `--radius` (square) take the shared radii: buttons and fields
+    `--radius-md`, the sign-in status panel `--radius-lg`, switches and progress bars fully round.
+  - Hover styles apply only with a mouse; keyboard focus keeps them everywhere.
+  - Springy easing becomes the shared ease-out with the same durations, and the Keyfleet hero is
+    `100svh` tall.
+  - The hero button's ring, the code card frame and the buttons lab's waiting and done edges are
+    rounded; the lab's edges are drawn in the words' colour.
+  - Variables the design system no longer reads are removed with their last use: the button border,
+    mark and shimmer colours in `tokens/root.css` and `home.css`, the code card's dialog cut colours,
+    and the showcase's shimmer colour control.
+  - The WebGPU pictures share one device through the design system's page device, as ash-template
+    does since `d7f9d3d8`.
+  - Fields keep the design system's 16px minimum text size on touch screens: the site's base button
+    and field rule and the search field no longer set their own font.
+  - The error page uses the design system's `rg-utility-page` body class.
+  - Menus, tips and panels show the design system's soft shadows, which were none in `9f20103e`.
+- Not changed: the six new credo_ash checks are not switched on in `platform/.credo.exs`; the home
+  page glass colour `#070b14` has no design-system token, so `make check-style` still reports that
+  one line; `platform/priv/showcase.css` keeps its square corners.
+- No migration. Not released.

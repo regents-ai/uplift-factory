@@ -7,8 +7,8 @@
    looks. The stage is night in either theme, so its colours are its own. */
 
 .world-cube {
-  --world-cube-ink: #e5e3d2;
-  --world-cube-night: #07080c;
+  --world-cube-ink: var(--palette-platinum);
+  --world-cube-night: var(--rg-overlay-midnight);
   /* Where across the stage the cube is drawn, as a fraction of its width. */
   --world-cube-centre: 0.5;
   /* How large the cube is drawn at rest, against the most its part of the stage fits. */

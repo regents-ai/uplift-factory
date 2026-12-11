@@ -13,7 +13,7 @@
   height: clamp(22rem, 100svh - 16rem, 64rem);
   overflow: hidden;
   border: 1px solid var(--color-border);
-  background: #020307;
+  background: var(--palette-obsidian-stage);
 }
 
 .datascape__stage,

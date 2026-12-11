@@ -85,7 +85,7 @@ export const kaleidoscope: Wonder<Kaleidoscope> = {
           next = (next + 1) % MIRRORS.length
           turning = createTimeline({onUpdate: () => (nudge(), read())})
             .add(state, {turn: state.turn + 0.5, duration: 2200, ease: "inOutQuart"})
-            .add(state, {zoom: [{to: 0.55, duration: 1100, ease: "inQuad"}, {to: 1, duration: 1100, ease: "outBack(1.6)"}]}, 0)
+            .add(state, {zoom: [{to: 0.55, duration: 1100, ease: "inQuad"}, {to: 1, duration: 1100, ease: "outCubic"}]}, 0)
             .add(state, {mirrors, duration: 1300, ease: "inOutSine", modifier: Math.round}, 500)
             .add(state, {bloom: [{to: 1, duration: 260}, {to: 0, duration: 900}]}, 1050)
         }),

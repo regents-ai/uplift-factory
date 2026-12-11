@@ -106,9 +106,6 @@ body:has(.sc) { margin: 0; background: var(--color-bg); color: var(--color-fg); 
 .sc-swatches input::-webkit-color-swatch-wrapper { padding: 0; }
 .sc-swatches input::-webkit-color-swatch { border: 0; border-radius: 0; }
 .sc-swatches output, .sc-mono { font: 11px var(--font-family-ui); }
-.sc-shimmer-control { margin-top: 16px; }
-.sc-shimmer-control input[type="color"] { width: 48px; height: 44px; padding: 0; border: 1px solid currentColor; background: transparent; cursor: pointer; }
-.sc-shimmer-control output { font: 11px var(--font-family-ui); }
 .sc-text-button { border: 0; background: none; color: inherit; padding: 8px 0; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; font-size: 12px; }
 .sc-section { scroll-margin-top: 24px; margin-bottom: var(--rg-section-gap); }
 .sc-heading { margin-bottom: 24px; }

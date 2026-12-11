@@ -11,7 +11,7 @@
 .grain-lab {
   position: relative;
   aspect-ratio: 4 / 5;
-  border-block: var(--rg-rule-width) solid var(--hairline);
+  border-block: 1px solid var(--hairline);
 }
 
 .grain-lab__stage,

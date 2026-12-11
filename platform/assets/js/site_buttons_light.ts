@@ -3,8 +3,9 @@
  * Built the way the lab's other islands (code_cube/renderer.ts) are.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 import type {IslandRenderer} from "./canvas_island"
+import {pageDevice} from "./value_cards/shared_device"
 
 export type Rgb = readonly [number, number, number]
 
@@ -40,24 +41,28 @@ export async function createLightRenderer(
   size: readonly [number, number],
   lost: () => void,
 ): Promise<LightRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a light still on screen reports a loss.
-  void gpu.lost.then(() => { if (!disposed) lost() })
+  const onLost = () => { if (!disposed) lost() }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let pass: ReturnType<typeof effect> | undefined
   try {
     // The island measures the canvas and caps its pixels, so the surface takes that size as given.
-    const output = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "site-button-light"})
-    output.resize([size[0], size[1]])
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "site-button-light"})
+    stage.resize([size[0], size[1]])
     let aspect = size[0] / Math.max(1, size[1])
     let ground: Rgb = [0, 0, 0]
     let light: Rgb = [1, 1, 1]
     const now: LightAim = {x: .5, y: .5, glow: 0}
     let target: LightAim = {...now}
-    const shader = effect(gpu, prepareShader(lightWgsl, "site_button_light.wgsl"), {
+    pass = effect(gpu, prepareShader(lightWgsl, "site_button_light.wgsl"), {
       label: "site-button-light.pass",
       set: {params: {ground: [...ground, 1], light: [...light, 1], spot: [now.x, now.y, now.glow, aspect]}},
     })
-    await shader.compile({colors: [output.format]})
+    await pass.compile(stage)
+    const output = stage
+    const shader = pass
 
     return {
       colors(nextGround, nextLight) {
@@ -84,17 +89,20 @@ export async function createLightRenderer(
         shader.set({params: {spot: [now.x, now.y, now.glow, aspect]}})
         frame(gpu, current => current.pass(output, shader))
       },
-      async settled() { await gpu.gpu.queue.onSubmittedWorkDone(); await gpu.settled() },
+      settled() { return gpu.settled() },
       dispose() {
         if (disposed) return
         disposed = true
+        shader.dispose()
         output.dispose()
-        gpu.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
     disposed = true
-    gpu.dispose()
+    pass?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

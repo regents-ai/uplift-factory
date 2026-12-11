@@ -7,7 +7,7 @@
   min-height: 2.75rem;
   padding: 0 var(--space-1);
   border: 1px solid var(--ash-quiet);
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ash-ink);
   font: inherit;
@@ -61,6 +61,12 @@
   line-height: var(--type-label-line);
 }
 
-.code-card__copy .rg-button:is(:hover, :focus-visible) {
+.code-card__copy .rg-button:focus-visible {
   --rg-local-ink: var(--code-card-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .code-card__copy .rg-button:hover {
+    --rg-local-ink: var(--code-card-accent);
+  }
 }

@@ -12,6 +12,8 @@
 import {prepareShader} from "@vgpu/wgsl/prepare"
 import {draw, effect, frame, sampler, target, type Gpu, type Surface, type Target} from "vgpu"
 
+import {release} from "../value_cards/shared_device"
+
 import {cameraView, rotationMatrix} from "./camera"
 import {crownLightGeometry, updateCrownLightGeometry, type CrownLighting} from "./light"
 import {
@@ -47,6 +49,8 @@ export interface CrownScene {
   /** Follows the surface to its current size. */
   resize(): void
   present(): void
+  /** Frees every pipeline, target and geometry this scene created on the device. */
+  dispose(): void
 }
 
 const clampSigned = (value: number): number => Math.min(1, Math.max(-1, value))
@@ -86,206 +90,233 @@ export async function createCrownScene(
     aspect,
   })
 
-  const hdrTarget = (name: string, targetSize: Vec2): Target =>
-    target(gpu, {size: targetSize, format: "rgba16float", label: `${label}.${name}`})
-  const sceneA = hdrTarget("scene-a", size)
-  const sceneB = hdrTarget("scene-b", size)
-  const blooms = Array.from({length: BLOOM_LEVELS}, (_, level) =>
-    hdrTarget(`bloom-${level}`, bloomLevelSize(size, level)),
-  )
-
-  const crown = crownGeometry(gpu, shape, `${label}.crown`)
-  const lightSheet = crownLightGeometry(gpu, lighting(), `${label}.light-sheet`)
-  const linear = sampler(gpu, {
-    minFilter: "linear",
-    magFilter: "linear",
-    addressModeU: "clamp-to-edge",
-    addressModeV: "clamp-to-edge",
-  })
-
-  const copyShader = prepareShader(copyLinearWgsl, "crown_copy_linear.wgsl")
-  const bloomShader = prepareShader(bloomWgsl, "crown_bloom.wgsl")
-  const bloomUpsampleShader = prepareShader(bloomUpsampleWgsl, "crown_bloom_upsample.wgsl")
-
-  const backdropPass = effect(gpu, prepareShader(backdrop.wgsl, "crown_backdrop.wgsl"), {
-    label: `${label}.backdrop`,
-  })
-  const light = draw(gpu, {
-    shader: prepareShader(lightWgsl, "crown_light.wgsl"),
-    geometry: lightSheet,
-    blend: "additive",
-    cull: "none",
-    depth: false,
-    label: `${label}.light`,
-  })
-  const copyToBack = effect(gpu, copyShader, {label: `${label}.copy-to-back`})
-  const glassBack = draw(gpu, {
-    shader: prepareShader(glassBackWgsl, "crown_glass_back.wgsl"),
-    geometry: crown,
-    cull: "front",
-    depth: false,
-    label: `${label}.glass-back`,
-  })
-  const copyToFront = effect(gpu, copyShader, {label: `${label}.copy-to-front`})
-  const glassFront = draw(gpu, {
-    shader: prepareShader(glassFrontWgsl, "crown_glass_front.wgsl"),
-    geometry: crown,
-    cull: "back",
-    depth: false,
-    label: `${label}.glass-front`,
-  })
-  // Each level reads the one above it; the first reads the scene and keeps only
-  // what is bright enough to glow.
-  const bloomDown = blooms.map((_, level) =>
-    effect(gpu, bloomShader, {label: `${label}.bloom-down-${level}`}),
-  )
-  // Then each coarser level is added back into the finer one, ending at the first.
-  const bloomUp = blooms.slice(1).map((_, step) =>
-    effect(gpu, bloomUpsampleShader, {label: `${label}.bloom-up-${step}`, blend: "additive"}),
-  )
-  const presentPass = effect(gpu, prepareShader(presentWgsl, "crown_present.wgsl"), {
-    label: `${label}.present`,
-  })
-
-  const bloomUpTarget = (step: number): Target => blooms[BLOOM_LEVELS - 2 - step]!
-  const bloomUpSource = (step: number): Target => blooms[BLOOM_LEVELS - 1 - step]!
-  const texel = (source: Target): Vec2 => [1 / source.size[0], 1 / source.size[1]]
-
-  /** Hands every pass its values for this frame, and returns what the scene clears to. */
-  const bind = () => {
-    const {glass, bloom} = style
-    const {clear, set} = backdrop.frame(size)
-    const glassParams = {
-      viewProjection: view.viewProjection,
-      environmentRotation: environment,
-      cameraPosition: view.position,
-      absorption: glass.absorption,
-      cellHalfSize: [shape.halfSize, shape.halfSize],
-      resolution: size,
-      frontZ: shape.frontZ,
-      backZ: shape.backZ,
-      wallZ: 0,
-      ior: glass.ior,
-      reflectionStrength: glass.reflectionStrength,
-      frostRadius: glass.frostRadius,
-      dispersion: glass.dispersion,
-      iridescenceStrength: glass.iridescenceStrength,
-      iridescenceFrequency: glass.iridescenceFrequency,
-      environmentExposure: glass.environmentExposure,
-    }
-
-    backdropPass.set(set)
-    light.set({
-      params: {
-        viewProjection: view.viewProjection,
-        lightPlaneZ: shape.lightPlaneZ,
-        edgeFalloff: CROWN_LIGHT.edgeFalloff,
-        rainbowFalloffRate: CROWN_LIGHT.rainbowFalloffRate,
-        rainbowFalloffPower: CROWN_LIGHT.rainbowFalloffPower,
-        opacity: CROWN_LIGHT.opacity,
-      },
-    })
-    copyToBack.set({sceneTexture: sceneA})
-    glassBack.set({params: glassParams, sceneTexture: sceneA, sceneSampler: linear})
-    copyToFront.set({sceneTexture: sceneB})
-    glassFront.set({params: glassParams, sceneTexture: sceneB, sceneSampler: linear})
-    bloomDown.forEach((pass, level) => {
-      const source = level === 0 ? sceneA : blooms[level - 1]!
-      pass.set({
-        sourceTexture: source,
-        sourceSampler: linear,
-        params: {
-          sourceTexelSize: texel(source),
-          threshold: bloom.threshold,
-          extractHighlights: level === 0 ? 1 : 0,
-        },
-      })
-    })
-    bloomUp.forEach((pass, step) => {
-      const source = bloomUpSource(step)
-      pass.set({
-        sourceTexture: source,
-        sourceSampler: linear,
-        params: {sourceTexelSize: texel(source), radius: bloom.radius, scatter: BLOOM_SCATTER},
-      })
-    })
-    presentPass.set({
-      sceneTexture: sceneA,
-      bloomTexture: blooms[0]!,
-      bloomSampler: linear,
-      params: {bloomStrength: bloom.strength},
-    })
-    return clear
+  const owned: unknown[] = []
+  const own = <T,>(resource: T): T => {
+    owned.push(resource)
+    return resource
+  }
+  const cleanup = () => {
+    release(...owned.splice(0).reverse())
   }
 
-  bind()
-  await Promise.all([
-    backdropPass.compile(sceneA),
-    light.compile(sceneA),
-    copyToBack.compile(sceneB),
-    glassBack.compile(sceneB),
-    copyToFront.compile(sceneA),
-    glassFront.compile(sceneA),
-    ...bloomDown.map((pass, level) => pass.compile(blooms[level]!)),
-    ...bloomUp.map((pass, step) => pass.compile(bloomUpTarget(step))),
-    presentPass.compile({colors: [output.format]}),
-  ])
+  try {
+    const hdrTarget = (name: string, targetSize: Vec2): Target =>
+      own(target(gpu, {size: targetSize, format: "rgba16float", label: `${label}.${name}`}))
+    const sceneA = hdrTarget("scene-a", size)
+    const sceneB = hdrTarget("scene-b", size)
+    const blooms = Array.from({length: BLOOM_LEVELS}, (_, level) =>
+      hdrTarget(`bloom-${level}`, bloomLevelSize(size, level)),
+    )
 
-  return {
-    orbit(x, y) {
-      orbit = [clampSigned(x), clampSigned(y)]
-      view = cameraView(shape, framing, aspect, orbit[0], orbit[1])
-    },
-    aim(x, y) {
-      aim = [clampSigned(x), clampSigned(y)]
-      lightStale = true
-    },
-    tint(tint) {
-      colors = {...tint, spectrum: style.colors.spectrum}
-      lightStale = true
-    },
-    restyle(next) {
-      style = next
-      colors = next.colors
-      environment = rotationMatrix(next.glass.environmentRotation)
-      lightStale = true
-    },
-    resize() {
-      size = output.size
-      aspect = size[0] / Math.max(1, size[1])
-      sceneA.resize(size)
-      sceneB.resize(size)
-      blooms.forEach((bloom, level) => bloom.resize(bloomLevelSize(size, level)))
-      view = cameraView(shape, framing, aspect, orbit[0], orbit[1])
-      lightStale = true
-    },
-    present() {
-      if (lightStale) {
-        updateCrownLightGeometry(lightSheet, lighting())
-        lightStale = false
+    const crown = own(crownGeometry(gpu, shape, `${label}.crown`))
+    const lightSheet = own(crownLightGeometry(gpu, lighting(), `${label}.light-sheet`))
+    const linear = sampler(gpu, {
+      minFilter: "linear",
+      magFilter: "linear",
+      addressModeU: "clamp-to-edge",
+      addressModeV: "clamp-to-edge",
+    })
+
+    const copyShader = prepareShader(copyLinearWgsl, "crown_copy_linear.wgsl")
+    const bloomShader = prepareShader(bloomWgsl, "crown_bloom.wgsl")
+    const bloomUpsampleShader = prepareShader(bloomUpsampleWgsl, "crown_bloom_upsample.wgsl")
+
+    const backdropPass = own(
+      effect(gpu, prepareShader(backdrop.wgsl, "crown_backdrop.wgsl"), {
+        label: `${label}.backdrop`,
+      }),
+    )
+    const light = own(
+      draw(gpu, {
+        shader: prepareShader(lightWgsl, "crown_light.wgsl"),
+        geometry: lightSheet,
+        blend: "additive",
+        cull: "none",
+        depth: false,
+        label: `${label}.light`,
+      }),
+    )
+    const copyToBack = own(effect(gpu, copyShader, {label: `${label}.copy-to-back`}))
+    const glassBack = own(
+      draw(gpu, {
+        shader: prepareShader(glassBackWgsl, "crown_glass_back.wgsl"),
+        geometry: crown,
+        cull: "front",
+        depth: false,
+        label: `${label}.glass-back`,
+      }),
+    )
+    const copyToFront = own(effect(gpu, copyShader, {label: `${label}.copy-to-front`}))
+    const glassFront = own(
+      draw(gpu, {
+        shader: prepareShader(glassFrontWgsl, "crown_glass_front.wgsl"),
+        geometry: crown,
+        cull: "back",
+        depth: false,
+        label: `${label}.glass-front`,
+      }),
+    )
+    // Each level reads the one above it; the first reads the scene and keeps only
+    // what is bright enough to glow.
+    const bloomDown = blooms.map((_, level) =>
+      own(effect(gpu, bloomShader, {label: `${label}.bloom-down-${level}`})),
+    )
+    // Then each coarser level is added back into the finer one, ending at the first.
+    const bloomUp = blooms.slice(1).map((_, step) =>
+      own(effect(gpu, bloomUpsampleShader, {label: `${label}.bloom-up-${step}`, blend: "additive"})),
+    )
+    const presentPass = own(
+      effect(gpu, prepareShader(presentWgsl, "crown_present.wgsl"), {
+        label: `${label}.present`,
+      }),
+    )
+
+    const bloomUpTarget = (step: number): Target => blooms[BLOOM_LEVELS - 2 - step]!
+    const bloomUpSource = (step: number): Target => blooms[BLOOM_LEVELS - 1 - step]!
+    const texel = (source: Target): Vec2 => [1 / source.size[0], 1 / source.size[1]]
+
+    /** Hands every pass its values for this frame, and returns what the scene clears to. */
+    const bind = () => {
+      const {glass, bloom} = style
+      const {clear, set} = backdrop.frame(size)
+      const glassParams = {
+        viewProjection: view.viewProjection,
+        environmentRotation: environment,
+        cameraPosition: view.position,
+        absorption: glass.absorption,
+        cellHalfSize: [shape.halfSize, shape.halfSize],
+        resolution: size,
+        frontZ: shape.frontZ,
+        backZ: shape.backZ,
+        wallZ: 0,
+        ior: glass.ior,
+        reflectionStrength: glass.reflectionStrength,
+        frostRadius: glass.frostRadius,
+        dispersion: glass.dispersion,
+        iridescenceStrength: glass.iridescenceStrength,
+        iridescenceFrequency: glass.iridescenceFrequency,
+        environmentExposure: glass.environmentExposure,
       }
-      const clear = bind()
-      frame(gpu, current => {
-        current.pass({target: sceneA, clear}, pass => {
-          pass.draw(backdropPass)
-          pass.draw(light)
-        })
-        current.pass({target: sceneB, clear}, pass => {
-          pass.draw(copyToBack)
-          pass.draw(glassBack)
-        })
-        current.pass({target: sceneA, clear}, pass => {
-          pass.draw(copyToFront)
-          pass.draw(glassFront)
-        })
-        bloomDown.forEach((pass, level) => {
-          current.pass({target: blooms[level]!, clear: [0, 0, 0, 1]}, bloomPass => bloomPass.draw(pass))
-        })
-        bloomUp.forEach((pass, step) => {
-          current.pass({target: bloomUpTarget(step), clear: false}, bloomPass => bloomPass.draw(pass))
-        })
-        current.pass({target: output}, pass => pass.draw(presentPass))
+
+      backdropPass.set(set)
+      light.set({
+        params: {
+          viewProjection: view.viewProjection,
+          lightPlaneZ: shape.lightPlaneZ,
+          edgeFalloff: CROWN_LIGHT.edgeFalloff,
+          rainbowFalloffRate: CROWN_LIGHT.rainbowFalloffRate,
+          rainbowFalloffPower: CROWN_LIGHT.rainbowFalloffPower,
+          opacity: CROWN_LIGHT.opacity,
+        },
       })
-    },
+      copyToBack.set({sceneTexture: sceneA})
+      glassBack.set({params: glassParams, sceneTexture: sceneA, sceneSampler: linear})
+      copyToFront.set({sceneTexture: sceneB})
+      glassFront.set({params: glassParams, sceneTexture: sceneB, sceneSampler: linear})
+      bloomDown.forEach((pass, level) => {
+        const source = level === 0 ? sceneA : blooms[level - 1]!
+        pass.set({
+          sourceTexture: source,
+          sourceSampler: linear,
+          params: {
+            sourceTexelSize: texel(source),
+            threshold: bloom.threshold,
+            extractHighlights: level === 0 ? 1 : 0,
+          },
+        })
+      })
+      bloomUp.forEach((pass, step) => {
+        const source = bloomUpSource(step)
+        pass.set({
+          sourceTexture: source,
+          sourceSampler: linear,
+          params: {sourceTexelSize: texel(source), radius: bloom.radius, scatter: BLOOM_SCATTER},
+        })
+      })
+      presentPass.set({
+        sceneTexture: sceneA,
+        bloomTexture: blooms[0]!,
+        bloomSampler: linear,
+        params: {bloomStrength: bloom.strength},
+      })
+      return clear
+    }
+
+    bind()
+    await Promise.all([
+      backdropPass.compile(sceneA),
+      light.compile(sceneA),
+      copyToBack.compile(sceneB),
+      glassBack.compile(sceneB),
+      copyToFront.compile(sceneA),
+      glassFront.compile(sceneA),
+      ...bloomDown.map((pass, level) => pass.compile(blooms[level]!)),
+      ...bloomUp.map((pass, step) => pass.compile(bloomUpTarget(step))),
+      presentPass.compile(output),
+    ])
+
+    return {
+      orbit(x, y) {
+        orbit = [clampSigned(x), clampSigned(y)]
+        view = cameraView(shape, framing, aspect, orbit[0], orbit[1])
+      },
+      aim(x, y) {
+        aim = [clampSigned(x), clampSigned(y)]
+        lightStale = true
+      },
+      tint(tint) {
+        colors = {...tint, spectrum: style.colors.spectrum}
+        lightStale = true
+      },
+      restyle(next) {
+        style = next
+        colors = next.colors
+        environment = rotationMatrix(next.glass.environmentRotation)
+        lightStale = true
+      },
+      resize() {
+        size = output.size
+        aspect = size[0] / Math.max(1, size[1])
+        sceneA.resize(size)
+        sceneB.resize(size)
+        blooms.forEach((bloom, level) => bloom.resize(bloomLevelSize(size, level)))
+        view = cameraView(shape, framing, aspect, orbit[0], orbit[1])
+        lightStale = true
+      },
+      present() {
+        if (lightStale) {
+          updateCrownLightGeometry(lightSheet, lighting())
+          lightStale = false
+        }
+        const clear = bind()
+        frame(gpu, current => {
+          current.pass({target: sceneA, clear}, pass => {
+            pass.draw(backdropPass)
+            pass.draw(light)
+          })
+          current.pass({target: sceneB, clear}, pass => {
+            pass.draw(copyToBack)
+            pass.draw(glassBack)
+          })
+          current.pass({target: sceneA, clear}, pass => {
+            pass.draw(copyToFront)
+            pass.draw(glassFront)
+          })
+          bloomDown.forEach((pass, level) => {
+            current.pass({target: blooms[level]!, clear: [0, 0, 0, 1]}, bloomPass => bloomPass.draw(pass))
+          })
+          bloomUp.forEach((pass, step) => {
+            current.pass({target: bloomUpTarget(step), clear: false}, bloomPass => bloomPass.draw(pass))
+          })
+          current.pass({target: output}, pass => pass.draw(presentPass))
+        })
+      },
+      dispose() {
+        cleanup()
+      },
+    }
+  } catch (error) {
+    cleanup()
+    throw error
   }
 }

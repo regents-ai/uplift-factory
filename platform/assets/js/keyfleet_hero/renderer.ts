@@ -13,9 +13,10 @@
  * resized, the colours when the theme changes, the pointer on each frame.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import {EASING_FRAME_LIMIT, type IslandRenderer} from "../canvas_island"
+import {pageDevice} from "../value_cards/shared_device"
 import {fieldWgsl, MARKS, TILES} from "./shader"
 
 export type Rgb = readonly [number, number, number]
@@ -108,18 +109,20 @@ export async function createFieldRenderer(
       return tile ? [tile.x * ratio, tile.y * ratio, tile.h, 0] : unraised
     })
 
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a field still on
-  // screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
+  let unsubscribe: (() => void) | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "keyfleet-field"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "keyfleet-field"})
     stage.resize([size[0], size[1]])
-    const shader = effect(gpu, prepareShader(fieldWgsl, "keyfleet-field.wgsl"), {
+    shader = effect(gpu, prepareShader(fieldWgsl, "keyfleet-field.wgsl"), {
       label: "keyfleet-field.pass",
       set: {
         params: {
@@ -138,11 +141,14 @@ export async function createFieldRenderer(
         },
       },
     })
-    await shader.compile({colors: [stage.format]})
-    const unsubscribe = stage.onResize(({width, height}) => {
+    await shader.compile(stage)
+    const output = stage
+    const pass = shader
+    const unsub = output.onResize(({width, height}) => {
       ratio = width / Math.max(1, canvas.clientWidth)
-      shader.set({params: {size: [width, height, cell * ratio, 0], key: placed(), lift: lifting(), tiles: standing()}})
+      pass.set({params: {size: [width, height, cell * ratio, 0], key: placed(), lift: lifting(), tiles: standing()}})
     })
+    unsubscribe = unsub
 
     const x = eased(0.5)
     const y = eased(0.5)
@@ -168,15 +174,15 @@ export async function createFieldRenderer(
     return {
       tones(line, light, ground, deep, dark) {
         shadow = dark
-        shader.set({params: {line: [...line, 1], light: [...light, 1], ground: [...ground, 1], deep: [...deep, 1], lift: lifting()}})
+        pass.set({params: {line: [...line, 1], light: [...light, 1], ground: [...ground, 1], deep: [...deep, 1], lift: lifting()}})
       },
       fade(fx, fy, width, height, from, to) {
-        shader.set({params: {fade: [fx, fy, width, height], stops: [from, to, 0, 0]}})
+        pass.set({params: {fade: [fx, fy, width, height], stops: [from, to, 0, 0]}})
       },
       stand(tiles, most) {
         raised = tiles
         lift = most
-        shader.set({params: {lift: lifting(), tiles: standing()}})
+        pass.set({params: {lift: lifting(), tiles: standing()}})
       },
       point(px, py) {
         jump(x, px)
@@ -188,7 +194,7 @@ export async function createFieldRenderer(
       },
       key(kx, ky, reach) {
         key = [kx, ky, reach, 0]
-        shader.set({params: {key: placed()}})
+        pass.set({params: {key: placed()}})
       },
       lit(on) {
         glow.target = on ? 1 : 0
@@ -200,7 +206,7 @@ export async function createFieldRenderer(
         mark({x: mx, y: my, age: 0, ring: true})
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       step(snap) {
         const marked = marks.length > 0
@@ -209,7 +215,7 @@ export async function createFieldRenderer(
         return advance([x, y, presence, glow], snap) || marked
       },
       present() {
-        shader.set({
+        pass.set({
           params: {
             pointer: [x.value, y.value, presence.value, glow.value],
             marks: Array.from({length: MARKS}, (_, i) => {
@@ -218,22 +224,26 @@ export async function createFieldRenderer(
             }),
           },
         })
-        frame(gpu, current => current.pass(stage, shader))
+        frame(gpu, current => current.pass(output, pass))
       },
-      async settled() {
-        await gpu.gpu.queue.onSubmittedWorkDone()
-        await gpu.settled()
+      settled() {
+        return gpu.settled()
       },
       dispose() {
         if (disposed) return
         disposed = true
-        unsubscribe()
-        stage.dispose()
-        gpu.dispose()
+        unsub()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    unsubscribe?.()
+    shader?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

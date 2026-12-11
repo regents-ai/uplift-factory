@@ -366,10 +366,16 @@
   font: inherit;
 }
 
-.rooms-menu .rooms-menu__button:hover,
 .rooms-menu:has(:popover-open) .rooms-menu__button {
   color: var(--ash-ink);
   background: var(--ash-raised);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rooms-menu .rooms-menu__button:hover {
+    color: var(--ash-ink);
+    background: var(--ash-raised);
+  }
 }
 
 /* The menu is a raised fill; its rows part with lines of the page's ground and

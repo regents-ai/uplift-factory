@@ -11,7 +11,7 @@
   --shell-header: 3.5rem;
   /* Where the header's bottom line ends, below the frame's top rule; a phone's
      menu opens here, so it never covers that line. */
-  --shell-header-end: calc(var(--rg-rule-width) + var(--shell-header) + env(safe-area-inset-top));
+  --shell-header-end: calc(1px + var(--shell-header) + env(safe-area-inset-top));
   position: relative;
   isolation: isolate;
   display: grid;
@@ -103,7 +103,7 @@
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-inline-start: 1px solid var(--ash-raised);
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -172,7 +172,7 @@
   margin-inline-start: var(--space-2);
   padding: 0 var(--space-1) 0 var(--space-2);
   border: 1px solid var(--ash-quiet);
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: var(--ash-ground);
   color: var(--ash-quiet);
   font: inherit;
@@ -206,7 +206,7 @@
   height: 2.75rem;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ash-quiet);
   text-decoration: none;
@@ -259,8 +259,14 @@
   transition: opacity var(--duration-fast) var(--ease-out);
 }
 
-:is(.shell-tool, .shell-rail__section):is(:hover, :focus-visible) > .shell-tool__tip {
+:is(.shell-tool, .shell-rail__section):focus-visible > .shell-tool__tip {
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.shell-tool, .shell-rail__section):hover > .shell-tool__tip {
+    opacity: 1;
+  }
 }
 
 /* Unread count: the one filled mark in the bar. */
@@ -623,7 +629,7 @@
   min-height: 2.5rem;
   padding: var(--space-1);
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ash-quiet);
   font: inherit;
@@ -688,7 +694,7 @@
   margin: var(--space-1) 0 0 var(--space-1);
   padding: 0 var(--space-1);
   border: 1px solid var(--ash-quiet);
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--ash-quiet);
   font: inherit;
@@ -867,7 +873,6 @@
   border: 0;
   background: transparent;
   color: var(--ash-ink);
-  font: inherit;
 }
 
 /* The field fills the top of the box, whose edge would cut a ring drawn
@@ -1223,7 +1228,7 @@
     min-height: 2.75rem;
     border: 0;
     border-block-end: 1px solid var(--ash-raised);
-    border-radius: 0;
+    border-radius: var(--radius-md);
     background: transparent;
     color: var(--ash-quiet);
     font-family: var(--font-family-ui);
@@ -1241,7 +1246,6 @@
     min-height: 0;
     padding: 0;
     border: 0;
-    border-radius: 0;
     background: transparent;
   }
 

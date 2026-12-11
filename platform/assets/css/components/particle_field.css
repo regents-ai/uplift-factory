@@ -142,7 +142,7 @@
   block-size: var(--particle-unit);
   padding: 0;
   border: 1px solid var(--particle-face-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-full);
   background: var(--particle-face-fill);
   cursor: pointer;
   touch-action: manipulation;
@@ -191,7 +191,7 @@
   margin-block-start: calc(-0.36 * var(--particle-unit) - 1px);
   appearance: none;
   border: 1px solid var(--particle-face-ink);
-  border-radius: var(--radius);
+  border-radius: 50%;
   background: var(--particle-face-fill);
 }
 
@@ -210,7 +210,7 @@
   inline-size: var(--particle-unit);
   block-size: calc(0.92 * var(--particle-unit));
   border: 1px solid var(--particle-face-ink);
-  border-radius: var(--radius);
+  border-radius: 50%;
   background: var(--particle-face-fill);
 }
 
@@ -219,7 +219,7 @@
   appearance: none;
   margin: 0;
   border: 1px solid var(--particle-face-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--particle-face-fill);
   background-clip: content-box;
   cursor: pointer;
@@ -264,7 +264,7 @@
   block-size: calc(0.2 * var(--particle-unit));
   appearance: none;
   border: 1px solid var(--particle-face-line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-full);
   background: var(--particle-face-fill);
 }
 

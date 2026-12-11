@@ -5,6 +5,6 @@
   position: relative;
   isolation: isolate;
   height: clamp(22rem, 62svh, 40rem);
-  background: #0b0b0b;
+  background: var(--palette-obsidian);
 }
 }

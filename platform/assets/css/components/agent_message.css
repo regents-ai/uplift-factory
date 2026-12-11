@@ -30,8 +30,14 @@
   line-height: var(--type-label-line);
 }
 
-.agent-message__head .rg-button:is(:hover, :focus-visible) {
+.agent-message__head .rg-button:focus-visible {
   --rg-local-ink: var(--code-card-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .agent-message__head .rg-button:hover {
+    --rg-local-ink: var(--code-card-accent);
+  }
 }
 
 .code-card__tool.agent-message__text pre {

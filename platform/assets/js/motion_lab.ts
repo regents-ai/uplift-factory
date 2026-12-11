@@ -173,7 +173,7 @@ const PANELS: Record<string, {shade: boolean; versions: Record<string, Panel>}> 
       spring: {away: {x: "-100%"}, open: drawer},
       lean: {
         away: {x: "-100%", rotate: -7},
-        open: el => play(el, {x: ["-100%", "0%"], rotate: [-7, 0], duration: 460, ease: "outBack(1.4)"}),
+        open: el => play(el, {x: ["-100%", "0%"], rotate: [-7, 0], duration: 460, ease: EASE_OUT}),
       },
     },
   },
@@ -207,7 +207,7 @@ const PANELS: Record<string, {shade: boolean; versions: Record<string, Panel>}> 
             scale: {from: 0.6},
             opacity: {from: 0},
             duration: 420,
-            ease: "outBack(2)",
+            ease: EASE_OUT,
           }),
       },
       toss: {
@@ -475,7 +475,7 @@ const LAB_HEADLINES: Record<string, (split: TextSplitter) => JSAnimation> = {
       opacity: {from: 0},
       delay: stagger(16),
       duration: SLOW,
-      ease: "outBack(1.8)",
+      ease: EASE_OUT,
     }),
   type: split => play(split.chars, {opacity: {from: 0}, delay: stagger(24), duration: 60, ease: "linear"}),
 }
@@ -496,7 +496,7 @@ const LAB_GRIDS: Record<string, (cards: Element[]) => JSAnimation> = {
       opacity: {from: 0},
       delay: stagger(40, {from: "random"}),
       duration: 420,
-      ease: "outBack(1.6)",
+      ease: EASE_OUT,
     }),
 }
 

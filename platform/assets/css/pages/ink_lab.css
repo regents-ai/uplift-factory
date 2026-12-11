@@ -25,7 +25,7 @@
 .ink-lab__stage {
   position: relative;
   aspect-ratio: 3 / 2;
-  border: var(--rg-rule-width) solid var(--hairline);
+  border: 1px solid var(--hairline);
 }
 
 .ink-lab[data-ink-view="hero"] .ink-lab__stage {

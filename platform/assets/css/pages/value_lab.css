@@ -71,7 +71,7 @@
   gap: var(--space-1);
   min-inline-size: 0;
   padding: var(--space-3);
-  border: var(--rg-rule-width) solid var(--hairline-strong);
+  border: 1px solid var(--hairline-strong);
   background: var(--color-surface);
   transition:
     background-color var(--duration-base) var(--ease-out),

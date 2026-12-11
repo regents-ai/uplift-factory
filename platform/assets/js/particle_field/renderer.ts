@@ -23,10 +23,11 @@
  * (hooks/particle_field.ts) keeps the shape, the value and the colours.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {compute, draw, effect, frame, init, sampler, storage, surface, target} from "vgpu"
+import {compute, draw, effect, frame, sampler, storage, surface, target} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import type {Rgb} from "../token_colour"
+import {pageDevice, release} from "../value_cards/shared_device"
 import {GRAINS, HOME_FLOATS, type Knob} from "./shapes"
 
 /** What the field shows this frame, read afresh as each frame is drawn. */
@@ -428,60 +429,80 @@ export async function createParticleFieldRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<ParticleFieldRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still in use reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  const owned: unknown[] = []
+  const own = <T,>(resource: T): T => {
+    owned.push(resource)
+    return resource
+  }
+  const cleanup = () => {
+    release(...owned.splice(0).reverse())
+  }
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "particle-field"})
+    const stage = own(surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "particle-field"}))
     stage.resize([size[0], size[1]])
-    const homes = storage(gpu, GRAINS * HOME_FLOATS * 4, "read")
-    const grains = storage(gpu, GRAINS * GRAIN_FLOATS * 4, "read-write")
-    const scene = target(gpu, {size: [size[0], size[1]], format: SCENE_FORMAT, label: "particle-field.scene"})
-    const haloA = target(gpu, {size: quarter(size), format: SCENE_FORMAT, label: "particle-field.halo-a"})
-    const haloB = target(gpu, {size: quarter(size), format: SCENE_FORMAT, label: "particle-field.halo-b"})
+    const homes = own(storage(gpu, GRAINS * HOME_FLOATS * 4, "read"))
+    const grains = own(storage(gpu, GRAINS * GRAIN_FLOATS * 4, "read-write"))
+    const scene = own(target(gpu, {size: [size[0], size[1]], format: SCENE_FORMAT, label: "particle-field.scene"}))
+    const haloA = own(target(gpu, {size: quarter(size), format: SCENE_FORMAT, label: "particle-field.halo-a"}))
+    const haloB = own(target(gpu, {size: quarter(size), format: SCENE_FORMAT, label: "particle-field.halo-b"}))
     const linear = sampler(gpu, {minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge"})
 
-    const simulate = compute(gpu, prepareShader(simulateWgsl, "particle_simulate.wgsl"), {
-      label: "particle-field.simulate",
-      set: {
-        sim: {frame: [1, 1, 0, 0], state: [0, 0, 0, 0], flight: [1, 1, 1, 0], knob: [0, 0, 0, 0], ball: [0, 0, 0, 0], energy: [0, 0, 0, 0]},
-        homes,
-        grains,
-      },
-    })
-    const paint = draw(gpu, {
-      shader: prepareShader(paintWgsl, "particle_paint.wgsl"),
-      geometry: {topology: "triangle-strip"},
-      vertices: 4,
-      instances: GRAINS,
-      blend: "additive",
-      depth: false,
-      label: "particle-field.paint",
-      set: {
-        view: {canvas: [1, 1, 1, 1], look: [0, 0, 0, 1], muted: [1, 1, 1, 1], lit: [1, 1, 1, 1], far: [1, 1, 1, 1]},
-        grains,
-      },
-    })
-    const down = effect(gpu, prepareShader(downWgsl, "particle_down.wgsl"), {
-      label: "particle-field.down",
-      set: {source: scene, samp: linear, down: {texel: [...scene.texelSize, 0, 0]}},
-    })
-    const blurAcross = effect(gpu, prepareShader(blurWgsl, "particle_blur.wgsl"), {
-      label: "particle-field.blur-across",
-      set: {source: haloA, samp: linear, blur: {step: [haloA.texelSize[0], 0, 1, 0]}},
-    })
-    const blurDown = effect(gpu, prepareShader(blurWgsl, "particle_blur.wgsl"), {
-      label: "particle-field.blur-down",
-      set: {source: haloB, samp: linear, blur: {step: [0, haloB.texelSize[1], 1, 0]}},
-    })
-    const composite = effect(gpu, prepareShader(compositeWgsl, "particle_composite.wgsl"), {
-      label: "particle-field.composite",
-      set: {scene, halo: haloA, samp: linear, page: {look: [0, 0, 0, 0], lit: [1, 1, 1, 1]}},
-    })
+    const simulate = own(
+      compute(gpu, prepareShader(simulateWgsl, "particle_simulate.wgsl"), {
+        label: "particle-field.simulate",
+        set: {
+          sim: {frame: [1, 1, 0, 0], state: [0, 0, 0, 0], flight: [1, 1, 1, 0], knob: [0, 0, 0, 0], ball: [0, 0, 0, 0], energy: [0, 0, 0, 0]},
+          homes,
+          grains,
+        },
+      }),
+    )
+    const paint = own(
+      draw(gpu, {
+        shader: prepareShader(paintWgsl, "particle_paint.wgsl"),
+        geometry: {topology: "triangle-strip"},
+        vertices: 4,
+        instances: GRAINS,
+        blend: "additive",
+        depth: false,
+        label: "particle-field.paint",
+        set: {
+          view: {canvas: [1, 1, 1, 1], look: [0, 0, 0, 1], muted: [1, 1, 1, 1], lit: [1, 1, 1, 1], far: [1, 1, 1, 1]},
+          grains,
+        },
+      }),
+    )
+    const down = own(
+      effect(gpu, prepareShader(downWgsl, "particle_down.wgsl"), {
+        label: "particle-field.down",
+        set: {source: scene, samp: linear, down: {texel: [...scene.texelSize, 0, 0]}},
+      }),
+    )
+    const blurAcross = own(
+      effect(gpu, prepareShader(blurWgsl, "particle_blur.wgsl"), {
+        label: "particle-field.blur-across",
+        set: {source: haloA, samp: linear, blur: {step: [haloA.texelSize[0], 0, 1, 0]}},
+      }),
+    )
+    const blurDown = own(
+      effect(gpu, prepareShader(blurWgsl, "particle_blur.wgsl"), {
+        label: "particle-field.blur-down",
+        set: {source: haloB, samp: linear, blur: {step: [0, haloB.texelSize[1], 1, 0]}},
+      }),
+    )
+    const composite = own(
+      effect(gpu, prepareShader(compositeWgsl, "particle_composite.wgsl"), {
+        label: "particle-field.composite",
+        set: {scene, halo: haloA, samp: linear, page: {look: [0, 0, 0, 0], lit: [1, 1, 1, 1]}},
+      }),
+    )
     await Promise.all([
       simulate.compile(),
       paint.compile(scene),
@@ -626,12 +647,14 @@ export async function createParticleFieldRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        cleanup()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    cleanup()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

@@ -80,12 +80,10 @@ body {
 
 /* Controls take the font of what holds them; the design system's own base does the
    same, unlayered, so a component sets its controls' font on their container, as
-   the code cube does, never on the control itself. */
+   the code cube does, never on the control itself. Fields are left to that base,
+   which also keeps their text at 16px or more on a touch screen. */
 button,
-a,
-input,
-select,
-textarea {
+a {
   font: inherit;
 }
 
@@ -117,7 +115,7 @@ h6 {
   button:not(.rg-button),
   input {
     border: 1px solid var(--ash-quiet);
-    border-radius: 0;
+    border-radius: var(--radius-md);
     background: var(--ash-ground);
     color: var(--ash-ink);
   }

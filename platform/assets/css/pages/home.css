@@ -33,7 +33,9 @@
   .rl-token-copy .rg-copy__idle { display: inline-flex; align-items: center; gap: .4rem; }
   .rl-token-copy .rg-copy__copied { color: var(--color-success); }
   .rl-token-copy__icon { display: inline-flex; opacity: .55; transition: opacity .15s ease; }
-  .rl-token-copy:hover .rl-token-copy__icon { opacity: 1; }
+  @media (hover: hover) and (pointer: fine) {
+    .rl-token-copy:hover .rl-token-copy__icon { opacity: 1; }
+  }
   .rl-token-copy__icon svg { width: .95em; height: .95em; }
   /* The page is the datascape, fixed to the window, with one glass panel in the
      middle holding everything. A panel taller than the window scrolls the page while
@@ -42,7 +44,7 @@
      picture's ground is the scene's own. */
   .home {
     position: relative; display: grid; place-items: center; min-height: 100dvh;
-    padding: calc(var(--space-6) + env(safe-area-inset-bottom)) 1rem; background: #020307;
+    padding: calc(var(--space-6) + env(safe-area-inset-bottom)) 1rem; background: var(--palette-obsidian-stage);
   }
   .home__still, .home__stage { position: fixed; inset: 0; width: 100%; height: 100%; }
   .home__still { object-fit: cover; }
@@ -59,7 +61,7 @@
     inset-inline-end: max(1rem, env(safe-area-inset-right));
     inset-block-end: max(.75rem, env(safe-area-inset-bottom));
     padding: .125rem .5rem; pointer-events: none;
-    background: color-mix(in srgb, #020307 72%, transparent);
+    background: color-mix(in srgb, var(--palette-obsidian-stage) 72%, transparent);
     color: var(--rl-ink); font-size: .75rem; line-height: 1.5;
   }
 
@@ -151,13 +153,9 @@
 }
 
 .rg-button.rl-token-link {
-  --rg-cut-control: 0px;
   --rg-p-accent: var(--rl-panel, var(--color-surface));
   --rg-p-on-accent: var(--palette-tangerine-tango);
-  --rg-button-border-color: transparent;
-  --rg-shimmer-color: color-mix(in srgb, var(--palette-tangerine-tango) 40%, transparent);
-  --rg-shimmer-duration: 1.6s;
-  width: 100%; min-height: 2.75rem; padding: .625rem; border-radius: 0;
+  width: 100%; min-height: 2.75rem; padding: .625rem;
   font-size: .875rem; font-weight: 400; white-space: nowrap;
   justify-content: flex-start; text-align: start;
 }
@@ -166,60 +164,57 @@
 /* Quiet, equally padded keys. The existing VGPU foil supplies the light;
    the shared Anime.js press scales its paint and label, never its hit target. */
 .rg-button.rl-product-tab {
-  --rg-cut-control: 0px;
   /* The tab is the foil's stacking root, as every shared button is. */
   isolation: isolate;
   --rg-p-accent: color-mix(in srgb, var(--rl-ink) 7%, var(--rl-bg));
   --rg-p-on-accent: var(--rl-ink);
   --rg-button-border-color: color-mix(in srgb, var(--rl-ink) 30%, transparent);
   min-width: 0; min-height: 3.25rem; padding: .875rem .375rem;
-  border-radius: 0; font-size: .8125rem; line-height: 1.25;
+  font-size: .8125rem; line-height: 1.25;
   font-weight: 400; letter-spacing: .06em; text-transform: uppercase;
   text-align: center; justify-content: center; white-space: nowrap; user-select: none;
   & .rl-product-tab__foil {
     inset: 0; z-index: -1; opacity: 0;
+    border-radius: calc(var(--radius-md) - 1px);
     transform: scale(var(--rg-press-scale, 1));
     transition: opacity 140ms ease;
     /* Keep the material strongest at the edge and quiet underneath the label. */
-    mask-image: linear-gradient(in oklch, #000, rgb(0 0 0 / .3) 35% 65%, #000);
+    mask-image: linear-gradient(in oklch, var(--rg-mask-opaque), rgb(0 0 0 / .3) 35% 65%, var(--rg-mask-opaque));
   }
 }
 .rg-button.rl-product-tab::after { content: none; }
 /* Enter App is the page's one main action: taller and larger than the button beside
    it, and ringed in the palette's colours, Tangerine through Powder Blue to Platinum,
-   along its cut corners. The ring lies just outside the fill, so the shared marks
+   around its rounded corners. The ring lies just outside the fill, so the shared marks
    that hover and focus bring in still show inside it, and its colours turn on hover
    and focus. In dark the button itself is Platinum, so there the ring's Platinum
-   turns to the theme's button mark colour, as the shared marks do. Tangerine and
+   turns to Tangerine. Tangerine and
    Powder Blue never blend straight into each other, which would pass through gold
    and green: a neutral lies between them, Platinum, or in dark, where the button
    is Platinum, the muted text colour. Agent Tools beside it is the shared bordered
    square at the same height. */
 .rg-button.rl-hero-cta, .rg-button.rl-hero-secondary { min-height: 3.25rem; padding: .75rem 1.5rem; line-height: 1.5rem; }
 .rg-button.rl-hero-cta { --rl-cta-ring: 3px; --rl-cta-mid: var(--palette-platinum); --rl-cta-neutral: var(--palette-platinum); font-size: 1.125rem; }
-:root:is([data-theme="dark"], :not([data-theme])) .rg-button.rl-hero-cta { --rl-cta-mid: var(--color-button-mark); --rl-cta-neutral: var(--color-fg-muted); }
+:root:is([data-theme="dark"], :not([data-theme])) .rg-button.rl-hero-cta { --rl-cta-mid: var(--palette-tangerine-tango); --rl-cta-neutral: var(--color-fg-muted); }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) .rg-button.rl-hero-cta { --rl-cta-mid: var(--palette-platinum); --rl-cta-neutral: var(--palette-platinum); }
 }
 .rg-button.rl-hero-cta::after {
-  --rl-cta-cut: calc(var(--rg-cut-control) + .586 * var(--rl-cta-ring));
   content: ""; position: absolute; inset: calc(-1px - var(--rl-cta-ring)); pointer-events: none;
+  padding: var(--rl-cta-ring); border-radius: calc(var(--radius-md) + var(--rl-cta-ring));
   background: linear-gradient(110deg in oklch,
       var(--palette-tangerine-tango), var(--rl-cta-neutral) 12.5%, var(--palette-powder-blue) 25%,
       var(--rl-cta-neutral) 37.5%, var(--rl-cta-mid) 50%, var(--rl-cta-neutral) 62.5%,
       var(--palette-powder-blue) 75%, var(--rl-cta-neutral) 87.5%, var(--palette-tangerine-tango)) 0 50% / 200% 100%;
-  /* The outer cut shape, then the fill's own, so only the ring between them paints. */
-  clip-path: polygon(evenodd,
-    var(--rl-cta-cut) 0, 100% 0, 100% calc(100% - var(--rl-cta-cut)), calc(100% - var(--rl-cta-cut)) 100%, 0 100%, 0 var(--rl-cta-cut), var(--rl-cta-cut) 0,
-    calc(var(--rl-cta-ring) + var(--rg-cut-control)) var(--rl-cta-ring), calc(100% - var(--rl-cta-ring)) var(--rl-cta-ring),
-    calc(100% - var(--rl-cta-ring)) calc(100% - var(--rl-cta-ring) - var(--rg-cut-control)),
-    calc(100% - var(--rl-cta-ring) - var(--rg-cut-control)) calc(100% - var(--rl-cta-ring)),
-    var(--rl-cta-ring) calc(100% - var(--rl-cta-ring)), var(--rl-cta-ring) calc(var(--rl-cta-ring) + var(--rg-cut-control)),
-    calc(var(--rl-cta-ring) + var(--rg-cut-control)) var(--rl-cta-ring));
+  /* The fill's own shape is cut out of the ring's, so only the ring between them paints. */
+  mask: linear-gradient(in oklch, var(--rg-mask-opaque) 0 0) content-box exclude, linear-gradient(in oklch, var(--rg-mask-opaque) 0 0);
   transform: scale(var(--rg-press-scale, 1));
   transition: background-position 400ms ease;
 }
-.rg-button.rl-hero-cta:is(:hover, :focus-visible)::after { background-position: 100% 50%; }
+.rg-button.rl-hero-cta:focus-visible::after { background-position: 100% 50%; }
+@media (hover: hover) and (pointer: fine) {
+  .rg-button.rl-hero-cta:hover::after { background-position: 100% 50%; }
+}
 .rg-button.rl-product-tab::before {
   border: 1px solid var(--rg-button-border-color);
   transition: background-color 140ms ease, border-color 140ms ease;

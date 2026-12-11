@@ -276,12 +276,6 @@ defmodule UpliftFactoryWeb.ShowcaseLive do
         <button type="button" data-sc-reset class="sc-text-button">Reset this palette</button>
         <output data-sc-contrast class="sc-mono" aria-live="polite"></output>
       </div>
-      <div class="sc-row sc-shimmer-control">
-        <label for="shimmer-color">Shimmer color</label>
-        <input id="shimmer-color" type="color" data-sc-shimmer-color value="#FF5B19" />
-        <output data-sc-shimmer-value>Automatic</output>
-        <button type="button" data-sc-shimmer-reset class="sc-text-button">Use automatic color</button>
-      </div>
       <.disclosure id="palette-notes" summary="Palette details">
         <p>
           Colors come from Regent's shared design kit. Platform uses charcoal, Autolaunch tangerine, Patchbay platinum and Techtree powder blue. Changes you make here stay in this browser. Changes to the shared kit reach each site the next time it is built.

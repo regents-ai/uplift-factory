@@ -13,7 +13,7 @@
   gap: var(--space-2);
   max-inline-size: 40rem;
   padding-inline: var(--space-3);
-  border: var(--rg-rule-width) solid var(--hairline-strong);
+  border: 1px solid var(--hairline-strong);
   background: var(--color-surface);
   color: var(--color-fg-muted);
 }
@@ -47,7 +47,7 @@
 .ask-bar__key {
   display: none;
   padding-inline: var(--space-1);
-  border: var(--rg-rule-width) solid var(--hairline-strong);
+  border: 1px solid var(--hairline-strong);
   font: inherit;
   font-size: var(--type-label-size);
   line-height: var(--type-label-line);
@@ -73,15 +73,17 @@
   align-items: center;
   min-block-size: 2.75rem;
   padding-inline: var(--space-3);
-  border: var(--rg-rule-width) solid var(--hairline-strong);
+  border: 1px solid var(--hairline-strong);
   color: var(--color-fg);
   font-size: var(--type-label-size);
   line-height: var(--type-label-line);
   text-decoration: none;
 }
 
-.ask-example:hover {
-  border-color: var(--color-fg-muted);
+@media (hover: hover) and (pointer: fine) {
+  .ask-example:hover {
+    border-color: var(--color-fg-muted);
+  }
 }
 
 .ask-example:focus-visible {
@@ -128,7 +130,7 @@
   min-inline-size: 0;
   margin: 0;
   padding: var(--space-3);
-  border: var(--rg-rule-width) solid var(--hairline-strong);
+  border: 1px solid var(--hairline-strong);
   background: var(--color-surface);
 }
 
@@ -172,7 +174,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding-block: var(--space-1);
-  border-block-end: var(--rg-rule-width) solid var(--hairline-strong);
+  border-block-end: 1px solid var(--hairline-strong);
   color: var(--color-fg);
   font-size: var(--type-label-size);
   line-height: var(--type-label-line);

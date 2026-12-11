@@ -5,12 +5,12 @@
  * island hears of it and asks again.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import {panels} from "./index"
 import {shaderFor, uniforms} from "./panel"
-import {shareDevice} from "./shared_device"
+import {pageDevice} from "./shared_device"
 
 export type ValueCardRenderer = IslandRenderer & {
   /** The pointer's place across the panel, each axis 0 to 1, or null once it has left the card. */
@@ -20,8 +20,6 @@ export type ValueCardRenderer = IslandRenderer & {
 /** How much of the way to the pointer the pattern moves each frame. */
 const EASE = 0.14
 
-const device = shareDevice(() => init())
-
 export async function createValueCardRenderer(
   canvas: HTMLCanvasElement,
   size: readonly [number, number],
@@ -30,7 +28,11 @@ export async function createValueCardRenderer(
 ): Promise<ValueCardRenderer> {
   const panel = panels[name]
   if (!panel) throw new Error(`No value card panel is called ${name}.`)
-  const shared = await device.join(onDeviceLost)
+  let disposed = false
+  const onLost = () => {
+    if (!disposed) onDeviceLost()
+  }
+  const shared = await pageDevice.join(onLost)
   const {gpu} = shared
   let stage: ReturnType<typeof surface> | undefined
   let shader: ReturnType<typeof effect> | undefined
@@ -40,7 +42,6 @@ export async function createValueCardRenderer(
     const output = stage
     let width = size[0]
     let height = size[1]
-    let disposed = false
     // The moving picture carries on from the still frame's moment, from its first step.
     let started: number | undefined
     let seconds = panel.stillAt
@@ -90,13 +91,14 @@ export async function createValueCardRenderer(
         // The device outlives this panel, so the panel gives back what it made on it.
         pass.dispose()
         output.dispose()
-        device.leave(shared, onDeviceLost)
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
+    disposed = true
     shader?.dispose()
     stage?.dispose()
-    device.leave(shared, onDeviceLost)
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

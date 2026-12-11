@@ -2,8 +2,9 @@
  * https://vgpu.sh/examples/gradient — no clock, idle loop, or content under the shader.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 import type {IslandRenderer} from "./canvas_island"
+import {pageDevice} from "./value_cards/shared_device"
 export type GradientRenderer = IslandRenderer & {state(value: string): void}
 const fragment = /* wgsl */ `
 struct Params { hue: vec4f, }
@@ -21,23 +22,33 @@ const colors: Record<string, [number, number, number, number]> = {
   confirmed: [.494, .847, .663, 1], attention: [1, .608, .561, 1],
 }
 export async function createGradientRenderer(canvas: HTMLCanvasElement, size: readonly [number, number], lost: () => void): Promise<GradientRenderer> {
-  const gpu = await init()
+  let disposed = false
+  const onLost = () => { if (!disposed) lost() }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let output: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
   try {
-    const output = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "feedback-gradient"})
+    output = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "feedback-gradient"})
     output.resize(size)
-    const shader = effect(gpu, prepareShader(fragment, "feedback_gradient.wgsl"), {label: "feedback-gradient.material"})
+    shader = effect(gpu, prepareShader(fragment, "feedback_gradient.wgsl"), {label: "feedback-gradient.material"})
     await shader.compile(output)
+    const stage = output
+    const pass = shader
     let color = colors.ready
-    let disposed = false
-    // Disposing the device resolves the same promise, so only a live surface reports a loss.
-    void gpu.lost.then(() => { if (!disposed) lost() })
     return {
       state(value) { color = colors[value] ?? colors.ready },
-      resize(width, height) { output.resize([width, height]) },
+      resize(width, height) { stage.resize([width, height]) },
       step() { return false },
-      present() { shader.set({params: {hue: color}}); frame(gpu, current => current.pass(output, shader)) },
+      present() { pass.set({params: {hue: color}}); frame(gpu, current => current.pass(stage, pass)) },
       settled() { return gpu.settled() },
-      dispose() { if (disposed) return; disposed = true; output.dispose(); gpu.dispose() },
+      dispose() { if (disposed) return; disposed = true; pass.dispose(); stage.dispose(); pageDevice.leave(shared, onLost) },
     }
-  } catch (error) { gpu.dispose(); throw error }
+  } catch (error) {
+    disposed = true
+    shader?.dispose()
+    output?.dispose()
+    pageDevice.leave(shared, onLost)
+    throw error
+  }
 }

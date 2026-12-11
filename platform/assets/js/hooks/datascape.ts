@@ -103,7 +103,7 @@ export const Datascape = {
     scope.add("open", (panel: Panel, distance: number) => {
       const large = panel.w > LARGE
       animate(panel, {
-        grow: {to: 1, duration: large ? OPENING : OPENING / 2, ease: large ? "outBack(1.6)" : "outExpo"},
+        grow: {to: 1, duration: large ? OPENING : OPENING / 2, ease: large ? "outCubic" : "outExpo"},
         flash: {from: large ? FLASH : 0, to: 0, duration: OPENING, ease: "outQuad"},
         assemble: {to: 1, duration: ASSEMBLY, ease: "outCubic"},
         delay: wait(distance, panel.seed),
@@ -166,7 +166,7 @@ export const Datascape = {
         scaleY: {from: from.scaleY, to: () => rest().scaleY},
         opacity: {from: from.opacity, to: () => rest().opacity, ease: "outQuad"},
         duration: atOnce ? 0 : GROW,
-        ease: "outBack",
+        ease: "outCubic",
       })
     })
 

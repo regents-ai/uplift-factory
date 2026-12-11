@@ -9,7 +9,9 @@
  * Derived from the Vercel vgpu prism background. See THIRD_PARTY_NOTICES.md.
  */
 
-import {init, surface} from "vgpu"
+import {surface} from "vgpu"
+
+import {pageDevice} from "../value_cards/shared_device"
 
 import {
   CAMERA_ORBIT_LERP,
@@ -90,87 +92,87 @@ export async function createCrownRenderer(
   onDeviceLost: () => void,
   look: CrownLook,
 ): Promise<CrownRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a crown still on
-  // screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  try {
+    stage = surface(gpu, canvas, {autoResize: false, label: "crown"})
+    stage.resize([size[0], size[1]])
+    const scene = await createCrownScene(gpu, stage, look, "crown")
+    const output = stage
 
-  const stage = surface(gpu, canvas, {autoResize: false, label: "crown"})
-  stage.resize([size[0], size[1]])
-  // A device this call made and could not finish equipping is still this call's
-  // to release; the page only ever learns that the renderer did not arrive.
-  const scene = await createCrownScene(gpu, stage, look, "crown").catch(error => {
+    let style: CrownStyle = look
+    let orbitTarget = AT_REST
+    let orbitCurrent = AT_REST
+    let aimApplied = AT_REST
+    let tintTarget: CrownBeamTint = style.colors
+    let tintCurrent: CrownBeamTint = style.colors
+
+    return {
+      // Pointer motion is decorative: it turns the camera and swings the beams.
+      aim(x, y) {
+        orbitTarget = [clampUnit(x) * 2 - 1, clampUnit(y) * 2 - 1]
+      },
+      point(x, y) {
+        if (style.quadrants) tintTarget = quadrantTint(style.quadrants, x, y)
+      },
+      rest() {
+        orbitTarget = AT_REST
+        tintTarget = style.colors
+      },
+      restyle(next) {
+        style = next
+        tintTarget = next.colors
+        tintCurrent = next.colors
+        scene.restyle(next)
+      },
+      resize(width, height) {
+        output.resize([width, height])
+        scene.resize()
+      },
+      step(snap) {
+        const nextOrbit = stepPair(orbitCurrent, orbitTarget, CAMERA_ORBIT_LERP, snap)
+        if (nextOrbit) {
+          orbitCurrent = nextOrbit
+          scene.orbit(nextOrbit[0], nextOrbit[1])
+        }
+        // Every beam is retraced on the processor, so the beams follow the eased
+        // camera in steps rather than at every fraction of it.
+        const nextAim = quantizeCrownAim(orbitCurrent)
+        const aimMoved = nextAim[0] !== aimApplied[0] || nextAim[1] !== aimApplied[1]
+        if (aimMoved) {
+          aimApplied = nextAim
+          scene.aim(nextAim[0], nextAim[1])
+        }
+        const nextTint = stepTint(tintCurrent, tintTarget, snap)
+        if (nextTint) {
+          tintCurrent = nextTint
+          scene.tint(nextTint)
+        }
+        return Boolean(nextOrbit) || aimMoved || Boolean(nextTint)
+      },
+      present() {
+        scene.present()
+      },
+      settled() {
+        return gpu.settled()
+      },
+      dispose() {
+        if (disposed) return
+        disposed = true
+        scene.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
+      },
+    }
+  } catch (error) {
     disposed = true
-    stage.dispose()
-    gpu.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
-  })
-
-  let style: CrownStyle = look
-  let orbitTarget = AT_REST
-  let orbitCurrent = AT_REST
-  let aimApplied = AT_REST
-  let tintTarget: CrownBeamTint = style.colors
-  let tintCurrent: CrownBeamTint = style.colors
-
-  return {
-    // Pointer motion is decorative: it turns the camera and swings the beams.
-    aim(x, y) {
-      orbitTarget = [clampUnit(x) * 2 - 1, clampUnit(y) * 2 - 1]
-    },
-    point(x, y) {
-      if (style.quadrants) tintTarget = quadrantTint(style.quadrants, x, y)
-    },
-    rest() {
-      orbitTarget = AT_REST
-      tintTarget = style.colors
-    },
-    restyle(next) {
-      style = next
-      tintTarget = next.colors
-      tintCurrent = next.colors
-      scene.restyle(next)
-    },
-    resize(width, height) {
-      stage.resize([width, height])
-      scene.resize()
-    },
-    step(snap) {
-      const nextOrbit = stepPair(orbitCurrent, orbitTarget, CAMERA_ORBIT_LERP, snap)
-      if (nextOrbit) {
-        orbitCurrent = nextOrbit
-        scene.orbit(nextOrbit[0], nextOrbit[1])
-      }
-      // Every beam is retraced on the processor, so the beams follow the eased
-      // camera in steps rather than at every fraction of it.
-      const nextAim = quantizeCrownAim(orbitCurrent)
-      const aimMoved = nextAim[0] !== aimApplied[0] || nextAim[1] !== aimApplied[1]
-      if (aimMoved) {
-        aimApplied = nextAim
-        scene.aim(nextAim[0], nextAim[1])
-      }
-      const nextTint = stepTint(tintCurrent, tintTarget, snap)
-      if (nextTint) {
-        tintCurrent = nextTint
-        scene.tint(nextTint)
-      }
-      return Boolean(nextOrbit) || aimMoved || Boolean(nextTint)
-    },
-    present() {
-      scene.present()
-    },
-    async settled() {
-      await gpu.gpu.queue.onSubmittedWorkDone()
-      await gpu.settled()
-    },
-    dispose() {
-      if (disposed) return
-      disposed = true
-      stage.dispose()
-      gpu.dispose()
-    },
   }
 }

@@ -27,7 +27,7 @@ export const menu = (el: Element) =>
     scale: {from: 0.9},
     opacity: {from: 0},
     duration: SLOW,
-    ease: "outBack(2.2)",
+    ease: EASE_OUT,
   })
 
 // A list fades in and rises a little, its items one after another, in about

@@ -4,9 +4,10 @@
  * shown; the page owns the camera and hands a view over for each frame.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
+import {pageDevice} from "../value_cards/shared_device"
 import type {WorldCubeView} from "../world_cube/view"
 import {codeCubeWgsl} from "./shader"
 
@@ -27,57 +28,68 @@ export async function createCodeCubeRenderer(
   onDeviceLost: () => void,
   nextView: () => CodeCubeView,
 ): Promise<CodeCubeRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a cube still on
-  // screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let cube: ReturnType<typeof effect> | undefined
 
-  const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "code-cube"})
-  stage.resize([size[0], size[1]])
-  const cube = effect(gpu, prepareShader(codeCubeWgsl, "code_cube.wgsl"), {label: "code-cube.rain"})
-  await cube.compile({colors: [stage.format]})
+  try {
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "code-cube"})
+    stage.resize([size[0], size[1]])
+    cube = effect(gpu, prepareShader(codeCubeWgsl, "code_cube.wgsl"), {label: "code-cube.rain"})
+    await cube.compile(stage)
+    const output = stage
+    const pass = cube
 
-  let view = nextView()
+    let view = nextView()
 
-  return {
-    resize(width, height) {
-      stage.resize([width, height])
-    },
-    // The code never stops falling: every frame is a new one.
-    step() {
-      view = nextView()
-      return true
-    },
-    present() {
-      cube.set({
-        params: {
-          resolution: stage.size,
-          time: view.time,
-          distance: view.distance,
-          rotation: view.rotation,
-          lens: view.lens,
-          hover: view.hover,
-          glow: view.glow,
-        },
-      })
-      frame(gpu, current => current.pass(stage, cube))
-    },
-    async settled() {
-      await gpu.gpu.queue.onSubmittedWorkDone()
-      await gpu.settled()
-    },
-    dispose() {
-      if (disposed) return
-      disposed = true
-      stage.dispose()
-      gpu.dispose()
-    },
-    aspect() {
-      const [width, height] = stage.size
-      return width / height
-    },
+    return {
+      resize(width, height) {
+        output.resize([width, height])
+      },
+      // The code never stops falling: every frame is a new one.
+      step() {
+        view = nextView()
+        return true
+      },
+      present() {
+        pass.set({
+          params: {
+            resolution: output.size,
+            time: view.time,
+            distance: view.distance,
+            rotation: view.rotation,
+            lens: view.lens,
+            hover: view.hover,
+            glow: view.glow,
+          },
+        })
+        frame(gpu, current => current.pass(output, pass))
+      },
+      settled() {
+        return gpu.settled()
+      },
+      dispose() {
+        if (disposed) return
+        disposed = true
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
+      },
+      aspect() {
+        const [width, height] = output.size
+        return width / height
+      },
+    }
+  } catch (error) {
+    disposed = true
+    cube?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
+    throw error
   }
 }

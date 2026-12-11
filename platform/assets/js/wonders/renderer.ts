@@ -4,15 +4,17 @@
  * between two textures, then draws the picture from the newer one.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface, target, type Effect, type Frame, type Target} from "vgpu"
+import {effect, frame, surface, target, type Effect, type Frame, type Target} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
+import {pageDevice, release} from "../value_cards/shared_device"
 import type {View, Wonder} from "./wonder"
 
 type Steps = {
   /** The texture the picture reads: the one the last step wrote. */
   readonly field: Target
   run(current: Frame): void
+  dispose(): void
 }
 
 export async function createWonderRenderer<State extends object>(
@@ -23,27 +25,33 @@ export async function createWonderRenderer<State extends object>(
   wonder: Wonder<State>,
   state: State,
 ): Promise<IslandRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a wonder still on screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let steps: Steps | undefined
+  let picture: Effect | undefined
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: `wonder-${name}`})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: `wonder-${name}`})
     stage.resize([size[0], size[1]])
     const view: View = {width: size[0], height: size[1], time: 0}
-    const steps = wonder.simulation && simulate(wonder, state, view, name)
-    const picture = effect(gpu, prepareShader(wonder.wgsl, `wonder_${name}.wgsl`), {
+    steps = wonder.simulation && simulate(wonder, state, view, name)
+    picture = effect(gpu, prepareShader(wonder.wgsl, `wonder_${name}.wgsl`), {
       label: `wonder-${name}.picture`,
       set: {...wonder.bindings(state, view), ...(steps && {field: steps.field})},
     })
     await picture.compile(stage)
+    const output = stage
+    const pass = picture
+    const sim = steps
     const began = performance.now()
 
     return {
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
         view.width = width
         view.height = height
       },
@@ -52,10 +60,10 @@ export async function createWonderRenderer<State extends object>(
         return wonder.continuous
       },
       present() {
-        picture.set(wonder.bindings(state, view))
+        pass.set(wonder.bindings(state, view))
         frame(gpu, current => {
-          steps?.run(current)
-          current.pass(stage, picture)
+          sim?.run(current)
+          current.pass(output, pass)
         })
       },
       settled() {
@@ -64,13 +72,18 @@ export async function createWonderRenderer<State extends object>(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        sim?.dispose()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
     disposed = true
-    gpu.dispose()
+    steps?.dispose()
+    picture?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 
@@ -96,6 +109,9 @@ export async function createWonderRenderer<State extends object>(
           current.pass(textures[1]!, passes[0]!)
           current.pass(textures[0]!, passes[1]!)
         }
+      },
+      dispose() {
+        release(...passes, ...textures)
       },
     }
   }

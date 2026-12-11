@@ -42,7 +42,7 @@
   height: 100svh;
   overflow: hidden;
   border: 1px solid var(--color-border);
-  background: #050a06;
+  background: var(--rg-chainagent-scene-forest-night);
   /* A sideways stroke wipes the fogged glass; up and down still scrolls the page. */
   touch-action: pan-y;
 }

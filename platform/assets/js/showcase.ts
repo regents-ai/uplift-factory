@@ -58,7 +58,6 @@ const Showcase = {
     }
     const load = () => loadPalette(brand, mode)
     let palette = load()
-    let shimmerColor: string | null = null
     const apply = () => {
       root.dataset.brand = brand
       root.dataset.theme = mode
@@ -83,10 +82,6 @@ const Showcase = {
         contrast(palette.accent, "#E5E3D2")
           ? "#161616"
           : "#E5E3D2"
-      if (shimmerColor) this.el.style.setProperty("--rg-shimmer-color", shimmerColor)
-      const shimmerInput = this.el.querySelector<HTMLInputElement>("[data-sc-shimmer-color]")!
-      shimmerInput.value = shimmerColor || palette.orange
-      this.el.querySelector("[data-sc-shimmer-value]")!.textContent = shimmerColor?.toUpperCase() || "Automatic"
       const derived: Record<string, string> = {
         "fg-muted": "color-mix(in srgb, var(--color-fg) 65%, var(--color-bg))",
         border: palette.border,
@@ -183,17 +178,9 @@ const Showcase = {
         } catch {}
         apply()
       }
-      if (button.hasAttribute("data-sc-shimmer-reset")) {
-        shimmerColor = null
-        apply()
-      }
     }
     const input = (event: Event) => {
       const el = event.target as HTMLInputElement
-      if (el.hasAttribute("data-sc-shimmer-color") && /^#[0-9a-f]{6}$/i.test(el.value)) {
-        shimmerColor = el.value
-        apply()
-      }
       const key = el.dataset.scColor as (typeof colorKeys)[number]
       if (colorKeys.includes(key) && /^#[0-9a-f]{6}$/i.test(el.value)) {
         palette[key] = el.value

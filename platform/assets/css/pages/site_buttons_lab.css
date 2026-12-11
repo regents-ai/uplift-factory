@@ -86,15 +86,13 @@
 #site-buttons .sb-site[data-site="patchbay"] .sb-button { font-size: 18px; }
 
 /* The frozen hover and keyboard focus wear the shared button's own rules (site_buttons_lab.ts).
-   With motion, waiting and done draw the full cut outline. */
-#site-buttons .sb-motion .sb-button:not(:disabled):is([data-state="wait0"], [data-state="wait1"], [data-state="done"])::before {
-  --rg-button-edge-ink: var(--rg-button-active-border);
-  --rg-button-cut-ink: var(--rg-button-active-border);
-  --rg-button-cut-gap: 0px;
-  background-size:
-    var(--rg-cut-control) var(--rg-cut-control), var(--rg-cut-control) var(--rg-cut-control),
-    calc(100% - var(--rg-cut-control) + 1px) 1px, 1px calc(100% - var(--rg-cut-control) + 1px),
-    calc(100% - var(--rg-cut-control) + 1px) 1px, 1px calc(100% - var(--rg-cut-control) + 1px);
+   With motion, waiting and done draw a steady rounded edge inside the button in its
+   words' colour: faint while waiting, full once done. */
+#site-buttons .sb-motion .sb-button:not(:disabled):is([data-state="wait0"], [data-state="wait1"])::before {
+  border: 1px solid color-mix(in oklch, currentColor 40%, transparent);
+}
+#site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
+  border: 1px solid currentColor;
 }
 #site-buttons .sb-button[data-show="press"] { --rg-press-scale: .97; }
 
@@ -104,22 +102,9 @@
   #site-buttons .sb-today :is(.sb-button[data-state="wait0"] [data-word="wait0"], .sb-button[data-state="wait1"] [data-word="wait1"]) .sb-spinner { animation: sb-spin .8s linear infinite; }
 }
 
-/* ---- With motion: the light, a steady outline while waiting, and words that swap in place. ---- */
-/* Keyboard focus answers at once: the ring and the outline are simply there. */
+/* ---- With motion: the light, a steady edge while waiting, and words that swap in place. ---- */
+/* Keyboard focus answers at once: the ring and the edge are simply there. */
 #site-buttons .sb-motion .sb-button:focus-visible::before { transition: none; }
-/* Done draws the outline in the words' own colour, and in dark in the theme's mark
-   colour, chosen as the shared button chooses its dark marks. */
-#site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
-  --rg-button-edge-ink: var(--rg-p-on-accent); --rg-button-cut-ink: var(--rg-p-on-accent);
-}
-:root:is([data-theme="dark"], :not([data-theme])) #site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
-  --rg-button-edge-ink: var(--color-button-mark); --rg-button-cut-ink: var(--color-button-mark);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) #site-buttons .sb-motion .sb-button:not(:disabled)[data-state="done"]::before {
-    --rg-button-edge-ink: var(--rg-p-on-accent); --rg-button-cut-ink: var(--rg-p-on-accent);
-  }
-}
 /* Words change by a short fade and a small rise, in place. Keyboard presses swap them at once. */
 @media (prefers-reduced-motion: no-preference) {
   #site-buttons .sb-motion .sb-words > [data-word] {

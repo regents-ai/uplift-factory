@@ -5,9 +5,10 @@
  * picture whenever it changes, and nothing here moves by itself.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
+import {pageDevice} from "../value_cards/shared_device"
 import {stripAngle} from "./knob"
 import {asLight, distance, LIGHT_DISTANCE, type Rgb} from "./light"
 import {PIXEL_STRIDE} from "./morph"
@@ -64,19 +65,22 @@ export async function createThemeSwitchRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<ThemeSwitchRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a switch still on
-  // screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "theme-switch"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "premultiplied", label: "theme-switch"})
     stage.resize([size[0], size[1]])
-    const shader = effect(gpu, prepareShader(themeSwitchWgsl, "theme_switch.wgsl"), {label: "theme-switch.glass"})
+    shader = effect(gpu, prepareShader(themeSwitchWgsl, "theme_switch.wgsl"), {label: "theme-switch.glass"})
     await shader.compile(stage)
+    const output = stage
+    const pass = shader
 
     // Every slot is sent each frame; the shader reads only the first `count`.
     const place = new Float32Array(PIXEL_SLOTS * 4)
@@ -91,7 +95,7 @@ export async function createThemeSwitchRenderer(
         picture = next
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       // The knob is moved by the page's own animation; there is nothing to ease here.
       step() {
@@ -99,7 +103,7 @@ export async function createThemeSwitchRenderer(
       },
       present() {
         if (!picture) return
-        const [width, height] = stage.size
+        const [width, height] = output.size
         const scale = width / picture.width
         const {track, lens, p} = picture
         const half = (lens / 2) * scale
@@ -112,7 +116,7 @@ export async function createThemeSwitchRenderer(
         const {lights} = lit
         // Each block's turn and size, worked out here once rather than for every pixel.
         packBlocks(picture.pixels, PIXEL_STRIDE, count, blocks.half, place, look)
-        shader.set({
+        pass.set({
           params: {
             size: [width, height],
             scale,
@@ -137,7 +141,7 @@ export async function createThemeSwitchRenderer(
             look: lookSlots,
           },
         })
-        frame(gpu, current => current.pass({target: stage, clear: [0, 0, 0, 0]}, shader))
+        frame(gpu, current => current.pass({target: output, clear: [0, 0, 0, 0]}, pass))
       },
       settled() {
         return gpu.settled()
@@ -145,12 +149,16 @@ export async function createThemeSwitchRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    shader?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

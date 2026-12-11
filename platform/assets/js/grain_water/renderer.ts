@@ -10,10 +10,11 @@
  * (hooks/grain_water.ts) keeps the time and the colours.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, surface} from "vgpu"
+import {effect, frame, surface} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
 import type {Rgb} from "../token_colour"
+import {pageDevice} from "../value_cards/shared_device"
 
 /** One frame, in CSS pixels measured from the canvas's top left. */
 export type GrainScene = {
@@ -131,18 +132,22 @@ export async function createGrainWaterRenderer(
   size: readonly [number, number],
   onDeviceLost: () => void,
 ): Promise<GrainWaterRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still in use reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const {gpu} = shared
+  let stage: ReturnType<typeof surface> | undefined
+  let shader: ReturnType<typeof effect> | undefined
 
   try {
-    const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "grain-water"})
+    stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "grain-water"})
     stage.resize([size[0], size[1]])
-    const shader = effect(gpu, prepareShader(grainWaterWgsl, "grain_water.wgsl"), {label: "grain-water.pass"})
+    shader = effect(gpu, prepareShader(grainWaterWgsl, "grain_water.wgsl"), {label: "grain-water.pass"})
     await shader.compile(stage)
+    const output = stage
+    const pass = shader
 
     let read: (() => GrainScene) | undefined
 
@@ -151,7 +156,7 @@ export async function createGrainWaterRenderer(
         read = next
       },
       resize(width, height) {
-        stage.resize([width, height])
+        output.resize([width, height])
       },
       // The water never rests while it is shown: every frame is a new one.
       step() {
@@ -160,8 +165,8 @@ export async function createGrainWaterRenderer(
       present() {
         if (!read) return
         const scene = read()
-        const [width] = stage.size
-        shader.set({
+        const [width] = output.size
+        pass.set({
           params: {
             frame: [width / scene.width, scene.width, scene.height, scene.time],
             shape: [scene.calm, 0, 0, 0],
@@ -169,7 +174,7 @@ export async function createGrainWaterRenderer(
             ink: rgba(scene.colours.ink),
           },
         })
-        frame(gpu, current => current.pass(stage, shader))
+        frame(gpu, current => current.pass(output, pass))
       },
       settled() {
         return gpu.settled()
@@ -177,12 +182,16 @@ export async function createGrainWaterRenderer(
       dispose() {
         if (disposed) return
         disposed = true
-        stage.dispose()
-        gpu.dispose()
+        pass.dispose()
+        output.dispose()
+        pageDevice.leave(shared, onLost)
       },
     }
   } catch (error) {
-    gpu.dispose()
+    disposed = true
+    shader?.dispose()
+    stage?.dispose()
+    pageDevice.leave(shared, onLost)
     throw error
   }
 }

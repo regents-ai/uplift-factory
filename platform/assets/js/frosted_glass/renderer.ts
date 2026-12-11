@@ -7,9 +7,10 @@
  * back, and the last pass looks at all of it through the leaning glass.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {effect, frame, init, sampler, surface, target, type Gpu} from "vgpu"
+import {effect, frame, sampler, surface, target, type Gpu} from "vgpu"
 
 import type {IslandRenderer} from "../canvas_island"
+import {pageDevice, release} from "../value_cards/shared_device"
 import {ACROSS, DOWN, EYE, FACING, zoomFor} from "./lean"
 import {LOOKS, type LookId} from "./looks"
 import * as shaders from "./shaders"
@@ -64,17 +65,17 @@ export async function createGlassRenderer(
   state: GlassState,
   look: LookId,
 ): Promise<GlassRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a picture still on screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const leave = () => pageDevice.leave(shared, onLost)
   try {
-    return await build(gpu, canvas, size, state, look, () => disposed, () => void (disposed = true))
+    return await build(shared.gpu, canvas, size, state, look, () => disposed, () => void (disposed = true), leave)
   } catch (error) {
     disposed = true
-    gpu.dispose()
+    leave()
     throw error
   }
 }
@@ -92,191 +93,213 @@ async function build(
   lookId: LookId,
   isDisposed: () => boolean,
   markDisposed: () => void,
+  leave: () => void,
 ): Promise<GlassRenderer> {
-  const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "glass"})
-  stage.resize([size[0], size[1]])
-  const smooth = sampler(gpu, {minFilter: "linear", magFilter: "linear"})
-  let look = LOOKS[lookId]
-  let calm = false
-  // The share of the tree's picture the leaning window sees at its middle.
-  let zoom = zoomFor(size[0] / size[1])
-  const plantTarget = target(gpu, {size: scaled(size, PLANT_SCALE), label: "glass.plant"})
-  const soft = [0, 1].map(index => target(gpu, {size: scaled(size, SOFT_SCALE), label: `glass.soft-${index}`}))
-  const softer = [0, 1].map(index => target(gpu, {size: scaled(size, SOFTER_SCALE), label: `glass.softer-${index}`}))
-  // The fog creeps back by a sliver each frame, finer than eight bits can hold.
-  const fog = [0, 1].map(index =>
-    target(gpu, {size: scaled(size, SOFT_SCALE), format: "rgba16float", label: `glass.fog-${index}`}),
-  )
-  let fogNow = 0
-  let fogFresh = true
+  const owned: unknown[] = []
+  const own = <T,>(resource: T): T => {
+    owned.push(resource)
+    return resource
+  }
+  const cleanup = () => {
+    release(...owned.splice(0).reverse())
+  }
+  try {
+    const stage = own(surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", label: "glass"}))
+    stage.resize([size[0], size[1]])
+    const smooth = sampler(gpu, {minFilter: "linear", magFilter: "linear"})
+    let look = LOOKS[lookId]
+    let calm = false
+    // The share of the tree's picture the leaning window sees at its middle.
+    let zoom = zoomFor(size[0] / size[1])
+    const plantTarget = own(target(gpu, {size: scaled(size, PLANT_SCALE), label: "glass.plant"}))
+    const soft = [0, 1].map(index => own(target(gpu, {size: scaled(size, SOFT_SCALE), label: `glass.soft-${index}`})))
+    const softer = [0, 1].map(index => own(target(gpu, {size: scaled(size, SOFTER_SCALE), label: `glass.softer-${index}`})))
+    // The fog creeps back by a sliver each frame, finer than eight bits can hold.
+    const fog = [0, 1].map(index =>
+      own(target(gpu, {size: scaled(size, SOFT_SCALE), format: "rgba16float", label: `glass.fog-${index}`})),
+    )
+    let fogNow = 0
+    let fogFresh = true
 
-  const plantValues = (time: number) => ({
-    resolution: [...plantTarget.size],
-    shift: [state.gaze.x, state.gaze.y],
-    time,
-    wind: look.wind,
-    journey: state.journey.at,
-    zoom,
-    leafDark: [...look.leafDark],
-    leafLight: [...look.leafLight],
-    leafGlow: [...look.leafGlow],
-    sky: [...look.sky],
-    shade: [...look.shade],
-    bark: [...look.bark],
-    glow: [...look.glow],
-    glowing: look.glowing,
-  })
-  const glassValues = (time: number) => {
-    const {lamp, wander} = state
-    const wandering = calm ? 0 : wander.amount
-    return {
-      resolution: [...stage.size],
-      light: [lamp.x + wander.x * wandering, lamp.y + wander.y * wandering],
-      across: [...ACROSS],
-      down: [...DOWN],
-      facing: [...FACING],
-      eye: EYE,
-      zoom,
+    const plantValues = (time: number) => ({
+      resolution: [...plantTarget.size],
+      shift: [state.gaze.x, state.gaze.y],
       time,
-      // In a narrow window the lamp stands nearer, so its pool of light stays a part of the pane.
-      lightHeight: look.lightHeight * Math.min(1, stage.size[0] / stage.size[1]),
-      lightPower: lamp.power,
-      pebble: look.pebble,
-      bump: look.bump,
-      bend: look.bend,
-      frost: look.frost,
-      cells: look.cells,
-      wire: look.wire,
-      wireWidth: look.wireWidth,
-      wireTone: look.wireTone,
-      wireWander: look.wireWander,
-      veil: look.veil,
-      sparkle: look.sparkle,
-      grain: calm ? 0 : look.grain,
-      room: look.room,
-      scatter: look.scatter,
-      surface: look.surface,
-      mist: look.mist,
-      bloom: look.bloom,
-      milk: [...look.milk],
+      wind: look.wind,
+      journey: state.journey.at,
+      zoom,
+      leafDark: [...look.leafDark],
+      leafLight: [...look.leafLight],
+      leafGlow: [...look.leafGlow],
+      sky: [...look.sky],
+      shade: [...look.shade],
+      bark: [...look.bark],
+      glow: [...look.glow],
+      glowing: look.glowing,
+    })
+    const glassValues = (time: number) => {
+      const {lamp, wander} = state
+      const wandering = calm ? 0 : wander.amount
+      return {
+        resolution: [...stage.size],
+        light: [lamp.x + wander.x * wandering, lamp.y + wander.y * wandering],
+        across: [...ACROSS],
+        down: [...DOWN],
+        facing: [...FACING],
+        eye: EYE,
+        zoom,
+        time,
+        // In a narrow window the lamp stands nearer, so its pool of light stays a part of the pane.
+        lightHeight: look.lightHeight * Math.min(1, stage.size[0] / stage.size[1]),
+        lightPower: lamp.power,
+        pebble: look.pebble,
+        bump: look.bump,
+        bend: look.bend,
+        frost: look.frost,
+        cells: look.cells,
+        wire: look.wire,
+        wireWidth: look.wireWidth,
+        wireTone: look.wireTone,
+        wireWander: look.wireWander,
+        veil: look.veil,
+        sparkle: look.sparkle,
+        grain: calm ? 0 : look.grain,
+        room: look.room,
+        scatter: look.scatter,
+        surface: look.surface,
+        mist: look.mist,
+        bloom: look.bloom,
+        milk: [...look.milk],
+      }
     }
-  }
-  const wipeValues = ([from, to]: Stroke, creep: number) => ({
-    startAt: from,
-    endAt: to,
-    aspect: stage.size[0] / stage.size[1],
-    radius: WIPE_RADIUS,
-    creep,
-    fresh: fogFresh ? 1 : 0,
-  })
+    const wipeValues = ([from, to]: Stroke, creep: number) => ({
+      startAt: from,
+      endAt: to,
+      aspect: stage.size[0] / stage.size[1],
+      radius: WIPE_RADIUS,
+      creep,
+      fresh: fogFresh ? 1 : 0,
+    })
 
-  const plant = effect(gpu, prepareShader(shaders.plant, "glass_plant.wgsl"), {
-    label: "glass.plant",
-    set: {plant: plantValues(0)},
-  })
-  const blur = effect(gpu, prepareShader(shaders.blur, "glass_blur.wgsl"), {
-    label: "glass.blur",
-    set: {blur: {stride: [0, 0]}, src: plantTarget, srcSampler: smooth},
-  })
-  const wipe = effect(gpu, prepareShader(shaders.wipe, "glass_wipe.wgsl"), {
-    label: "glass.wipe",
-    set: {wipe: wipeValues([AWAY, AWAY], 0), fog: fog[1]!, fogSampler: smooth},
-  })
-  const pane = effect(gpu, prepareShader(shaders.glass, "glass_pane.wgsl"), {
-    label: "glass.pane",
-    set: {
-      glass: glassValues(0),
-      sharp: plantTarget,
-      soft: soft[1]!,
-      softer: softer[1]!,
-      fog: fog[0]!,
-      glassSampler: smooth,
-    },
-  })
-  await Promise.all([plant.compile(plantTarget), blur.compile(soft[0]!), wipe.compile(fog[0]!), pane.compile(stage)])
+    const plant = own(
+      effect(gpu, prepareShader(shaders.plant, "glass_plant.wgsl"), {
+        label: "glass.plant",
+        set: {plant: plantValues(0)},
+      }),
+    )
+    const blur = own(
+      effect(gpu, prepareShader(shaders.blur, "glass_blur.wgsl"), {
+        label: "glass.blur",
+        set: {blur: {stride: [0, 0]}, src: plantTarget, srcSampler: smooth},
+      }),
+    )
+    const wipe = own(
+      effect(gpu, prepareShader(shaders.wipe, "glass_wipe.wgsl"), {
+        label: "glass.wipe",
+        set: {wipe: wipeValues([AWAY, AWAY], 0), fog: fog[1]!, fogSampler: smooth},
+      }),
+    )
+    const pane = own(
+      effect(gpu, prepareShader(shaders.glass, "glass_pane.wgsl"), {
+        label: "glass.pane",
+        set: {
+          glass: glassValues(0),
+          sharp: plantTarget,
+          soft: soft[1]!,
+          softer: softer[1]!,
+          fog: fog[0]!,
+          glassSampler: smooth,
+        },
+      }),
+    )
+    await Promise.all([plant.compile(plantTarget), blur.compile(soft[0]!), wipe.compile(fog[0]!), pane.compile(stage)])
 
-  let time = CALM_TIME
-  let creep = 0
-  let lastStep: number | undefined
+    let time = CALM_TIME
+    let creep = 0
+    let lastStep: number | undefined
 
-  /** The wipes this frame makes: every stretch the hand crossed, the first also letting the fog creep back. */
-  const fogSteps = () => {
-    const strokes = state.wipes.splice(0).slice(-MAX_STROKES)
-    const steps = strokes.length > 0 ? strokes : [[AWAY, AWAY] as const]
-    return steps.map((stroke, index) => ({stroke, creep: index === 0 ? creep : 0}))
-  }
+    /** The wipes this frame makes: every stretch the hand crossed, the first also letting the fog creep back. */
+    const fogSteps = () => {
+      const strokes = state.wipes.splice(0).slice(-MAX_STROKES)
+      const steps = strokes.length > 0 ? strokes : [[AWAY, AWAY] as const]
+      return steps.map((stroke, index) => ({stroke, creep: index === 0 ? creep : 0}))
+    }
 
-  return {
-    resize(width, height) {
-      const next = [width, height] as const
-      zoom = zoomFor(width / height)
-      stage.resize([width, height])
-      plantTarget.resize(scaled(next, PLANT_SCALE))
-      for (const each of soft) each.resize(scaled(next, SOFT_SCALE))
-      for (const each of softer) each.resize(scaled(next, SOFTER_SCALE))
-      for (const each of fog) each.resize(scaled(next, SOFT_SCALE))
-      fogFresh = true
-    },
-    step() {
-      if (calm) return false
-      const now = performance.now() / 1000
-      const dt = lastStep === undefined ? 0 : Math.min(MAX_STEP, now - lastStep)
-      lastStep = now
-      time += dt
-      creep += dt / FOG_RETURN
-      return true
-    },
-    present() {
-      plant.set({plant: plantValues(time)})
-      const [softWidth, softHeight] = soft[0]!.size
-      const [softerWidth, softerHeight] = softer[0]!.size
-      // Only a fogged pane keeps its fog; the wipes on any other are let go.
-      const fogPasses = look.mist > 0 ? fogSteps() : []
-      state.wipes.length = 0
-      creep = 0
-      frame(gpu, current => {
-        current.pass({target: plantTarget, clear: CLEAR}, pass => pass.draw(plant))
-        // Each blur goes across into one texture and down into the other.
-        blur.set({blur: {stride: [SOFT_STRIDE / softWidth, 0]}, src: plantTarget})
-        current.pass(soft[0]!, blur)
-        blur.set({blur: {stride: [0, SOFT_STRIDE / softHeight]}, src: soft[0]!})
-        current.pass(soft[1]!, blur)
-        // The softer copy starts from the soft one and is blurred twice, the second time wider.
-        softer.forEach((_, round) => {
-          const stride = SOFTER_STRIDES[round]!
-          blur.set({blur: {stride: [stride / softerWidth, 0]}, src: round === 0 ? soft[1]! : softer[1]!})
-          current.pass(softer[0]!, blur)
-          blur.set({blur: {stride: [0, stride / softerHeight]}, src: softer[0]!})
-          current.pass(softer[1]!, blur)
+    return {
+      resize(width, height) {
+        const next = [width, height] as const
+        zoom = zoomFor(width / height)
+        stage.resize([width, height])
+        plantTarget.resize(scaled(next, PLANT_SCALE))
+        for (const each of soft) each.resize(scaled(next, SOFT_SCALE))
+        for (const each of softer) each.resize(scaled(next, SOFTER_SCALE))
+        for (const each of fog) each.resize(scaled(next, SOFT_SCALE))
+        fogFresh = true
+      },
+      step() {
+        if (calm) return false
+        const now = performance.now() / 1000
+        const dt = lastStep === undefined ? 0 : Math.min(MAX_STEP, now - lastStep)
+        lastStep = now
+        time += dt
+        creep += dt / FOG_RETURN
+        return true
+      },
+      present() {
+        plant.set({plant: plantValues(time)})
+        const [softWidth, softHeight] = soft[0]!.size
+        const [softerWidth, softerHeight] = softer[0]!.size
+        // Only a fogged pane keeps its fog; the wipes on any other are let go.
+        const fogPasses = look.mist > 0 ? fogSteps() : []
+        state.wipes.length = 0
+        creep = 0
+        frame(gpu, current => {
+          current.pass({target: plantTarget, clear: CLEAR}, pass => pass.draw(plant))
+          // Each blur goes across into one texture and down into the other.
+          blur.set({blur: {stride: [SOFT_STRIDE / softWidth, 0]}, src: plantTarget})
+          current.pass(soft[0]!, blur)
+          blur.set({blur: {stride: [0, SOFT_STRIDE / softHeight]}, src: soft[0]!})
+          current.pass(soft[1]!, blur)
+          // The softer copy starts from the soft one and is blurred twice, the second time wider.
+          softer.forEach((_, round) => {
+            const stride = SOFTER_STRIDES[round]!
+            blur.set({blur: {stride: [stride / softerWidth, 0]}, src: round === 0 ? soft[1]! : softer[1]!})
+            current.pass(softer[0]!, blur)
+            blur.set({blur: {stride: [0, stride / softerHeight]}, src: softer[0]!})
+            current.pass(softer[1]!, blur)
+          })
+          // The fog goes back and forth between its two textures, one wipe at a time.
+          for (const {stroke, creep: back} of fogPasses) {
+            wipe.set({wipe: wipeValues(stroke, back), fog: fog[fogNow]!})
+            fogNow = 1 - fogNow
+            current.pass(fog[fogNow]!, wipe)
+            fogFresh = false
+          }
+          pane.set({glass: glassValues(time), fog: fog[fogNow]!})
+          current.pass(stage, pane)
         })
-        // The fog goes back and forth between its two textures, one wipe at a time.
-        for (const {stroke, creep: back} of fogPasses) {
-          wipe.set({wipe: wipeValues(stroke, back), fog: fog[fogNow]!})
-          fogNow = 1 - fogNow
-          current.pass(fog[fogNow]!, wipe)
-          fogFresh = false
-        }
-        pane.set({glass: glassValues(time), fog: fog[fogNow]!})
-        current.pass(stage, pane)
-      })
-    },
-    setLook(next) {
-      if (look.mist === 0 && LOOKS[next].mist > 0) fogFresh = true
-      look = LOOKS[next]
-    },
-    setCalm(next) {
-      calm = next
-      lastStep = undefined
-      if (calm) time = CALM_TIME
-    },
-    settled() {
-      return gpu.settled()
-    },
-    dispose() {
-      if (isDisposed()) return
-      markDisposed()
-      stage.dispose()
-      gpu.dispose()
-    },
+      },
+      setLook(next) {
+        if (look.mist === 0 && LOOKS[next].mist > 0) fogFresh = true
+        look = LOOKS[next]
+      },
+      setCalm(next) {
+        calm = next
+        lastStep = undefined
+        if (calm) time = CALM_TIME
+      },
+      settled() {
+        return gpu.settled()
+      },
+      dispose() {
+        if (isDisposed()) return
+        markDisposed()
+        cleanup()
+        leave()
+      },
+    }
+  } catch (error) {
+    cleanup()
+    throw error
   }
 }

@@ -4,9 +4,9 @@ defmodule UpliftFactory.MixProject do
   # Shared Regent libraries, each pinned to one published commit. To move a pin,
   # change its ref and run `mix deps.update <name>`.
   @elixir_utils "https://github.com/regents-ai/elixir-utils.git"
-  @elixir_utils_ref "02a7a97f4a8d2fe66bf773043fb9b438176b8ed8"
+  @elixir_utils_ref "a5afa2b96ac2535c6414cc37081f69264b3c9956"
   @design_system "https://github.com/regents-ai/design-system.git"
-  @design_system_ref "9f20103e257e84e1bc9ff94380e6485d7fa81082"
+  @design_system_ref "f56749ab9a3899cf1a0508d653fc875d2210fdb1"
 
   def project do
     [
@@ -109,8 +109,9 @@ defmodule UpliftFactory.MixProject do
       {:peep, "~> 5.0"},
       {:telemetry_poller, "~> 1.3"},
       {:error_tracker, "~> 0.9"},
-      # 3.1.1 has the EEF-CVE-2026-97853 advisory in Decimal.round/3.
-      {:decimal, "== 3.2.0"},
+      # 3.1.1 has the EEF-CVE-2026-97853 advisory in Decimal.round/3 and 3.2.0 has
+      # EEF-CVE-2026-137152 in Decimal.parse/1.
+      {:decimal, "== 3.2.1"},
       {:jason, "~> 1.2"},
       {:req, "== 0.7.5"},
       {:bandit, "~> 1.14"},

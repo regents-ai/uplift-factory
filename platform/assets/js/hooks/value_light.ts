@@ -54,7 +54,7 @@ export const ValueLight = {
           const r = card.getBoundingClientRect()
           return [r.left - box.left, r.top - box.top, r.width, r.height] as const
         }),
-        rule: parseFloat(getComputedStyle(root).getPropertyValue("--rg-rule-width")) || 1,
+        rule: 1,
         light: state,
         colours,
       }

@@ -28,7 +28,7 @@
 .flair form { display: grid; gap: .5rem; min-width: 0; }
 .flair form > .rg-button { justify-self: start; margin-top: .5rem; }
 .flair label { font-size: .875rem; }
-.flair input, .flair textarea { display: block; width: 100%; min-width: 0; min-height: 3rem; padding: .75rem; border: 1px solid var(--ash-quiet); border-radius: 0; background: var(--color-bg); color: var(--color-fg); font-size: 1rem; line-height: 1.5; }
+.flair input, .flair textarea { display: block; width: 100%; min-width: 0; min-height: 3rem; padding: .75rem; border: 1px solid var(--ash-quiet); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-fg); font-size: 1rem; line-height: 1.5; }
 .flair input::placeholder, .flair textarea::placeholder { color: var(--color-fg-muted); opacity: 1; }
 .flair textarea { resize: vertical; }
 .flair textarea:focus-visible { outline: 2px solid var(--ash-ink); outline-offset: 2px; }

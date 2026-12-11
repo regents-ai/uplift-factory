@@ -11,10 +11,11 @@
  * glass, which glows), then every line, then the agents over the top.
  */
 import {prepareShader} from "@vgpu/wgsl/prepare"
-import {draw, frame, geometry, init, surface, uniforms, type Draw, type Gpu} from "vgpu"
+import {draw, frame, geometry, surface, uniforms, type Draw, type Gpu} from "vgpu"
 import {orbitRig, perspective, rigPose, viewMatrices, type CameraMatrices, type Pose} from "vgpu/scene"
 
 import type {IslandRenderer} from "../canvas_island"
+import {pageDevice, release} from "../value_cards/shared_device"
 import {CROWNS, DISTRICTS, PLACE_ORDER, TOWERS, type Place} from "./city"
 import {BEACON_FLOATS, BEACONS, SKY_FLOATS, SKY_LINES, STREET_FLOATS, STREET_LINES, TOWER_FLOATS, TOWER_RECORDS} from "./meshes"
 import {LOOKS, type Look, type LookId, type Theme} from "./looks"
@@ -112,18 +113,17 @@ export async function createSwarmCityRenderer(
   look: LookId,
   theme: Theme,
 ): Promise<SwarmCityRenderer> {
-  const gpu = await init()
   let disposed = false
-  // Disposing the device resolves the same promise, so only a city still on
-  // screen reports a loss.
-  void gpu.lost.then(() => {
+  const onLost = () => {
     if (!disposed) onDeviceLost()
-  })
+  }
+  const shared = await pageDevice.join(onLost)
+  const leave = () => pageDevice.leave(shared, onLost)
   try {
-    return await build(gpu, canvas, size, view, look, theme, () => disposed, () => void (disposed = true))
+    return await build(shared.gpu, canvas, size, view, look, theme, () => disposed, () => void (disposed = true), leave)
   } catch (error) {
     disposed = true
-    gpu.dispose()
+    leave()
     throw error
   }
 }
@@ -137,392 +137,420 @@ async function build(
   theme: Theme,
   isDisposed: () => boolean,
   markDisposed: () => void,
+  leave: () => void,
 ): Promise<SwarmCityRenderer> {
-  const stage = surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", depth: true, msaa: true, label: "swarm-city"})
-  stage.resize([size[0], size[1]])
-
-  const camera: {pose: Pose; projection: Float32Array; matrices: CameraMatrices} = {
-    pose: {position: new Float32Array(3), quaternion: new Float32Array(4)},
-    projection: new Float32Array(16),
-    matrices: {view: new Float32Array(16), viewProjection: new Float32Array(16)},
+  const owned: unknown[] = []
+  const own = <T,>(resource: T): T => {
+    owned.push(resource)
+    return resource
   }
-  const cityValues = {
-    viewProjection: camera.matrices.viewProjection,
-    eye: [0, 0, 0],
-    time: STILL_TIME,
-    right: [1, 0, 0],
-    pixel: 1,
-    up: [0, 1, 0],
-    lit: [0, 0, 0, 0],
-    resolution: [size[0], size[1]],
-    reach: view.distance,
+  const cleanup = () => {
+    release(...owned.splice(0).reverse())
   }
-  const cityUniforms = uniforms(gpu, cityValues)
-  const set = {city: cityUniforms}
+  try {
+    const stage = own(surface(gpu, canvas, {autoResize: false, alphaMode: "opaque", depth: true, msaa: true, label: "swarm-city"}))
+    stage.resize([size[0], size[1]])
 
-  // Every building is one record; its sides and roof, and its outline, are both drawn from it.
-  const buildings = (topology: GPUPrimitiveTopology, label: string) =>
-    geometry(gpu, {
-      buffers: [
-        {
-          data: TOWER_RECORDS,
-          stride: TOWER_FLOATS * 4,
-          stepMode: "instance",
-          attributes: {
-            footprint: {format: "float32x4", offset: 0, location: 0},
-            span: {format: "float32x2", offset: 16, location: 1},
-            quarter: {format: "float32", offset: 24, location: 2},
-            shade: {format: "float32", offset: 28, location: 3},
+    const camera: {pose: Pose; projection: Float32Array; matrices: CameraMatrices} = {
+      pose: {position: new Float32Array(3), quaternion: new Float32Array(4)},
+      projection: new Float32Array(16),
+      matrices: {view: new Float32Array(16), viewProjection: new Float32Array(16)},
+    }
+    const cityValues = {
+      viewProjection: camera.matrices.viewProjection,
+      eye: [0, 0, 0],
+      time: STILL_TIME,
+      right: [1, 0, 0],
+      pixel: 1,
+      up: [0, 1, 0],
+      lit: [0, 0, 0, 0],
+      resolution: [size[0], size[1]],
+      reach: view.distance,
+    }
+    const cityUniforms = own(uniforms(gpu, cityValues))
+    const set = {city: cityUniforms}
+
+    // Every building is one record; its sides and roof, and its outline, are both drawn from it.
+    const buildings = (topology: GPUPrimitiveTopology, label: string) =>
+      own(
+        geometry(gpu, {
+          buffers: [
+            {
+              data: TOWER_RECORDS,
+              stride: TOWER_FLOATS * 4,
+              stepMode: "instance",
+              attributes: {
+                footprint: {format: "float32x4", offset: 0, location: 0},
+                span: {format: "float32x2", offset: 16, location: 1},
+                quarter: {format: "float32", offset: 24, location: 2},
+                shade: {format: "float32", offset: 28, location: 3},
+              },
+            },
+          ],
+          instanceCount: TOWERS.length,
+          topology,
+          label,
+        }),
+      )
+    const towerFaces = buildings("triangle-list", "swarm-city.tower-faces")
+    const towerEdges = buildings("line-list", "swarm-city.tower-edges")
+    const streetLines = own(
+      geometry(gpu, {
+        buffers: [
+          {
+            data: STREET_LINES,
+            stride: STREET_FLOATS * 4,
+            attributes: {
+              position: {format: "float32x3", offset: 0, location: 0},
+              kind: {format: "float32", offset: 12, location: 1},
+            },
           },
-        },
-      ],
-      instanceCount: TOWERS.length,
-      topology,
-      label,
-    })
-  const towerFaces = buildings("triangle-list", "swarm-city.tower-faces")
-  const towerEdges = buildings("line-list", "swarm-city.tower-edges")
-  const streetLines = geometry(gpu, {
-    buffers: [
-      {
-        data: STREET_LINES,
-        stride: STREET_FLOATS * 4,
-        attributes: {
-          position: {format: "float32x3", offset: 0, location: 0},
-          kind: {format: "float32", offset: 12, location: 1},
-        },
-      },
-    ],
-    vertexCount: STREET_LINES.length / STREET_FLOATS,
-    topology: "line-list",
-    label: "swarm-city.streets",
-  })
-  const skyLines = geometry(gpu, {
-    buffers: [
-      {
-        data: SKY_LINES,
-        stride: SKY_FLOATS * 4,
-        attributes: {
-          position: {format: "float32x3", offset: 0, location: 0},
-          down: {format: "float32", offset: 12, location: 1},
-          kind: {format: "float32", offset: 16, location: 2},
-        },
-      },
-    ],
-    vertexCount: SKY_LINES.length / SKY_FLOATS,
-    topology: "line-list",
-    label: "swarm-city.sky",
-  })
-  const beaconPoints = geometry(gpu, {
-    buffers: [
-      {
-        data: BEACONS,
-        stride: BEACON_FLOATS * 4,
-        stepMode: "instance",
-        attributes: {
-          position: {format: "float32x3", offset: 0, location: 0},
-          phase: {format: "float32", offset: 12, location: 1},
-        },
-      },
-    ],
-    instanceCount: BEACONS.length / BEACON_FLOATS,
-    label: "swarm-city.beacons",
-  })
-  const nodeData = new Float32Array(NODE_DISCS * NODE_FLOATS)
-  const nodeGeometry = geometry(gpu, {
-    buffers: [
-      {
-        data: nodeData,
-        stride: NODE_FLOATS * 4,
-        stepMode: "instance",
-        attributes: {
-          position: {format: "float32x3", offset: 0, location: 0},
-          size: {format: "float32", offset: 12, location: 1},
-          colour: {format: "float32x3", offset: 16, location: 2},
-          glow: {format: "float32", offset: 28, location: 3},
-        },
-      },
-    ],
-    instanceCount: NODE_DISCS,
-    label: "swarm-city.nodes",
-  })
-  const trailData = new Float32Array(TRAIL_PIECES * TRAIL_FLOATS)
-  const trailGeometry = geometry(gpu, {
-    buffers: [
-      {
-        data: trailData,
-        stride: TRAIL_FLOATS * 4,
-        stepMode: "instance",
-        attributes: {
-          from_: {format: "float32x3", offset: 0, location: 0},
-          to: {format: "float32x3", offset: 12, location: 1},
-          glows: {format: "float32x2", offset: 24, location: 2},
-        },
-      },
-    ],
-    instanceCount: TRAIL_PIECES,
-    label: "swarm-city.trails",
-  })
+        ],
+        vertexCount: STREET_LINES.length / STREET_FLOATS,
+        topology: "line-list",
+        label: "swarm-city.streets",
+      }),
+    )
+    const skyLines = own(
+      geometry(gpu, {
+        buffers: [
+          {
+            data: SKY_LINES,
+            stride: SKY_FLOATS * 4,
+            attributes: {
+              position: {format: "float32x3", offset: 0, location: 0},
+              down: {format: "float32", offset: 12, location: 1},
+              kind: {format: "float32", offset: 16, location: 2},
+            },
+          },
+        ],
+        vertexCount: SKY_LINES.length / SKY_FLOATS,
+        topology: "line-list",
+        label: "swarm-city.sky",
+      }),
+    )
+    const beaconPoints = own(
+      geometry(gpu, {
+        buffers: [
+          {
+            data: BEACONS,
+            stride: BEACON_FLOATS * 4,
+            stepMode: "instance",
+            attributes: {
+              position: {format: "float32x3", offset: 0, location: 0},
+              phase: {format: "float32", offset: 12, location: 1},
+            },
+          },
+        ],
+        instanceCount: BEACONS.length / BEACON_FLOATS,
+        label: "swarm-city.beacons",
+      }),
+    )
+    const nodeData = new Float32Array(NODE_DISCS * NODE_FLOATS)
+    const nodeGeometry = own(
+      geometry(gpu, {
+        buffers: [
+          {
+            data: nodeData,
+            stride: NODE_FLOATS * 4,
+            stepMode: "instance",
+            attributes: {
+              position: {format: "float32x3", offset: 0, location: 0},
+              size: {format: "float32", offset: 12, location: 1},
+              colour: {format: "float32x3", offset: 16, location: 2},
+              glow: {format: "float32", offset: 28, location: 3},
+            },
+          },
+        ],
+        instanceCount: NODE_DISCS,
+        label: "swarm-city.nodes",
+      }),
+    )
+    const trailData = new Float32Array(TRAIL_PIECES * TRAIL_FLOATS)
+    const trailGeometry = own(
+      geometry(gpu, {
+        buffers: [
+          {
+            data: trailData,
+            stride: TRAIL_FLOATS * 4,
+            stepMode: "instance",
+            attributes: {
+              from_: {format: "float32x3", offset: 0, location: 0},
+              to: {format: "float32x3", offset: 12, location: 1},
+              glows: {format: "float32x2", offset: 24, location: 2},
+            },
+          },
+        ],
+        instanceCount: TRAIL_PIECES,
+        label: "swarm-city.trails",
+      }),
+    )
 
-  /** Every draw of one look in one theme, ready on the GPU. */
-  const paint = async (look: Look, theme: Theme): Promise<Painting> => {
-    const shaders = cityShaders(look)
-    const part = (name: keyof CityShaders) => ({
-      shader: prepareShader(shaders[name], `swarm_city_${look.id}_${theme}_${name}.wgsl`),
-      set,
-      label: `swarm-city.${look.id}.${theme}.${name}`,
-    })
-    const glass = look.glass ? GLASS : {}
-    // The agents lie over the city, hidden by what stands in front of them, with soft edges.
-    const flying = {blend: "alpha", depth: {write: false}} as const
-    const painting: Painting = {
-      backdrop: draw(gpu, {...part("backdrop"), vertices: 3, depth: false}),
-      streets: draw(gpu, {...part("streets"), geometry: streetLines}),
-      faces: draw(gpu, {...part("faces"), geometry: towerFaces, vertices: 30, ...glass}),
-      edges: draw(gpu, {...part("edges"), geometry: towerEdges, vertices: 24, ...glass}),
-      sky: look.sky ? draw(gpu, {...part("sky"), geometry: skyLines}) : null,
-      beacons: look.beacons ? draw(gpu, {...part("beacons"), geometry: beaconPoints, vertices: 6}) : null,
-      trails: draw(gpu, {...part("trails"), geometry: trailGeometry, vertices: 6, ...flying}),
-      nodes: draw(gpu, {...part("nodes"), geometry: nodeGeometry, vertices: 6, ...flying}),
-    }
-    await Promise.all(Object.values(painting).flatMap(each => (each ? [each.compile(stage)] : [])))
-    return painting
-  }
-  // Each look is made the first time it is asked for, and kept; a look the same in both themes is made once.
-  const paintings = new Map<Look, Promise<Painting>>()
-  const paintingOf = (look: Look, theme: Theme) => {
-    const made = paintings.get(look) ?? paint(look, theme)
-    paintings.set(look, made)
-    return made
-  }
-  let wanted = LOOKS[look][theme]
-  let painting = await paintingOf(wanted, theme)
-
-  let nodes: Node[] = []
-  let time = STILL_TIME
-  let spin = 0
-  let calm = false
-  let lastStep: number | undefined
-  let nodeCount = 0
-  let trailCount = 0
-  const colours = new Map<string, [number, number, number]>()
-  const tailEnd = new Float32Array(3)
-
-  const aim = () => {
-    const [width, height] = stage.size
-    const aspect = width / height
-    // A narrow canvas stands back further, so the whole city still fits across it.
-    const fit = Math.max(1, 1.4 / aspect) ** 0.85
-    cityValues.reach = view.distance * fit
-    const rig = orbitRig({
-      target: [view.x, view.y, view.z],
-      yaw: view.yaw + spin,
-      pitch: view.pitch,
-      distance: cityValues.reach,
-    })
-    rigPose(rig, camera.pose)
-    perspective({fov: FOV, near: 0.3, far: 140}, aspect, camera.projection)
-    viewMatrices(camera.pose, camera.projection, camera.matrices)
-    const m = camera.matrices.view
-    cityValues.eye = [camera.pose.position[0]!, camera.pose.position[1]!, camera.pose.position[2]!]
-    cityValues.right = [m[0]!, m[4]!, m[8]!]
-    cityValues.up = [m[1]!, m[5]!, m[9]!]
-  }
-
-  /** A point in the world, across the canvas from 0 to 1, and whether it is in front of the camera. */
-  const onCanvas = (x: number, y: number, z: number): [number, number, boolean] => {
-    const m = camera.matrices.viewProjection
-    const clipX = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!
-    const clipY = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!
-    const clipW = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!
-    return [(clipX / clipW + 1) / 2, (1 - clipY / clipW) / 2, clipW > 0]
-  }
-
-  /** The ray from the eye through a point on the canvas. */
-  const rayThrough = (u: number, v: number) => {
-    const inverse = invert(camera.matrices.viewProjection)
-    const unproject = (depth: number) => {
-      const x = u * 2 - 1
-      const y = 1 - v * 2
-      const w = inverse[3]! * x + inverse[7]! * y + inverse[11]! * depth + inverse[15]!
-      return [0, 1, 2].map(row => (inverse[row]! * x + inverse[row + 4]! * y + inverse[row + 8]! * depth + inverse[row + 12]!) / w)
-    }
-    const near = unproject(0)
-    const far = unproject(1)
-    const direction = [far[0]! - near[0]!, far[1]! - near[1]!, far[2]! - near[2]!]
-    return {origin: near, direction}
-  }
-
-  const writeAgents = () => {
-    let disc = 0
-    let piece = 0
-    const tail = (fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, glowFrom: number, glowTo: number) => {
-      trailData.set([fromX, fromY, fromZ, toX, toY, toZ, glowFrom, glowTo], piece * TRAIL_FLOATS)
-      piece += 1
-    }
-    for (const node of nodes) {
-      nodeData.set([node.x, node.y, node.z, LEAD_SIZE, ...colours.get(node.id)!, 1], disc * NODE_FLOATS)
-      disc += 1
-      for (let index = 0; index < FOLLOWERS; index++) {
-        const at = disc * NODE_FLOATS
-        followerAt(node, index, time, nodeData, at)
-        const glow = 0.95 - index * 0.04
-        nodeData.set([FOLLOWER_SIZE, 0, 0, 0, glow], at + 3)
-        disc += 1
-        // Its tail: back through where it was a moment ago, fading to nothing.
-        let [toX, toY, toZ] = [nodeData[at]!, nodeData[at + 1]!, nodeData[at + 2]!]
-        for (let step = 1; step <= TAIL_PIECES; step++) {
-          followerAt(node, index, time, tailEnd, 0, step * TAIL_STEP)
-          tail(tailEnd[0]!, tailEnd[1]!, tailEnd[2]!, toX, toY, toZ, glow * (1 - step / TAIL_PIECES), glow * (1 - (step - 1) / TAIL_PIECES))
-          ;[toX, toY, toZ] = [tailEnd[0]!, tailEnd[1]!, tailEnd[2]!]
-        }
+    /** Every draw of one look in one theme, ready on the GPU. */
+    const paint = async (look: Look, theme: Theme): Promise<Painting> => {
+      const shaders = cityShaders(look)
+      const part = (name: keyof CityShaders) => ({
+        shader: prepareShader(shaders[name], `swarm_city_${look.id}_${theme}_${name}.wgsl`),
+        set,
+        label: `swarm-city.${look.id}.${theme}.${name}`,
+      })
+      const glass = look.glass ? GLASS : {}
+      // The agents lie over the city, hidden by what stands in front of them, with soft edges.
+      const flying = {blend: "alpha", depth: {write: false}} as const
+      const painting: Painting = {
+        backdrop: own(draw(gpu, {...part("backdrop"), vertices: 3, depth: false})),
+        streets: own(draw(gpu, {...part("streets"), geometry: streetLines})),
+        faces: own(draw(gpu, {...part("faces"), geometry: towerFaces, vertices: 30, ...glass})),
+        edges: own(draw(gpu, {...part("edges"), geometry: towerEdges, vertices: 24, ...glass})),
+        sky: look.sky ? own(draw(gpu, {...part("sky"), geometry: skyLines})) : null,
+        beacons: look.beacons ? own(draw(gpu, {...part("beacons"), geometry: beaconPoints, vertices: 6})) : null,
+        trails: own(draw(gpu, {...part("trails"), geometry: trailGeometry, vertices: 6, ...flying})),
+        nodes: own(draw(gpu, {...part("nodes"), geometry: nodeGeometry, vertices: 6, ...flying})),
       }
-      // The agent's own tail: from the disc back through each point it kept, fading toward the end.
-      let [toX, toY, toZ] = [node.x, node.y, node.z]
-      for (let index = 0; index < node.trailLength; index++) {
-        const at = index * 3
-        const [fromX, fromY, fromZ] = [node.trail[at]!, node.trail[at + 1]!, node.trail[at + 2]!]
-        tail(fromX, fromY, fromZ, toX, toY, toZ, 1 - (index + 1) / TRAIL, 1 - index / TRAIL)
-        ;[toX, toY, toZ] = [fromX, fromY, fromZ]
-      }
+      await Promise.all(Object.values(painting).flatMap(each => (each ? [each.compile(stage)] : [])))
+      if (isDisposed()) cleanup()
+      return painting
     }
-    nodeCount = disc
-    trailCount = piece
-    if (disc > 0) nodeGeometry.write(nodeData.subarray(0, disc * NODE_FLOATS))
-    if (piece > 0) trailGeometry.write(trailData.subarray(0, piece * TRAIL_FLOATS))
-  }
+    // Each look is made the first time it is asked for, and kept; a look the same in both themes is made once.
+    const paintings = new Map<Look, Promise<Painting>>()
+    const paintingOf = (look: Look, theme: Theme) => {
+      const made = paintings.get(look) ?? paint(look, theme)
+      paintings.set(look, made)
+      return made
+    }
+    let wanted = LOOKS[look][theme]
+    let painting = await paintingOf(wanted, theme)
 
-  /** Lets a calm city's agents fly a moment, so it is shown mid-flight with its trails behind it. */
-  const compose = () => {
-    time = STILL_TIME
-    spin = 0
-    parkSwarm(nodes)
-    for (let flown = 0; flown < STILL_FLIGHT; flown += 1 / 30) stepSwarm(nodes, 1 / 30)
-  }
+    let nodes: Node[] = []
+    let time = STILL_TIME
+    let spin = 0
+    let calm = false
+    let lastStep: number | undefined
+    let nodeCount = 0
+    let trailCount = 0
+    const colours = new Map<string, [number, number, number]>()
+    const tailEnd = new Float32Array(3)
 
-  const renderer: SwarmCityRenderer = {
-    async setLook(id, theme) {
-      const look = LOOKS[id][theme]
-      wanted = look
-      const next = await paintingOf(look, theme)
-      // A look asked for later, while this one was being made, wins.
-      if (wanted === look) painting = next
-    },
-    setAgents(agents) {
-      nodes = syncSwarm(nodes, agents)
-      colours.clear()
-      for (const node of nodes) colours.set(node.id, displayColor(node.color))
-      if (calm) compose()
-    },
-    setCalm(next) {
-      calm = next
-      if (calm) compose()
-      else lastStep = undefined
-    },
-    nodeAt(u, v) {
+    const aim = () => {
       const [width, height] = stage.size
       const aspect = width / height
-      let nearest: Node | undefined
-      let nearestMiss = NODE_REACH
-      for (const node of nodes) {
-        const [nodeU, nodeV, ahead] = onCanvas(node.x, node.y, node.z)
-        if (!ahead) continue
-        const miss = Math.hypot((u - nodeU) * aspect, v - nodeV)
-        if (miss < nearestMiss) {
-          nearest = node
-          nearestMiss = miss
-        }
-      }
-      if (!nearest) return null
-      const [markU, markV] = onCanvas(nearest.x, nearest.y + 0.45, nearest.z)
-      return {id: nearest.id, u: markU, v: markV}
-    },
-    districtAt(u, v) {
-      const {origin, direction} = rayThrough(u, v)
-      // The nearest tower the ray meets decides; the low blocks between districts hide what is behind them.
-      let nearest = Infinity
-      let hit: Place | null = null
-      for (const tower of TOWERS) {
-        const distance = rayBox(origin, direction, tower)
-        if (distance < nearest) {
-          nearest = distance
-          hit = tower.quarter === "between" ? null : tower.quarter
-        }
-      }
-      if (nearest === Infinity && direction[1]! < 0) {
-        const along = -origin[1]! / direction[1]!
-        const x = origin[0]! + direction[0]! * along
-        const z = origin[2]! + direction[2]! * along
-        hit = PLACE_ORDER.find(place => Math.hypot(x - DISTRICTS[place].x, z - DISTRICTS[place].z) < DISTRICTS[place].radius) ?? null
-      }
-      if (!hit) return null
-      const [x, y, z] = CROWNS[hit]
-      const [markU, markV] = onCanvas(x, y + 0.5, z)
-      return {place: hit, u: markU, v: markV}
-    },
-    turned() {
-      return spin
-    },
-    framing(place) {
-      const district = DISTRICTS[place]
-      return {
-        x: district.x,
-        y: district.peak * 0.5,
-        z: district.z,
-        // From beyond the district, so the camera looks back across the city.
-        yaw: Math.atan2(district.x, district.z) - spin,
-        pitch: 0.42,
-        distance: 11 + district.peak * 1.15,
-      }
-    },
-    resize(width, height) {
-      stage.resize([width, height])
-      cityValues.resolution = [width, height]
-      // Marks keep the same size on the page at any resolution.
-      cityValues.pixel = Math.max(1, height / 620)
-    },
-    step() {
-      if (calm) return false
-      const now = performance.now() / 1000
-      const dt = lastStep === undefined ? 0 : Math.min(MAX_STEP, now - lastStep)
-      lastStep = now
-      time += dt
-      spin += dt * SPIN
-      stepSwarm(nodes, dt)
-      return true
-    },
-    present() {
-      aim()
-      writeAgents()
-      cityValues.time = time
-      cityValues.lit = [view.castle, view.forge, view.inn, 0]
-      cityUniforms.set(cityValues)
-      frame(gpu, current => {
-        current.pass({target: stage, clear: CLEAR}, pass => {
-          pass.draw(painting.backdrop)
-          pass.draw(painting.streets)
-          pass.draw(painting.faces, {vertices: 30, instances: TOWERS.length})
-          pass.draw(painting.edges, {vertices: 24, instances: TOWERS.length})
-          if (painting.sky) pass.draw(painting.sky)
-          if (painting.beacons) pass.draw(painting.beacons, {vertices: 6})
-          if (trailCount > 0) pass.draw(painting.trails, {vertices: 6, instances: trailCount})
-          if (nodeCount > 0) pass.draw(painting.nodes, {vertices: 6, instances: nodeCount})
-        })
+      // A narrow canvas stands back further, so the whole city still fits across it.
+      const fit = Math.max(1, 1.4 / aspect) ** 0.85
+      cityValues.reach = view.distance * fit
+      const rig = orbitRig({
+        target: [view.x, view.y, view.z],
+        yaw: view.yaw + spin,
+        pitch: view.pitch,
+        distance: cityValues.reach,
       })
-    },
-    settled() {
-      return gpu.settled()
-    },
-    dispose() {
-      if (isDisposed()) return
-      markDisposed()
-      stage.dispose()
-      gpu.dispose()
-    },
-  }
+      rigPose(rig, camera.pose)
+      perspective({fov: FOV, near: 0.3, far: 140}, aspect, camera.projection)
+      viewMatrices(camera.pose, camera.projection, camera.matrices)
+      const m = camera.matrices.view
+      cityValues.eye = [camera.pose.position[0]!, camera.pose.position[1]!, camera.pose.position[2]!]
+      cityValues.right = [m[0]!, m[4]!, m[8]!]
+      cityValues.up = [m[1]!, m[5]!, m[9]!]
+    }
 
-  cityValues.pixel = Math.max(1, size[1] / 620)
-  return renderer
+    /** A point in the world, across the canvas from 0 to 1, and whether it is in front of the camera. */
+    const onCanvas = (x: number, y: number, z: number): [number, number, boolean] => {
+      const m = camera.matrices.viewProjection
+      const clipX = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!
+      const clipY = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!
+      const clipW = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!
+      return [(clipX / clipW + 1) / 2, (1 - clipY / clipW) / 2, clipW > 0]
+    }
+
+    /** The ray from the eye through a point on the canvas. */
+    const rayThrough = (u: number, v: number) => {
+      const inverse = invert(camera.matrices.viewProjection)
+      const unproject = (depth: number) => {
+        const x = u * 2 - 1
+        const y = 1 - v * 2
+        const w = inverse[3]! * x + inverse[7]! * y + inverse[11]! * depth + inverse[15]!
+        return [0, 1, 2].map(row => (inverse[row]! * x + inverse[row + 4]! * y + inverse[row + 8]! * depth + inverse[row + 12]!) / w)
+      }
+      const near = unproject(0)
+      const far = unproject(1)
+      const direction = [far[0]! - near[0]!, far[1]! - near[1]!, far[2]! - near[2]!]
+      return {origin: near, direction}
+    }
+
+    const writeAgents = () => {
+      let disc = 0
+      let piece = 0
+      const tail = (fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, glowFrom: number, glowTo: number) => {
+        trailData.set([fromX, fromY, fromZ, toX, toY, toZ, glowFrom, glowTo], piece * TRAIL_FLOATS)
+        piece += 1
+      }
+      for (const node of nodes) {
+        nodeData.set([node.x, node.y, node.z, LEAD_SIZE, ...colours.get(node.id)!, 1], disc * NODE_FLOATS)
+        disc += 1
+        for (let index = 0; index < FOLLOWERS; index++) {
+          const at = disc * NODE_FLOATS
+          followerAt(node, index, time, nodeData, at)
+          const glow = 0.95 - index * 0.04
+          nodeData.set([FOLLOWER_SIZE, 0, 0, 0, glow], at + 3)
+          disc += 1
+          // Its tail: back through where it was a moment ago, fading to nothing.
+          let [toX, toY, toZ] = [nodeData[at]!, nodeData[at + 1]!, nodeData[at + 2]!]
+          for (let step = 1; step <= TAIL_PIECES; step++) {
+            followerAt(node, index, time, tailEnd, 0, step * TAIL_STEP)
+            tail(tailEnd[0]!, tailEnd[1]!, tailEnd[2]!, toX, toY, toZ, glow * (1 - step / TAIL_PIECES), glow * (1 - (step - 1) / TAIL_PIECES))
+            ;[toX, toY, toZ] = [tailEnd[0]!, tailEnd[1]!, tailEnd[2]!]
+          }
+        }
+        // The agent's own tail: from the disc back through each point it kept, fading toward the end.
+        let [toX, toY, toZ] = [node.x, node.y, node.z]
+        for (let index = 0; index < node.trailLength; index++) {
+          const at = index * 3
+          const [fromX, fromY, fromZ] = [node.trail[at]!, node.trail[at + 1]!, node.trail[at + 2]!]
+          tail(fromX, fromY, fromZ, toX, toY, toZ, 1 - (index + 1) / TRAIL, 1 - index / TRAIL)
+          ;[toX, toY, toZ] = [fromX, fromY, fromZ]
+        }
+      }
+      nodeCount = disc
+      trailCount = piece
+      if (disc > 0) nodeGeometry.write(nodeData.subarray(0, disc * NODE_FLOATS))
+      if (piece > 0) trailGeometry.write(trailData.subarray(0, piece * TRAIL_FLOATS))
+    }
+
+    /** Lets a calm city's agents fly a moment, so it is shown mid-flight with its trails behind it. */
+    const compose = () => {
+      time = STILL_TIME
+      spin = 0
+      parkSwarm(nodes)
+      for (let flown = 0; flown < STILL_FLIGHT; flown += 1 / 30) stepSwarm(nodes, 1 / 30)
+    }
+
+    const renderer: SwarmCityRenderer = {
+      async setLook(id, theme) {
+        if (isDisposed()) return
+        const look = LOOKS[id][theme]
+        wanted = look
+        const next = await paintingOf(look, theme)
+        // A look asked for later, while this one was being made, wins.
+        if (!isDisposed() && wanted === look) painting = next
+      },
+      setAgents(agents) {
+        nodes = syncSwarm(nodes, agents)
+        colours.clear()
+        for (const node of nodes) colours.set(node.id, displayColor(node.color))
+        if (calm) compose()
+      },
+      setCalm(next) {
+        calm = next
+        if (calm) compose()
+        else lastStep = undefined
+      },
+      nodeAt(u, v) {
+        const [width, height] = stage.size
+        const aspect = width / height
+        let nearest: Node | undefined
+        let nearestMiss = NODE_REACH
+        for (const node of nodes) {
+          const [nodeU, nodeV, ahead] = onCanvas(node.x, node.y, node.z)
+          if (!ahead) continue
+          const miss = Math.hypot((u - nodeU) * aspect, v - nodeV)
+          if (miss < nearestMiss) {
+            nearest = node
+            nearestMiss = miss
+          }
+        }
+        if (!nearest) return null
+        const [markU, markV] = onCanvas(nearest.x, nearest.y + 0.45, nearest.z)
+        return {id: nearest.id, u: markU, v: markV}
+      },
+      districtAt(u, v) {
+        const {origin, direction} = rayThrough(u, v)
+        // The nearest tower the ray meets decides; the low blocks between districts hide what is behind them.
+        let nearest = Infinity
+        let hit: Place | null = null
+        for (const tower of TOWERS) {
+          const distance = rayBox(origin, direction, tower)
+          if (distance < nearest) {
+            nearest = distance
+            hit = tower.quarter === "between" ? null : tower.quarter
+          }
+        }
+        if (nearest === Infinity && direction[1]! < 0) {
+          const along = -origin[1]! / direction[1]!
+          const x = origin[0]! + direction[0]! * along
+          const z = origin[2]! + direction[2]! * along
+          hit = PLACE_ORDER.find(place => Math.hypot(x - DISTRICTS[place].x, z - DISTRICTS[place].z) < DISTRICTS[place].radius) ?? null
+        }
+        if (!hit) return null
+        const [x, y, z] = CROWNS[hit]
+        const [markU, markV] = onCanvas(x, y + 0.5, z)
+        return {place: hit, u: markU, v: markV}
+      },
+      turned() {
+        return spin
+      },
+      framing(place) {
+        const district = DISTRICTS[place]
+        return {
+          x: district.x,
+          y: district.peak * 0.5,
+          z: district.z,
+          // From beyond the district, so the camera looks back across the city.
+          yaw: Math.atan2(district.x, district.z) - spin,
+          pitch: 0.42,
+          distance: 11 + district.peak * 1.15,
+        }
+      },
+      resize(width, height) {
+        stage.resize([width, height])
+        cityValues.resolution = [width, height]
+        // Marks keep the same size on the page at any resolution.
+        cityValues.pixel = Math.max(1, height / 620)
+      },
+      step() {
+        if (calm) return false
+        const now = performance.now() / 1000
+        const dt = lastStep === undefined ? 0 : Math.min(MAX_STEP, now - lastStep)
+        lastStep = now
+        time += dt
+        spin += dt * SPIN
+        stepSwarm(nodes, dt)
+        return true
+      },
+      present() {
+        aim()
+        writeAgents()
+        cityValues.time = time
+        cityValues.lit = [view.castle, view.forge, view.inn, 0]
+        cityUniforms.set(cityValues)
+        frame(gpu, current => {
+          current.pass({target: stage, clear: CLEAR}, pass => {
+            pass.draw(painting.backdrop)
+            pass.draw(painting.streets)
+            pass.draw(painting.faces, {vertices: 30, instances: TOWERS.length})
+            pass.draw(painting.edges, {vertices: 24, instances: TOWERS.length})
+            if (painting.sky) pass.draw(painting.sky)
+            if (painting.beacons) pass.draw(painting.beacons, {vertices: 6})
+            if (trailCount > 0) pass.draw(painting.trails, {vertices: 6, instances: trailCount})
+            if (nodeCount > 0) pass.draw(painting.nodes, {vertices: 6, instances: nodeCount})
+          })
+        })
+      },
+      settled() {
+        return gpu.settled()
+      },
+      dispose() {
+        if (isDisposed()) return
+        markDisposed()
+        cleanup()
+        leave()
+      },
+    }
+
+    cityValues.pixel = Math.max(1, size[1] / 620)
+    return renderer
+  } catch (error) {
+    cleanup()
+    throw error
+  }
 }
 
 /** How far along a ray it first meets a tower's box, or Infinity if it misses. */
