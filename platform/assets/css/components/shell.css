@@ -102,18 +102,12 @@
   height: 100%;
   padding: var(--space-1) var(--space-2);
   border: 0;
-  border-inline-start: 1px solid var(--ash-raised);
   border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
   user-select: none;
-}
-
-.shell-brand {
-  margin-inline-start: -1px;
-  border-inline-end: 1px solid var(--ash-raised);
 }
 
 .shell-brand__name {
@@ -539,21 +533,32 @@
 }
 
 /* The current place: a raised row with a signal bar on its start edge. The bar is
-   a border, so forced colours still draw it; the row gives the same width back at
-   its other edge or in its padding, so nothing in it moves. */
+   a border, so forced colours still draw it; the rail gives the same width back at
+   its other edge, so nothing in it moves. */
 .shell-rail__section[aria-current="page"],
 #shell-sidebar [aria-current] {
-  border-inline-start: 2px solid var(--ash-signal);
   background: var(--ash-raised);
   color: var(--ash-ink);
 }
 
 .shell-rail__section[aria-current="page"] {
+  border-inline-start: 2px solid var(--ash-signal);
   padding-inline-end: 2px;
 }
 
-#shell-sidebar li > [aria-current] {
-  padding-inline-start: calc(var(--space-1) - 2px);
+/* A sidebar row has rounded corners, so its bar runs only along the straight part
+   of the start edge. */
+#shell-sidebar [aria-current] {
+  position: relative;
+}
+
+#shell-sidebar [aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--radius-md);
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--ash-signal);
+  border-radius: var(--radius-full);
 }
 
 .shell-rail__you {
@@ -1227,7 +1232,6 @@
     width: 100%;
     min-height: 2.75rem;
     border: 0;
-    border-block-end: 1px solid var(--ash-raised);
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--ash-quiet);

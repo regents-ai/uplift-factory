@@ -11856,6 +11856,11 @@ All five managed lanes try two approaches and record the hypothesis, working mea
     `100svh` tall.
   - The hero button's ring, the code card frame and the buttons lab's waiting and done edges are
     rounded; the lab's edges are drawn in the words' colour.
+  - Lines on one side of a rounded control would draw as curved fragments, so the header's dividers
+    beside the brand and the mobile menu button and the line under the mobile menu's close button
+    are removed, as in ash-template's header. The sidebar's current page keeps its signal bar, which
+    now runs along the straight part of the row's edge. The motion lab's picker becomes rounded
+    options inside one outlined group, with the same colours.
   - Variables the design system no longer reads are removed with their last use: the button border,
     mark and shimmer colours in `tokens/root.css` and `home.css`, the code card's dialog cut colours,
     and the showcase's shimmer colour control.
