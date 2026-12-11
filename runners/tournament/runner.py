@@ -509,27 +509,25 @@ def run_tournament(
         reverse=True,
     )
     non_base_finalists = [s for s in ranked_finalists if not s["is_baseline"]]
-    top_candidate_id = non_base_finalists[0]["arm"] if non_base_finalists else baseline_id
+    # Failed commands can record zero reward just like a completed trial.
+    measured_arms = {trial.get("arm") for trial in held_out_attempts if not trial.get("error")}
+    winner_id = next(
+        (finalist["arm"] for finalist in non_base_finalists if finalist["arm"] in measured_arms),
+        baseline_id if baseline_id in measured_arms else None,
+    )
 
     # 5. Pillar 4 (`eval_rigor`) + Pillar 5 (`failure_autopsy`)
     rigor_report = evaluate_arms_with_slices(
         held_out_attempts,
         baseline_arm=baseline_id,
-        candidate_arm=top_candidate_id,
+        candidate_arm=winner_id,
         slice_keys=("category", "difficulty", "domain", "condition"),
     )
     working_autopsy = analyze_episodes(stage1_trials)
     held_out_autopsy = analyze_episodes(
         held_out_attempts,
         baseline_arm=baseline_id,
-        candidate_arm=top_candidate_id,
-    )
-
-    # Failed commands can record zero reward just like a completed trial.
-    measured_arms = {trial.get("arm") for trial in held_out_attempts if not trial.get("error")}
-    winner_id = next(
-        (finalist["arm"] for finalist in non_base_finalists if finalist["arm"] in measured_arms),
-        baseline_id if baseline_id in measured_arms else None,
+        candidate_arm=winner_id,
     )
 
     report = {

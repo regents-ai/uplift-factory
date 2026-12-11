@@ -184,7 +184,7 @@ def _summarize_subset(
     records: list[dict[str, Any]],
     *,
     baseline_arm: str,
-    candidate_arm: str,
+    candidate_arm: str | None,
     n_resamples: int,
     seed: int,
 ) -> dict[str, Any]:
@@ -248,7 +248,7 @@ def evaluate_arms_with_slices(
     attempts: list[dict[str, Any]],
     *,
     baseline_arm: str = "baseline",
-    candidate_arm: str = "candidate",
+    candidate_arm: str | None = "candidate",
     slice_keys: tuple[str, ...] = ("category", "difficulty", "domain", "condition", "repo"),
     n_resamples: int = 2000,
     seed: int = 20261208,
