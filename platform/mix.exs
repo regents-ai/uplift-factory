@@ -6,7 +6,7 @@ defmodule UpliftFactory.MixProject do
   @elixir_utils "https://github.com/regents-ai/elixir-utils.git"
   @elixir_utils_ref "a5afa2b96ac2535c6414cc37081f69264b3c9956"
   @design_system "https://github.com/regents-ai/design-system.git"
-  @design_system_ref "f56749ab9a3899cf1a0508d653fc875d2210fdb1"
+  @design_system_ref "e52a31536bda35ccb2a0a8be9f24885c698089f8"
 
   def project do
     [

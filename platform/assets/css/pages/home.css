@@ -71,7 +71,7 @@
   .home__glass {
     --rg-panel-padding: var(--space-4);
     position: relative; display: grid; width: min(44rem, 100%); min-width: 0;
-    background: color-mix(in srgb, #070b14 56%, transparent);
+    background: color-mix(in srgb, var(--rg-overlay-datascape-glass) 56%, transparent);
     -webkit-backdrop-filter: blur(20px) saturate(150%); /* style-check: allow glass — Sean 12 Nov 2026 */
     backdrop-filter: blur(20px) saturate(150%); /* style-check: allow glass — Sean 12 Nov 2026 */
     border: 1px solid color-mix(in srgb, var(--rl-ink) 18%, transparent);

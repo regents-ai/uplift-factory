@@ -11826,7 +11826,7 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 - Not changed: `scripts/regent-ui-update` and `skills/regent-workflow/scripts/worktrees.py` still
   hold a home-folder path. Nothing calls either; removing them is the lane owner's call.
 
-## 2026-12-11 — Shared libraries move to elixir-utils `a5afa2b` and design-system `f56749a`
+## 2026-12-11 — Shared libraries move to elixir-utils `a5afa2b` and design-system `e52a315`
 
 - **Agent sign-in key.** `platform/mix.exs` pins elixir-utils
   `a5afa2b96ac2535c6414cc37081f69264b3c9956` (was `02a7a97f`). With it the site sends its own key
@@ -11840,14 +11840,17 @@ All five managed lanes try two approaches and record the hypothesis, working mea
   (EEF-CVE-2026-141127, EEF-CVE-2026-118894), decimal 3.2.0 (EEF-CVE-2026-137152), phoenix 1.8.17
   (EEF-CVE-2026-121807) and phoenix_live_view 1.2.15 (EEF-CVE-2026-144442). Only those move: ash
   3.40.1, decimal 3.2.1 (pinned in `platform/mix.exs`), phoenix 1.8.18 and phoenix_live_view 1.2.16.
+  hpax 1.1.0 gained three advisories on 11 December (EEF-CVE-2026-129527, EEF-CVE-2026-139970,
+  EEF-CVE-2026-144493) and moves to 1.1.1, released the same day.
 - **regents-cli 2.0.2.** `REGENTS_CLI_REV` in `Makefile`, the install lines in
   `platform/priv/public/agents.md`, `platform/priv/public/llms.md` and `cli/COMMANDS.md`, and
   `platform/priv/capabilities.json` name release 2.0.2 (tag commit `65992d5c`).
-- **Design system `f56749a`: the rounded look.** `@design_system_ref` moves from `9f20103e` to
-  `f56749ab9a3899cf1a0508d653fc875d2210fdb1`, which drops the cut corners and the variables behind
+- **Design system `e52a315`: the rounded look.** `@design_system_ref` moves from `9f20103e` to
+  `e52a31536bda35ccb2a0a8be9f24885c698089f8`, which drops the cut corners and the variables behind
   them. The site follows the design system's style check, as ash-template did:
-  - Hex colours in site styles name the design-system token with the same value (102 values in 13
-    files). The two clear gradient stops in `wonders.css` are written from their token with no
+  - Hex colours in site styles name the design-system token with the same value (103 values in 13
+    files). The home page's glass tint takes `--rg-overlay-datascape-glass`, added to the design
+    system for it in `e52a315`. The two clear gradient stops in `wonders.css` are written from their token with no
     opacity and draw pixel for pixel as before.
   - Controls that used the removed `--radius` (square) take the shared radii: buttons and fields
     `--radius-md`, the sign-in status panel `--radius-lg`, switches and progress bars fully round.
@@ -11870,7 +11873,8 @@ All five managed lanes try two approaches and record the hypothesis, working mea
     and field rule and the search field no longer set their own font.
   - The error page uses the design system's `rg-utility-page` body class.
   - Menus, tips and panels show the design system's soft shadows, which were none in `9f20103e`.
-- Not changed: the six new credo_ash checks are not switched on in `platform/.credo.exs`; the home
-  page glass colour `#070b14` has no design-system token, so `make check-style` still reports that
-  one line; `platform/priv/showcase.css` keeps its square corners.
-- No migration. Not released.
+- Not changed: the six new credo_ash checks are not switched on in `platform/.credo.exs`;
+  `platform/priv/showcase.css` keeps its square corners; `mix sobelow` still stops on the three
+  low-confidence findings in `platform/lib/uplift_factory/factory/goal_campaign.ex` that main has
+  carried since `6187c84b`.
+- No migration. No hosted site, so nothing to release.
