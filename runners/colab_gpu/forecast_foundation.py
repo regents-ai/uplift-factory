@@ -199,7 +199,7 @@ def _resolve_chronos(model_id: str):
 def _resolve_statsforecast(model_id: str, freq_str: str):
     import pandas as pd
     from statsforecast import StatsForecast
-    from statsforecast.models import AutoARIMA, AutoETS, AutoTheta, SeasonalNaive
+    from statsforecast.models import AutoARIMA, AutoETS, AutoTheta
 
     ver = importlib.metadata.version("statsforecast")
     short = model_id.split("/")[-1]
@@ -231,36 +231,25 @@ def _resolve_statsforecast(model_id: str, freq_str: str):
                 freq_arg = 1
             else:
                 freq_arg = inferred_freq
-            try:
-                sf = StatsForecast(
-                    models=[model_obj],
-                    freq=freq_arg,
-                    fallback_model=SeasonalNaive(season_length=max(1, min(SEASON_LENGTH, len(vals) // 2 or 1))),
-                )
-                fc = sf.forecast(df=df, h=HORIZON, level=[50, 80])
-                col_prefix = model_obj.alias
-                mean_col = col_prefix
-                lo80 = f"{col_prefix}-lo-80"
-                lo50 = f"{col_prefix}-lo-50"
-                hi50 = f"{col_prefix}-hi-50"
-                hi80 = f"{col_prefix}-hi-80"
-                origin_steps: list[dict[float, float]] = []
-                for r_idx in range(len(fc)):
-                    row = fc.iloc[r_idx]
-                    med = float(row[mean_col])
-                    qmap = {
-                        0.1: float(row[lo80]) if lo80 in fc.columns else med,
-                        0.25: float(row[lo50]) if lo50 in fc.columns else med,
-                        0.5: med,
-                        0.75: float(row[hi50]) if hi50 in fc.columns else med,
-                        0.9: float(row[hi80]) if hi80 in fc.columns else med,
-                    }
-                    if not all(math.isfinite(v) for v in qmap.values()):
-                        raise ValueError("Non-finite statsforecast output")
-                    origin_steps.append(evaluate._enforce_monotonic(qmap))
-                results.append(origin_steps)
-            except Exception:
-                results.append(evaluate.forecast_seasonal_naive(vals, HORIZON, SEASON_LENGTH, evaluate.QUANTILES))
+            # A series the model cannot fit, or an interval it does not return, stops the
+            # run: every forecast scored under this model's name comes from this model.
+            sf = StatsForecast(models=[model_obj], freq=freq_arg)
+            fc = sf.forecast(df=df, h=HORIZON, level=[50, 80])
+            alias = model_obj.alias
+            origin_steps: list[dict[float, float]] = []
+            for r_idx in range(len(fc)):
+                row = fc.iloc[r_idx]
+                qmap = {
+                    0.1: float(row[f"{alias}-lo-80"]),
+                    0.25: float(row[f"{alias}-lo-50"]),
+                    0.5: float(row[alias]),
+                    0.75: float(row[f"{alias}-hi-50"]),
+                    0.9: float(row[f"{alias}-hi-80"]),
+                }
+                if not all(math.isfinite(v) for v in qmap.values()):
+                    raise ValueError("Non-finite statsforecast output")
+                origin_steps.append(evaluate._enforce_monotonic(qmap))
+            results.append(origin_steps)
         return results
 
     meta = {

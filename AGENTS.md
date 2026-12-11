@@ -463,10 +463,12 @@ Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([git
   it. A new shared library must be listed before any site can use it.
 - `make check` runs every gate: the design system's style check (`make check-style`),
   the platform's `mix precommit` (which ends with the TypeScript typecheck), the
-  required-fixes check, then the command description check against the
-  site's OpenAPI documents (regents-cli's checker at the commit the `Makefile` pins).
-  `make check-style`, `check-platform`, `check-required-fixes`, `check-cli` and
-  `check-contracts` run one component.
+  required-fixes check, the command description check against the
+  site's OpenAPI documents (regents-cli's checker at the commit the `Makefile` pins),
+  the newest-SIWA check, then the plugin and runner checks, which need
+  `runners/environment_check` and `runners/skill_evaluator` synced with `uv sync --frozen`.
+  `make check-style`, `check-platform`, `check-required-fixes`, `check-cli`,
+  `check-siwa-latest`, `check-contracts` and `check-plugins` run one component.
 - `make release` is the one release path: it refuses uncommitted changes, runs
   `make check`, builds HEAD's `platform/` into an image and starts it against a
   throwaway database (`scripts/release.sh`). It never deploys.

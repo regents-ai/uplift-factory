@@ -37,6 +37,11 @@ from search_approaches import RejectedProposal
 from session import ColabError
 
 
+def sibling_repo(name: str) -> Path | None:
+    """Another Regent repository's checkout, in the nearest enclosing `repos/` folder."""
+    return next((p / "repos" / name for p in ROOT.parents if (p / "repos" / name).is_dir()), None)
+
+
 class TestNvidiaIntegrations(unittest.TestCase):
     def test_nemo_relay_atof_to_harbor_to_autofa_pipeline(self) -> None:
         with tempfile.TemporaryDirectory(prefix="uf-relay-e2e-") as tmp:
@@ -133,7 +138,10 @@ class TestNvidiaIntegrations(unittest.TestCase):
             self.assertIn("reward_file_tampering", by_id["claude-cheat-02"]["rules"])
 
     def test_relay_everystate_projection_conforms_against_cloak_tla_if_present(self) -> None:
-        cloak_models = Path("/Users/sean/Documents/regent/repos/cloak/formal/models")
+        cloak = sibling_repo("cloak")
+        if cloak is None:
+            self.skipTest("No cloak checkout in an enclosing repos/ folder")
+        cloak_models = cloak / "formal" / "models"
         spec = cloak_models / "SessionHistoryIsolation.tla"
         cfg = cloak_models / "SessionHistoryIsolation.cfg"
         if not spec.is_file():
@@ -141,15 +149,10 @@ class TestNvidiaIntegrations(unittest.TestCase):
         try:
             everystate_conform.find_everystate()
         except FileNotFoundError:
-            fallbacks = [
-                cloak_models.parent / "node_modules" / ".bin" / "everystate",
-                Path("/Users/sean/Documents/regent/repos/techtree/uplift-factory/formal/node_modules/.bin/everystate"),
-            ]
-            found = next((p for p in fallbacks if p.is_file() and os.access(p, os.X_OK)), None)
-            if found is not None:
-                os.environ["EVERYSTATE_BIN"] = str(found)
-            else:
+            cloak_everystate = cloak / "formal" / "node_modules" / ".bin" / "everystate"
+            if not (cloak_everystate.is_file() and os.access(cloak_everystate, os.X_OK)):
                 self.skipTest("everystate executable not installed in workspace")
+            os.environ["EVERYSTATE_BIN"] = str(cloak_everystate)
 
         safe_traj = {
             "schema_version": "ATIF-v1.7",

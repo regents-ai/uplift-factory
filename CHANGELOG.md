@@ -11800,3 +11800,28 @@ All five managed lanes try two approaches and record the hypothesis, working mea
 - **Evals, OpenEnv, tool calling, and ecosystem milestones (`fdd1ec33`, `d2a263cc`, Dec 5–8):**
   - Landed deterministic git-history `Repo2RLEnv` commit mining with `.git` stripping (`d2a263cc`), order-swapped pairwise `RewardLedger`, Hugging Face `OpenEnv` export adapter, and `Qwen4` native OpenAI tool calling (`fdd1ec33`), plus Campaign 12 (`Qwen4-35B-A3B`) evals, Yukon `mlx.fast` integration, `regents-cli 2.0.2` (`41` live Techtree MCP tools, zero `--input -`), public links to `https://regents.sh/techtree` and `https://github.com/regents-ai/techtree`, and sibling focus product **Regents Cloak** (`0.9.3 Beta`).
   - Updated `README.md`, `AGENTS.md`, `cli/AGENTS.md`, `cli/README.md`, `docs/feature-map.md`, `docs/tools.md`, and `docs/regents-cli-plan.md` with current operational invariants (isolated worktrees, zero `.env` reads/secret logging, private 6PN/Flycast Fileverse, strict COGS/Stripe cost-scrubbing, and zero tight `gh run watch` loops).
+
+## 2026-12-11 — Forecast runs never swap methods; checks find sibling repositories by layout
+
+- **A statistical forecast that fails now fails the run.** `runners/colab_gpu/forecast_foundation.py`
+  no longer hands a series to `SeasonalNaive` when AutoETS, AutoARIMA or AutoTheta cannot fit it, no
+  longer replaces a failed or non-finite forecast with `evaluate.forecast_seasonal_naive`, and no
+  longer fills a missing 50% or 80% interval with the median. Before, those forecasts were scored and
+  stamped under the chosen model's name. Run locally with `statsforecast==2.1.1`: on
+  `samples/forecasting` (all three models) and `samples/forecasting-agent-workload` (AutoETS,
+  AutoTheta) the predictions file is byte-identical before and after; on a series no model can fit,
+  the old worker exited 0 with predictions and the new one stops with `no model able to be fitted`.
+- **No home-folder paths in the checks.** `runners/test_nvidia_integrations.py`,
+  `runners/verify_adversarial_invariants.py` and `platform/scripts/verify_invariants.exs` find the
+  `cloak` and `regents-cli` checkouts in the nearest enclosing `repos/` folder, the way
+  `everystate_conform.find_everystate` already walks up for its binary, and
+  `samples/experiments/2026-11-opus/check.py` finds `runners/measure` from its own location.
+  `verify_invariants.exs` used to skip its two regents-cli cross-checks without a word when the
+  hardcoded folder was missing and still print `[PASS] … regents-cli cross-repo contract`; it now
+  stops there. The two Python checks keep their announced skips.
+- **`make check` runs the plugin and runner checks.** `check-plugins` joins `check`, as the README
+  already said. In a fresh checkout it needs `runners/environment_check` and
+  `runners/skill_evaluator` synced once (`uv sync --frozen --project …`); with both synced all 39
+  tests pass, the Cloak conformance check included.
+- Not changed: `scripts/regent-ui-update` and `skills/regent-workflow/scripts/worktrees.py` still
+  hold a home-folder path. Nothing calls either; removing them is the lane owner's call.

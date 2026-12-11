@@ -29,6 +29,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def sibling_repo(name: str) -> Path | None:
+    """Another Regent repository's checkout, in the nearest enclosing `repos/` folder."""
+    return next((p / "repos" / name for p in ROOT.parents if (p / "repos" / name).is_dir()), None)
+
+
 def run_in_project(project_rel: str, code: str, *args: str, cwd: Path | None = None) -> str:
     cmd = [
         "uv", "run", "--frozen", "--offline", "--no-config",
@@ -413,9 +418,9 @@ print("PLAN_PRIME_RL_CONTRACT_OK")
 
 
 def test_6_regents_cli_release_core_and_tasksmith() -> None:
-    cli_repo = Path("/Users/sean/Documents/regent/repos/regents-cli")
-    if not cli_repo.exists():
-        print("[SKIP] 6. regents-cli repo not found locally")
+    cli_repo = sibling_repo("regents-cli")
+    if cli_repo is None:
+        print("[SKIP] 6. no regents-cli checkout in an enclosing repos/ folder")
         return
     res = subprocess.run(
         ["uv", "run", "--project", str(cli_repo), "python", str(cli_repo / "scripts/techtree/verify_release_core.py")],

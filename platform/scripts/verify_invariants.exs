@@ -639,53 +639,62 @@ try do
   pkg_tgz = Path.join(tmp_root, Package.name(model_job) <> ".tar.gz")
   Package.write!(pkg_files, pkg_dir, pkg_tgz, DateTime.to_unix(t_end))
 
-  regents_cli_src = "/Users/sean/Documents/regent/repos/regents-cli/src"
+  # regents-cli's checkout, in the nearest enclosing `repos/` folder. The two cross-repo
+  # checks below need it, so the run stops here when there is none.
+  regents_cli =
+    __DIR__
+    |> Path.split()
+    |> Enum.scan(&Path.join(&2, &1))
+    |> Enum.reverse()
+    |> Enum.map(&Path.join([&1, "repos", "regents-cli"]))
+    |> Enum.find(&File.dir?/1) ||
+      raise "No regents-cli checkout in a repos/ folder above #{__DIR__}; the cross-repo checks cannot run."
 
-  if File.dir?(regents_cli_src) do
-    cross_py = """
-    import hashlib, io, sys, tarfile
-    from pathlib import Path
-    sys.path.insert(0, sys.argv[1])
-    from regents_cli.techtree.commands.account import verify_and_inspect_archive
-    raw = Path(sys.argv[2]).read_bytes()
-    info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
-    assert info["sha256_verified"] is True, info
-    assert info["schema"] == "uplift-package/2", info
-    assert info["line"] == "models", info
-    rt = info["rerun_test"]
-    assert rt["inference_prompt_mode"] == "no_skill", rt
-    assert rt["replacement"]["speedup_x"] == 5.0, rt
-    assert rt["gate0"]["qualified"] is True, rt
-    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
-        rels = {"/".join(Path(m.name).parts[1:]) for m in tf.getmembers() if m.isfile()}
-    expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py", "serve/openshell_policy.yaml", "serve/nemoclaw_run.sh"}
-    assert expected_serve.issubset(rels), rels
-    print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
-    """
+  regents_cli_src = Path.join(regents_cli, "src")
 
-    {rc_out, rc_code} =
-      System.cmd(
-        "uv",
-        [
-          "run",
-          "--project",
-          "/Users/sean/Documents/regent/repos/regents-cli",
-          "python",
-          "-c",
-          cross_py,
-          regents_cli_src,
-          pkg_tgz
-        ],
-        stderr_to_stdout: true
-      )
+  cross_py = """
+  import hashlib, io, sys, tarfile
+  from pathlib import Path
+  sys.path.insert(0, sys.argv[1])
+  from regents_cli.techtree.commands.account import verify_and_inspect_archive
+  raw = Path(sys.argv[2]).read_bytes()
+  info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
+  assert info["sha256_verified"] is True, info
+  assert info["schema"] == "uplift-package/2", info
+  assert info["line"] == "models", info
+  rt = info["rerun_test"]
+  assert rt["inference_prompt_mode"] == "no_skill", rt
+  assert rt["replacement"]["speedup_x"] == 5.0, rt
+  assert rt["gate0"]["qualified"] is True, rt
+  with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+      rels = {"/".join(Path(m.name).parts[1:]) for m in tf.getmembers() if m.isfile()}
+  expected_serve = {"serve/vllm.sh", "serve/merge_lora.py", "serve/prime_deploy.toml", "serve/check_prompt_mode.py", "serve/openshell_policy.yaml", "serve/nemoclaw_run.sh"}
+  assert expected_serve.issubset(rels), rels
+  print("CROSS_REPO_REGENTS_CLI_VERIFIED_OK")
+  """
 
-    assert_eq!.(rc_code, 0, "Cross-repo regents-cli verification failed: #{rc_out}")
-
-    assert!.(
-      String.contains?(rc_out, "CROSS_REPO_REGENTS_CLI_VERIFIED_OK"),
-      "Missing cross-repo OK token: #{rc_out}"
+  {rc_out, rc_code} =
+    System.cmd(
+      "uv",
+      [
+        "run",
+        "--project",
+        regents_cli,
+        "python",
+        "-c",
+        cross_py,
+        regents_cli_src,
+        pkg_tgz
+      ],
+      stderr_to_stdout: true
     )
-  end
+
+  assert_eq!.(rc_code, 0, "Cross-repo regents-cli verification failed: #{rc_out}")
+
+  assert!.(
+    String.contains?(rc_out, "CROSS_REPO_REGENTS_CLI_VERIFIED_OK"),
+    "Missing cross-repo OK token: #{rc_out}"
+  )
 
   # Attack 5a: Tamper held-out case bytes after recording -> MUST REFUSE
   File.write!(Path.join(pkg_ws, case_rel), ~s({"prompt":"TAMPERED","answer":"npm"}))
@@ -953,46 +962,44 @@ try do
     "Expected improved customer rerun: #{rerun_out}"
   )
 
-  if File.dir?(regents_cli_src) do
-    fc_cross_py = """
-    import hashlib, sys
-    from pathlib import Path
-    sys.path.insert(0, sys.argv[1])
-    from regents_cli.techtree.commands.account import verify_and_inspect_archive
-    raw = Path(sys.argv[2]).read_bytes()
-    info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
-    assert info["sha256_verified"] is True, info
-    assert info["schema"] == "uplift-package/2", info
-    assert info["line"] == "forecasting", info
-    rt = info["rerun_test"]
-    assert rt["signal_contract"]["schema"] == "chainagent-signal/1", rt
-    assert rt["scoring"]["paired_test"] == "diebold_mariano_hln_hac", rt
-    print("FORECASTING_CROSS_REPO_VERIFIED_OK")
-    """
+  fc_cross_py = """
+  import hashlib, sys
+  from pathlib import Path
+  sys.path.insert(0, sys.argv[1])
+  from regents_cli.techtree.commands.account import verify_and_inspect_archive
+  raw = Path(sys.argv[2]).read_bytes()
+  info = verify_and_inspect_archive(raw, expected_sha256=hashlib.sha256(raw).hexdigest(), expected_size=len(raw))
+  assert info["sha256_verified"] is True, info
+  assert info["schema"] == "uplift-package/2", info
+  assert info["line"] == "forecasting", info
+  rt = info["rerun_test"]
+  assert rt["signal_contract"]["schema"] == "chainagent-signal/1", rt
+  assert rt["scoring"]["paired_test"] == "diebold_mariano_hln_hac", rt
+  print("FORECASTING_CROSS_REPO_VERIFIED_OK")
+  """
 
-    {fcr_out, fcr_rc} =
-      System.cmd(
-        "uv",
-        [
-          "run",
-          "--project",
-          "/Users/sean/Documents/regent/repos/regents-cli",
-          "python",
-          "-c",
-          fc_cross_py,
-          regents_cli_src,
-          fc_pkg_tgz
-        ],
-        stderr_to_stdout: true
-      )
-
-    assert_eq!.(fcr_rc, 0, "Cross-repo forecasting regents-cli check failed: #{fcr_out}")
-
-    assert!.(
-      String.contains?(fcr_out, "FORECASTING_CROSS_REPO_VERIFIED_OK"),
-      "Missing cross-repo token"
+  {fcr_out, fcr_rc} =
+    System.cmd(
+      "uv",
+      [
+        "run",
+        "--project",
+        regents_cli,
+        "python",
+        "-c",
+        fc_cross_py,
+        regents_cli_src,
+        fc_pkg_tgz
+      ],
+      stderr_to_stdout: true
     )
-  end
+
+  assert_eq!.(fcr_rc, 0, "Cross-repo forecasting regents-cli check failed: #{fcr_out}")
+
+  assert!.(
+    String.contains?(fcr_out, "FORECASTING_CROSS_REPO_VERIFIED_OK"),
+    "Missing cross-repo token"
+  )
 
   IO.puts(
     "[PASS] 7. Forecasting license gate, Autopilot, uplift-package/2, customer rerun & regents-cli cross-check"

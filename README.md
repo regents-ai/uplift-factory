@@ -2137,9 +2137,16 @@ the pin lives, the service it serves and whether it runs here.
 
 ## Checks
 
-`make check` runs every component's check in turn; the
-[platform README](platform/README.md#checks) explains the platform's. It needs
-`gh auth login` once, `uv` and ripgrep (`rg`).
+`make check` runs every component's check in turn, ending with the plugin and runner
+checks (`make check-plugins`); the [platform README](platform/README.md#checks) explains
+the platform's. It needs `gh auth login` once, `uv` and ripgrep (`rg`).
+
+The runner checks run offline against two Python environments, so a fresh checkout
+syncs them once: `uv sync --frozen --project runners/environment_check` and
+`uv sync --frozen --project runners/skill_evaluator`. Two of them read a sibling
+repository, found in the nearest enclosing `repos/` folder: the Cloak conformance check
+is skipped, and says so, without a `cloak` checkout there, and
+`platform/scripts/verify_invariants.exs` stops without a `regents-cli` checkout there.
 
 `make toys` runs each line's public sample from its intake to its report with
 the real tools ([Toys](#toys)).

@@ -37,7 +37,7 @@ from rich.console import Console
 
 ROOT = Path("/tmp/tt-experiment-1114")
 RUNNER = ROOT / "runner"
-BACKEND = Path("/Users/sean/Documents/regent/repos/techtree/uplift-factory/runners/measure")
+BACKEND = Path(__file__).resolve().parents[3] / "runners" / "measure"
 SKILLS = ["gitmoji", "dependabot", "vercel-react-best-practices"]
 CHOICES = {"gitmoji": 0, "dependabot": 0, "vercel-react-best-practices": 5}
 MIN_CASES = 80

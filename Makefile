@@ -1,12 +1,12 @@
 .DEFAULT_GOAL := help
 .PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting toy-model-climb release live-check readiness
 help:
-	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest or check-contracts for one component."
+	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest, check-contracts or check-plugins for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
 	@echo "Run make release to run every gate, then build the committed tree into an image and start it against a throwaway database."
 	@echo "Run LIVE_URL=<factory URL> SIWA_AGENT_HOME=<paired agent folder> make live-check to verify factory health, the running commit and agent pairing."
 	@echo "Run make readiness to start the local server and check what the agent-readiness scorer looks for."
-check: check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts
+check: check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins
 # The design system's style check (STYLE.md): every break of a style rule in the
 # site's own CSS, scripts and templates, by file and line. An exception Sean approved
 # carries its marker on the line. mix regent_ui.assets copies the script from the
@@ -39,6 +39,9 @@ check-siwa-latest:
 	scripts/check-siwa-latest.sh $(REGENTS_CLI_REV)
 check-contracts:
 	@echo "contracts/ is empty; add a Foundry project there and replace this target with its checks."
+# The plugin and runner checks. They run offline against two Python environments, so a
+# fresh checkout syncs them once: uv sync --frozen --project runners/environment_check
+# and uv sync --frozen --project runners/skill_evaluator.
 check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/nemo-relay-cloak-shield/tests -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_nvidia_integrations.py -v
