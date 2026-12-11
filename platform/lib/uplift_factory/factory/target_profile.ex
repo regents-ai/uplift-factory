@@ -37,7 +37,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "certify_top_p" => 0.9,
       "top_p" => 0.95,
       "max_new_tokens" => 512,
-      "required_gpu" => "A100"
+      "required_gpu" => "H100"
     },
     "qwen4-35b-a3b" => %{
       "model_id" => "qwen4-35b-a3b",

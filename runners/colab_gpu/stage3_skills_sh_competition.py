@@ -483,10 +483,10 @@ def run_colab_open_weight_transfer(
     out_dir: Path,
     skill_records: list[dict[str, Any]],
     hf_model: str,
-    gpu: str = "A100",
-    batch_size: int = 4,
+    gpu: str = "H100",
+    batch_size: int = 8,
 ) -> dict[str, Any]:
-    """Evaluate all 10 skills' frozen_final splits on a latest open-weight model on Colab A100.
+    """Evaluate all 10 skills' frozen_final splits on a latest open-weight model on Colab H100/A100.
 
     Evaluates 3 arms per Skill on identical untouched `frozen_final` tasks:
       - `no_skill`: bare model with no Skill
@@ -532,22 +532,38 @@ def run_colab_open_weight_transfer(
     load_error: str | None = None
 
     try:
-        p = subprocess.run(["colab", "new", "-s", sess_name, "--gpu", gpu], env=env, capture_output=True, text=True, timeout=240)
-        if p.returncode != 0:
-            raise RuntimeError(f"colab new --gpu {gpu} failed: {(p.stdout + p.stderr)[-400:]}")
-        allocated = True
+        gpu_plan = [gpu, gpu, "G4" if gpu == "H100" else "H100", gpu]
+        last_err = ""
+        for attempt_idx, try_gpu in enumerate(gpu_plan, start=1):
+            p = subprocess.run(
+                ["colab", "new", "-s", sess_name, "--gpu", try_gpu],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            if p.returncode == 0:
+                allocated = True
+                actual_gpu = try_gpu
+                print(f"Allocated Colab {try_gpu} session '{sess_name}' on attempt {attempt_idx}", flush=True)
+                break
+            last_err = (p.stdout + "\n" + p.stderr)[-400:]
+            print(f"Attempt {attempt_idx} (--gpu {try_gpu}) failed: {last_err[-180:]}", flush=True)
+            time.sleep(8 * attempt_idx)
+        if not allocated:
+            raise RuntimeError(f"colab new failed across {gpu_plan}: {last_err}")
 
-        # Arm 45-minute remote watchdog
+        # Arm 35-minute remote watchdog
         wd = (
             "import os, subprocess, sys\n"
             "assert os.environ.get('TBE_RUNTIME_ADDR')\n"
-            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2700); from google.colab import runtime; runtime.unassign()'], "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2100); from google.colab import runtime; runtime.unassign()'], "
             "start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
             "print('WD_OK')\n"
         )
         subprocess.run(["colab", "exec", "-s", sess_name, "--timeout", "60"], env=env, input=wd, check=True, capture_output=True, text=True, timeout=80)
 
-        # Upload payload cleanly via base64 chunks into remote /tmp/stage3_payload.json
+        # Upload payload cleanly via base64 chunks into remote /tmp/s3_p.b64
         raw_bytes = payload_file.read_bytes()
         import base64
 
@@ -560,31 +576,35 @@ def run_colab_open_weight_transfer(
             subprocess.run(["colab", "exec", "-s", sess_name, "--timeout", "60"], env=env, input=up_code, check=True, capture_output=True, text=True, timeout=80)
 
         run_code = r"""
-import base64, json, torch
+import base64, json, time, torch
 import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 payload = json.loads(base64.b64decode(open('/tmp/s3_p.b64').read()).decode('utf-8'))
 mid = payload['model']
-bsz = int(payload.get('batch_size', 4))
-print('GPU:', torch.cuda.get_device_name(0), 'VRAM_GB:', round(torch.cuda.get_device_properties(0).total_memory/1e9, 1), flush=True)
+bsz = int(payload.get('batch_size', 8))
+vram_gb = round(torch.cuda.get_device_properties(0).total_memory / 1e9, 1)
+print('GPU:', torch.cuda.get_device_name(0), 'VRAM_GB:', vram_gb, flush=True)
 tok = AutoTokenizer.from_pretrained(mid, trust_remote_code=False)
 tok.padding_side = 'left'
 if tok.pad_token_id is None and tok.eos_token_id is not None:
     tok.pad_token_id = tok.eos_token_id
 
-load_kw = dict(trust_remote_code=False, device_map='auto')
+# Load 100% on GPU (fail closed instead of silently CPU-offloading at 0.2 tok/s)
+load_kw = dict(trust_remote_code=False, device_map={'': 0})
 mdl = None
 last_err = None
-cls_candidates = [AutoModelForCausalLM]
+cls_candidates = []
 for cls_name in ('AutoModelForMultimodalLM', 'AutoModelForImageTextToText', 'Inkling2LoopForConditionalGeneration'):
     c = getattr(transformers, cls_name, None)
     if c is not None:
         cls_candidates.append(c)
+cls_candidates.append(AutoModelForCausalLM)
+t_load = time.time()
 for cls in cls_candidates:
     try:
         mdl = cls.from_pretrained(mid, torch_dtype=torch.bfloat16, **load_kw).eval()
-        print('MODEL_LOADED_VIA:', cls.__name__, flush=True)
+        print(f'MODEL_LOADED_VIA: {cls.__name__} in {time.time()-t_load:.1f}s vram_alloc={torch.cuda.memory_allocated()/1e9:.1f}GB', flush=True)
         break
     except Exception as e:
         last_err = e
@@ -604,47 +624,59 @@ for it in items:
 
 results = []
 for start in range(0, len(items), bsz):
+    t_b = time.time()
     chunk_items = items[start : start + bsz]
     chunk_txts = prompts[start : start + bsz]
     enc = tok(chunk_txts, return_tensors='pt', padding=True, truncation=True, max_length=6144)
-    ids = enc['input_ids'].to(mdl.device)
-    attn = enc['attention_mask'].to(mdl.device)
+    ids = enc['input_ids'].to('cuda:0')
+    attn = enc['attention_mask'].to('cuda:0')
     pad_len = int(ids.shape[1])
     with torch.inference_mode():
         outs = mdl.generate(
             ids,
             attention_mask=attn,
-            max_new_tokens=512,
+            max_new_tokens=448,
             do_sample=False,
             pad_token_id=tok.pad_token_id,
         )
+    gen_toks = 0
     for bi, it in enumerate(chunk_items):
         gen_ids = outs[bi][pad_len:]
         if tok.eos_token_id is not None:
             ep = (gen_ids == tok.eos_token_id).nonzero(as_tuple=False)
             if ep.numel() > 0:
                 gen_ids = gen_ids[: int(ep[0].item()) + 1]
+        gen_toks += int(gen_ids.shape[0])
         reply = tok.decode(gen_ids, skip_special_tokens=True)
-        # Strip any <think>...</think> reasoning preamble cleanly before scoring
         if '</think>' in reply:
             reply = reply.split('</think>', 1)[1].strip()
         results.append(dict(slug=it['slug'], arm=it['arm'], case_id=it['case_id'], reply=reply))
-    print(f"PROGRESS {min(start + bsz, len(items))}/{len(items)}", flush=True)
+    dt = max(time.time() - t_b, 1e-3)
+    print(f"PROGRESS {min(start + bsz, len(items))}/{len(items)} ({gen_toks} toks in {dt:.1f}s = {gen_toks/dt:.1f} tok/s)", flush=True)
 
 open('/tmp/s3_res.json', 'w').write(json.dumps(results))
 print('OPEN_WEIGHT_DONE count=' + str(len(results)), flush=True)
 """
-        r = subprocess.run(
-            ["colab", "exec", "-s", sess_name, "--timeout", "1800"],
+        proc = subprocess.Popen(
+            ["colab", "exec", "-s", sess_name, "--timeout", "1500"],
             env=env,
-            input=run_code,
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-            timeout=1860,
+            bufsize=1,
         )
-        print(r.stdout[-1500:], flush=True)
-        if r.returncode != 0 or "OPEN_WEIGHT_DONE" not in r.stdout:
-            load_error = (r.stdout + "\n" + r.stderr)[-1200:]
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write(run_code)
+        proc.stdin.close()
+        out_lines: list[str] = []
+        for line in proc.stdout:
+            out_lines.append(line)
+            print("  [colab] " + line.rstrip(), flush=True)
+        rc = proc.wait(timeout=1560)
+        full_out = "".join(out_lines)
+        if rc != 0 or "OPEN_WEIGHT_DONE" not in full_out:
+            load_error = full_out[-1200:]
         else:
             # Pull results back in base64
             dl = subprocess.run(
