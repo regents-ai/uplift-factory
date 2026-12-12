@@ -1579,6 +1579,66 @@ bounded local paths above. The following upstream execution paths remain open.
   removes files no model names when it starts, unless `OLLAMA_NOPRUNE` is set;
   that was not tried here, as Ollama was not restarted.
 
+## Offline tournament reports
+
+You can compare recorded attempts without calling a model. The published
+tools do not reconstruct the Frontier, Cloak and Mobile evaluation from
+saved replies or a three-tier summary.
+
+### Compare saved attempts
+
+From the repository root, set `report` to the path of a complete
+`tournament_report.json`. Use `jq` to read the baseline and winner IDs
+and copy the held-out attempts to a fresh temporary directory.
+
+```sh
+report=/path/to/tournament_report.json
+jq '{baseline_id, winner_id}' "$report"
+work=$(mktemp -d)
+jq '.stage2_held_out_abba.attempts' "$report" > "$work/attempts.json"
+```
+
+If the winner is `null` or is the baseline itself, there is no separate
+winner to compare. Otherwise replace `base` and `measured` below with the
+reported `baseline_id` and `winner_id` respectively. Both Python 3.13
+commands read the same JSON array and print results without changing the report.
+
+```sh
+python3 runners/measure/eval_rigor.py --attempts "$work/attempts.json" \
+  --baseline-arm base --candidate-arm measured
+python3 runners/measure/failure_autopsy.py --episodes "$work/attempts.json" \
+  --baseline-arm base --candidate-arm measured
+```
+
+The [tournament runner](runners/tournament/runner.py) picks the highest-ranked
+challenger with at least one error-free held-out attempt. A measured zero
+counts. If only the baseline has a result, it wins. If every attempt records
+an error, there is no winner. Since `c010d0e4`, the overall and category
+comparisons and paired failure analysis use that same winner and baseline.
+Older reports can name a winner but compare a failed challenger. Check
+that the winner has an error-free attempt before using an older report.
+
+The commands compare the supplied IDs without selecting a new winner.
+In the first result, `evaluation.overall.n_cases` counts shared cases.
+Zero means there is no paired evidence. In the second, `regressions`
+compares those two arms while `failures` covers all supplied attempts.
+
+### Start or restart a local tournament
+
+From the repository root, run the built-in racing simulation offline on
+the CPU. The command prints the path to the new report.
+
+```sh
+cd runners
+python3 -m tournament.cli race --adapter vrc --backend local \
+  --workers 1 --repeats 1 --out-dir "$(mktemp -d)"
+```
+
+After an interruption, run the Python command again with a fresh output
+directory. Each invocation starts both stages from scratch. Reusing a
+directory can leave an older report visible until a new run overwrites it.
+Neither the report nor `dead_ends.json` is a resume checkpoint.
+
 ## Report
 
 Once a job is reported, or a model job waits for training approval, from
