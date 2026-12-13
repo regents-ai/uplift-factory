@@ -9,7 +9,7 @@ does not belong here.
 ## Current CLI & Ecosystem Alignment
 
 - **Current `regents-cli` release:** `regents-cli 2.0.2` (`41` live Techtree MCP tools, zero `--input -` usage — pass structured JSON via stdin piping or explicit flags as documented, never `--input -`).
-- **Companion surfaces:** Public Techtree storefront at [regents.sh/techtree](https://regents.sh/techtree), open-source repo at [github.com/regents-ai/techtree](https://github.com/regents-ai/techtree), and sibling focus product **Regents Cloak** (`0.9.3 Beta`).
+- **Companion surfaces:** Public Techtree storefront at [regents.sh/techtree](https://regents.sh/techtree), unified platform repo at [github.com/regents-ai/regents](https://github.com/regents-ai/regents), and sibling focus product **Regents Cloak** (`0.9.3 Beta`).
 - **Customer trace API hygiene:** Paired-agent `techtree_orders_trace` structured JSON responses and customer-downloadable traces are strictly scrubbed of internal COGS, CU, spend-cap, and Stripe accounting fields (`Package.has_internal_cost_key?/1`, `SkillTrace.for_stage/1`).
 
 ## Operational Rules

@@ -1,6 +1,6 @@
 # Uplift Factory
 
-Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([github.com/regents-ai/techtree](https://github.com/regents-ai/techtree)) across all six uplift lines: **Skills, Evals, Environments, Models, Forecasting, and Model Climb**. Sibling focus product: **Regents Cloak** (`0.9.3 Beta`). [README.md](README.md) says what the factory does, the chain every project follows, verified end-to-end results, and what runs. Read it first.
+Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([github.com/regents-ai/regents](https://github.com/regents-ai/regents)) across all six uplift lines: **Skills, Evals, Environments, Models, Forecasting, and Model Climb**. Sibling focus product: **Regents Cloak** (`0.9.3 Beta`). [README.md](README.md) says what the factory does, the chain every project follows, verified end-to-end results, and what runs. Read it first.
 
 ## Factory
 
@@ -513,8 +513,8 @@ Open-source delivery engine behind [Techtree](https://regents.sh/techtree) ([git
 - **Companion ecosystem & CLI baseline:** Campaign 12 (`Qwen4-35B-A3B`) evals,
   Yukon `mlx.fast` integration, `regents-cli 2.0.2` (`41` live Techtree MCP
   tools, zero `--input -`), public Techtree storefront
-  (`https://regents.sh/techtree`), open-source Techtree companion repo
-  (`https://github.com/regents-ai/techtree`), and sibling focus product
+  (`https://regents.sh/techtree`), unified Regents web platform repo
+  (`https://github.com/regents-ai/regents`), and sibling focus product
   **Regents Cloak** (`0.9.3 Beta`).
 
 The public agent entry point is served at `/llms.txt` from
