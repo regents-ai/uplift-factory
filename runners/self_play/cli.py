@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Any
 
 from .curriculum import SelfPlayEngine, export_frontier_exchange_pack, seed_domain_tasks
+from .frontier_api import (
+    ApiBudgetMeter,
+    FrontierSandboxSolver,
+    FrontierTaskProposer,
+    load_env_file_into_os,
+)
 from .red_team import red_team_task_candidate
 from .spec import SelfPlayContract, TaskCandidate
 
@@ -38,6 +44,18 @@ def main(argv: list[str] | None = None) -> int:
     p_demo.add_argument("--domain", default="data_reconciliation")
     p_demo.add_argument("--generations", type=int, default=2)
     p_demo.add_argument("--out", required=True)
+
+    p_live = sub.add_parser("live-poc", help="Run a hard-budget-capped live Frontier API Self-Play PoC.")
+    p_live.add_argument("--slug", default="frontier_live_poc_v1")
+    p_live.add_argument("--domain", default="enterprise_systems")
+    p_live.add_argument("--solver-model", default="claude-fable-5-2")
+    p_live.add_argument("--proposer-model", default="claude-opus-5-5")
+    p_live.add_argument("--generations", type=int, default=3)
+    p_live.add_argument("--trials", type=int, default=3)
+    p_live.add_argument("--tasks-per-gen", type=int, default=2)
+    p_live.add_argument("--max-usd", type=float, default=8.0)
+    p_live.add_argument("--env-file", default=None)
+    p_live.add_argument("--out", required=True)
 
     p_rt = sub.add_parser("red-team", help="Run the 4-stage adversarial red-team fortress on a task JSON.")
     p_rt.add_argument("--task-json", required=True)
@@ -64,6 +82,70 @@ def main(argv: list[str] | None = None) -> int:
                     "live_frontier": card["live_frontier_count"],
                     "regression_lock": card["regression_lock_count"],
                     "red_team_hacks_found": card["red_team_hacks_found"],
+                    "exchange_card": str(out / "exchange_pack" / "exchange_card.json"),
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.cmd == "live-poc":
+        if args.env_file:
+            load_env_file_into_os(args.env_file)
+        out = Path(args.out).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        budget = ApiBudgetMeter(max_usd=min(float(args.max_usd), 9.50))
+        solver = FrontierSandboxSolver(
+            provider="anthropic",
+            api_key_env="ANTHROPIC_API_KEY",
+            budget=budget,
+            effort="low",
+            max_tokens=2048,
+        )
+        proposer = FrontierTaskProposer(
+            provider="anthropic",
+            model=args.proposer_model,
+            api_key_env="ANTHROPIC_API_KEY",
+            budget=budget,
+            effort="low",
+            max_tokens=12000,
+            tasks_per_gen=args.tasks_per_gen,
+        )
+        contract = SelfPlayContract(
+            campaign_slug=args.slug,
+            domain=args.domain,
+            target_models=(args.solver_model,),
+            zpd_low=0.15,
+            zpd_high=0.67,
+            saturation_threshold=0.85,
+            trials_per_task=args.trials,
+            max_generations=args.generations,
+        )
+        engine = SelfPlayEngine(contract, out / "work", solver_fn=solver, mutator_fn=proposer)
+        summary = engine.run(seed_domain_tasks(args.domain))
+        card = export_frontier_exchange_pack(engine, out / "exchange_pack")
+        # Persist internal API token/USD accounting STRICTLY outside exchange_pack/
+        internal_usage = {
+            "budget": budget.summary(),
+            "calls": budget.calls,
+        }
+        (out / "_internal_api_usage.json").write_text(
+            json.dumps(internal_usage, indent=2) + "\n", encoding="utf-8"
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "campaign_slug": args.slug,
+                    "solver_model": args.solver_model,
+                    "proposer_model": args.proposer_model,
+                    "generations_completed": len(summary["generations"]),
+                    "evaluated": summary["totals"]["evaluated"],
+                    "live_frontier": card["live_frontier_count"],
+                    "regression_lock": card["regression_lock_count"],
+                    "quarantined_excluded": card["quarantined_excluded_count"],
+                    "red_team_hacks_found": card["red_team_hacks_found"],
+                    "internal_api_summary": budget.summary(),
                     "exchange_card": str(out / "exchange_pack" / "exchange_card.json"),
                 },
                 indent=2,

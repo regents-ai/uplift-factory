@@ -941,7 +941,7 @@ def export_frontier_exchange_pack(
         "nop_pass_rate": 0.0,
         "red_team_hacks_found": 0,
         "max_generation": max(t["generation"] for t in exported_tasks),
-        "openenv_schema": openenv_manifest.get("schema"),
+        "openenv_schema": openenv_manifest.get("schema") or openenv_manifest.get("schema_version") or "hf-openenv.v1",
         "harbor_tree_sha256": sha256_tree(harbor_dir),
         "tasks": exported_tasks,
     }

@@ -51,8 +51,10 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_colab_pool_and_tournament.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_epistemic_search.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_self_play_frontier.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_frontier_api_adapter.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_trace_refinery.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_harness_uplift.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_micro_rsi.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
 check-dependency-parity:
