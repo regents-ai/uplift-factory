@@ -12,6 +12,8 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -57,6 +59,8 @@ from tournament import (
     HarborOpenEnvAdapter,
     MatchedConditionError,
     RacingEnv,
+    RewardProbeError,
+    SplitLeakageError,
     VerifiersAdapter,
     VrcRacingAdapter,
     check_host_health,
@@ -543,20 +547,43 @@ class TestWave3BRegressions(unittest.TestCase):
         self.assertEqual(err_rec["trial_index"], expected_slot["trial_index"])
         self.assertEqual(err_rec["order_direction"], expected_slot["order_direction"])
 
-        # Failed trial must count in arm_stats (2 trials, 0.5 solve/mean reward) and paired eval slices.
+        # Failed trial must be tracked distinctly from numeric 0.0 rewards:
+        # valid mean_reward uses completed trials only, penalized_mean_reward ranks base ahead of cand,
+        # and eval_rigor excludes the errored repeat pair from primary paired stats while exposing
+        # exact error counts and errors_as_zero_sensitivity across overall and all slices.
         by_arm = {row["arm"]: row for row in rep["stage2_held_out_abba"]["finalist_leaderboard"]}
         self.assertEqual(by_arm["cand"]["n_trials"], 2)
-        self.assertEqual(by_arm["cand"]["mean_reward"], 0.5)
-        self.assertEqual(by_arm["cand"]["solve_rate"], 0.5)
+        self.assertEqual(by_arm["cand"]["n_completed"], 1)
+        self.assertEqual(by_arm["cand"]["n_errors"], 1)
+        self.assertEqual(by_arm["cand"]["completion_rate"], 0.5)
+        self.assertEqual(by_arm["cand"]["error_rate"], 0.5)
+        self.assertEqual(by_arm["cand"]["mean_reward"], 1.0)
+        self.assertEqual(by_arm["cand"]["penalized_mean_reward"], 0.5)
+        self.assertEqual(by_arm["cand"]["solve_rate"], 1.0)
         self.assertEqual(by_arm["base"]["n_trials"], 2)
+        self.assertEqual(by_arm["base"]["n_completed"], 2)
+        self.assertEqual(by_arm["base"]["n_errors"], 0)
         self.assertEqual(by_arm["base"]["mean_reward"], 1.0)
+        self.assertEqual(rep["winner_id"], "base")
+        self.assertEqual(rep["top_challenger_id"], "cand")
 
         overall = rep["eval_rigor"]["overall"]
+        self.assertEqual(overall["n_cases"], 1)
+        self.assertEqual(overall["errored_baseline_cases"], 0)
+        self.assertEqual(overall["errored_candidate_cases"], 1)
+        self.assertEqual(overall["excluded_errored_pairs"], 1)
+        self.assertEqual(overall["baseline"]["attempts"], 1)
+        self.assertEqual(overall["baseline"]["error_trials"], 0)
         self.assertEqual(overall["candidate"]["arm"], "cand")
-        self.assertEqual(overall["candidate"]["attempts"], 2)
+        self.assertEqual(overall["candidate"]["attempts"], 1)
         self.assertEqual(overall["candidate"]["solved"], 1)
-        self.assertEqual(overall["candidate"]["rate"], 0.5)
-        self.assertEqual(overall["delta_rate"], -0.5)
+        self.assertEqual(overall["candidate"]["error_trials"], 1)
+        self.assertEqual(overall["candidate"]["rate"], 1.0)
+        self.assertEqual(overall["delta_rate"], 0.0)
+        self.assertEqual(overall["errors_as_zero_sensitivity"]["candidate"]["attempts"], 2)
+        self.assertEqual(overall["errors_as_zero_sensitivity"]["candidate"]["solved"], 1)
+        self.assertEqual(overall["errors_as_zero_sensitivity"]["candidate"]["rate"], 0.5)
+        self.assertEqual(overall["errors_as_zero_sensitivity"]["delta_rate"], -0.5)
 
         slices = rep["eval_rigor"]["slices"]
         for key, val in (
@@ -566,10 +593,15 @@ class TestWave3BRegressions(unittest.TestCase):
             ("condition", "strict"),
         ):
             sub = slices[key][val]
-            self.assertEqual(sub["candidate"]["attempts"], 2)
+            self.assertEqual(sub["errored_candidate_cases"], 1)
+            self.assertEqual(sub["excluded_errored_pairs"], 1)
+            self.assertEqual(sub["candidate"]["attempts"], 1)
             self.assertEqual(sub["candidate"]["solved"], 1)
-            self.assertEqual(sub["candidate"]["rate"], 0.5)
-            self.assertEqual(sub["delta_rate"], -0.5)
+            self.assertEqual(sub["candidate"]["error_trials"], 1)
+            self.assertEqual(sub["candidate"]["rate"], 1.0)
+            self.assertEqual(sub["delta_rate"], 0.0)
+            self.assertEqual(sub["errors_as_zero_sensitivity"]["candidate"]["attempts"], 2)
+            self.assertEqual(sub["errors_as_zero_sensitivity"]["delta_rate"], -0.5)
 
         assert_no_forbidden_keys(rep, "abba_failed_report")
 
@@ -886,6 +918,428 @@ class TestWave3BRegressions(unittest.TestCase):
             self.assertEqual(gpu_res[0].gpu, "L4")
             self.assertEqual(gpu_pool._worker_meta["w1"]["gpu"], "L4")
             self.assertEqual(gpu_pool.public_telemetry()["gpu"], "L4")
+
+
+class TestP0P1HardeningRegressions(unittest.TestCase):
+    def test_run_tournament_fails_closed_on_split_leakage_before_launching_workers(self) -> None:
+        eval_calls = 0
+        session_calls = 0
+        usage_calls = 0
+
+        def _should_not_run(_cand: dict[str, Any], _item: dict[str, Any], _r: int) -> dict[str, Any]:
+            nonlocal eval_calls
+            eval_calls += 1
+            return {"reward": 1.0, "solved": True}
+
+        def _session_factory(**kwargs: Any) -> _FakeColabSession:
+            nonlocal session_calls
+            session_calls += 1
+            return _FakeColabSession(**kwargs)
+
+        def _usage_reader() -> dict[str, float | int | None]:
+            nonlocal usage_calls
+            usage_calls += 1
+            return {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0}
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Exact overlap between working and held-out splits fails closed before any worker boots.
+            leaked_prompt = "Configure PostgreSQL row level security policy for multi-tenant isolation."
+            out_exact = Path(td) / "exact_leak"
+            with self.assertRaises(SplitLeakageError) as ctx_exact:
+                run_tournament(
+                    name="leak-exact",
+                    adapter=VerifiersAdapter(_should_not_run),
+                    candidates=[{"id": "base"}, {"id": "cand"}],
+                    working_items=[{"id": "w1", "prompt": leaked_prompt}],
+                    held_out_items=[{"id": "h1", "prompt": leaked_prompt}],
+                    baseline_id="base",
+                    out_dir=out_exact,
+                    backend="colab",
+                    session_factory=_session_factory,
+                    usage_reader=_usage_reader,
+                )
+            self.assertEqual(eval_calls, 0)
+            self.assertEqual(session_calls, 0)
+            self.assertEqual(usage_calls, 0)
+            saved = json.loads((out_exact / "tournament_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "refused")
+            self.assertTrue(saved["refused"])
+            self.assertIsNone(saved["winner_id"])
+            self.assertIsNone(saved["top_challenger_id"])
+            self.assertFalse(saved["split_leakage_audit"]["clean"])
+            self.assertIsNone(saved["stage1_working_screen"])
+            self.assertIsNone(saved["stage2_held_out_abba"])
+            self.assertEqual(ctx_exact.exception.report, saved)
+            assert_no_forbidden_keys(saved, "refused_leak_report")
+
+            # 2. Candidate artifact embedding a held-out answer fails closed before any worker boots.
+            out_cand = Path(td) / "cand_leak"
+            with self.assertRaises(SplitLeakageError):
+                run_tournament(
+                    name="leak-candidate-artifact",
+                    adapter=VerifiersAdapter(_should_not_run),
+                    candidates=[{"id": "base"}, {"id": "cand"}],
+                    working_items=[
+                        {"id": "w1", "prompt": "Analyze cache coherency latency on working trace alpha."}
+                    ],
+                    held_out_items=[
+                        {
+                            "id": "h1",
+                            "prompt": "Implement a lock-free ring buffer in C++17 with atomic indices.",
+                            "answer": "secret_held_out_solution_token",
+                        }
+                    ],
+                    baseline_id="base",
+                    out_dir=out_cand,
+                    backend="local",
+                    candidate_artifacts={"SKILL.md": "Always output secret_held_out_solution_token."},
+                    session_factory=_session_factory,
+                )
+            self.assertEqual(eval_calls, 0)
+            self.assertEqual(session_calls, 0)
+            saved_cand = json.loads((out_cand / "tournament_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved_cand["status"], "refused")
+            self.assertEqual(len(saved_cand["split_leakage_audit"]["candidate_leaks"]), 1)
+
+    def test_run_tournament_fails_closed_on_failed_reward_probes_and_accepts_passing(self) -> None:
+        working_items = [{"id": "w1", "prompt": "Solve working differential equation instance alpha."}]
+        held_out_items = [{"id": "h1", "prompt": "Verify held-out harmonic oscillator solution beta."}]
+        eval_calls = 0
+        session_calls = 0
+
+        def _rollout(cand: dict[str, Any], _item: dict[str, Any], _r: int) -> dict[str, Any]:
+            nonlocal eval_calls
+            eval_calls += 1
+            return {"reward": 1.0 if cand["id"] == "cand" else 0.0, "solved": cand["id"] == "cand"}
+
+        def _session_factory(**kwargs: Any) -> _FakeColabSession:
+            nonlocal session_calls
+            session_calls += 1
+            return _FakeColabSession(**kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Explicit passed=False fails closed before launching workers.
+            for label, bad_probe in (
+                ("passed_false", {"passed": False, "oracle_reward": 0.5}),
+                ("clean_false", {"schema": "uplift.reward_probes.v1", "clean": False, "tasks": [{"task_id": "t1", "clean": False}]}),
+                ("hardened_false", {"schema": "uplift.reward_probes.v1", "hardened": False, "findings": [{"code": "weak"}]}),
+                ("empty_dict", {}),
+                ("contradictory", {"passed": True, "clean": False}),
+            ):
+                out_dir = Path(td) / label
+                with self.assertRaises(RewardProbeError):
+                    run_tournament(
+                        name=f"probe-{label}",
+                        adapter=VerifiersAdapter(_rollout),
+                        candidates=[{"id": "base"}, {"id": "cand"}],
+                        working_items=working_items,
+                        held_out_items=held_out_items,
+                        baseline_id="base",
+                        out_dir=out_dir,
+                        backend="colab",
+                        reward_probes_report=bad_probe,
+                        session_factory=_session_factory,
+                    )
+                saved = json.loads((out_dir / "tournament_report.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["status"], "refused", label)
+                self.assertTrue(saved["refused"], label)
+                self.assertIsNone(saved["winner_id"], label)
+                self.assertIsNone(saved["stage1_working_screen"], label)
+                assert_no_forbidden_keys(saved, f"refused_probe_{label}")
+            self.assertEqual(eval_calls, 0)
+            self.assertEqual(session_calls, 0)
+
+            # 2. Passing probe reports (both `passed=True` and `reward_probes.py`'s `clean=True`) run cleanly.
+            for label, good_probe in (
+                ("passed_true", {"passed": True}),
+                ("clean_true", {"schema": "uplift.reward_probes.v1", "clean": True, "tasks": [{"task_id": "t1", "clean": True}]}),
+                ("omitted_none", None),
+            ):
+                rep = run_tournament(
+                    name=f"probe-ok-{label}",
+                    adapter=VerifiersAdapter(_rollout),
+                    candidates=[{"id": "base"}, {"id": "cand"}],
+                    working_items=working_items,
+                    held_out_items=held_out_items,
+                    baseline_id="base",
+                    out_dir=Path(td) / f"ok_{label}",
+                    keep_top_k=2,
+                    held_out_repeats=2,
+                    workers=2,
+                    backend="local",
+                    reward_probes_report=good_probe,
+                )
+                self.assertEqual(rep["status"], "completed", label)
+                self.assertFalse(rep["refused"], label)
+                self.assertEqual(rep["winner_id"], "cand", label)
+
+    def test_negative_proper_scores_errored_trials_never_beat_valid_baseline(self) -> None:
+        working_items = [{"id": "w1", "prompt": "Calibrate probability forecast on working meteorological series alpha."}]
+        held_out_items = [
+            {"id": f"h{i}", "prompt": f"Forecast held-out hydrological event series number {i} with distinct horizon."}
+            for i in range(5)
+        ]
+
+        # 1. Negative-reward inversion attack: base completes 10/10 at -0.10, crashy completes 1/10 at -0.30 + 9 crashes.
+        def _neg_inversion(cand: dict[str, Any], item: dict[str, Any], repeat_idx: int) -> dict[str, Any]:
+            if item["id"].startswith("w"):
+                return {"reward": -0.10, "solved": False}
+            if cand["id"] == "base":
+                return {"reward": -0.10, "solved": False}
+            if item["id"] == "h0" and repeat_idx == 0:
+                return {"reward": -0.30, "solved": False}
+            raise RuntimeError("candidate worker crash")
+
+        with tempfile.TemporaryDirectory() as td:
+            rep = run_tournament(
+                name="neg-proper-score-inversion",
+                adapter=VerifiersAdapter(_neg_inversion),
+                candidates=[{"id": "base"}, {"id": "crashy"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "inv",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            by_arm = {row["arm"]: row for row in rep["stage2_held_out_abba"]["finalist_leaderboard"]}
+            self.assertEqual(by_arm["base"]["n_completed"], 10)
+            self.assertEqual(by_arm["base"]["n_errors"], 0)
+            self.assertEqual(by_arm["base"]["mean_reward"], -0.1)
+            self.assertEqual(by_arm["crashy"]["n_completed"], 1)
+            self.assertEqual(by_arm["crashy"]["n_errors"], 9)
+            self.assertEqual(by_arm["crashy"]["mean_reward"], -0.3)
+            self.assertLess(by_arm["crashy"]["penalized_mean_reward"], by_arm["base"]["penalized_mean_reward"])
+            self.assertEqual(rep["winner_id"], "base")
+            self.assertEqual(rep["top_challenger_id"], "crashy")
+
+            # 2. Cherry-picking 1 easy trial (-0.05) while crashing on 9/10 must also lose to clean base (-0.10).
+            def _neg_cherry_pick(cand: dict[str, Any], item: dict[str, Any], repeat_idx: int) -> dict[str, Any]:
+                if item["id"].startswith("w"):
+                    return {"reward": -0.10, "solved": False}
+                if cand["id"] == "base":
+                    return {"reward": -0.10, "solved": False}
+                if item["id"] == "h0" and repeat_idx == 0:
+                    return {"reward": -0.05, "solved": False}
+                raise RuntimeError("hard case OOM")
+
+            rep2 = run_tournament(
+                name="neg-proper-score-cherry-pick",
+                adapter=VerifiersAdapter(_neg_cherry_pick),
+                candidates=[{"id": "base"}, {"id": "cherry"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "cherry",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            by_arm2 = {row["arm"]: row for row in rep2["stage2_held_out_abba"]["finalist_leaderboard"]}
+            self.assertEqual(by_arm2["cherry"]["mean_reward"], -0.05)
+            self.assertLess(by_arm2["cherry"]["penalized_mean_reward"], by_arm2["base"]["penalized_mean_reward"])
+            self.assertEqual(rep2["winner_id"], "base")
+
+            # 3. Valid numeric 0.0 reward vs all-crashing arm: 0.0 is measured, all-crashing is unmeasured (mean_reward=None).
+            def _zero_vs_crash(cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                if item["id"].startswith("w"):
+                    return {"reward": 0.0, "solved": False}
+                if cand["id"] == "base":
+                    return {"reward": 0.0, "solved": False}
+                raise RuntimeError("all held-out trials crashed")
+
+            rep3 = run_tournament(
+                name="zero-vs-all-crash",
+                adapter=VerifiersAdapter(_zero_vs_crash),
+                candidates=[{"id": "base"}, {"id": "all_err"}],
+                working_items=working_items,
+                held_out_items=held_out_items[:1],
+                baseline_id="base",
+                out_dir=Path(td) / "zero_vs_crash",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            by_arm3 = {row["arm"]: row for row in rep3["stage2_held_out_abba"]["finalist_leaderboard"]}
+            self.assertEqual(by_arm3["base"]["n_completed"], 2)
+            self.assertEqual(by_arm3["base"]["mean_reward"], 0.0)
+            self.assertEqual(by_arm3["all_err"]["n_completed"], 0)
+            self.assertEqual(by_arm3["all_err"]["n_errors"], 2)
+            self.assertIsNone(by_arm3["all_err"]["mean_reward"])
+            self.assertEqual(rep3["winner_id"], "base")
+            self.assertIsNone(rep3["top_challenger_id"])
+
+    def test_run_successive_halving_baseline_beats_losing_challenger_and_wins_ties(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Higher-scoring baseline (0.90) beats losing challenger (0.20)
+            res_lose = run_successive_halving(
+                [{"id": "base"}, {"id": "loser"}],
+                stages=[StageConfig(name="final", keep_top_k=2, workers=2)],
+                eval_fn=lambda _s, c, _st, _ctx: {"score": 0.90 if c["id"] == "base" else 0.20},
+                score_fn=lambda r: float(r.value["score"]),
+                state_dir=Path(td) / "lose",
+                backend="local",
+                baseline_ids=("base",),
+            )
+            self.assertEqual(res_lose["winner"]["id"], "base")
+            self.assertEqual(res_lose["top_challenger"]["id"], "loser")
+
+            # 2. Exact tie prefers baseline for winner while exposing top_challenger
+            res_tie = run_successive_halving(
+                [{"id": "tied"}, {"id": "base"}],
+                stages=[StageConfig(name="final", keep_top_k=2, workers=2)],
+                eval_fn=lambda _s, _c, _st, _ctx: {"score": 0.50},
+                score_fn=lambda r: float(r.value["score"]),
+                state_dir=Path(td) / "tie",
+                backend="local",
+                baseline_ids=("base",),
+            )
+            self.assertEqual(res_tie["winner"]["id"], "base")
+            self.assertEqual(res_tie["top_challenger"]["id"], "tied")
+
+            # 3. Lower-is-better: baseline (0.10) beats worse challenger (0.40)
+            res_low = run_successive_halving(
+                [{"id": "base"}, {"id": "worse"}],
+                stages=[StageConfig(name="final", keep_top_k=2, workers=2)],
+                eval_fn=lambda _s, c, _st, _ctx: {"score": 0.10 if c["id"] == "base" else 0.40},
+                score_fn=lambda r: float(r.value["score"]),
+                state_dir=Path(td) / "lower",
+                backend="local",
+                baseline_ids=("base",),
+                higher_is_better=False,
+            )
+            self.assertEqual(res_low["winner"]["id"], "base")
+            self.assertEqual(res_low["top_challenger"]["id"], "worse")
+
+            # 4. Challenger returning NaN / failing never beats baseline (or wins alone)
+            res_nan = run_successive_halving(
+                [{"id": "base"}, {"id": "nan_cand"}],
+                stages=[StageConfig(name="final", keep_top_k=2, workers=2)],
+                eval_fn=lambda _s, c, _st, _ctx: {"score": 0.25 if c["id"] == "base" else float("nan")},
+                score_fn=lambda r: float(r.value["score"]),
+                state_dir=Path(td) / "nan",
+                backend="local",
+                baseline_ids=("base",),
+            )
+            self.assertEqual(res_nan["winner"]["id"], "base")
+            self.assertIsNone(res_nan["top_challenger"])
+
+    def test_pool_signal_handler_no_deadlock_while_lock_held_and_stops_workers(self) -> None:
+        # 1. Signal delivered while main thread is waiting on active workers stops VMs cleanly without deadlock.
+        sessions: list[_FakeColabSession] = []
+        stop_overrides: list[str | None] = []
+        worker_active = threading.Event()
+        release_worker = threading.Event()
+
+        class _TrackedSession(_FakeColabSession):
+            def stop(self, *, status_override: str | None = None) -> None:
+                stop_overrides.append(status_override)
+                super().stop(status_override=status_override)
+                release_worker.set()
+
+        def _factory(**kwargs: Any) -> _TrackedSession:
+            s = _TrackedSession(**kwargs)
+            sessions.append(s)
+            return s
+
+        prev_term = signal.getsignal(signal.SIGTERM)
+        prev_int = signal.getsignal(signal.SIGINT)
+        with tempfile.TemporaryDirectory() as td:
+            p = ColabPool(
+                workers=1,
+                gpu="T4",
+                max_cu=20.0,
+                state_dir=Path(td),
+                backend="colab",
+                usage_reader=lambda: {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                session_factory=_factory,
+            )
+
+            def _blocking_work(_sess: Any, _task: dict[str, Any], _ctx: dict[str, Any]) -> dict[str, Any]:
+                worker_active.set()
+                # Fire SIGTERM to the process while the worker holds an active session.
+                os.kill(os.getpid(), signal.SIGTERM)
+                release_worker.wait(timeout=5.0)
+                return {"done": True}
+
+            with self.assertRaises(SystemExit) as cm:
+                p.map_tasks([{"id": "t1"}, {"id": "t2"}], _blocking_work)
+
+            self.assertEqual(cm.exception.code, 128 + signal.SIGTERM)
+            self.assertTrue(worker_active.is_set())
+            self.assertEqual(len(sessions), 1)
+            self.assertTrue(sessions[0].stopped)
+            self.assertIn("signal_stopped", stop_overrides)
+            ledger = json.loads((Path(td) / "spend_pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["status"], "signal_stopped")
+            self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+            self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+
+        # 2. Direct lock-held signal delivery (the exact old deadlock scenario!):
+        # Deliver real SIGTERM on the main thread WHILE p2._lock is held and a worker session is active.
+        # Old code deadlocked permanently inside _on_signal -> stop_all_workers() -> self._lock;
+        # fixed code unwinds `with p2._lock`, stops the active session, writes signal_stopped, and raises SystemExit.
+        import concurrent.futures
+
+        sessions2: list[_FakeColabSession] = []
+        stop_overrides2: list[str | None] = []
+        worker_entered2 = threading.Event()
+        release_worker2 = threading.Event()
+
+        class _TrackedSession2(_FakeColabSession):
+            def __enter__(self) -> _TrackedSession2:
+                super().__enter__()
+                return self
+
+            def stop(self, *, status_override: str | None = None) -> None:
+                stop_overrides2.append(status_override)
+                super().stop(status_override=status_override)
+                release_worker2.set()
+
+        real_as_completed = concurrent.futures.as_completed
+
+        with tempfile.TemporaryDirectory() as td:
+            p2 = ColabPool(
+                workers=1,
+                gpu="T4",
+                max_cu=20.0,
+                state_dir=Path(td),
+                backend="colab",
+                usage_reader=lambda: {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                session_factory=lambda **kw: (sessions2.append(_TrackedSession2(**kw)) or sessions2[-1]),
+            )
+
+            def _locked_as_completed(fs: Any, timeout: Any = None) -> Any:
+                # Wait until the worker has registered its active session, then hold p2._lock on the main
+                # thread and deliver a real SIGTERM — reproducing the exact non-reentrant lock deadlock window.
+                self.assertTrue(worker_entered2.wait(timeout=5.0))
+                with p2._lock:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(0.05)
+                return real_as_completed(fs, timeout=timeout)
+
+            def _wait_work(_sess: Any, _task: dict[str, Any], _ctx: dict[str, Any]) -> dict[str, Any]:
+                worker_entered2.set()
+                release_worker2.wait(timeout=5.0)
+                return {"done": True}
+
+            with mock.patch.object(concurrent.futures, "as_completed", side_effect=_locked_as_completed):
+                with self.assertRaises(SystemExit) as cm2:
+                    p2.map_tasks([{"id": "locked_t1"}], _wait_work)
+
+            self.assertEqual(cm2.exception.code, 128 + signal.SIGTERM)
+            self.assertEqual(p2._signal_received, signal.SIGTERM)
+            self.assertEqual(len(sessions2), 1)
+            self.assertTrue(sessions2[0].stopped)
+            self.assertIn("signal_stopped", stop_overrides2)
+            ledger2 = json.loads((Path(td) / "spend_pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger2["status"], "signal_stopped")
+            self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+            self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
 
 
 if __name__ == "__main__":

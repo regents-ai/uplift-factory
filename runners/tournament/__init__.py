@@ -9,6 +9,8 @@ from .adapters import (
 )
 from .runner import (
     MatchedConditionError,
+    RewardProbeError,
+    SplitLeakageError,
     check_host_health,
     compute_fixed_budget_scorecard,
     record_dead_ends,
@@ -38,6 +40,8 @@ __all__ = [
     "OBS_LEN",
     "RUST_DRIVER_BODIES",
     "RacingEnv",
+    "RewardProbeError",
+    "SplitLeakageError",
     "TRACKS",
     "VerifiersAdapter",
     "VrcRacingAdapter",

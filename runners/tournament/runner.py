@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import math
 import platform
 import re
 import subprocess
@@ -54,6 +55,63 @@ DEFAULT_MATCHED_CONDITION_KEYS: tuple[str, ...] = (
 
 class MatchedConditionError(ValueError):
     """Raised when baseline vs. candidate experimental conditions fail the matched-condition lock."""
+
+
+class SplitLeakageError(ValueError):
+    """Raised when working/held-out split leakage or prompt-repetition audit fails."""
+
+    def __init__(self, message: str, *, report: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+class RewardProbeError(ValueError):
+    """Raised when a supplied reward-probes report fails or lacks an explicit passing verdict."""
+
+    def __init__(self, message: str, *, report: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+def _is_finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _is_errored_trial(record: dict[str, Any]) -> bool:
+    """Return True when a trial errored or did not produce a finite numeric reward."""
+    if record.get("error"):
+        return True
+    return not _is_finite_number(record.get("reward"))
+
+
+def _reward_probes_passed(report: Any) -> bool:
+    """Fail closed unless a reward-probes report explicitly certifies passing/clean/hardened."""
+    if not isinstance(report, dict):
+        return False
+    present = [report[k] for k in ("passed", "clean", "hardened") if k in report]
+    if not present or not all(val is True for val in present):
+        return False
+    static_audit = report.get("static_audit")
+    if isinstance(static_audit, dict) and "hardened" in static_audit and static_audit["hardened"] is not True:
+        return False
+    openenv_probes = report.get("openenv_probes")
+    if isinstance(openenv_probes, dict) and "clean" in openenv_probes and openenv_probes["clean"] is not True:
+        return False
+    tasks = report.get("tasks")
+    if isinstance(tasks, list):
+        for task in tasks:
+            if isinstance(task, dict) and "clean" in task and task["clean"] is not True:
+                return False
+    results = report.get("results")
+    if isinstance(results, list):
+        for item in results:
+            if isinstance(item, dict) and "blocked" in item and item["blocked"] is not True:
+                return False
+    return True
 
 
 def _utc_iso() -> str:
@@ -308,6 +366,8 @@ def run_tournament(
     baseline_condition: dict[str, Any] | None = None,
     candidate_condition: dict[str, Any] | None = None,
     strict_conditions: bool = True,
+    strict_leakage: bool = True,
+    strict_probes: bool = True,
     reward_probes_report: dict[str, Any] | None = None,
     candidate_artifacts: dict[str, str] | None = None,
     usage_reader: Any = None,
@@ -333,12 +393,61 @@ def run_tournament(
         strict=strict_conditions,
     )
 
-    # 2. Train/working vs held-out split leakage & prompt-repetition firewall
+    # 2. Train/working vs held-out split leakage & prompt-repetition firewall + reward-probe gate
     leakage_audit = audit_split_leakage(
         working_items,
         held_out_items,
         candidate_artifacts=candidate_artifacts,
     )
+    leakage_failed = strict_leakage and (leakage_audit.get("clean") is not True)
+    probes_failed = (
+        strict_probes
+        and reward_probes_report is not None
+        and not _reward_probes_passed(reward_probes_report)
+    )
+    if leakage_failed or probes_failed:
+        refusal_reasons: list[str] = []
+        if leakage_failed:
+            refusal_reasons.append(
+                "Split leakage audit failed: "
+                f"exact_matches={len(leakage_audit.get('exact_matches', []))}, "
+                f"normalized_matches={len(leakage_audit.get('normalized_matches', []))}, "
+                f"ngram_overlaps={len(leakage_audit.get('ngram_overlaps', []))}, "
+                f"candidate_leaks={len(leakage_audit.get('candidate_leaks', []))}, "
+                f"prompt_repetition_clean={leakage_audit.get('prompt_repetition', {}).get('clean')}"
+            )
+        if probes_failed:
+            refusal_reasons.append(
+                "Reward probes report failed or lacked an explicit passing/clean/hardened verdict."
+            )
+        refusal_report = {
+            "schema": SCHEMA_VERSION,
+            "status": "refused",
+            "refused": True,
+            "refusal_reasons": refusal_reasons,
+            "name": name,
+            "adapter": adapter.adapter_name,
+            "generated_at": _utc_iso(),
+            "baseline_id": baseline_id,
+            "winner_id": None,
+            "top_challenger_id": None,
+            "host_health": host_health,
+            "matched_conditions": cond_check,
+            "split_leakage_audit": leakage_audit,
+            "reward_probes": reward_probes_report,
+            "fixed_budget_scorecard": None,
+            "stage1_working_screen": None,
+            "stage2_held_out_abba": None,
+            "eval_rigor": None,
+            "failure_autopsy": None,
+            "dead_ends_summary": None,
+        }
+        assert_no_forbidden_keys(refusal_report, "tournament_report")
+        report_path = out_dir / "tournament_report.json"
+        report_path.write_text(json.dumps(refusal_report, indent=2) + "\n", encoding="utf-8")
+        if leakage_failed:
+            raise SplitLeakageError("; ".join(refusal_reasons), report=refusal_report)
+        raise RewardProbeError("; ".join(refusal_reasons), report=refusal_report)
 
     cand_by_id = {str(c.get("id") or c.get("driver_id")): c for c in candidates}
     if baseline_id not in cand_by_id:
@@ -384,19 +493,43 @@ def run_tournament(
             for item in working_items:
                 trials.append(adapter.evaluate_trial(cand, item, 0, session=sess, ctx=ctx))
 
-        mean_reward = sum(float(t.get("reward") or 0.0) for t in trials) / max(1, len(trials))
-        solve_rate = sum(1 for t in trials if t.get("solved")) / max(1, len(trials))
+        completed_trials = [t for t in trials if not _is_errored_trial(t)]
+        n_trials = len(trials)
+        n_completed = len(completed_trials)
+        n_errors = n_trials - n_completed
+        if completed_trials:
+            valid_rewards = [float(t["reward"]) for t in completed_trials]
+            mean_reward = sum(valid_rewards) / n_completed
+            solve_rate = sum(1 for t in completed_trials if t.get("solved")) / n_completed
+            if n_errors > 0:
+                min_r = min(valid_rewards)
+                max_r = max(valid_rewards)
+                err_pen = min(0.0, min_r) - (max_r - min_r)
+                penalized_mean = (sum(valid_rewards) + n_errors * err_pen) / n_trials
+            else:
+                penalized_mean = mean_reward
+        else:
+            mean_reward = None
+            penalized_mean = None
+            solve_rate = None
         return {
             "candidate_id": str(cand["id"]),
-            "mean_reward": round(mean_reward, 6),
-            "solve_rate": round(solve_rate, 6),
+            "n_trials": n_trials,
+            "n_completed": n_completed,
+            "n_errors": n_errors,
+            "mean_reward": round(mean_reward, 6) if mean_reward is not None else None,
+            "penalized_mean_reward": round(penalized_mean, 6) if penalized_mean is not None else None,
+            "solve_rate": round(solve_rate, 6) if solve_rate is not None else None,
             "trials": trials,
         }
 
     def _score_screen(res: Any) -> float:
         if not res.ok or not isinstance(res.value, dict):
             return float("-inf")
-        return float(res.value.get("mean_reward", float("-inf")))
+        raw_score = res.value.get("penalized_mean_reward")
+        if raw_score is None:
+            raw_score = res.value.get("mean_reward")
+        return float(raw_score) if _is_finite_number(raw_score) else float("-inf")
 
     sh_res = run_successive_halving(
         candidates,
@@ -491,32 +624,69 @@ def run_tournament(
                 }
             )
 
-    # Rank finalists on held-out mean reward
+    # Rank finalists on held-out trials without coercing errored/None rewards to 0.0.
+    all_valid_rewards = [
+        float(r["reward"]) for r in held_out_attempts if not _is_errored_trial(r)
+    ]
+    if all_valid_rewards:
+        min_obs = min(all_valid_rewards)
+        max_obs = max(all_valid_rewards)
+        error_penalty = min(0.0, min_obs) - (max_obs - min_obs)
+    else:
+        error_penalty = 0.0
+
     arm_stats: dict[str, dict[str, Any]] = {}
     for arm_id in finalist_arms:
         arm_recs = [r for r in held_out_attempts if r.get("arm") == arm_id]
-        mean_rew = sum(float(r.get("reward") or 0.0) for r in arm_recs) / max(1, len(arm_recs))
-        solve_r = sum(1 for r in arm_recs if r.get("solved")) / max(1, len(arm_recs))
-        lap_times = [float(r["lap_time_s"]) for r in arm_recs if isinstance(r.get("lap_time_s"), (int, float))]
-        wall_hits = sum(int(r.get("wall_hits", 0)) for r in arm_recs)
+        completed_recs = [r for r in arm_recs if not _is_errored_trial(r)]
+        n_trials = len(arm_recs)
+        n_completed = len(completed_recs)
+        n_errors = n_trials - n_completed
+        completion_rate = (n_completed / n_trials) if n_trials else 0.0
+        error_rate = (n_errors / n_trials) if n_trials else 0.0
+        valid_rewards = [float(r["reward"]) for r in completed_recs]
+        mean_rew = (sum(valid_rewards) / n_completed) if n_completed else None
+        penalized_rew = (
+            (sum(valid_rewards) + n_errors * error_penalty) / n_trials
+            if n_completed
+            else None
+        )
+        solve_r = (
+            sum(1 for r in completed_recs if r.get("solved")) / n_completed
+            if n_completed
+            else None
+        )
+        lap_times = [
+            float(r["lap_time_s"])
+            for r in completed_recs
+            if _is_finite_number(r.get("lap_time_s"))
+        ]
+        wall_hits = sum(int(r.get("wall_hits", 0)) for r in completed_recs)
         arm_stats[arm_id] = {
             "arm": arm_id,
             "is_baseline": arm_id == baseline_id,
-            "n_trials": len(arm_recs),
-            "mean_reward": round(mean_rew, 6),
-            "solve_rate": round(solve_r, 6),
+            "n_trials": n_trials,
+            "n_completed": n_completed,
+            "n_errors": n_errors,
+            "completion_rate": round(completion_rate, 6),
+            "error_rate": round(error_rate, 6),
+            "mean_reward": round(mean_rew, 6) if mean_rew is not None else None,
+            "penalized_mean_reward": round(penalized_rew, 6) if penalized_rew is not None else None,
+            "solve_rate": round(solve_r, 6) if solve_r is not None else None,
             "mean_lap_time_s": round(sum(lap_times) / len(lap_times), 4) if lap_times else None,
             "total_wall_hits": wall_hits,
         }
 
-    # Failed commands can record zero reward just like a completed trial.
-    measured_arms = {trial.get("arm") for trial in held_out_attempts if not trial.get("error")}
+    # Only arms with at least one valid, error-free held-out trial can be ranked as measured.
+    measured_arms = {arm_id for arm_id, stats in arm_stats.items() if stats["n_completed"] > 0}
     ranked_finalists = sorted(
         arm_stats.values(),
         key=lambda s: (
             s["arm"] in measured_arms,
-            s["mean_reward"],
-            s["solve_rate"],
+            s["penalized_mean_reward"] if s["penalized_mean_reward"] is not None else float("-inf"),
+            s["completion_rate"],
+            s["mean_reward"] if s["mean_reward"] is not None else float("-inf"),
+            s["solve_rate"] if s["solve_rate"] is not None else float("-inf"),
             -(s["mean_lap_time_s"] if s["mean_lap_time_s"] is not None else 9999.0),
             s["is_baseline"],
         ),
@@ -543,6 +713,9 @@ def run_tournament(
 
     report = {
         "schema": SCHEMA_VERSION,
+        "status": "completed",
+        "refused": False,
+        "refusal_reasons": [],
         "name": name,
         "adapter": adapter.adapter_name,
         "generated_at": _utc_iso(),

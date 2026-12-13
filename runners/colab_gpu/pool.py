@@ -20,6 +20,7 @@ from __future__ import annotations
 import concurrent.futures
 import datetime
 import json
+import math
 import os
 import queue
 import signal
@@ -192,6 +193,8 @@ class ColabPool:
 
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._stop_requested = False
+        self._signal_received: int | None = None
         self._active_sessions: dict[str, Any] = {}
         self._worker_meta: dict[str, dict[str, Any]] = {}
         self._peak_concurrent = 0
@@ -243,8 +246,12 @@ class ColabPool:
             }
             _atomic_write_json(self.ledger_path, payload)
 
+    def _should_stop(self) -> bool:
+        return self._stop_requested or self._stop_event.is_set()
+
     def stop_all_workers(self, *, status_override: str | None = None) -> None:
         """Emergency-stop every active session currently tracked by this pool."""
+        self._stop_requested = True
         self._stop_event.set()
         with self._lock:
             sessions = list(self._active_sessions.items())
@@ -358,6 +365,8 @@ class ColabPool:
         if not tasks:
             return []
 
+        self._stop_requested = False
+        self._signal_received = None
         self._stop_event.clear()
         with self._lock:
             self._worker_meta.clear()
@@ -374,17 +383,17 @@ class ColabPool:
         prev_sigint = None
         in_main = threading.current_thread() is threading.main_thread()
         status = "failed"
+        teardown_started = False
+        signal_exit_raised = False
 
         def _on_signal(signum: int, _frame: Any) -> None:
             nonlocal status
+            # Signal-safe: never acquire self._lock or threading primitives here (deadlock risk).
+            self._signal_received = signum
+            self._stop_requested = True
             status = "signal_stopped"
-            self.stop_all_workers(status_override=status)
-            self._write_ledger(status)
-            raise SystemExit(128 + signum)
-
-        if in_main:
-            prev_sigterm = signal.signal(signal.SIGTERM, _on_signal)
-            prev_sigint = signal.signal(signal.SIGINT, _on_signal)
+            if not teardown_started:
+                raise SystemExit(128 + signum)
 
         work_q: queue.Queue[tuple[int, dict[str, Any]]] = queue.Queue()
         for idx, task in enumerate(tasks):
@@ -401,7 +410,7 @@ class ColabPool:
             if self.backend == "colab" and self._session_factory is None and worker_idx > 0:
                 time.sleep(0.5 * worker_idx)
             # If queue is already drained before this worker even allocates a VM, exit cleanly.
-            if self._stop_event.is_set() or work_q.empty():
+            if self._should_stop() or work_q.empty():
                 return
             sess = self._create_session(worker_id, worker_dir)
             # If other pool workers are already active, cap slot wait so excess workers above
@@ -421,7 +430,8 @@ class ColabPool:
                     "bootstrap_cache_hit": False,
                     "bootstrap_seconds": 0.0,
                 }
-            self._write_ledger("running")
+            if not self._should_stop():
+                self._write_ledger("running")
 
             try:
                 sess.__enter__()
@@ -431,12 +441,13 @@ class ColabPool:
                         self._peak_concurrent = len(self._active_sessions)
                     self._worker_meta[worker_id]["gpu"] = reported_session_gpu(sess)
                     self._worker_meta[worker_id]["status"] = "warming"
-                self._write_ledger("running")
+                if not self._should_stop():
+                    self._write_ledger("running")
 
                 self.check_pool_budget(force=True)
 
                 # Skip expensive warm bootstrap if faster workers already drained the entire queue.
-                if self._stop_event.is_set() or work_q.empty():
+                if self._should_stop() or work_q.empty():
                     return
 
                 if self.bootstrap_profile and self.backend == "colab":
@@ -461,9 +472,10 @@ class ColabPool:
                     self._worker_meta[worker_id]["bootstrap_seconds"] = float(
                         bootstrap_info.get("elapsed_seconds", 0.0)
                     )
-                self._write_ledger("running")
+                if not self._should_stop():
+                    self._write_ledger("running")
 
-                while not self._stop_event.is_set():
+                while not self._should_stop():
                     try:
                         idx, task = work_q.get_nowait()
                     except queue.Empty:
@@ -499,6 +511,7 @@ class ColabPool:
                             self._worker_meta[worker_id]["tasks_handled"] = tasks_handled
                     except PoolBudgetExceeded as exc:
                         fatal_budget_exc.append(exc)
+                        self._stop_requested = True
                         self._stop_event.set()
                         elapsed = round(time.monotonic() - t0, 3)
                         res = PoolTaskResult(
@@ -539,20 +552,24 @@ class ColabPool:
                     if on_task_done is not None:
                         on_task_done(res)
                     work_q.task_done()
-                    self._write_ledger("running")
+                    if not self._should_stop():
+                        self._write_ledger("running")
             except PoolBudgetExceeded as exc:
                 fatal_budget_exc.append(exc)
+                self._stop_requested = True
                 self._stop_event.set()
             except Exception as exc:
                 # Worker failed to boot or bootstrap; mark status and let remaining workers drain queue.
                 with self._lock:
                     self._worker_meta[worker_id]["status"] = "boot_failed"
                     self._worker_meta[worker_id]["error"] = str(exc)
-                self._write_ledger("running")
+                if not self._should_stop():
+                    self._write_ledger("running")
             finally:
                 stopped = False
+                stop_override = "signal_stopped" if self._signal_received is not None else None
                 try:
-                    sess.stop()
+                    sess.stop(status_override=stop_override)
                     stopped = getattr(sess, "stopped", True)
                 finally:
                     with self._lock:
@@ -561,26 +578,49 @@ class ColabPool:
                         if worker["gpu"] != "unassigned" and not stopped:
                             worker["status"] = "stop_failed"
                         elif worker["status"] in ("active", "warming"):
-                            worker["status"] = "stopped"
-                    self._write_ledger("running")
+                            worker["status"] = stop_override or "stopped"
+                    if not self._should_stop():
+                        self._write_ledger("running")
 
         batch_finished = False
+        ex: concurrent.futures.ThreadPoolExecutor | None = None
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=n_workers) as ex:
-                futures = [ex.submit(_worker_loop, i) for i in range(n_workers)]
-                for fut in concurrent.futures.as_completed(futures):
-                    fut.result()
+            if in_main:
+                prev_sigterm = signal.signal(signal.SIGTERM, _on_signal)
+                prev_sigint = signal.signal(signal.SIGINT, _on_signal)
+            ex = concurrent.futures.ThreadPoolExecutor(max_workers=n_workers)
+            futures = [ex.submit(_worker_loop, i) for i in range(n_workers)]
+            for fut in concurrent.futures.as_completed(futures):
+                fut.result()
             batch_finished = True
-            if not fatal_budget_exc:
+            if not fatal_budget_exc and not self._should_stop():
                 # All workers have joined. Missing rows become failed results below.
                 with self._lock:
                     self._tasks_failed += ordered_results.count(None)
         except KeyboardInterrupt:
             status = "signal_stopped"
+            self._stop_requested = True
+            signal_exit_raised = True
+            raise
+        except SystemExit:
+            if self._signal_received is not None:
+                status = "signal_stopped"
+                self._stop_requested = True
+                signal_exit_raised = True
             raise
         finally:
+            teardown_started = True
             try:
-                self.stop_all_workers()
+                stop_override = (
+                    "signal_stopped"
+                    if (status == "signal_stopped" or self._signal_received is not None)
+                    else None
+                )
+                self.stop_all_workers(status_override=stop_override)
+                if ex is not None:
+                    ex.shutdown(wait=True, cancel_futures=True)
+                # Catch any worker that entered _active_sessions just before ex.shutdown drained.
+                self.stop_all_workers(status_override=stop_override)
                 if self.backend == "colab" or self._usage_reader is not read_usage:
                     try:
                         after = self._usage_reader()
@@ -592,7 +632,12 @@ class ColabPool:
                     except Exception as exc:  # pragma: no cover - defensive teardown
                         sys.stderr.write(f"Warning: failed reading pool usage during teardown: {exc}\n")
                         sys.stderr.flush()
-                if batch_finished and not fatal_budget_exc and status != "signal_stopped":
+                if (
+                    batch_finished
+                    and not fatal_budget_exc
+                    and status != "signal_stopped"
+                    and self._signal_received is None
+                ):
                     if all(r is not None and r.ok for r in ordered_results):
                         status = "completed"
                     elif any(r is not None for r in ordered_results):
@@ -613,7 +658,12 @@ class ColabPool:
                     status = "budget_stopped"
                 elif has_stop_failed:
                     status = "stop_failed"
+                elif self._signal_received is not None:
+                    status = "signal_stopped"
                 self._write_ledger(status)
+
+        if self._signal_received is not None and not signal_exit_raised:
+            raise SystemExit(128 + self._signal_received)
 
         if fatal_budget_exc:
             raise fatal_budget_exc[0]
@@ -694,13 +744,16 @@ def run_successive_halving(
         scored_rows: list[dict[str, Any]] = []
         by_id = {str(c.get("task_id") or c.get("id")): c for c in active}
         for res in results:
-            sc = float(score_fn(res)) if res.ok else (float("-inf") if higher_is_better else float("inf"))
+            raw_sc = float(score_fn(res)) if res.ok else (float("-inf") if higher_is_better else float("inf"))
+            valid_score = res.ok and math.isfinite(raw_sc)
+            sort_sc = raw_sc if valid_score else (float("-inf") if higher_is_better else float("inf"))
             scored_rows.append(
                 {
                     "id": res.task_id,
                     "ok": res.ok,
-                    "score": sc if (sc == sc and abs(sc) != float("inf")) else None,
-                    "_sort_score": sc,
+                    "score": raw_sc if valid_score else None,
+                    "_valid": valid_score,
+                    "_sort_score": sort_sc,
                     "worker_id": res.worker_id,
                     "elapsed_seconds": res.elapsed_seconds,
                     "vm_reused": res.vm_reused,
@@ -710,7 +763,11 @@ def run_successive_halving(
             )
 
         scored_rows.sort(
-            key=lambda r: (r["ok"], r["_sort_score"] if higher_is_better else -r["_sort_score"]),
+            key=lambda r: (
+                r["_valid"],
+                r["_sort_score"] if higher_is_better else -r["_sort_score"],
+                r["id"] in baseline_set,
+            ),
             reverse=True,
         )
 
@@ -728,6 +785,7 @@ def run_successive_halving(
             row["gpu"] = worker_gpus.get(row["worker_id"], "unassigned")
             row["rank"] = rank
             row["survived"] = row["id"] in survivor_set
+            del row["_valid"]
             del row["_sort_score"]
             if not row["survived"]:
                 dead_entry = {
@@ -767,14 +825,17 @@ def run_successive_halving(
             pass
 
     final_leaderboard = stage_summaries[-1]["leaderboard"]
-    non_baseline = [r for r in final_leaderboard if r["id"] not in baseline_set and r["ok"]]
-    winner_row = non_baseline[0] if non_baseline else next((r for r in final_leaderboard if r["ok"]), None)
+    valid_rows = [r for r in final_leaderboard if r["ok"] and r["score"] is not None]
+    non_baseline = [r for r in valid_rows if r["id"] not in baseline_set]
+    top_challenger_row = non_baseline[0] if non_baseline else None
+    winner_row = valid_rows[0] if valid_rows else None
 
     return {
         "schema": SCHEMA_VERSION,
         "stages": stage_summaries,
         "survivors": [r["id"] for r in final_leaderboard],
         "winner": winner_row,
+        "top_challenger": top_challenger_row,
         "pruned_dead_ends": pruned,
         "internal_pool_ledgers": pool_ledgers,
     }

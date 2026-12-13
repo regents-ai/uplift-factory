@@ -168,15 +168,32 @@ def cluster_bootstrap_paired_ci(
     }
 
 
+def _is_finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _is_errored_attempt(record: dict[str, Any]) -> bool:
+    """Return True when an attempt failed due to infra/runtime error or lacks a valid score."""
+    if record.get("error"):
+        return True
+    if "reward" in record:
+        return not _is_finite_number(record["reward"])
+    return record.get("solved") is None
+
+
 def _attempt_score(record: dict[str, Any]) -> tuple[int, float]:
-    """Return `(solved_int, numeric_reward)` from a standardized attempt record."""
+    """Return `(solved_int, numeric_reward)` from a valid standardized attempt record."""
     if "solved" in record and record["solved"] is not None:
         solved = 1 if bool(record["solved"]) else 0
-    elif "reward" in record and record["reward"] is not None:
+    elif "reward" in record and _is_finite_number(record["reward"]):
         solved = 1 if float(record["reward"]) >= 1.0 else 0
     else:
         solved = 0
-    reward = float(record["reward"]) if record.get("reward") is not None else float(solved)
+    reward = float(record["reward"]) if _is_finite_number(record.get("reward")) else float(solved)
     return solved, reward
 
 
@@ -188,18 +205,85 @@ def _summarize_subset(
     n_resamples: int,
     seed: int,
 ) -> dict[str, Any]:
-    by_case_base: dict[str, list[tuple[int, float]]] = defaultdict(list)
-    by_case_cand: dict[str, list[tuple[int, float]]] = defaultdict(list)
+    raw_base_by_case: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    raw_cand_by_case: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    base_error_trials = 0
+    cand_error_trials = 0
+    errored_base_cases: set[str] = set()
+    errored_cand_cases: set[str] = set()
+
     for rec in records:
         cid = str(rec.get("case_id") or rec.get("case") or rec.get("task_id") or "")
         arm = str(rec.get("arm") or "")
         if not cid:
             continue
-        score = _attempt_score(rec)
+        errored = _is_errored_attempt(rec)
         if arm == baseline_arm:
-            by_case_base[cid].append(score)
-        elif arm == candidate_arm:
-            by_case_cand[cid].append(score)
+            raw_base_by_case[cid].append(rec)
+            if errored:
+                base_error_trials += 1
+                errored_base_cases.add(cid)
+        elif candidate_arm is not None and arm == candidate_arm:
+            raw_cand_by_case[cid].append(rec)
+            if errored:
+                cand_error_trials += 1
+                errored_cand_cases.add(cid)
+
+    all_shared_raw_cases = sorted(set(raw_base_by_case.keys()) & set(raw_cand_by_case.keys()))
+    by_case_base: dict[str, list[tuple[int, float]]] = {}
+    by_case_cand: dict[str, list[tuple[int, float]]] = {}
+    excluded_errored_pairs = 0
+    excluded_errored_cases = 0
+
+    for cid in all_shared_raw_cases:
+        b_recs = raw_base_by_case[cid]
+        c_recs = raw_cand_by_case[cid]
+        has_repeats = all(r.get("repeat") is not None for r in b_recs) and all(
+            r.get("repeat") is not None for r in c_recs
+        )
+        if has_repeats:
+            b_by_rep: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+            c_by_rep: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+            for r in b_recs:
+                b_by_rep[r["repeat"]].append(r)
+            for r in c_recs:
+                c_by_rep[r["repeat"]].append(r)
+            all_reps = sorted(
+                set(b_by_rep.keys()) | set(c_by_rep.keys()),
+                key=lambda x: (0, int(x)) if isinstance(x, int) and not isinstance(x, bool) else (1, str(x)),
+            )
+            valid_b: list[tuple[int, float]] = []
+            valid_c: list[tuple[int, float]] = []
+            for rep in all_reps:
+                br = b_by_rep.get(rep, [])
+                cr = c_by_rep.get(rep, [])
+                pair_has_error = any(_is_errored_attempt(r) for r in br) or any(
+                    _is_errored_attempt(r) for r in cr
+                )
+                if pair_has_error:
+                    excluded_errored_pairs += 1
+                    continue
+                if not br or not cr:
+                    continue
+                valid_b.extend(_attempt_score(r) for r in br)
+                valid_c.extend(_attempt_score(r) for r in cr)
+            if valid_b and valid_c:
+                by_case_base[cid] = valid_b
+                by_case_cand[cid] = valid_c
+            elif cid in errored_base_cases or cid in errored_cand_cases:
+                excluded_errored_cases += 1
+        else:
+            valid_b = [_attempt_score(r) for r in b_recs if not _is_errored_attempt(r)]
+            valid_c = [_attempt_score(r) for r in c_recs if not _is_errored_attempt(r)]
+            b_errs = len(b_recs) - len(valid_b)
+            c_errs = len(c_recs) - len(valid_c)
+            if b_errs or c_errs:
+                excluded_errored_pairs += max(b_errs, c_errs)
+            if valid_b and valid_c:
+                by_case_base[cid] = valid_b
+                by_case_cand[cid] = valid_c
+            elif cid in errored_base_cases or cid in errored_cand_cases:
+                excluded_errored_cases += 1
 
     shared_cases = sorted(set(by_case_base.keys()) & set(by_case_cand.keys()))
     base_solved = sum(s for cid in shared_cases for s, _ in by_case_base[cid])
@@ -222,12 +306,37 @@ def _summarize_subset(
     base_lo, base_hi = wilson_ci(base_solved, base_n)
     cand_lo, cand_hi = wilson_ci(cand_solved, cand_n)
 
+    # Sensitivity view: binary solve rate counting errored trials as unsolved (never fabricating 0.0 rewards).
+    sens_base_solved = 0
+    sens_base_n = 0
+    sens_cand_solved = 0
+    sens_cand_n = 0
+    sens_cmh_a: dict[str, tuple[int, int]] = {}
+    sens_cmh_b: dict[str, tuple[int, int]] = {}
+    for cid in all_shared_raw_cases:
+        b_s = [0 if _is_errored_attempt(r) else _attempt_score(r)[0] for r in raw_base_by_case[cid]]
+        c_s = [0 if _is_errored_attempt(r) else _attempt_score(r)[0] for r in raw_cand_by_case[cid]]
+        sens_base_solved += sum(b_s)
+        sens_base_n += len(b_s)
+        sens_cand_solved += sum(c_s)
+        sens_cand_n += len(c_s)
+        sens_cmh_a[cid] = (sum(b_s), len(b_s))
+        sens_cmh_b[cid] = (sum(c_s), len(c_s))
+    sens_base_rate = (sens_base_solved / sens_base_n) if sens_base_n else 0.0
+    sens_cand_rate = (sens_cand_solved / sens_cand_n) if sens_cand_n else 0.0
+    sens_p_val = cmh_p_value(sens_cmh_a, sens_cmh_b) if all_shared_raw_cases else 1.0
+
     return {
         "n_cases": len(shared_cases),
+        "errored_baseline_cases": len(errored_base_cases),
+        "errored_candidate_cases": len(errored_cand_cases),
+        "excluded_errored_cases": excluded_errored_cases,
+        "excluded_errored_pairs": excluded_errored_pairs,
         "baseline": {
             "arm": baseline_arm,
             "solved": base_solved,
             "attempts": base_n,
+            "error_trials": base_error_trials,
             "rate": round(base_rate, 6),
             "wilson_ci_95": [base_lo, base_hi],
         },
@@ -235,12 +344,28 @@ def _summarize_subset(
             "arm": candidate_arm,
             "solved": cand_solved,
             "attempts": cand_n,
+            "error_trials": cand_error_trials,
             "rate": round(cand_rate, 6),
             "wilson_ci_95": [cand_lo, cand_hi],
         },
         "delta_rate": round(cand_rate - base_rate, 6),
         "cluster_bootstrap_95": boot,
         "cmh_p_value": round(p_val, 8),
+        "errors_as_zero_sensitivity": {
+            "n_cases": len(all_shared_raw_cases),
+            "baseline": {
+                "solved": sens_base_solved,
+                "attempts": sens_base_n,
+                "rate": round(sens_base_rate, 6),
+            },
+            "candidate": {
+                "solved": sens_cand_solved,
+                "attempts": sens_cand_n,
+                "rate": round(sens_cand_rate, 6),
+            },
+            "delta_rate": round(sens_cand_rate - sens_base_rate, 6),
+            "cmh_p_value": round(sens_p_val, 8),
+        },
     }
 
 

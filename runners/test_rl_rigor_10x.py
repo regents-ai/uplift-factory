@@ -137,6 +137,100 @@ class TestEvalRigor(unittest.TestCase):
         with self.assertRaises(ValueError):
             eval_rigor.evaluate_arms_with_slices([{"case_id": "x", "arm": "baseline", "solved": True, "cu_spent": 0.5}])
 
+    def test_errored_baseline_trials_excluded_from_paired_stats_without_synthetic_uplift(self) -> None:
+        # 5 cases: baseline crashes on 3 cases due to infra error while candidate finishes cleanly;
+        # on the 2 clean cases both arms solve 100%. Candidate must get ZERO synthetic uplift.
+        attempts: list[dict[str, Any]] = []
+        for idx in range(3):
+            cid = f"c_err_{idx}"
+            attempts.append(
+                {
+                    "case_id": cid,
+                    "arm": "baseline",
+                    "repeat": 0,
+                    "solved": False,
+                    "reward": None,
+                    "error": "No pool worker was available to execute task.",
+                    "category": "infra_hit",
+                }
+            )
+            attempts.append(
+                {
+                    "case_id": cid,
+                    "arm": "candidate",
+                    "repeat": 0,
+                    "solved": True,
+                    "reward": 1.0,
+                    "category": "infra_hit",
+                }
+            )
+        for idx in range(2):
+            cid = f"c_ok_{idx}"
+            attempts.append(
+                {
+                    "case_id": cid,
+                    "arm": "baseline",
+                    "repeat": 0,
+                    "solved": True,
+                    "reward": 1.0,
+                    "category": "healthy",
+                }
+            )
+            attempts.append(
+                {
+                    "case_id": cid,
+                    "arm": "candidate",
+                    "repeat": 0,
+                    "solved": True,
+                    "reward": 1.0,
+                    "category": "healthy",
+                }
+            )
+
+        rep = eval_rigor.evaluate_arms_with_slices(attempts, n_resamples=400, seed=7)
+        ov = rep["overall"]
+        self.assertEqual(ov["n_cases"], 2)
+        self.assertEqual(ov["errored_baseline_cases"], 3)
+        self.assertEqual(ov["errored_candidate_cases"], 0)
+        self.assertEqual(ov["excluded_errored_cases"], 3)
+        self.assertEqual(ov["excluded_errored_pairs"], 3)
+        self.assertEqual(ov["baseline"]["attempts"], 2)
+        self.assertEqual(ov["baseline"]["error_trials"], 3)
+        self.assertEqual(ov["baseline"]["rate"], 1.0)
+        self.assertEqual(ov["candidate"]["attempts"], 2)
+        self.assertEqual(ov["candidate"]["error_trials"], 0)
+        self.assertEqual(ov["candidate"]["rate"], 1.0)
+        self.assertEqual(ov["delta_rate"], 0.0)
+        self.assertEqual(ov["cmh_p_value"], 1.0)
+        self.assertEqual(ov["cluster_bootstrap_95"]["n_clusters"], 2)
+        self.assertEqual(ov["cluster_bootstrap_95"]["mean_delta"], 0.0)
+        self.assertEqual(ov["errors_as_zero_sensitivity"]["n_cases"], 5)
+        self.assertEqual(ov["errors_as_zero_sensitivity"]["delta_rate"], 0.6)
+        self.assertFalse(rep["simpson_paradox_risk"])
+
+        # Negative proper scores with a crashed repeat must NOT coerce None -> 0.0.
+        neg_attempts = [
+            {"case_id": "f1", "arm": "baseline", "repeat": 0, "solved": False, "reward": -0.10},
+            {"case_id": "f1", "arm": "candidate", "repeat": 0, "solved": False, "reward": -0.30},
+            {"case_id": "f1", "arm": "baseline", "repeat": 1, "solved": False, "reward": None, "error": "timeout"},
+            {"case_id": "f1", "arm": "candidate", "repeat": 1, "solved": False, "reward": -0.30},
+        ]
+        neg_rep = eval_rigor.evaluate_arms_with_slices(neg_attempts, n_resamples=200, seed=7)
+        self.assertEqual(neg_rep["overall"]["n_cases"], 1)
+        self.assertEqual(neg_rep["overall"]["errored_baseline_cases"], 1)
+        self.assertEqual(neg_rep["overall"]["excluded_errored_pairs"], 1)
+        self.assertEqual(neg_rep["overall"]["cluster_bootstrap_95"]["mean_delta"], -0.2)
+
+        # Valid numeric 0.0 reward (no error) must remain included.
+        zero_attempts = [
+            {"case_id": "z1", "arm": "baseline", "repeat": 0, "solved": False, "reward": 0.0},
+            {"case_id": "z1", "arm": "candidate", "repeat": 0, "solved": True, "reward": 1.0},
+        ]
+        zero_rep = eval_rigor.evaluate_arms_with_slices(zero_attempts, n_resamples=200, seed=7)
+        self.assertEqual(zero_rep["overall"]["n_cases"], 1)
+        self.assertEqual(zero_rep["overall"]["errored_baseline_cases"], 0)
+        self.assertEqual(zero_rep["overall"]["delta_rate"], 1.0)
+
     def test_leakage_firewall_and_synthetic_prompt_repetition_audit(self) -> None:
         train = [
             {"id": "t1", "prompt": "Configure PostgreSQL row level security policy for tenant_id isolation.", "answer": "rls_policy"},
