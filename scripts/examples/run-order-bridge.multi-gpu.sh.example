@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Example LaunchAgent wrapper for Uplift Factory OrderBridge with multi-GPU
+# certified Colab Pro+ policies (T4, L4, A100) supporting up to $20 COGS cap
+# for early $1.00 USDC promo orders and spend-vs-uplift plateau calibration.
+set -euo pipefail
+
+ELIXIR_BIN="$HOME/.local/share/mise/installs/elixir/1.20.5-otp-29/bin"
+ERLANG_BIN="$(echo "$HOME"/.local/share/mise/installs/erlang/29*/bin | awk '{print $NF}')"
+export PATH="${ELIXIR_BIN}:${ERLANG_BIN}:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export ERL_FLAGS="+MIscs 2048"
+
+export UPLIFT_FACTORY_SITE_URL="https://regents.sh"
+export UPLIFT_FACTORY_OPERATOR_TOKEN_FILE="$HOME/.config/uplift-factory/techtree-production/operator-token"
+export UPLIFT_FACTORY_SKILLS_COLAB_POLICY='{
+  "T4":   {"source":"colab-pro-plus-personal","tier":"T4","gpu":"T4","lifetime_seconds":3600,"work_seconds":3000,"max_cents_per_hour":100,"valid_until":"2027-01-01T00:00:00Z"},
+  "L4":   {"source":"colab-pro-plus-personal","tier":"L4","gpu":"L4","lifetime_seconds":3600,"work_seconds":3000,"max_cents_per_hour":200,"valid_until":"2027-01-01T00:00:00Z"},
+  "A100": {"source":"colab-pro-plus-personal","tier":"A100","gpu":"A100","lifetime_seconds":3600,"work_seconds":3000,"max_cents_per_hour":600,"valid_until":"2027-01-01T00:00:00Z"}
+}'
+
+cd /Users/sean/Documents/regent/worktrees/uplift-factory/order-bridge-daemon/platform
+exec caffeinate -i mix run --no-halt

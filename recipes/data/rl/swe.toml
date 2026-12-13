@@ -1,0 +1,32 @@
+# Agentic SWE RL data overlay (Harbor / ScaleSWE + pass-rate-scaled linear length penalty + hung-rollout timeout).
+
+[data]
+domain = "swe"
+verifiers_env = "scaleswe"
+harness = "bash"
+
+[orchestrator]
+batch_size = 128
+max_staleness = 16
+
+[orchestrator.concurrency]
+max_inflight = 768
+rollout_timeout_sec = 10800
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "linear"
+pass_rate_scaled = true
+num_output_tokens_weight = 0.01
+num_input_tokens_weight = 0.01
+num_turns_weight = 0.01
+
+[orchestrator.eval]
+interval = 25
+eval_taskset = "swebench-verified"
+eval_timeout_sec = 3600

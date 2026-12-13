@@ -72,9 +72,10 @@ defmodule UpliftFactory.Factory.ManagedOrder do
 
   # Call-less x402 / Arc / Tempo MPP promo & standard Skill Uplift orders:
   # accept dynamic promo pricing (e.g. $1.00 = 100 cents up to $149.00 = 14_900 cents)
-  # while keeping the Colab COGS cap bounded at 1_000 cents ($10).
+  # while keeping the Colab COGS cap bounded at 2_000 cents ($20) for early-customer
+  # quality + empirical spend-vs-uplift plateau calibration.
   defp terms(@skills_x402_offer, nil, quote) when is_integer(quote) and quote in 1..14_900,
-    do: {"skill", quote, 1_000}
+    do: {"skill", quote, 2_000}
 
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil

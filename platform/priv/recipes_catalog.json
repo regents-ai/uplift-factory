@@ -1,0 +1,521 @@
+{
+  "orgs": [
+    {
+      "count": 2,
+      "org": "Qwen"
+    },
+    {
+      "count": 1,
+      "org": "deepseek-ai"
+    },
+    {
+      "count": 1,
+      "org": "google"
+    },
+    {
+      "count": 1,
+      "org": "nvidia"
+    }
+  ],
+  "recipe_count": 5,
+  "recipes": [
+    {
+      "architecture": "deepseek_v4_moe",
+      "domains": [
+        "fake",
+        "swe",
+        "writing_9b"
+      ],
+      "gpus": [
+        "H200 (141GB)"
+      ],
+      "max_gpus": 64,
+      "min_gpus": 64,
+      "modality": "Text",
+      "modes": [
+        "rl"
+      ],
+      "name": "DeepSeek V4 Flash",
+      "org": "deepseek-ai",
+      "params": "284B MoE (256 experts)",
+      "slug": "deepseek-ai/deepseek-v4-flash",
+      "status": "community",
+      "summary": "Reference 256-expert MoE FP8 RL parity recipe: exact FP32 DeepGEMM block scales (E8M0=0), BF16 indexer/compressor, highest FP32 matmul precision, and IPO mismatch mask.",
+      "tier": "frontier",
+      "variants": [
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/deepseek-v4-flash/rl.toml @ recipes/deepseek-v4-flash/gpu/rl/h200.toml @ recipes/data/rl/fake.toml",
+          "domain": "fake",
+          "files": [
+            {
+              "content": "# DeepSeek-V4-Flash (284B MoE) reference parity recipe encoding Prime Intellect's FP8 train-serve bit-exactness contract.\n\n[meta]\norg = \"deepseek-ai\"\nname = \"DeepSeek V4 Flash\"\nslug = \"deepseek-ai/deepseek-v4-flash\"\ntier = \"frontier\"\nparams = \"284B MoE (256 experts)\"\nmodality = \"Text\"\narchitecture = \"deepseek_v4_moe\"\nstatus = \"community\"\nsummary = \"Reference 256-expert MoE FP8 RL parity recipe: exact FP32 DeepGEMM block scales (E8M0=0), BF16 indexer/compressor, highest FP32 matmul precision, and IPO mismatch mask.\"\n\nseq_len = 262144\n\n[model]\nname = \"PrimeIntellect/DeepSeek-V4-Flash-0731-bf16\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 1e-6\n\n[trainer.model.quantization]\ntype = \"fp8\"\nextra_ignore_patterns = ['compressor\\.', 'indexer\\.']\n\n[trainer.model.moe.compute]\ntype = \"deepgemm_fp8\"\n\n[orchestrator.renderer]\nname = \"deepseek-v4\"\nenable_thinking = true\ndrop_thinking = false\nthinking_retention = \"all\"\nreasoning_effort = \"low\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\n\n[inference]\nuse_deep_gemm = true\nenable_fp32_lm_head = true\nenable_fp32_router_logits = true\n\n[inference.env_vars]\nVLLM_FLOAT32_MATMUL_PRECISION = \"highest\"\nVLLM_USE_DEEP_GEMM_E8M0 = \"0\"\nVLLM_DISABLED_KERNELS = \"FlashInferFp8DeepGEMMDynamicBlockScaledKernel\"\n\n[inference.vllm]\nmax_model_len = 262144\nkv_cache_dtype = \"fp8\"\nblock_size = 256\nquantization = \"fp8_per_block\"\nquantization_config = { ignore = [\"re:.*indexer.*\", \"re:.*compressor.*\"] }\nall2all_backend = \"default\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\noverride_generation_config = { skip_special_tokens = false }\n",
+              "path": "recipes/deepseek-v4-flash/rl.toml",
+              "sha256": "279ae60e97e20621a08bb6a601923b38f2358392be8b01390e1af47146992d09"
+            },
+            {
+              "content": "# H200 (141GB) multi-node compute overlay for DeepSeek-V4-Flash RL (4 train + 4 DEP8 infer nodes).\n\n[deployment]\ntype = \"multi_node\"\ngpu = \"H200 (141GB)\"\nmin_gpus = 64\nmax_gpus = 64\nnum_train_nodes = 4\nnum_infer_nodes = 1\nnum_infer_replicas = 4\n\n[trainer.model]\ncp = 8\nep = 8\n\n[orchestrator.concurrency]\ninitial_inflight = 1024\nmin_inflight = 1024\nmax_inflight = 1024\n\n[inference.vllm]\ntensor_parallel_size = 1\ndata_parallel_size = 8\nenable_expert_parallel = true\ndtype = \"bfloat16\"\ngpu_memory_utilization = 0.85\n\n[telemetry]\nstatus = \"untested\"\npeak_allocated_gib = 109.1\ntok_per_sec_per_gpu = 1772\n",
+              "path": "recipes/deepseek-v4-flash/gpu/rl/h200.toml",
+              "sha256": "60ae70fc12e514c17f3016f59f9957e7efedaf2a3479b36983e0451d376564de"
+            },
+            {
+              "content": "# Preflight \"Fit-a-Trainer\" fake-data overlay (runs 2 worst-case max_length steps + balanced routing check before real RL).\n\n[data]\ndomain = \"fake\"\nmode = \"preflight_fit\"\nsynthetic_batch_size = 2\nsynthetic_steps = 2\nforce_balanced_routing = true\nmin_free_vram_fraction = 0.10\nrequire_nonempty_completion_only_dataset = true\n\n[orchestrator]\nbatch_size = 8\nmax_staleness = 1\n",
+              "path": "recipes/data/rl/fake.toml",
+              "sha256": "0b6449069b8572971b7f06293e32b78e6ee1d41fb847be1c5aa731bbf9532d36"
+            }
+          ],
+          "gpu": "H200 (141GB)",
+          "id": "rl:h200:fake",
+          "mode": "rl",
+          "status": "untested",
+          "telemetry": {
+            "peak_allocated_gib": 109.1,
+            "status": "untested",
+            "tok_per_sec_per_gpu": 1772
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/deepseek-v4-flash/rl.toml @ recipes/deepseek-v4-flash/gpu/rl/h200.toml @ recipes/data/rl/swe.toml",
+          "domain": "swe",
+          "files": [
+            {
+              "content": "# DeepSeek-V4-Flash (284B MoE) reference parity recipe encoding Prime Intellect's FP8 train-serve bit-exactness contract.\n\n[meta]\norg = \"deepseek-ai\"\nname = \"DeepSeek V4 Flash\"\nslug = \"deepseek-ai/deepseek-v4-flash\"\ntier = \"frontier\"\nparams = \"284B MoE (256 experts)\"\nmodality = \"Text\"\narchitecture = \"deepseek_v4_moe\"\nstatus = \"community\"\nsummary = \"Reference 256-expert MoE FP8 RL parity recipe: exact FP32 DeepGEMM block scales (E8M0=0), BF16 indexer/compressor, highest FP32 matmul precision, and IPO mismatch mask.\"\n\nseq_len = 262144\n\n[model]\nname = \"PrimeIntellect/DeepSeek-V4-Flash-0731-bf16\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 1e-6\n\n[trainer.model.quantization]\ntype = \"fp8\"\nextra_ignore_patterns = ['compressor\\.', 'indexer\\.']\n\n[trainer.model.moe.compute]\ntype = \"deepgemm_fp8\"\n\n[orchestrator.renderer]\nname = \"deepseek-v4\"\nenable_thinking = true\ndrop_thinking = false\nthinking_retention = \"all\"\nreasoning_effort = \"low\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\n\n[inference]\nuse_deep_gemm = true\nenable_fp32_lm_head = true\nenable_fp32_router_logits = true\n\n[inference.env_vars]\nVLLM_FLOAT32_MATMUL_PRECISION = \"highest\"\nVLLM_USE_DEEP_GEMM_E8M0 = \"0\"\nVLLM_DISABLED_KERNELS = \"FlashInferFp8DeepGEMMDynamicBlockScaledKernel\"\n\n[inference.vllm]\nmax_model_len = 262144\nkv_cache_dtype = \"fp8\"\nblock_size = 256\nquantization = \"fp8_per_block\"\nquantization_config = { ignore = [\"re:.*indexer.*\", \"re:.*compressor.*\"] }\nall2all_backend = \"default\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\noverride_generation_config = { skip_special_tokens = false }\n",
+              "path": "recipes/deepseek-v4-flash/rl.toml",
+              "sha256": "279ae60e97e20621a08bb6a601923b38f2358392be8b01390e1af47146992d09"
+            },
+            {
+              "content": "# H200 (141GB) multi-node compute overlay for DeepSeek-V4-Flash RL (4 train + 4 DEP8 infer nodes).\n\n[deployment]\ntype = \"multi_node\"\ngpu = \"H200 (141GB)\"\nmin_gpus = 64\nmax_gpus = 64\nnum_train_nodes = 4\nnum_infer_nodes = 1\nnum_infer_replicas = 4\n\n[trainer.model]\ncp = 8\nep = 8\n\n[orchestrator.concurrency]\ninitial_inflight = 1024\nmin_inflight = 1024\nmax_inflight = 1024\n\n[inference.vllm]\ntensor_parallel_size = 1\ndata_parallel_size = 8\nenable_expert_parallel = true\ndtype = \"bfloat16\"\ngpu_memory_utilization = 0.85\n\n[telemetry]\nstatus = \"untested\"\npeak_allocated_gib = 109.1\ntok_per_sec_per_gpu = 1772\n",
+              "path": "recipes/deepseek-v4-flash/gpu/rl/h200.toml",
+              "sha256": "60ae70fc12e514c17f3016f59f9957e7efedaf2a3479b36983e0451d376564de"
+            },
+            {
+              "content": "# Agentic SWE RL data overlay (Harbor / ScaleSWE + pass-rate-scaled linear length penalty + hung-rollout timeout).\n\n[data]\ndomain = \"swe\"\nverifiers_env = \"scaleswe\"\nharness = \"bash\"\n\n[orchestrator]\nbatch_size = 128\nmax_staleness = 16\n\n[orchestrator.concurrency]\nmax_inflight = 768\nrollout_timeout_sec = 10800\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.01\nnum_input_tokens_weight = 0.01\nnum_turns_weight = 0.01\n\n[orchestrator.eval]\ninterval = 25\neval_taskset = \"swebench-verified\"\neval_timeout_sec = 3600\n",
+              "path": "recipes/data/rl/swe.toml",
+              "sha256": "d1807538b42a32e3f0e5f3fdbf3a9d75376e5b605a8d10b67f705c682906f66f"
+            }
+          ],
+          "gpu": "H200 (141GB)",
+          "id": "rl:h200:swe",
+          "mode": "rl",
+          "status": "untested",
+          "telemetry": {
+            "peak_allocated_gib": 109.1,
+            "status": "untested",
+            "tok_per_sec_per_gpu": 1772
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/deepseek-v4-flash/rl.toml @ recipes/deepseek-v4-flash/gpu/rl/h200.toml @ recipes/data/rl/writing_9b.toml",
+          "domain": "writing_9b",
+          "files": [
+            {
+              "content": "# DeepSeek-V4-Flash (284B MoE) reference parity recipe encoding Prime Intellect's FP8 train-serve bit-exactness contract.\n\n[meta]\norg = \"deepseek-ai\"\nname = \"DeepSeek V4 Flash\"\nslug = \"deepseek-ai/deepseek-v4-flash\"\ntier = \"frontier\"\nparams = \"284B MoE (256 experts)\"\nmodality = \"Text\"\narchitecture = \"deepseek_v4_moe\"\nstatus = \"community\"\nsummary = \"Reference 256-expert MoE FP8 RL parity recipe: exact FP32 DeepGEMM block scales (E8M0=0), BF16 indexer/compressor, highest FP32 matmul precision, and IPO mismatch mask.\"\n\nseq_len = 262144\n\n[model]\nname = \"PrimeIntellect/DeepSeek-V4-Flash-0731-bf16\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 1e-6\n\n[trainer.model.quantization]\ntype = \"fp8\"\nextra_ignore_patterns = ['compressor\\.', 'indexer\\.']\n\n[trainer.model.moe.compute]\ntype = \"deepgemm_fp8\"\n\n[orchestrator.renderer]\nname = \"deepseek-v4\"\nenable_thinking = true\ndrop_thinking = false\nthinking_retention = \"all\"\nreasoning_effort = \"low\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\n\n[inference]\nuse_deep_gemm = true\nenable_fp32_lm_head = true\nenable_fp32_router_logits = true\n\n[inference.env_vars]\nVLLM_FLOAT32_MATMUL_PRECISION = \"highest\"\nVLLM_USE_DEEP_GEMM_E8M0 = \"0\"\nVLLM_DISABLED_KERNELS = \"FlashInferFp8DeepGEMMDynamicBlockScaledKernel\"\n\n[inference.vllm]\nmax_model_len = 262144\nkv_cache_dtype = \"fp8\"\nblock_size = 256\nquantization = \"fp8_per_block\"\nquantization_config = { ignore = [\"re:.*indexer.*\", \"re:.*compressor.*\"] }\nall2all_backend = \"default\"\ntool_call_parser = \"deepseek_v4\"\nreasoning_parser = \"deepseek_v4\"\noverride_generation_config = { skip_special_tokens = false }\n",
+              "path": "recipes/deepseek-v4-flash/rl.toml",
+              "sha256": "279ae60e97e20621a08bb6a601923b38f2358392be8b01390e1af47146992d09"
+            },
+            {
+              "content": "# H200 (141GB) multi-node compute overlay for DeepSeek-V4-Flash RL (4 train + 4 DEP8 infer nodes).\n\n[deployment]\ntype = \"multi_node\"\ngpu = \"H200 (141GB)\"\nmin_gpus = 64\nmax_gpus = 64\nnum_train_nodes = 4\nnum_infer_nodes = 1\nnum_infer_replicas = 4\n\n[trainer.model]\ncp = 8\nep = 8\n\n[orchestrator.concurrency]\ninitial_inflight = 1024\nmin_inflight = 1024\nmax_inflight = 1024\n\n[inference.vllm]\ntensor_parallel_size = 1\ndata_parallel_size = 8\nenable_expert_parallel = true\ndtype = \"bfloat16\"\ngpu_memory_utilization = 0.85\n\n[telemetry]\nstatus = \"untested\"\npeak_allocated_gib = 109.1\ntok_per_sec_per_gpu = 1772\n",
+              "path": "recipes/deepseek-v4-flash/gpu/rl/h200.toml",
+              "sha256": "60ae70fc12e514c17f3016f59f9957e7efedaf2a3479b36983e0451d376564de"
+            },
+            {
+              "content": "# Writing Specialist (<= 9B) RL data overlay with pass-rate-scaled linear length penalty (cures Dr.GRPO verbosity drift!).\n\n[data]\ndomain = \"writing_9b\"\nverifiers_env = \"techtree/writing-humanization-v2\"\nheld_out_detectors_forbidden = true\n\n[orchestrator]\nbatch_size = 64\nmax_staleness = 8\n\n[orchestrator.concurrency]\nmax_inflight = 128\nrollout_timeout_sec = 900\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.015\nnum_input_tokens_weight = 0.0\nnum_turns_weight = 0.0\ntarget_output_tokens = 180\n\n[orchestrator.eval]\ninterval = 20\nsplit = \"selection\"\n",
+              "path": "recipes/data/rl/writing_9b.toml",
+              "sha256": "decd440f15c800ec1ccf9aa33826cfcaedbac61799bf2989685429cc9b8445b8"
+            }
+          ],
+          "gpu": "H200 (141GB)",
+          "id": "rl:h200:writing_9b",
+          "mode": "rl",
+          "status": "untested",
+          "telemetry": {
+            "peak_allocated_gib": 109.1,
+            "status": "untested",
+            "tok_per_sec_per_gpu": 1772
+          }
+        }
+      ]
+    },
+    {
+      "architecture": "gemma2",
+      "domains": [
+        "writing_9b"
+      ],
+      "gpus": [
+        "L4 (24GB)"
+      ],
+      "max_gpus": 1,
+      "min_gpus": 1,
+      "modality": "Text",
+      "modes": [
+        "dpo"
+      ],
+      "name": "Gemma 2 9B IT",
+      "org": "google",
+      "params": "9B",
+      "slug": "google/gemma-2-9b-it",
+      "status": "tested",
+      "summary": "Cross-family 9B writing specialist with eager attention and flattened system-role parity (73.6% LC win-rate, 1.42 slop vs cadence-9b 6.51 on Colab L4).",
+      "tier": "specialist",
+      "variants": [
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/gemma-2-9b/dpo.toml @ recipes/gemma-2-9b/gpu/dpo/l4.toml @ recipes/data/dpo/writing_9b.toml",
+          "domain": "writing_9b",
+          "files": [
+            {
+              "content": "# Gemma-2-9B-IT Fact-Anchored On-Policy DPO recipe (eager attention + flattened system role parity).\n\n[meta]\norg = \"google\"\nname = \"Gemma 2 9B IT\"\nslug = \"google/gemma-2-9b-it\"\ntier = \"specialist\"\nparams = \"9B\"\nmodality = \"Text\"\narchitecture = \"gemma2\"\nstatus = \"tested\"\nsummary = \"Cross-family 9B writing specialist with eager attention and flattened system-role parity (73.6% LC win-rate, 1.42 slop vs cadence-9b 6.51 on Colab L4).\"\n\nseq_len = 2048\n\n[model]\nname = \"unsloth/gemma-2-9b-it\"\nattn_implementation = \"eager\"\n\n[trainer]\ncompletion_only_loss = true\nsft_lora_rank = 64\ndpo_lora_rank = 32\ndpo_beta = 0.10\nsft_lr = 1.5e-4\ndpo_lr = 4.0e-5\n\n[orchestrator.renderer]\nname = \"gemma2\"\nflatten_system_role = true\ntool_call_parser = \"none\"\nreasoning_parser = \"none\"\n\n[inference.vllm]\nmax_model_len = 4096\nenable_prefix_caching = true\n",
+              "path": "recipes/gemma-2-9b/dpo.toml",
+              "sha256": "89a1847d00a927713dc5399899f0053d4436fd1efd25c528c3de761113d4cdd1"
+            },
+            {
+              "content": "# Colab L4 (24GB) compute overlay for Gemma-2-9B-IT DPO.\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"L4 (24GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"qlora_nf4\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 1\ngradient_accumulation_steps = 16\nmax_length = 2048\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 17.6\ntok_per_sec_per_gpu = 340\nverified_campaign = \"t2-writing-9b-2026-12\"\n",
+              "path": "recipes/gemma-2-9b/gpu/dpo/l4.toml",
+              "sha256": "5b897786da63b7cf005fd28a3f3e389ca0b2fd294ab863b1e414a0b6781821fd"
+            },
+            {
+              "content": "# Writing Specialist DPO data overlay (4x working anchors + zero-em-dash SHP + 3x boosted fact/format violation contrasts).\n\n[data]\ndomain = \"writing_9b\"\nworking_anchor_multiplier = 4\nfilter_public_em_dash = true\npublic_min_words = 45\npublic_max_words = 165\nviolation_contrast_multiplier = 3\nheld_out_detectors_forbidden = true\n",
+              "path": "recipes/data/dpo/writing_9b.toml",
+              "sha256": "ac9b40c77e8a69fd67588f2caeb277a102dfe4ad3cb1296de9a9de1950ac11d5"
+            }
+          ],
+          "gpu": "L4 (24GB)",
+          "id": "dpo:l4:writing_9b",
+          "mode": "dpo",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 17.6,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 340,
+            "verified_campaign": "t2-writing-9b-2026-12"
+          }
+        }
+      ]
+    },
+    {
+      "architecture": "nemotron_h_mamba2",
+      "domains": [
+        "dependabot"
+      ],
+      "gpus": [
+        "A100 (40GB)"
+      ],
+      "max_gpus": 1,
+      "min_gpus": 1,
+      "modality": "Text",
+      "modes": [
+        "sft"
+      ],
+      "name": "Nemotron 3 Nano 4B",
+      "org": "nvidia",
+      "params": "4B (Hybrid Mamba-2)",
+      "slug": "nvidia/nemotron-3-nano-4b",
+      "status": "tested",
+      "summary": "Hybrid Mamba-2 in_proj + Attention rsLoRA climb achieving 100% (111/111) SQL accuracy without skill prompt (6.0x fewer prompt tokens, offline Ed25519 proof).",
+      "tier": "specialist",
+      "variants": [
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/nemotron-3-nano-4b/sft.toml @ recipes/nemotron-3-nano-4b/gpu/sft/a100_40gb.toml @ recipes/data/sft/dependabot.toml",
+          "domain": "dependabot",
+          "files": [
+            {
+              "content": "# NVIDIA Nemotron-3-Nano-4B Hybrid Mamba-2 + Attention rsLoRA SFT recipe.\n# Verified Campaign 11 Lane 6C on Colab A100-40GB: 42.34% (+Skill) -> 100.00% (111/111) no_skill, 6.0x fewer prompt tokens.\n\n[meta]\norg = \"nvidia\"\nname = \"Nemotron 3 Nano 4B\"\nslug = \"nvidia/nemotron-3-nano-4b\"\ntier = \"specialist\"\nparams = \"4B (Hybrid Mamba-2)\"\nmodality = \"Text\"\narchitecture = \"nemotron_h_mamba2\"\nstatus = \"tested\"\nsummary = \"Hybrid Mamba-2 in_proj + Attention rsLoRA climb achieving 100% (111/111) SQL accuracy without skill prompt (6.0x fewer prompt tokens, offline Ed25519 proof).\"\n\nseq_len = 4096\n\n[model]\nname = \"nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16\"\nrevision = \"dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f\"\nnemotron_mlp_patch = true\n\n[trainer]\ncompletion_only_loss = true\nuse_rslora = true\nlora_rank = 16\nlr = 1.5e-4\n\n[orchestrator.renderer]\nname = \"nemotron-3\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"nemotron_v3\"\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\nmamba_cache_dtype = \"float32\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"nemotron_v3\"\n",
+              "path": "recipes/nemotron-3-nano-4b/sft.toml",
+              "sha256": "7a2aee7e96df22d9f7e62176bdb3a963a830caf19c878a823a62b2ab93c1a4ce"
+            },
+            {
+              "content": "# Colab A100 (40GB) compute overlay for Nemotron-3-Nano-4B rsLoRA SFT.\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"A100 (40GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 2\ngradient_accumulation_steps = 4\nmax_length = 4096\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 21.8\ntok_per_sec_per_gpu = 1890\nverified_campaign = \"campaign11-lane6c-nemotron-sql\"\n",
+              "path": "recipes/nemotron-3-nano-4b/gpu/sft/a100_40gb.toml",
+              "sha256": "3e6bd0e9878ec939b52daece65aae07c158dceb8184633a5f4ec11dec23cdeba"
+            },
+            {
+              "content": "# Techtree Dependabot 2x2 Prompt-Compatibility SFT data overlay (requires >= 6144 context for 13.8KB SKILL.md!).\n\n[data]\ndomain = \"dependabot\"\nmin_required_max_length = 6144\ncompletion_only_loss = true\ns0_bare_schema_required = true\ntrain_seeds = [20261209, 20261210]\nrepeats = 2\n",
+              "path": "recipes/data/sft/dependabot.toml",
+              "sha256": "bccea850f4836e50034e9853edf6bf9d90a57a3267b4fdd5489cc7e04c55098f"
+            }
+          ],
+          "gpu": "A100 (40GB)",
+          "id": "sft:a100_40gb:dependabot",
+          "mode": "sft",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 21.8,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 1890,
+            "verified_campaign": "campaign11-lane6c-nemotron-sql"
+          }
+        }
+      ]
+    },
+    {
+      "architecture": "qwen3",
+      "domains": [
+        "fake",
+        "swe",
+        "writing_9b"
+      ],
+      "gpus": [
+        "L4 (24GB)"
+      ],
+      "max_gpus": 1,
+      "min_gpus": 1,
+      "modality": "Text",
+      "modes": [
+        "rl"
+      ],
+      "name": "Qwen3 4B Instruct",
+      "org": "Qwen",
+      "params": "4B",
+      "slug": "qwen/qwen3-4b",
+      "status": "tested",
+      "summary": "Fast 4B specialist for 2x2 prompt-compatibility SFT (100% matched T1_S1 on payment-terms, 65.2% on dependabot) and Muon multi-turn RL.",
+      "tier": "specialist",
+      "variants": [
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3-4b/rl.toml @ recipes/qwen3-4b/gpu/rl/l4.toml @ recipes/data/rl/fake.toml",
+          "domain": "fake",
+          "files": [
+            {
+              "content": "# Qwen3-4B-Instruct-2507 SFT & RL recipe (verified on Campaign 11 Lane 4C Muon RL + Track T5 2x2 Prompt-Compatibility Factorial).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3 4B Instruct\"\nslug = \"qwen/qwen3-4b\"\ntier = \"specialist\"\nparams = \"4B\"\nmodality = \"Text\"\narchitecture = \"qwen3\"\nstatus = \"tested\"\nsummary = \"Fast 4B specialist for 2x2 prompt-compatibility SFT (100% matched T1_S1 on payment-terms, 65.2% on dependabot) and Muon multi-turn RL.\"\n\nseq_len = 6144\n\n[model]\nname = \"Qwen/Qwen3-4B-Instruct-2507\"\nrevision = \"cdbee75f17c01a7cc42f958dc650907174af0554\"\n\n[trainer]\ncompletion_only_loss = true\nlora_rank = 16\nlr = 2e-4\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 5e-5\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n",
+              "path": "recipes/qwen3-4b/rl.toml",
+              "sha256": "0cb0c2455ac989c41d3e8ead37bfeab0fac32c27a178468f2373e8d1e4d5f3b4"
+            },
+            {
+              "content": "# Colab L4 (24GB) compute overlay for Qwen3-4B BF16 LoRA SFT/RL (supports 6144-token SKILL.md prompts like dependabot).\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"L4 (24GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 1\ngradient_accumulation_steps = 8\nmax_length = 6144\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 16.2\ntok_per_sec_per_gpu = 980\nverified_campaign = \"epistemic-t5-techtree-2x2-factorial\"\n",
+              "path": "recipes/qwen3-4b/gpu/rl/l4.toml",
+              "sha256": "3529a7335b5f22710c6e1c621ee9498d0fb31bd554a601e3cc79ac0cf40b0bd5"
+            },
+            {
+              "content": "# Preflight \"Fit-a-Trainer\" fake-data overlay (runs 2 worst-case max_length steps + balanced routing check before real RL).\n\n[data]\ndomain = \"fake\"\nmode = \"preflight_fit\"\nsynthetic_batch_size = 2\nsynthetic_steps = 2\nforce_balanced_routing = true\nmin_free_vram_fraction = 0.10\nrequire_nonempty_completion_only_dataset = true\n\n[orchestrator]\nbatch_size = 8\nmax_staleness = 1\n",
+              "path": "recipes/data/rl/fake.toml",
+              "sha256": "0b6449069b8572971b7f06293e32b78e6ee1d41fb847be1c5aa731bbf9532d36"
+            }
+          ],
+          "gpu": "L4 (24GB)",
+          "id": "rl:l4:fake",
+          "mode": "rl",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 16.2,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 980,
+            "verified_campaign": "epistemic-t5-techtree-2x2-factorial"
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3-4b/rl.toml @ recipes/qwen3-4b/gpu/rl/l4.toml @ recipes/data/rl/swe.toml",
+          "domain": "swe",
+          "files": [
+            {
+              "content": "# Qwen3-4B-Instruct-2507 SFT & RL recipe (verified on Campaign 11 Lane 4C Muon RL + Track T5 2x2 Prompt-Compatibility Factorial).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3 4B Instruct\"\nslug = \"qwen/qwen3-4b\"\ntier = \"specialist\"\nparams = \"4B\"\nmodality = \"Text\"\narchitecture = \"qwen3\"\nstatus = \"tested\"\nsummary = \"Fast 4B specialist for 2x2 prompt-compatibility SFT (100% matched T1_S1 on payment-terms, 65.2% on dependabot) and Muon multi-turn RL.\"\n\nseq_len = 6144\n\n[model]\nname = \"Qwen/Qwen3-4B-Instruct-2507\"\nrevision = \"cdbee75f17c01a7cc42f958dc650907174af0554\"\n\n[trainer]\ncompletion_only_loss = true\nlora_rank = 16\nlr = 2e-4\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 5e-5\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n",
+              "path": "recipes/qwen3-4b/rl.toml",
+              "sha256": "0cb0c2455ac989c41d3e8ead37bfeab0fac32c27a178468f2373e8d1e4d5f3b4"
+            },
+            {
+              "content": "# Colab L4 (24GB) compute overlay for Qwen3-4B BF16 LoRA SFT/RL (supports 6144-token SKILL.md prompts like dependabot).\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"L4 (24GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 1\ngradient_accumulation_steps = 8\nmax_length = 6144\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 16.2\ntok_per_sec_per_gpu = 980\nverified_campaign = \"epistemic-t5-techtree-2x2-factorial\"\n",
+              "path": "recipes/qwen3-4b/gpu/rl/l4.toml",
+              "sha256": "3529a7335b5f22710c6e1c621ee9498d0fb31bd554a601e3cc79ac0cf40b0bd5"
+            },
+            {
+              "content": "# Agentic SWE RL data overlay (Harbor / ScaleSWE + pass-rate-scaled linear length penalty + hung-rollout timeout).\n\n[data]\ndomain = \"swe\"\nverifiers_env = \"scaleswe\"\nharness = \"bash\"\n\n[orchestrator]\nbatch_size = 128\nmax_staleness = 16\n\n[orchestrator.concurrency]\nmax_inflight = 768\nrollout_timeout_sec = 10800\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.01\nnum_input_tokens_weight = 0.01\nnum_turns_weight = 0.01\n\n[orchestrator.eval]\ninterval = 25\neval_taskset = \"swebench-verified\"\neval_timeout_sec = 3600\n",
+              "path": "recipes/data/rl/swe.toml",
+              "sha256": "d1807538b42a32e3f0e5f3fdbf3a9d75376e5b605a8d10b67f705c682906f66f"
+            }
+          ],
+          "gpu": "L4 (24GB)",
+          "id": "rl:l4:swe",
+          "mode": "rl",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 16.2,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 980,
+            "verified_campaign": "epistemic-t5-techtree-2x2-factorial"
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3-4b/rl.toml @ recipes/qwen3-4b/gpu/rl/l4.toml @ recipes/data/rl/writing_9b.toml",
+          "domain": "writing_9b",
+          "files": [
+            {
+              "content": "# Qwen3-4B-Instruct-2507 SFT & RL recipe (verified on Campaign 11 Lane 4C Muon RL + Track T5 2x2 Prompt-Compatibility Factorial).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3 4B Instruct\"\nslug = \"qwen/qwen3-4b\"\ntier = \"specialist\"\nparams = \"4B\"\nmodality = \"Text\"\narchitecture = \"qwen3\"\nstatus = \"tested\"\nsummary = \"Fast 4B specialist for 2x2 prompt-compatibility SFT (100% matched T1_S1 on payment-terms, 65.2% on dependabot) and Muon multi-turn RL.\"\n\nseq_len = 6144\n\n[model]\nname = \"Qwen/Qwen3-4B-Instruct-2507\"\nrevision = \"cdbee75f17c01a7cc42f958dc650907174af0554\"\n\n[trainer]\ncompletion_only_loss = true\nlora_rank = 16\nlr = 2e-4\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"muon\"\nlr = 5e-5\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n",
+              "path": "recipes/qwen3-4b/rl.toml",
+              "sha256": "0cb0c2455ac989c41d3e8ead37bfeab0fac32c27a178468f2373e8d1e4d5f3b4"
+            },
+            {
+              "content": "# Colab L4 (24GB) compute overlay for Qwen3-4B BF16 LoRA SFT/RL (supports 6144-token SKILL.md prompts like dependabot).\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"L4 (24GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 1\ngradient_accumulation_steps = 8\nmax_length = 6144\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 16.2\ntok_per_sec_per_gpu = 980\nverified_campaign = \"epistemic-t5-techtree-2x2-factorial\"\n",
+              "path": "recipes/qwen3-4b/gpu/rl/l4.toml",
+              "sha256": "3529a7335b5f22710c6e1c621ee9498d0fb31bd554a601e3cc79ac0cf40b0bd5"
+            },
+            {
+              "content": "# Writing Specialist (<= 9B) RL data overlay with pass-rate-scaled linear length penalty (cures Dr.GRPO verbosity drift!).\n\n[data]\ndomain = \"writing_9b\"\nverifiers_env = \"techtree/writing-humanization-v2\"\nheld_out_detectors_forbidden = true\n\n[orchestrator]\nbatch_size = 64\nmax_staleness = 8\n\n[orchestrator.concurrency]\nmax_inflight = 128\nrollout_timeout_sec = 900\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.015\nnum_input_tokens_weight = 0.0\nnum_turns_weight = 0.0\ntarget_output_tokens = 180\n\n[orchestrator.eval]\ninterval = 20\nsplit = \"selection\"\n",
+              "path": "recipes/data/rl/writing_9b.toml",
+              "sha256": "decd440f15c800ec1ccf9aa33826cfcaedbac61799bf2989685429cc9b8445b8"
+            }
+          ],
+          "gpu": "L4 (24GB)",
+          "id": "rl:l4:writing_9b",
+          "mode": "rl",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 16.2,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 980,
+            "verified_campaign": "epistemic-t5-techtree-2x2-factorial"
+          }
+        }
+      ]
+    },
+    {
+      "architecture": "hybrid_deltanet_vlm",
+      "domains": [
+        "writing_9b",
+        "fake",
+        "swe"
+      ],
+      "gpus": [
+        "L4 (24GB)",
+        "G4 (96GB)"
+      ],
+      "max_gpus": 4,
+      "min_gpus": 1,
+      "modality": "Text",
+      "modes": [
+        "dpo",
+        "rl"
+      ],
+      "name": "Qwen3.5 9B",
+      "org": "Qwen",
+      "params": "9B (Gated DeltaNet hybrid)",
+      "slug": "qwen/qwen3.5-9b",
+      "status": "tested",
+      "summary": "Dense 9B hybrid Gated DeltaNet post-training (SFT/DPO/RL) with FP32 recurrent cache, vision-encoder skip, and IPO mismatch masking.",
+      "tier": "specialist",
+      "variants": [
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3.5-9b/dpo.toml @ recipes/qwen3.5-9b/gpu/dpo/l4.toml @ recipes/data/dpo/writing_9b.toml",
+          "domain": "writing_9b",
+          "files": [
+            {
+              "content": "# Qwen3.5 9B Stage-1 SFT + Stage-2 Fact-Anchored Zero-Em-Dash On-Policy DPO recipe.\n# Verified live on Colab L4 (T2 Wave 5 Seed 5A: 84.0% blind LC win-rate vs live BF16 cadence-9b, 1.98 slop vs 6.51).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3.5 9B\"\nslug = \"qwen/qwen3.5-9b\"\ntier = \"specialist\"\nparams = \"9B (Gated DeltaNet hybrid)\"\nmodality = \"Text\"\narchitecture = \"hybrid_deltanet_vlm\"\nstatus = \"tested\"\nsummary = \"Stage-1 completion-only SFT + Stage-2 fact/format/zero-em-dash on-policy DPO on Qwen3.5-9B (84.0% LC win-rate vs cadence-9b on Colab L4).\"\n\nseq_len = 2048\n\n[model]\nname = \"Qwen/Qwen3.5-9B\"\n\n[trainer]\ncompletion_only_loss = true\nsft_lora_rank = 64\ndpo_lora_rank = 32\ndpo_beta = 0.10\nsft_lr = 1.5e-4\ndpo_lr = 4.0e-5\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference.vllm]\nmax_model_len = 4096\nenable_prefix_caching = true\nmamba_cache_dtype = \"float32\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference.vllm.limit_mm_per_prompt]\nimage = 0\nvideo = 0\n",
+              "path": "recipes/qwen3.5-9b/dpo.toml",
+              "sha256": "e4684a9833dcfd5dcbb842f585eff5dc4a145cee83f0061e3771d111552535d6"
+            },
+            {
+              "content": "# Colab L4 (24GB) compute overlay for Qwen3.5-9B DPO (NF4 QLoRA + BF16 compute + CPU merge).\n\n[deployment]\ntype = \"single_gpu\"\ngpu = \"L4 (24GB)\"\nmin_gpus = 1\nmax_gpus = 1\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"qlora_nf4\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 1\ngradient_accumulation_steps = 16\nmax_length = 2048\n\n[telemetry]\nstatus = \"tested\"\npeak_allocated_gib = 18.4\ntok_per_sec_per_gpu = 310\nverified_campaign = \"t2-writing-9b-2026-12\"\n",
+              "path": "recipes/qwen3.5-9b/gpu/dpo/l4.toml",
+              "sha256": "7ef793773f57c6120d1ecc2c02665e2b35eb8ddb083c85c0e36494ffb0dedde5"
+            },
+            {
+              "content": "# Writing Specialist DPO data overlay (4x working anchors + zero-em-dash SHP + 3x boosted fact/format violation contrasts).\n\n[data]\ndomain = \"writing_9b\"\nworking_anchor_multiplier = 4\nfilter_public_em_dash = true\npublic_min_words = 45\npublic_max_words = 165\nviolation_contrast_multiplier = 3\nheld_out_detectors_forbidden = true\n",
+              "path": "recipes/data/dpo/writing_9b.toml",
+              "sha256": "ac9b40c77e8a69fd67588f2caeb277a102dfe4ad3cb1296de9a9de1950ac11d5"
+            }
+          ],
+          "gpu": "L4 (24GB)",
+          "id": "dpo:l4:writing_9b",
+          "mode": "dpo",
+          "status": "tested",
+          "telemetry": {
+            "peak_allocated_gib": 18.4,
+            "status": "tested",
+            "tok_per_sec_per_gpu": 310,
+            "verified_campaign": "t2-writing-9b-2026-12"
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3.5-9b/rl.toml @ recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml @ recipes/data/rl/fake.toml",
+          "domain": "fake",
+          "files": [
+            {
+              "content": "# Qwen3.5 9B (dense hybrid Gated DeltaNet) RL recipe with IPO mismatch guard and text-only VLM memory savings.\n# Compose with a compute overlay (`gpu/rl/<hw>.toml`) and a data overlay (`recipes/data/rl/<domain>.toml`).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3.5 9B\"\nslug = \"qwen/qwen3.5-9b\"\ntier = \"specialist\"\nparams = \"9B (Gated DeltaNet hybrid)\"\nmodality = \"Text\"\narchitecture = \"hybrid_deltanet_vlm\"\nstatus = \"tested\"\nsummary = \"Dense 9B hybrid Gated DeltaNet post-training (SFT/DPO/RL) with FP32 recurrent cache, vision-encoder skip, and IPO mismatch masking.\"\n\nseq_len = 4096\n\n[model]\nname = \"Qwen/Qwen3.5-9B\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"adamw\"\nlr = 1e-6\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference]\nenable_fp32_lm_head = true\nenable_fp32_router_logits = false\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\nmamba_cache_dtype = \"float32\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\noverride_generation_config = { skip_special_tokens = false }\n\n# Text-only post-training: skip loading the multimodal vision tower (saves VRAM on L4/A100/G4).\n[inference.vllm.limit_mm_per_prompt]\nimage = 0\nvideo = 0\n",
+              "path": "recipes/qwen3.5-9b/rl.toml",
+              "sha256": "4732bcb3c083796866a89f00bb24cfadd1a0950ed1b0e8ab19f8721478209619"
+            },
+            {
+              "content": "# Colab Blackwell G4 (96GB) / H100 (80GB) compute overlay for Qwen3.5-9B RL.\n\n[deployment]\ntype = \"single_node\"\ngpu = \"G4 (96GB)\"\nmin_gpus = 1\nmax_gpus = 4\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 2\ngradient_accumulation_steps = 8\nmax_length = 4096\n\n[inference.vllm]\ngpu_memory_utilization = 0.85\ncompilation_config = { max_prefill_cudagraph_capture_tokens = 4096 }\n\n[telemetry]\nstatus = \"fit_only\"\npeak_allocated_gib = 54.0\ntok_per_sec_per_gpu = 1150\n",
+              "path": "recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml",
+              "sha256": "718c0bea3b29d7b46e3ffd05b14f2a343948bd29d27409045869ef0a55c4cd08"
+            },
+            {
+              "content": "# Preflight \"Fit-a-Trainer\" fake-data overlay (runs 2 worst-case max_length steps + balanced routing check before real RL).\n\n[data]\ndomain = \"fake\"\nmode = \"preflight_fit\"\nsynthetic_batch_size = 2\nsynthetic_steps = 2\nforce_balanced_routing = true\nmin_free_vram_fraction = 0.10\nrequire_nonempty_completion_only_dataset = true\n\n[orchestrator]\nbatch_size = 8\nmax_staleness = 1\n",
+              "path": "recipes/data/rl/fake.toml",
+              "sha256": "0b6449069b8572971b7f06293e32b78e6ee1d41fb847be1c5aa731bbf9532d36"
+            }
+          ],
+          "gpu": "G4 (96GB)",
+          "id": "rl:g4_96gb:fake",
+          "mode": "rl",
+          "status": "fit_only",
+          "telemetry": {
+            "peak_allocated_gib": 54.0,
+            "status": "fit_only",
+            "tok_per_sec_per_gpu": 1150
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3.5-9b/rl.toml @ recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml @ recipes/data/rl/swe.toml",
+          "domain": "swe",
+          "files": [
+            {
+              "content": "# Qwen3.5 9B (dense hybrid Gated DeltaNet) RL recipe with IPO mismatch guard and text-only VLM memory savings.\n# Compose with a compute overlay (`gpu/rl/<hw>.toml`) and a data overlay (`recipes/data/rl/<domain>.toml`).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3.5 9B\"\nslug = \"qwen/qwen3.5-9b\"\ntier = \"specialist\"\nparams = \"9B (Gated DeltaNet hybrid)\"\nmodality = \"Text\"\narchitecture = \"hybrid_deltanet_vlm\"\nstatus = \"tested\"\nsummary = \"Dense 9B hybrid Gated DeltaNet post-training (SFT/DPO/RL) with FP32 recurrent cache, vision-encoder skip, and IPO mismatch masking.\"\n\nseq_len = 4096\n\n[model]\nname = \"Qwen/Qwen3.5-9B\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"adamw\"\nlr = 1e-6\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference]\nenable_fp32_lm_head = true\nenable_fp32_router_logits = false\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\nmamba_cache_dtype = \"float32\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\noverride_generation_config = { skip_special_tokens = false }\n\n# Text-only post-training: skip loading the multimodal vision tower (saves VRAM on L4/A100/G4).\n[inference.vllm.limit_mm_per_prompt]\nimage = 0\nvideo = 0\n",
+              "path": "recipes/qwen3.5-9b/rl.toml",
+              "sha256": "4732bcb3c083796866a89f00bb24cfadd1a0950ed1b0e8ab19f8721478209619"
+            },
+            {
+              "content": "# Colab Blackwell G4 (96GB) / H100 (80GB) compute overlay for Qwen3.5-9B RL.\n\n[deployment]\ntype = \"single_node\"\ngpu = \"G4 (96GB)\"\nmin_gpus = 1\nmax_gpus = 4\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 2\ngradient_accumulation_steps = 8\nmax_length = 4096\n\n[inference.vllm]\ngpu_memory_utilization = 0.85\ncompilation_config = { max_prefill_cudagraph_capture_tokens = 4096 }\n\n[telemetry]\nstatus = \"fit_only\"\npeak_allocated_gib = 54.0\ntok_per_sec_per_gpu = 1150\n",
+              "path": "recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml",
+              "sha256": "718c0bea3b29d7b46e3ffd05b14f2a343948bd29d27409045869ef0a55c4cd08"
+            },
+            {
+              "content": "# Agentic SWE RL data overlay (Harbor / ScaleSWE + pass-rate-scaled linear length penalty + hung-rollout timeout).\n\n[data]\ndomain = \"swe\"\nverifiers_env = \"scaleswe\"\nharness = \"bash\"\n\n[orchestrator]\nbatch_size = 128\nmax_staleness = 16\n\n[orchestrator.concurrency]\nmax_inflight = 768\nrollout_timeout_sec = 10800\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.01\nnum_input_tokens_weight = 0.01\nnum_turns_weight = 0.01\n\n[orchestrator.eval]\ninterval = 25\neval_taskset = \"swebench-verified\"\neval_timeout_sec = 3600\n",
+              "path": "recipes/data/rl/swe.toml",
+              "sha256": "d1807538b42a32e3f0e5f3fdbf3a9d75376e5b605a8d10b67f705c682906f66f"
+            }
+          ],
+          "gpu": "G4 (96GB)",
+          "id": "rl:g4_96gb:swe",
+          "mode": "rl",
+          "status": "fit_only",
+          "telemetry": {
+            "peak_allocated_gib": 54.0,
+            "status": "fit_only",
+            "tok_per_sec_per_gpu": 1150
+          }
+        },
+        {
+          "compose_cmd": "python3 -m runners.recipes.composer compose @ recipes/qwen3.5-9b/rl.toml @ recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml @ recipes/data/rl/writing_9b.toml",
+          "domain": "writing_9b",
+          "files": [
+            {
+              "content": "# Qwen3.5 9B (dense hybrid Gated DeltaNet) RL recipe with IPO mismatch guard and text-only VLM memory savings.\n# Compose with a compute overlay (`gpu/rl/<hw>.toml`) and a data overlay (`recipes/data/rl/<domain>.toml`).\n\n[meta]\norg = \"Qwen\"\nname = \"Qwen3.5 9B\"\nslug = \"qwen/qwen3.5-9b\"\ntier = \"specialist\"\nparams = \"9B (Gated DeltaNet hybrid)\"\nmodality = \"Text\"\narchitecture = \"hybrid_deltanet_vlm\"\nstatus = \"tested\"\nsummary = \"Dense 9B hybrid Gated DeltaNet post-training (SFT/DPO/RL) with FP32 recurrent cache, vision-encoder skip, and IPO mismatch masking.\"\n\nseq_len = 4096\n\n[model]\nname = \"Qwen/Qwen3.5-9B\"\n\n[trainer]\nmatmul_precision = \"highest\"\n\n[trainer.loss]\ntype = \"ipo\"\neps = 0.3\n\n[trainer.optim]\ntype = \"adamw\"\nlr = 1e-6\n\n[orchestrator.renderer]\nname = \"qwen3\"\nenable_thinking = false\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\n\n[inference]\nenable_fp32_lm_head = true\nenable_fp32_router_logits = false\n\n[inference.vllm]\nmax_model_len = 8192\nenable_prefix_caching = true\nmamba_cache_dtype = \"float32\"\ntool_call_parser = \"qwen3_coder\"\nreasoning_parser = \"qwen3\"\noverride_generation_config = { skip_special_tokens = false }\n\n# Text-only post-training: skip loading the multimodal vision tower (saves VRAM on L4/A100/G4).\n[inference.vllm.limit_mm_per_prompt]\nimage = 0\nvideo = 0\n",
+              "path": "recipes/qwen3.5-9b/rl.toml",
+              "sha256": "4732bcb3c083796866a89f00bb24cfadd1a0950ed1b0e8ab19f8721478209619"
+            },
+            {
+              "content": "# Colab Blackwell G4 (96GB) / H100 (80GB) compute overlay for Qwen3.5-9B RL.\n\n[deployment]\ntype = \"single_node\"\ngpu = \"G4 (96GB)\"\nmin_gpus = 1\nmax_gpus = 4\nnum_train_gpus = 1\nnum_infer_gpus = 1\n\n[trainer.model]\nquantization = \"bf16_lora\"\ncompute_dtype = \"bfloat16\"\ngradient_checkpointing = true\nper_device_train_batch_size = 2\ngradient_accumulation_steps = 8\nmax_length = 4096\n\n[inference.vllm]\ngpu_memory_utilization = 0.85\ncompilation_config = { max_prefill_cudagraph_capture_tokens = 4096 }\n\n[telemetry]\nstatus = \"fit_only\"\npeak_allocated_gib = 54.0\ntok_per_sec_per_gpu = 1150\n",
+              "path": "recipes/qwen3.5-9b/gpu/rl/g4_96gb.toml",
+              "sha256": "718c0bea3b29d7b46e3ffd05b14f2a343948bd29d27409045869ef0a55c4cd08"
+            },
+            {
+              "content": "# Writing Specialist (<= 9B) RL data overlay with pass-rate-scaled linear length penalty (cures Dr.GRPO verbosity drift!).\n\n[data]\ndomain = \"writing_9b\"\nverifiers_env = \"techtree/writing-humanization-v2\"\nheld_out_detectors_forbidden = true\n\n[orchestrator]\nbatch_size = 64\nmax_staleness = 8\n\n[orchestrator.concurrency]\nmax_inflight = 128\nrollout_timeout_sec = 900\n\n[orchestrator.train]\ngroup_size = 8\n\n[orchestrator.train.algo]\ntype = \"grpo\"\n\n[orchestrator.train.algo.length_penalty]\ntype = \"linear\"\npass_rate_scaled = true\nnum_output_tokens_weight = 0.015\nnum_input_tokens_weight = 0.0\nnum_turns_weight = 0.0\ntarget_output_tokens = 180\n\n[orchestrator.eval]\ninterval = 20\nsplit = \"selection\"\n",
+              "path": "recipes/data/rl/writing_9b.toml",
+              "sha256": "decd440f15c800ec1ccf9aa33826cfcaedbac61799bf2989685429cc9b8445b8"
+            }
+          ],
+          "gpu": "G4 (96GB)",
+          "id": "rl:g4_96gb:writing_9b",
+          "mode": "rl",
+          "status": "fit_only",
+          "telemetry": {
+            "peak_allocated_gib": 54.0,
+            "status": "fit_only",
+            "tok_per_sec_per_gpu": 1150
+          }
+        }
+      ]
+    }
+  ],
+  "schema_version": 2,
+  "source_ref": "c9c17b7a430135453b5695b19dd97617d3f3ae1c",
+  "source_repo": "https://github.com/regents-ai/uplift-factory",
+  "variant_count": 12
+}

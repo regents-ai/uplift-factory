@@ -1,0 +1,65 @@
+# DeepSeek-V4-Flash (284B MoE) reference parity recipe encoding Prime Intellect's FP8 train-serve bit-exactness contract.
+
+[meta]
+org = "deepseek-ai"
+name = "DeepSeek V4 Flash"
+slug = "deepseek-ai/deepseek-v4-flash"
+tier = "frontier"
+params = "284B MoE (256 experts)"
+modality = "Text"
+architecture = "deepseek_v4_moe"
+status = "community"
+summary = "Reference 256-expert MoE FP8 RL parity recipe: exact FP32 DeepGEMM block scales (E8M0=0), BF16 indexer/compressor, highest FP32 matmul precision, and IPO mismatch mask."
+
+seq_len = 262144
+
+[model]
+name = "PrimeIntellect/DeepSeek-V4-Flash-0731-bf16"
+
+[trainer]
+matmul_precision = "highest"
+
+[trainer.loss]
+type = "ipo"
+eps = 0.3
+
+[trainer.optim]
+type = "muon"
+lr = 1e-6
+
+[trainer.model.quantization]
+type = "fp8"
+extra_ignore_patterns = ['compressor\.', 'indexer\.']
+
+[trainer.model.moe.compute]
+type = "deepgemm_fp8"
+
+[orchestrator.renderer]
+name = "deepseek-v4"
+enable_thinking = true
+drop_thinking = false
+thinking_retention = "all"
+reasoning_effort = "low"
+tool_call_parser = "deepseek_v4"
+reasoning_parser = "deepseek_v4"
+
+[inference]
+use_deep_gemm = true
+enable_fp32_lm_head = true
+enable_fp32_router_logits = true
+
+[inference.env_vars]
+VLLM_FLOAT32_MATMUL_PRECISION = "highest"
+VLLM_USE_DEEP_GEMM_E8M0 = "0"
+VLLM_DISABLED_KERNELS = "FlashInferFp8DeepGEMMDynamicBlockScaledKernel"
+
+[inference.vllm]
+max_model_len = 262144
+kv_cache_dtype = "fp8"
+block_size = 256
+quantization = "fp8_per_block"
+quantization_config = { ignore = ["re:.*indexer.*", "re:.*compressor.*"] }
+all2all_backend = "default"
+tool_call_parser = "deepseek_v4"
+reasoning_parser = "deepseek_v4"
+override_generation_config = { skip_special_tokens = false }

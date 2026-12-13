@@ -1,0 +1,32 @@
+# Writing Specialist (<= 9B) RL data overlay with pass-rate-scaled linear length penalty (cures Dr.GRPO verbosity drift!).
+
+[data]
+domain = "writing_9b"
+verifiers_env = "techtree/writing-humanization-v2"
+held_out_detectors_forbidden = true
+
+[orchestrator]
+batch_size = 64
+max_staleness = 8
+
+[orchestrator.concurrency]
+max_inflight = 128
+rollout_timeout_sec = 900
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "linear"
+pass_rate_scaled = true
+num_output_tokens_weight = 0.015
+num_input_tokens_weight = 0.0
+num_turns_weight = 0.0
+target_output_tokens = 180
+
+[orchestrator.eval]
+interval = 20
+split = "selection"

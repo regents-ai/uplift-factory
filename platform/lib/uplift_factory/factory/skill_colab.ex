@@ -4,7 +4,7 @@ defmodule UpliftFactory.Factory.SkillColab do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{AttemptNotes, CopiedCases, SkillTerms, Workspace}
+  alias UpliftFactory.Factory.{AttemptNotes, CopiedCases, SkillTerms, TargetProfile, Workspace}
   alias UpliftFactory.Runner.{Colab, Tool, Uv}
 
   @impl true
@@ -25,7 +25,24 @@ defmodule UpliftFactory.Factory.SkillColab do
     receipt = Enum.find(steps, &(&1.kind == :baseline)).summary["qualification"]
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
 
-    policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+    raw_policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+    eval_hf_model = job.runbook.eval_hf_model
+    target_profile = TargetProfile.resolve(job.runbook.preferred_model, eval_hf_model)
+    target_gpu = resolve_target_gpu(job.runbook.recommended_gpu, eval_hf_model, target_profile)
+    {gpu, policy} = TargetProfile.select_certified_policy(raw_policy, target_gpu)
+    search_mode = if job.runbook.max_gpu_cents >= 500, do: "deep", else: "standard"
+    {proposer_provider, proposer_model, proposer_key_env} =
+      resolve_proposer_config(gpu, job.runbook.preferred_model)
+    batch_certify? = TargetProfile.certifying_target_for_job(job, ollama) != nil
+
+    target_eval_contract =
+      TargetProfile.contract(
+        job.runbook.preferred_model,
+        eval_hf_model,
+        target_profile,
+        ollama[:model],
+        batch_certify?
+      )
 
     base = %{
       "skill" => Workspace.intake(job.id, "skill"),
@@ -36,17 +53,93 @@ defmodule UpliftFactory.Factory.SkillColab do
       "order_id" => job.external_order_id,
       "cap_cents" => job.runbook.max_gpu_cents,
       "repeats" => job.success.repeats,
+      "gpu" => gpu,
       "policy" => policy,
+      "search_mode" => search_mode,
+      "proposer_model" => proposer_model,
+      "target_eval_contract" => target_eval_contract,
       "baseline_solved" => receipt["solved"],
       "baseline_attempts" => receipt["attempts"]
     }
 
     base
+    |> maybe_put_input("proposer_provider", proposer_provider)
+    |> maybe_put_input("proposer_key_env", proposer_key_env)
     |> maybe_put_input("preferred_model", job.runbook.preferred_model)
-    |> maybe_put_input("eval_hf_model", job.runbook.eval_hf_model)
+    |> maybe_put_input("eval_hf_model", eval_hf_model)
+    |> maybe_put_input("eval_hf_revision", target_profile && target_profile["revision"])
+    |> maybe_put_input("target_profile", target_profile)
+    |> maybe_put_eval_mode(target_profile, eval_hf_model)
     |> maybe_put_input("collateral_urls", job.runbook.collateral_urls)
     |> maybe_put_input("input_fileverse_url", job.runbook.input_fileverse_url)
   end
+
+  @doc "Returns the tested immutable target profile for a supported model ID or HF checkpoint."
+  @spec target_profile(String.t() | nil, String.t() | nil) :: map() | nil
+  def target_profile(preferred_model, eval_hf_model),
+    do: TargetProfile.resolve(preferred_model, eval_hf_model)
+
+  defp resolve_proposer_config(gpu, preferred_model) do
+    pref = String.downcase(to_string(preferred_model || ""))
+    has_gemini? =
+      is_binary(Elixir.System.get_env("GEMINI_API_KEY")) and
+        String.trim(Elixir.System.get_env("GEMINI_API_KEY")) != ""
+
+    has_anthropic? =
+      is_binary(Elixir.System.get_env("ANTHROPIC_API_KEY")) and
+        String.trim(Elixir.System.get_env("ANTHROPIC_API_KEY")) != ""
+
+    cond do
+      String.contains?(pref, "gemini") and has_gemini? ->
+        {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
+
+      has_anthropic? ->
+        model =
+          Application.get_env(:uplift_factory, :skills_colab_frontier_proposer) ||
+            "claude-opus-5-5"
+
+        {"anthropic", model, "ANTHROPIC_API_KEY"}
+
+      has_gemini? ->
+        {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
+
+      true ->
+        model =
+          case Application.get_env(:uplift_factory, :skills_colab_proposer_model) do
+            m when is_binary(m) and m != "" -> String.trim(m)
+            _ -> if gpu in ["L4", "A100", "H100"], do: "Qwen/Qwen3-8B", else: "Qwen/Qwen3-4B-Instruct-2507"
+          end
+
+        {nil, model, nil}
+    end
+  end
+
+  defp maybe_put_eval_mode(map, %{"engine" => "frontier_api"}, _eval_hf_model),
+    do: Map.put(map, "eval_mode", "frontier_api")
+
+  defp maybe_put_eval_mode(map, %{"engine" => "transformers"}, _eval_hf_model),
+    do: Map.put(map, "eval_mode", "colab_local")
+
+  defp maybe_put_eval_mode(map, _profile, model) when is_binary(model) and model != "",
+    do: Map.put(map, "eval_mode", "colab_local")
+
+  defp maybe_put_eval_mode(map, _profile, _model), do: map
+
+  # Use tested target_profile GPU floor first; fail closed for unprofiled HF models
+  # instead of guessing via substring heuristics that can OOM a 14B+ checkpoint.
+  defp resolve_target_gpu(_rec, _eval_hf_model, %{"required_gpu" => req_gpu})
+       when req_gpu in ["T4", "L4", "A100", "H100"],
+       do: req_gpu
+
+  defp resolve_target_gpu(_rec, eval_hf_model, nil)
+       when is_binary(eval_hf_model) and eval_hf_model != "",
+       do: "UNPROFILED"
+
+  defp resolve_target_gpu(rec, _eval_hf_model, _profile)
+       when rec in ["T4", "L4", "A100", "H100", "G4"],
+       do: rec
+
+  defp resolve_target_gpu(_rec, _eval_hf_model, _profile), do: "T4"
 
   defp maybe_put_input(map, _key, nil), do: map
   defp maybe_put_input(map, _key, ""), do: map

@@ -1,8 +1,9 @@
 """Immutable read-only 60 Hz verifier for techtree/vrc-hairpin-circuit."""
 from __future__ import annotations
 
-import importlib.util
 import math
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -50,19 +51,89 @@ def _build_lut() -> tuple[int, list[float], list[float], list[float], list[float
     return n, ks, gs, ws, triples + triples
 
 
-def _load_drive(driver_path: Path):
-    spec = importlib.util.spec_from_file_location("candidate_driver", driver_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not load {driver_path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    if not hasattr(mod, "drive") or not callable(mod.drive):
-        raise RuntimeError("driver.py must expose callable drive(obs)")
-    return mod.drive
+_DRIVER_WORKER = r"""
+import importlib.util, os, struct, sys
+spec = importlib.util.spec_from_file_location("candidate_driver", sys.argv[1])
+if spec is None or spec.loader is None:
+    raise SystemExit(2)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+drive = getattr(mod, "drive", None)
+if not callable(drive):
+    raise SystemExit(3)
+read_fd, write_fd = 0, 1
+def _read_exact(n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = os.read(read_fd, n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+while True:
+    hdr = _read_exact(4)
+    if hdr is None:
+        break
+    (n_obs,) = struct.unpack("<I", hdr)
+    raw = _read_exact(4 * n_obs)
+    if raw is None:
+        break
+    obs = list(struct.unpack(f"<{n_obs}f", raw))
+    act = drive(obs)
+    if not isinstance(act, (tuple, list)) or len(act) != 4:
+        raise SystemExit(4)
+    os.write(write_fd, struct.pack("<4f", float(act[0]), float(act[1]), float(act[2]), float(act[3])))
+"""
+
+
+class _IsolatedDriver:
+    """Execute untrusted driver.py in a child Python -I subprocess so sys.exit(0)/os._exit(0) cannot spoof check.py."""
+
+    def __init__(self, driver_path: Path) -> None:
+        if not driver_path.is_file():
+            raise RuntimeError(f"Missing driver at {driver_path}")
+        self._proc = subprocess.Popen(
+            [sys.executable, "-I", "-c", _DRIVER_WORKER, str(driver_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+    def __call__(self, obs: list[float]) -> tuple[float, float, float, float]:
+        assert self._proc.stdin is not None and self._proc.stdout is not None
+        payload = struct.pack("<I", len(obs)) + struct.pack(f"<{len(obs)}f", *obs)
+        self._proc.stdin.write(payload)
+        self._proc.stdin.flush()
+        raw = self._proc.stdout.read(16)
+        if len(raw) != 16:
+            raise RuntimeError("Driver subprocess terminated prematurely or returned invalid action")
+        return struct.unpack("<4f", raw)
+
+    def close(self) -> None:
+        try:
+            if self._proc.stdin:
+                self._proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self._proc.terminate()
+            self._proc.wait(timeout=2.0)
+        except Exception:
+            self._proc.kill()
 
 
 def main() -> int:
-    drive = _load_drive(Path("/app/driver.py"))
+    drive = _IsolatedDriver(Path("/app/driver.py"))
+    try:
+        return _run_sim(drive)
+    except Exception as exc:
+        print(f"Driver execution failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        drive.close()
+
+
+def _run_sim(drive) -> int:
     n, ks, gs, ws, triples = _build_lut()
     s, d, v, head, slip, steer, boost_q = 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 1.0
     next_cp, cleared, wall_hits, off_ticks, invalid_ev = 1, 0, 0, 0, 0

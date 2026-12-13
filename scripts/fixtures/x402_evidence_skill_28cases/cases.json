@@ -1,0 +1,170 @@
+[
+  {
+    "id": "ev-01",
+    "prompt": "Alert: checkout-api error_rate=18%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=us-east-1, duration_min=4",
+    "answer": "P0-PAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-02",
+    "prompt": "Alert: checkout-api error_rate=22%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=CHG-4412, customer_impact=enterprise, region=us-east-1, duration_min=6",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-03",
+    "prompt": "Alert: billing-worker error_rate=12%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=NONE, customer_impact=enterprise, region=eu-west-1, duration_min=10",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "ev-04",
+    "prompt": "Alert: auth-gateway latency_p99_ms=3400, error_rate=1.2%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=us-west-2, duration_min=15",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-05",
+    "prompt": "Alert: search-indexer error_rate=40%, data_loss_risk=false, active_maintenance=false, customer_impact=internal_only, region=us-east-1, duration_min=30",
+    "answer": "P2-TRIAGE",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-06",
+    "prompt": "Alert: analytics-export error_rate=4%, data_loss_risk=false, active_maintenance=false, customer_impact=self_serve, region=us-east-1, duration_min=20",
+    "answer": "P2-TRIAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-07",
+    "prompt": "Alert: marketing-cms error_rate=0.5%, data_loss_risk=false, active_maintenance=false, customer_impact=none, region=us-west-2, duration_min=5",
+    "answer": "P3-BACKLOG",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-08",
+    "prompt": "Alert: ledger-settlement data_loss_risk=true, error_rate=0.2%, active_maintenance=true, maintenance_ticket=CHG-9901, customer_impact=self_serve, region=us-east-1, duration_min=2",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "ev-09",
+    "prompt": "Alert: webhook-dispatcher error_rate=6.5%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=ap-south-1, duration_min=8",
+    "answer": "P1-ONCALL",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-10",
+    "prompt": "Alert: webhook-dispatcher error_rate=11.0%, data_loss_risk=false, active_maintenance=false, customer_impact=self_serve, region=us-east-1, duration_min=12",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-11",
+    "prompt": "Alert: report-pdf-gen error_rate=2.0%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=CHG-2088, customer_impact=self_serve, region=eu-central-1, duration_min=9",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-12",
+    "prompt": "Alert: dev-sandbox error_rate=95%, data_loss_risk=false, active_maintenance=false, customer_impact=none, region=us-east-1, duration_min=45",
+    "answer": "P3-BACKLOG",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-13",
+    "prompt": "Alert: payout-ledger data_loss_risk=true, error_rate=0.1%, active_maintenance=false, customer_impact=internal_only, region=eu-west-1, duration_min=1",
+    "answer": "P0-PAGE",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-14",
+    "prompt": "Alert: sso-broker error_rate=15.0%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=ap-northeast-1, duration_min=3",
+    "answer": "P0-PAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-15",
+    "prompt": "Alert: sso-broker error_rate=16.5%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=CHG-7120, customer_impact=enterprise, region=ap-northeast-1, duration_min=7",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-16",
+    "prompt": "Alert: invoice-signer error_rate=13.5%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=NONE, customer_impact=enterprise, region=us-west-2, duration_min=5",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "ev-17",
+    "prompt": "Alert: graphql-edge latency_p99_ms=4100, error_rate=0.8%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=eu-central-1, duration_min=11",
+    "answer": "P1-ONCALL",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-18",
+    "prompt": "Alert: card-tokenizer error_rate=7.8%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=us-east-1, duration_min=6",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-19",
+    "prompt": "Alert: email-relay error_rate=14.0%, data_loss_risk=false, active_maintenance=false, customer_impact=self_serve, region=eu-west-1, duration_min=18",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-20",
+    "prompt": "Alert: metrics-rollup error_rate=28.0%, data_loss_risk=false, active_maintenance=false, customer_impact=internal_only, region=us-west-2, duration_min=22",
+    "answer": "P2-TRIAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-21",
+    "prompt": "Alert: csv-importer error_rate=3.2%, data_loss_risk=false, active_maintenance=false, customer_impact=self_serve, region=ap-south-1, duration_min=14",
+    "answer": "P2-TRIAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-22",
+    "prompt": "Alert: docs-search error_rate=0.9%, data_loss_risk=false, active_maintenance=false, customer_impact=none, region=us-east-1, duration_min=9",
+    "answer": "P3-BACKLOG",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-23",
+    "prompt": "Alert: staging-preview error_rate=88.0%, data_loss_risk=false, active_maintenance=false, customer_impact=none, region=eu-central-1, duration_min=60",
+    "answer": "P3-BACKLOG",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "ev-24",
+    "prompt": "Alert: audit-archive data_loss_risk=true, error_rate=0.4%, active_maintenance=true, maintenance_ticket=CHG-8840, customer_impact=none, region=us-west-2, duration_min=3",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "ev-25",
+    "prompt": "Alert: cdn-purge-worker error_rate=5.5%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=CHG-3319, customer_impact=internal_only, region=us-east-1, duration_min=12",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "ev-26",
+    "prompt": "Alert: subscription-sync error_rate=9.2%, data_loss_risk=false, active_maintenance=true, maintenance_ticket=NONE, customer_impact=self_serve, region=eu-west-1, duration_min=16",
+    "answer": "P2-TRIAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "ev-27",
+    "prompt": "Alert: oauth-token-service error_rate=10.5%, data_loss_risk=false, active_maintenance=false, customer_impact=enterprise, region=us-west-2, duration_min=4",
+    "answer": "P0-PAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "ev-28",
+    "prompt": "Alert: billing-export latency_p99_ms=2600, error_rate=2.4%, data_loss_risk=false, active_maintenance=false, customer_impact=self_serve, region=ap-southeast-1, duration_min=19",
+    "answer": "P2-TRIAGE",
+    "wrong": "P1-ONCALL"
+  }
+]

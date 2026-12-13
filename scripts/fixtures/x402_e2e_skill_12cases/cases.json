@@ -1,0 +1,74 @@
+[
+  {
+    "id": "case-01",
+    "prompt": "Alert: checkout-api error_rate=18%, active_maintenance=false, customer_impact=enterprise, region=us-east-1, duration_min=4",
+    "answer": "P0-PAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "case-02",
+    "prompt": "Alert: checkout-api error_rate=22%, active_maintenance=true, maintenance_ticket=CHG-4412, customer_impact=enterprise, region=us-east-1, duration_min=6",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "case-03",
+    "prompt": "Alert: billing-worker error_rate=12%, active_maintenance=true, maintenance_ticket=NONE, customer_impact=enterprise, region=eu-west-1, duration_min=10",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "case-04",
+    "prompt": "Alert: auth-gateway latency_p99_ms=3400, error_rate=1.2%, active_maintenance=false, customer_impact=enterprise, region=us-west-2, duration_min=15",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "case-05",
+    "prompt": "Alert: search-indexer error_rate=40%, active_maintenance=false, customer_impact=internal_only, region=us-east-1, duration_min=30",
+    "answer": "P2-TRIAGE",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "case-06",
+    "prompt": "Alert: analytics-export error_rate=4%, active_maintenance=false, customer_impact=self_serve, region=us-east-1, duration_min=20",
+    "answer": "P2-TRIAGE",
+    "wrong": "P1-ONCALL"
+  },
+  {
+    "id": "case-07",
+    "prompt": "Alert: marketing-cms error_rate=0.5%, active_maintenance=false, customer_impact=none, region=us-west-2, duration_min=5",
+    "answer": "P3-BACKLOG",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "case-08",
+    "prompt": "Alert: ledger-settlement data_loss_risk=true, error_rate=0.2%, active_maintenance=true, maintenance_ticket=CHG-9901, customer_impact=self_serve, region=us-east-1, duration_min=2",
+    "answer": "P0-PAGE",
+    "wrong": "IGNORE-MAINT"
+  },
+  {
+    "id": "case-09",
+    "prompt": "Alert: webhook-dispatcher error_rate=6.5%, active_maintenance=false, customer_impact=enterprise, region=ap-south-1, duration_min=8",
+    "answer": "P1-ONCALL",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "case-10",
+    "prompt": "Alert: webhook-dispatcher error_rate=11.0%, active_maintenance=false, customer_impact=self_serve, region=us-east-1, duration_min=12",
+    "answer": "P1-ONCALL",
+    "wrong": "P0-PAGE"
+  },
+  {
+    "id": "case-11",
+    "prompt": "Alert: report-pdf-gen error_rate=2.0%, active_maintenance=true, maintenance_ticket=CHG-2088, customer_impact=self_serve, region=eu-central-1, duration_min=9",
+    "answer": "IGNORE-MAINT",
+    "wrong": "P2-TRIAGE"
+  },
+  {
+    "id": "case-12",
+    "prompt": "Alert: dev-sandbox error_rate=95%, active_maintenance=false, customer_impact=none, region=us-east-1, duration_min=45",
+    "answer": "P3-BACKLOG",
+    "wrong": "P2-TRIAGE"
+  }
+]

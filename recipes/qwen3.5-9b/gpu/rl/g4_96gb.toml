@@ -1,0 +1,26 @@
+# Colab Blackwell G4 (96GB) / H100 (80GB) compute overlay for Qwen3.5-9B RL.
+
+[deployment]
+type = "single_node"
+gpu = "G4 (96GB)"
+min_gpus = 1
+max_gpus = 4
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[trainer.model]
+quantization = "bf16_lora"
+compute_dtype = "bfloat16"
+gradient_checkpointing = true
+per_device_train_batch_size = 2
+gradient_accumulation_steps = 8
+max_length = 4096
+
+[inference.vllm]
+gpu_memory_utilization = 0.85
+compilation_config = { max_prefill_cudagraph_capture_tokens = 4096 }
+
+[telemetry]
+status = "fit_only"
+peak_allocated_gib = 54.0
+tok_per_sec_per_gpu = 1150

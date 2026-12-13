@@ -48,12 +48,20 @@ class LearningTasks(SplitDataLoader):
 
 class SkillTasks(EnvAdapter):
     def __init__(
-        self, *, tasks: Path, seed: int, max_tokens: int, edit_budget: int, minibatch_size: int
+        self,
+        *,
+        tasks: Path,
+        seed: int,
+        max_tokens: int,
+        edit_budget: int,
+        minibatch_size: int,
+        batch_evaluator: Any = None,
     ) -> None:
         self.dataloader = LearningTasks(tasks, seed)
         self.max_tokens = max_tokens
         self.edit_budget = edit_budget
         self.minibatch_size = minibatch_size
+        self.batch_evaluator = batch_evaluator
         # One model on this machine answers every call, so the analysts take turns.
         self.analyst_workers = 1
         self.failure_only = False
@@ -84,7 +92,14 @@ class SkillTasks(EnvAdapter):
         self, env_manager: list[dict], skill_content: str, out_dir: str, **kwargs: Any
     ) -> list[dict]:
         predictions = Path(out_dir, "predictions")
-        results = [self.attempt(item, skill_content, predictions) for item in env_manager]
+        if self.batch_evaluator is not None:
+            replies_by_id = self.batch_evaluator(skill_content, env_manager)
+            results = [
+                self._record_reply(item, skill_content, str(replies_by_id.get(item["id"], "")), predictions)
+                for item in env_manager
+            ]
+        else:
+            results = [self.attempt(item, skill_content, predictions) for item in env_manager]
         Path(out_dir, "rollouts.json").write_text(json.dumps(results, indent=2) + "\n")
         share = sum(result["hard"] for result in results) / len(results)
         self.solved.setdefault(hashlib.sha256(skill_content.encode()).hexdigest(), share)
@@ -95,7 +110,10 @@ class SkillTasks(EnvAdapter):
         reply, _usage = chat_target(
             system=skill, user=item["prompt"], max_completion_tokens=self.max_tokens
         )
-        reply = reply.strip()
+        return self._record_reply(item, skill, reply, predictions)
+
+    def _record_reply(self, item: dict, skill: str, raw_reply: str, predictions: Path) -> dict:
+        reply = (raw_reply or "").strip()
         solved = reply == item["answer"]
 
         # SkillOpt's reflection reads each attempt's conversation from here.

@@ -70,7 +70,7 @@ defmodule UpliftFactory.Factory.ManagedSearch do
       "job_id" => job.id,
       "order_id" => job.external_order_id,
       "success" => job.runbook.order_success,
-      "policy" => Application.get_env(:uplift_factory, :skills_colab_policy, %{}),
+      "policy" => managed_colab_policy(),
       "horizon" => 7,
       "season_length" => 7,
       "n_origins" => 20,
@@ -118,4 +118,14 @@ defmodule UpliftFactory.Factory.ManagedSearch do
 
   @impl true
   def finish(job), do: Factory.finish_managed_search!(job, actor: %System{})
+
+  defp managed_colab_policy do
+    case Application.get_env(:uplift_factory, :skills_colab_policy, %{}) do
+      %{"tier" => _} = single -> single
+      %{"T4" => %{} = t4} -> Map.put_new(t4, "gpu", "T4")
+      %{"L4" => %{} = l4} -> Map.put_new(l4, "gpu", "L4")
+      other when is_map(other) -> other
+      _ -> %{}
+    end
+  end
 end

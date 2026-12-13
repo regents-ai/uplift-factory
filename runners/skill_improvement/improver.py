@@ -148,8 +148,14 @@ def ask_anthropic(improver: Improver, content: str, settings: dict, system: str 
     after `system` when one is given, at the effort in `settings`, with the improver's
     reply limit and no sampling. Refused before the reply began, or not reachable, it
     raises `Unavailable`; broken off after, `Broken`."""
+    ws_id = os.environ.get("ANTHROPIC_WORKSPACE_ID", "").strip()
+    extra_headers = {"anthropic-workspace-id": ws_id} if ws_id else None
     client = anthropic.Anthropic(
-        api_key=improver.key, base_url=improver.address, max_retries=0, timeout=TIMEOUT_SECONDS
+        api_key=improver.key,
+        base_url=improver.address,
+        max_retries=0,
+        timeout=TIMEOUT_SECONDS,
+        default_headers=extra_headers,
     )
     request = {
         "model": improver.model,

@@ -51,6 +51,7 @@ defmodule UpliftFactory.Factory.FinalTest do
     Selection,
     Sizing,
     SkillTerms,
+    TargetProfile,
     Workspace
   }
 
@@ -71,17 +72,20 @@ defmodule UpliftFactory.Factory.FinalTest do
     ollama = Application.fetch_env!(:uplift_factory, :factory_ollama)
     %{steps: steps} = Ash.load!(job, :steps, actor: %System{})
     %{summary: selection} = Enum.find(steps, &(&1.kind == :selection))
+    target_eval = TargetProfile.certifying_target_for_job(job, ollama)
 
-    %{
+    base = %{
       "set" => SkillTerms.folder(job.id, :final),
       "original" => Workspace.intake(job.id, "skill"),
       "selected" => selection["selected"],
       "skill" => selection["skill"],
       "repeats" => job.success.repeats,
       "scorer" => Atom.to_string(job.success.scorer || :exact),
-      "model" => ollama[:model],
+      "model" => (target_eval && target_eval["model"]) || ollama[:model],
       "ollama" => ollama[:address]
     }
+
+    if is_map(target_eval), do: Map.put(base, "target_eval", target_eval), else: base
   end
 
   @impl true
@@ -93,7 +97,7 @@ defmodule UpliftFactory.Factory.FinalTest do
           name != "original",
           do: Measurement.arm(name, inputs["model"], skill: inputs["skill"])
 
-    %{
+    base = %{
       "runner" => "measure.py",
       "ollama" => inputs["ollama"],
       "repeats" => inputs["repeats"],
@@ -101,6 +105,10 @@ defmodule UpliftFactory.Factory.FinalTest do
       "sets" => [Measurement.tasks(@set, inputs["set"])],
       "arms" => [original | selected]
     }
+
+    if is_map(inputs["target_eval"]),
+      do: Map.put(base, "target_eval", inputs["target_eval"]),
+      else: base
   end
 
   # `dir` is the step's own folder, built from the project's checked name and ids.
@@ -110,7 +118,8 @@ defmodule UpliftFactory.Factory.FinalTest do
     measured = measurement |> Measurement.measured() |> Map.merge(Measurement.model(measurement))
     Measurement.write!(dir, @measured, measured)
 
-    selected = step(job, :selection).summary["selected"]
+    selection = step(job, :selection).summary
+    selected = selection["selected"]
     pass_bar = job.success.pass_bar
     summary = Measurement.summary(measured)
 
@@ -118,6 +127,7 @@ defmodule UpliftFactory.Factory.FinalTest do
       Map.merge(summary, %{
         "selected" => selected,
         "verdict" => verdict(summary, selected, job.skill_terms.level),
+        "internal_verdict" => internal_verdict(summary, selected, selection, job.skill_terms.level),
         "regressions" => regressions(summary, selected),
         "pass_bar" => pass_bar,
         "pass_bar_met" => summary["arms"][selected][@set]["score"] >= pass_bar
@@ -145,6 +155,35 @@ defmodule UpliftFactory.Factory.FinalTest do
       comparison["p_value"] >= level -> "inconclusive"
       comparison["difference"] > 0 -> "improved"
       true -> "not_improved"
+    end
+  end
+
+  @doc """
+  Diagnostic internal verdict distinguishing no-candidate runs, selection rejections,
+  observed regressions, inconclusive results (including underpowered case-level splits),
+  and certified uplift (`certified_uplift`).
+  """
+  @spec internal_verdict(map(), String.t(), map(), float()) :: String.t()
+  def internal_verdict(_summary, "original", selection, _level) do
+    candidates = selection["candidates"] || []
+    if length(candidates) <= 1, do: "no_candidate_found", else: "candidate_rejected"
+  end
+
+  def internal_verdict(summary, selected, _selection, level) do
+    comp = comparison(summary, selected)
+    diff = comp["difference"] || 0
+    cmh_p = comp["p_value"] || 1.0
+    case_p = get_in(comp, ["case_level", "p_value"])
+
+    cond do
+      diff < 0 ->
+        "observed_regression"
+
+      diff > 0 and cmh_p < level and (is_nil(case_p) or case_p < level) ->
+        "certified_uplift"
+
+      true ->
+        "inconclusive"
     end
   end
 
@@ -238,7 +277,7 @@ defmodule UpliftFactory.Factory.FinalTest do
     4. #{selection(step(job, :selection).summary)}
     5. #{final_measured(selected, cases)}
 
-    Every test ran #{final["model"]}, a small open model, on our own machine, through Prime Intellect's Verifiers #{Measurement.tool().version}, with the same settings throughout.
+    #{eval_runtime_line(job, final)}
 
     ## Results
 
@@ -271,6 +310,27 @@ defmodule UpliftFactory.Factory.FinalTest do
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  defp eval_runtime_line(job, final) do
+    final_step = step(job, :final_test)
+    plan = (final_step && final_step.plan) || %{}
+    profile = plan["target_eval_profile"] || %{}
+
+    case plan["target_eval_engine"] do
+      "frontier_api" ->
+        "Every test ran directly against `#{final["model"]}` via its provider API (`#{final["weights"]}`), with the same settings throughout."
+
+      "colab_transformers" ->
+        if profile["evaluation_mode"] == "surrogate" and is_binary(profile["requested_model"]) do
+          "Every test ran `#{final["model"]}` (`#{final["weights"]}`) on an isolated GPU runtime as the declared open-weight surrogate for `#{profile["requested_model"]}` (direct frontier API access was not enabled on this run), with the same settings throughout."
+        else
+          "Every test ran the declared open-weight target `#{final["model"]}` (`#{final["weights"]}`) on an isolated GPU runtime, with the same settings throughout."
+        end
+
+      _ ->
+        "Every test ran #{final["model"]}, a small open model, on our own machine, through Prime Intellect's Verifiers #{Measurement.tool().version}, with the same settings throughout."
+    end
+  end
 
   defp checked([]),
     do:
@@ -458,13 +518,29 @@ defmodule UpliftFactory.Factory.FinalTest do
     if difference == 0 do
       "The two versions solved the same number of final attempts, so there is no difference to weigh."
     else
-      "If the two versions were equally good, a difference of #{count(abs(difference), "attempt", "attempts")} or more, either way, " <>
-        "would turn up by chance #{chance(comparison["p_value"])} times. The agreed line is #{in_100(level)} in 100: " <>
-        if(comparison["within_chance"],
-          do: "this difference is within chance.",
-          else: "this difference is beyond chance."
-        ) <>
-        " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
+      base_line =
+        "If the two versions were equally good, a difference of #{count(abs(difference), "attempt", "attempts")} or more, either way, " <>
+          "would turn up by chance #{chance(comparison["p_value"])} times. The agreed line is #{in_100(level)} in 100: " <>
+          if(comparison["within_chance"],
+            do: "this difference is within chance.",
+            else: "this difference is beyond chance."
+          ) <>
+          " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
+
+      case comparison["case_level"] do
+        %{"n_cases" => n_cases, "p_value" => cp, "improved_cases" => imp, "regressed_cases" => reg}
+        when is_integer(n_cases) and is_number(cp) ->
+          base_line <>
+            " Across #{count(n_cases, "independent final case", "independent final cases")} " <>
+            "(#{imp} improved, #{reg} regressed), the case-clustered paired test gives #{chance(cp)} times by chance" <>
+            if(n_cases < 6,
+              do: " (note: fewer than 6 independent cases cannot establish domain-level significance at 5 in 100).",
+              else: "."
+            )
+
+        _ ->
+          base_line
+      end
     end
   end
 

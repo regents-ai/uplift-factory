@@ -59,7 +59,7 @@ defmodule UpliftFactory.Factory.Attempt do
   end
 
   state_machine do
-    initial_states [:queued]
+    initial_states [:queued, :finished]
     default_initial_state :queued
 
     transitions do
@@ -145,6 +145,36 @@ defmodule UpliftFactory.Factory.Attempt do
       ]
 
       change run_oban_trigger(:start)
+    end
+
+    # Records a pre-measured attempt from an isolated batch TargetEval step
+    # (Colab Transformers or Frontier API) directly in `:finished` state.
+    create :record_batch do
+      accept [
+        :step_id,
+        :job_id,
+        :case_set,
+        :case_id,
+        :repeat,
+        :arm,
+        :model,
+        :skill_sha256,
+        :inputs,
+        :inputs_sha256,
+        :config,
+        :config_sha256,
+        :outcome,
+        :score,
+        :answer,
+        :reply,
+        :weights,
+        :prompt_tokens,
+        :completion_tokens,
+        :started_at,
+        :finished_at
+      ]
+
+      change set_attribute(:state, :finished)
     end
 
     # `attempt_id` is the attempt to try again: the latest at its case, arm and
@@ -249,7 +279,7 @@ defmodule UpliftFactory.Factory.Attempt do
       authorize_if RegentAgents.Checks.Admin
     end
 
-    policy action([:plan, :start, :run, :spend, :fail, :cancel]) do
+    policy action([:plan, :record_batch, :start, :run, :spend, :fail, :cancel]) do
       authorize_if actor_attribute_equals(:role, :system)
     end
   end
