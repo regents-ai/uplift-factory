@@ -315,23 +315,27 @@ defmodule UpliftFactory.Epistemic.Claim do
   end
 
   defp compute_post_review_state(claim, reviews, status) do
-    if status == "broken" or Enum.any?(reviews, &(Map.get(&1, "joint_status") == "broken")) do
-      :blind_review_failed
-    else
-      cleared =
-        reviews
-        |> Enum.filter(&(Map.get(&1, "joint_status") == "cleared"))
-        |> Enum.map(&Map.get(&1, "failure_mode"))
-        |> MapSet.new()
+    cond do
+      status == "broken" or Enum.any?(reviews, &(Map.get(&1, "joint_status") == "broken")) ->
+        :blind_review_failed
 
-      required = MapSet.new(claim.required_failure_modes || [])
-
-      if MapSet.subset?(required, cleared) do
+      all_required_modes_cleared?(claim, reviews) ->
         if claim.kind == :sideways_dual, do: :sideways_cleared, else: :pending_reproduction
-      else
+
+      true ->
         :pending_blind_review
-      end
     end
+  end
+
+  defp all_required_modes_cleared?(claim, reviews) do
+    cleared =
+      reviews
+      |> Enum.filter(&(Map.get(&1, "joint_status") == "cleared"))
+      |> Enum.map(&Map.get(&1, "failure_mode"))
+      |> MapSet.new()
+
+    required = MapSet.new(claim.required_failure_modes || [])
+    MapSet.subset?(required, cleared)
   end
 
   policies do

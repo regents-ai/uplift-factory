@@ -295,129 +295,148 @@ defmodule UpliftFactory.Factory.TargetProfile do
       )
       when ManagedOrder.is_colab_skill_offer(offer) do
     preferred = runbook.preferred_model
-    eval_hf = runbook.eval_hf_model
     ollama_model = String.downcase(to_string(ollama_cfg[:model] || ""))
 
-    cond do
-      normalize(preferred) == "nemotron-3-nano-4b" and String.contains?(ollama_model, "nemotron") ->
-        nil
-
-      profile = resolve(preferred, eval_hf, env_fn) ->
-        case profile["engine"] do
-          "frontier_api" ->
-            %{
-              "target_profile" => profile,
-              "eval_engine" => "frontier_api",
-              "model" => profile["model_label"],
-              "env_vars" => [profile["api_key_env"]]
-            }
-
-          "transformers" ->
-            raw_policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
-            {gpu, policy} = select_certified_policy(raw_policy, profile["required_gpu"])
-
-            if map_size(policy) > 0 do
-              %{
-                "target_profile" => profile,
-                "eval_engine" => "colab_transformers",
-                "model" => profile["hf_model"],
-                "gpu" => gpu,
-                "policy" => policy,
-                "env_vars" => []
-              }
-            else
-              nil
-            end
-
-          _ ->
-            nil
-        end
-
-      true ->
-        nil
+    if local_nemotron_match?(preferred, ollama_model) do
+      nil
+    else
+      preferred
+      |> resolve(runbook.eval_hf_model, env_fn)
+      |> certifying_target_from_profile()
     end
   end
 
   def certifying_target_for_job(_job, _ollama_cfg, _env_fn), do: nil
 
+  defp local_nemotron_match?(preferred, ollama_lower),
+    do:
+      normalize(preferred) == "nemotron-3-nano-4b" and String.contains?(ollama_lower, "nemotron")
+
+  defp certifying_target_from_profile(%{"engine" => "frontier_api"} = profile) do
+    %{
+      "target_profile" => profile,
+      "eval_engine" => "frontier_api",
+      "model" => profile["model_label"],
+      "env_vars" => [profile["api_key_env"]]
+    }
+  end
+
+  defp certifying_target_from_profile(%{"engine" => "transformers"} = profile) do
+    raw_policy = Application.get_env(:uplift_factory, :skills_colab_policy, %{})
+    {gpu, policy} = select_certified_policy(raw_policy, profile["required_gpu"])
+
+    if map_size(policy) > 0 do
+      %{
+        "target_profile" => profile,
+        "eval_engine" => "colab_transformers",
+        "model" => profile["hf_model"],
+        "gpu" => gpu,
+        "policy" => policy,
+        "env_vars" => []
+      }
+    end
+  end
+
+  defp certifying_target_from_profile(_profile), do: nil
+
   @doc "Builds the explicit target evaluation contract recorded in receipts and reports."
   @spec contract(String.t() | nil, String.t() | nil, map() | nil, String.t(), boolean()) :: map()
   def contract(preferred_model, eval_hf_model, profile, ollama_model, batch_certify_enabled?) do
-    ollama_lower = String.downcase(ollama_model || "")
+    contract_for_profile(
+      profile,
+      preferred_model,
+      eval_hf_model,
+      ollama_model,
+      batch_certify_enabled?
+    )
+  end
 
-    case profile do
-      %{"engine" => "frontier_api"} = p ->
-        %{
-          "preferred_model" => preferred_model,
-          "evaluation_mode" => "direct_frontier_api",
-          "working_eval_engine" => "frontier_api",
-          "working_eval_model" => p["api_model"],
-          "working_eval_profile_tested" => true,
-          "certifying_eval_engine" =>
-            if(batch_certify_enabled?, do: "frontier_api", else: "local_ollama"),
-          "certifying_eval_model" =>
-            if(batch_certify_enabled?, do: p["api_model"], else: ollama_model),
-          "certifying_eval_matches_target" => batch_certify_enabled?
-        }
+  defp contract_for_profile(
+         %{"engine" => "frontier_api"} = p,
+         preferred_model,
+         _eval_hf_model,
+         ollama_model,
+         batch_certify_enabled?
+       ) do
+    %{
+      "preferred_model" => preferred_model,
+      "evaluation_mode" => "direct_frontier_api",
+      "working_eval_engine" => "frontier_api",
+      "working_eval_model" => p["api_model"],
+      "working_eval_profile_tested" => true,
+      "certifying_eval_engine" =>
+        if(batch_certify_enabled?, do: "frontier_api", else: "local_ollama"),
+      "certifying_eval_model" =>
+        if(batch_certify_enabled?, do: p["api_model"], else: ollama_model),
+      "certifying_eval_matches_target" => batch_certify_enabled?
+    }
+  end
 
-      %{"engine" => "transformers", "evaluation_mode" => "surrogate"} = p ->
-        %{
-          "preferred_model" => preferred_model,
-          "evaluation_mode" => "surrogate",
-          "surrogate_model" => p["hf_model"],
-          "working_eval_engine" => "colab_transformers",
-          "working_eval_model" => p["hf_model"],
-          "working_eval_profile_tested" => true,
-          "certifying_eval_engine" =>
-            if(batch_certify_enabled?, do: "colab_transformers", else: "local_ollama"),
-          "certifying_eval_model" =>
-            if(batch_certify_enabled?, do: p["hf_model"], else: ollama_model),
-          "certifying_eval_matches_target" => false,
-          "certifying_matches_working_surrogate" => batch_certify_enabled?
-        }
+  defp contract_for_profile(
+         %{"engine" => "transformers", "evaluation_mode" => "surrogate"} = p,
+         preferred_model,
+         _eval_hf_model,
+         ollama_model,
+         batch_certify_enabled?
+       ) do
+    %{
+      "preferred_model" => preferred_model,
+      "evaluation_mode" => "surrogate",
+      "surrogate_model" => p["hf_model"],
+      "working_eval_engine" => "colab_transformers",
+      "working_eval_model" => p["hf_model"],
+      "working_eval_profile_tested" => true,
+      "certifying_eval_engine" =>
+        if(batch_certify_enabled?, do: "colab_transformers", else: "local_ollama"),
+      "certifying_eval_model" =>
+        if(batch_certify_enabled?, do: p["hf_model"], else: ollama_model),
+      "certifying_eval_matches_target" => false,
+      "certifying_matches_working_surrogate" => batch_certify_enabled?
+    }
+  end
 
-      %{"engine" => "transformers"} = p ->
-        local_match? =
-          normalize(preferred_model) == "nemotron-3-nano-4b" and
-            String.contains?(ollama_lower, "nemotron")
+  defp contract_for_profile(
+         %{"engine" => "transformers"} = p,
+         preferred_model,
+         _eval_hf_model,
+         ollama_model,
+         batch_certify_enabled?
+       ) do
+    local_match? = local_nemotron_match?(preferred_model, String.downcase(ollama_model || ""))
+    use_colab_cert? = not local_match? and batch_certify_enabled?
 
-        cert_matches? = local_match? or batch_certify_enabled?
+    %{
+      "preferred_model" => preferred_model,
+      "evaluation_mode" => "direct_open_weight",
+      "working_eval_engine" => "colab_transformers",
+      "working_eval_model" => p["hf_model"],
+      "working_eval_profile_tested" => true,
+      "certifying_eval_engine" =>
+        if(use_colab_cert?, do: "colab_transformers", else: "local_ollama"),
+      "certifying_eval_model" => if(use_colab_cert?, do: p["hf_model"], else: ollama_model),
+      "certifying_eval_matches_target" => local_match? or batch_certify_enabled?
+    }
+  end
 
-        %{
-          "preferred_model" => preferred_model,
-          "evaluation_mode" => "direct_open_weight",
-          "working_eval_engine" => "colab_transformers",
-          "working_eval_model" => p["hf_model"],
-          "working_eval_profile_tested" => true,
-          "certifying_eval_engine" =>
-            cond do
-              local_match? -> "local_ollama"
-              batch_certify_enabled? -> "colab_transformers"
-              true -> "local_ollama"
-            end,
-          "certifying_eval_model" =>
-            cond do
-              local_match? -> ollama_model
-              batch_certify_enabled? -> p["hf_model"]
-              true -> ollama_model
-            end,
-          "certifying_eval_matches_target" => cert_matches?
-        }
+  defp contract_for_profile(
+         nil,
+         preferred_model,
+         eval_hf_model,
+         ollama_model,
+         _batch_certify_enabled?
+       ) do
+    has_hf? = is_binary(eval_hf_model) and String.trim(eval_hf_model) != ""
 
-      nil ->
-        has_hf? = is_binary(eval_hf_model) and String.trim(eval_hf_model) != ""
-
-        %{
-          "preferred_model" => preferred_model,
-          "evaluation_mode" => if(has_hf?, do: "unprofiled", else: "local_ollama"),
-          "working_eval_engine" => if(has_hf?, do: "colab_transformers", else: "local_ollama"),
-          "working_eval_model" => if(has_hf?, do: eval_hf_model, else: ollama_model),
-          "working_eval_profile_tested" => not has_hf?,
-          "certifying_eval_engine" => "local_ollama",
-          "certifying_eval_model" => ollama_model,
-          "certifying_eval_matches_target" => not has_hf?
-        }
-    end
+    %{
+      "preferred_model" => preferred_model,
+      "evaluation_mode" => if(has_hf?, do: "unprofiled", else: "local_ollama"),
+      "working_eval_engine" => if(has_hf?, do: "colab_transformers", else: "local_ollama"),
+      "working_eval_model" => if(has_hf?, do: eval_hf_model, else: ollama_model),
+      "working_eval_profile_tested" => not has_hf?,
+      "certifying_eval_engine" => "local_ollama",
+      "certifying_eval_model" => ollama_model,
+      "certifying_eval_matches_target" => not has_hf?
+    }
   end
 
   @doc "Selects the smallest certified Colab policy covering `target_gpu` without downgrading VRAM."
@@ -511,21 +530,24 @@ defmodule UpliftFactory.Factory.TargetProfile do
   defp present_env?(val) when is_binary(val), do: String.trim(val) != ""
   defp present_env?(_), do: false
 
+  @model_aliases %{
+    "qwen4" => "qwen4-35b-a3b",
+    "gemini-4-neon-high" => "gemini-4-neon",
+    "opus-5.5" => "claude-opus-5-5",
+    "opus-5-5" => "claude-opus-5-5",
+    "fable-5.2" => "claude-fable-5-2",
+    "fable-5-2" => "claude-fable-5-2",
+    "claude-fable-5.2" => "claude-fable-5-2",
+    "astra-6.2" => "gpt-6.2-astra",
+    "astra-6-2" => "gpt-6.2-astra",
+    "sol-6.2" => "gpt-6.2-sol",
+    "sol-6-2" => "gpt-6.2-sol"
+  }
+
   defp normalize(val) when is_binary(val) do
     case val |> String.trim() |> String.downcase() do
       "" -> nil
-      "qwen4" -> "qwen4-35b-a3b"
-      "gemini-4-neon-high" -> "gemini-4-neon"
-      "opus-5.5" -> "claude-opus-5-5"
-      "opus-5-5" -> "claude-opus-5-5"
-      "fable-5.2" -> "claude-fable-5-2"
-      "fable-5-2" -> "claude-fable-5-2"
-      "claude-fable-5.2" -> "claude-fable-5-2"
-      "astra-6.2" -> "gpt-6.2-astra"
-      "astra-6-2" -> "gpt-6.2-astra"
-      "sol-6.2" -> "gpt-6.2-sol"
-      "sol-6-2" -> "gpt-6.2-sol"
-      other -> other
+      normalized -> Map.get(@model_aliases, normalized, normalized)
     end
   end
 

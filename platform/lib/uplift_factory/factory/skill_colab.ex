@@ -31,8 +31,10 @@ defmodule UpliftFactory.Factory.SkillColab do
     target_gpu = resolve_target_gpu(job.runbook.recommended_gpu, eval_hf_model, target_profile)
     {gpu, policy} = TargetProfile.select_certified_policy(raw_policy, target_gpu)
     search_mode = if job.runbook.max_gpu_cents >= 500, do: "deep", else: "standard"
+
     {proposer_provider, proposer_model, proposer_key_env} =
       resolve_proposer_config(gpu, job.runbook.preferred_model)
+
     batch_certify? = TargetProfile.certifying_target_for_job(job, ollama) != nil
 
     target_eval_contract =
@@ -81,13 +83,8 @@ defmodule UpliftFactory.Factory.SkillColab do
 
   defp resolve_proposer_config(gpu, preferred_model) do
     pref = String.downcase(to_string(preferred_model || ""))
-    has_gemini? =
-      is_binary(Elixir.System.get_env("GEMINI_API_KEY")) and
-        String.trim(Elixir.System.get_env("GEMINI_API_KEY")) != ""
-
-    has_anthropic? =
-      is_binary(Elixir.System.get_env("ANTHROPIC_API_KEY")) and
-        String.trim(Elixir.System.get_env("ANTHROPIC_API_KEY")) != ""
+    has_gemini? = env_present?("GEMINI_API_KEY")
+    has_anthropic? = env_present?("ANTHROPIC_API_KEY")
 
     cond do
       String.contains?(pref, "gemini") and has_gemini? ->
@@ -104,13 +101,26 @@ defmodule UpliftFactory.Factory.SkillColab do
         {"gemini", "gemini-4-neon", "GEMINI_API_KEY"}
 
       true ->
-        model =
-          case Application.get_env(:uplift_factory, :skills_colab_proposer_model) do
-            m when is_binary(m) and m != "" -> String.trim(m)
-            _ -> if gpu in ["L4", "A100", "H100"], do: "Qwen/Qwen3-8B", else: "Qwen/Qwen3-4B-Instruct-2507"
-          end
+        {nil, fallback_local_proposer(gpu), nil}
+    end
+  end
 
-        {nil, model, nil}
+  defp env_present?(var) do
+    case Elixir.System.get_env(var) do
+      val when is_binary(val) -> String.trim(val) != ""
+      _ -> false
+    end
+  end
+
+  defp fallback_local_proposer(gpu) do
+    case Application.get_env(:uplift_factory, :skills_colab_proposer_model) do
+      m when is_binary(m) and m != "" ->
+        String.trim(m)
+
+      _ ->
+        if gpu in ["L4", "A100", "H100"],
+          do: "Qwen/Qwen3-8B",
+          else: "Qwen/Qwen3-4B-Instruct-2507"
     end
   end
 

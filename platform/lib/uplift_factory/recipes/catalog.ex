@@ -26,6 +26,8 @@ defmodule UpliftFactory.Recipes.Catalog do
   end
 
   @doc "Load and validate the full recipe catalog."
+  # `path` defaults to the application's bundled priv/recipes_catalog.json.
+  # sobelow_skip ["Traversal.FileModule"]
   @spec load() :: {:ok, map()} | {:error, term()}
   def load(path \\ catalog_path()) do
     with {:ok, raw} <- File.read(path),
@@ -41,40 +43,43 @@ defmodule UpliftFactory.Recipes.Catalog do
     target = String.downcase(slug)
 
     with {:ok, catalog} <- load(path) do
-      recipes = Map.get(catalog, "recipes", [])
+      find_recipe(Map.get(catalog, "recipes", []), target)
+    end
+  end
 
-      case Enum.find(recipes, fn r -> String.downcase(Map.get(r, "slug", "")) == target end) do
-        nil -> {:error, :not_found}
-        recipe -> {:ok, recipe}
-      end
+  defp find_recipe(recipes, target) do
+    case Enum.find(recipes, fn r -> String.downcase(Map.get(r, "slug", "")) == target end) do
+      nil -> {:error, :not_found}
+      recipe -> {:ok, recipe}
     end
   end
 
   @doc "Recursively verify no internal CU or cost keys appear anywhere in the public catalog."
   @spec assert_no_forbidden_keys(term()) :: :ok | {:error, {:forbidden_key, String.t()}}
   def assert_no_forbidden_keys(map) when is_map(map) do
-    Enum.reduce_while(map, :ok, fn {k, v}, :ok ->
-      ks = to_string(k)
-
-      if MapSet.member?(@forbidden_keys, ks) do
-        {:halt, {:error, {:forbidden_key, ks}}}
-      else
-        case assert_no_forbidden_keys(v) do
-          :ok -> {:cont, :ok}
-          err -> {:halt, err}
-        end
-      end
-    end)
+    Enum.reduce_while(map, :ok, &check_map_entry/2)
   end
 
   def assert_no_forbidden_keys(list) when is_list(list) do
-    Enum.reduce_while(list, :ok, fn item, :ok ->
-      case assert_no_forbidden_keys(item) do
-        :ok -> {:cont, :ok}
-        err -> {:halt, err}
-      end
-    end)
+    Enum.reduce_while(list, :ok, &check_list_item/2)
   end
 
   def assert_no_forbidden_keys(_other), do: :ok
+
+  defp check_map_entry({k, v}, :ok) do
+    ks = to_string(k)
+
+    if MapSet.member?(@forbidden_keys, ks) do
+      {:halt, {:error, {:forbidden_key, ks}}}
+    else
+      check_list_item(v, :ok)
+    end
+  end
+
+  defp check_list_item(item, :ok) do
+    case assert_no_forbidden_keys(item) do
+      :ok -> {:cont, :ok}
+      err -> {:halt, err}
+    end
+  end
 end

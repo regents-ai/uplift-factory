@@ -304,7 +304,9 @@ defmodule UpliftFactory.Factory.Improver do
   @spec runs_with(map()) :: keyword()
   def runs_with(%{"lane" => "model"}), do: [env: ["HF_HUB_CACHE"]]
 
-  def runs_with(%{"eval_mode" => "frontier_api", "target_profile" => %{"api_key_env" => key_env}} = inputs)
+  def runs_with(
+        %{"eval_mode" => "frontier_api", "target_profile" => %{"api_key_env" => key_env}} = inputs
+      )
       when is_binary(key_env) and key_env != "" do
     proposer_key = inputs["proposer_key_env"]
     [env: expand_provider_envs([key_env, proposer_key])]

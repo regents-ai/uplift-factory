@@ -26,6 +26,8 @@ defmodule UpliftFactory.Factory.GoalCampaign do
         ]
 
   @doc "Plans a hardware-aware goal blueprint and returns the decoded JSON map."
+  # `out` is an internal caller-supplied output path for the CLI runner.
+  # sobelow_skip ["Traversal.FileModule"]
   @spec plan(plan_opts()) :: {:ok, map()} | {:error, String.t()}
   def plan(opts) do
     goal = Keyword.fetch!(opts, :goal)
@@ -66,6 +68,8 @@ defmodule UpliftFactory.Factory.GoalCampaign do
   end
 
   @doc "Plans, scrubs/decontaminates the corpus, and materializes all Stage 1-4 scripts/configs."
+  # `work_dir` is an internal workspace directory for campaign artifacts.
+  # sobelow_skip ["Traversal.FileModule"]
   @spec prepare(keyword()) :: {:ok, map()} | {:error, String.t()}
   def prepare(opts) do
     goal = Keyword.fetch!(opts, :goal)
@@ -114,6 +118,8 @@ defmodule UpliftFactory.Factory.GoalCampaign do
   defp maybe_arg(_flag, ""), do: []
   defp maybe_arg(flag, value), do: [flag, to_string(value)]
 
+  # Executes python3 directly without a shell using fixed module args.
+  # sobelow_skip ["CI.System"]
   defp run_python(args) do
     python = System.find_executable("python3") || "python3"
     env = [{"PYTHONPATH", @runners_root}]

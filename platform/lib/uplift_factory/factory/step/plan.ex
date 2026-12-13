@@ -43,35 +43,43 @@ defmodule UpliftFactory.Factory.Step.Plan do
     design = Kind.measurer(step.kind).design(step.inputs)
 
     if is_map(design["target_eval"]) do
-      with {:ok, batch} <-
-             TargetEval.run_batch(design, workspace, dir,
-               job_id: step.job_id,
-               step_id: step.id,
-               step_kind: step.kind
-             ),
-           {:ok, plan, finished_attempts} <-
-             TargetEval.build_plan_and_attempts(design, batch, workspace) do
-        changeset
-        |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
-        |> Ash.Changeset.put_context(:batch_attempts, finished_attempts)
-      else
-        {:error, reason} ->
-          Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
-      end
+      plan_target_eval(changeset, step, design, workspace, dir, started_at)
     else
-      with {:ok, source} <- prepare(step, dir),
-           {:ok, served} <- Measurement.served(design, workspace, dir),
-           :ok <- check_source(step, source, served),
-           {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
-        plan = if source, do: Map.put(plan, "model_source", source), else: plan
+      plan_measurement(changeset, step, design, workspace, dir, started_at)
+    end
+  end
 
-        changeset
-        |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
-        |> Ash.Changeset.put_context(:attempts, attempts)
-      else
-        {:error, reason} ->
-          Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
-      end
+  defp plan_target_eval(changeset, step, design, workspace, dir, started_at) do
+    with {:ok, batch} <-
+           TargetEval.run_batch(design, workspace, dir,
+             job_id: step.job_id,
+             step_id: step.id,
+             step_kind: step.kind
+           ),
+         {:ok, plan, finished_attempts} <-
+           TargetEval.build_plan_and_attempts(design, batch, workspace) do
+      changeset
+      |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
+      |> Ash.Changeset.put_context(:batch_attempts, finished_attempts)
+    else
+      {:error, reason} ->
+        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
+    end
+  end
+
+  defp plan_measurement(changeset, step, design, workspace, dir, started_at) do
+    with {:ok, source} <- prepare(step, dir),
+         {:ok, served} <- Measurement.served(design, workspace, dir),
+         :ok <- check_source(step, source, served),
+         {:ok, plan, attempts} <- Measurement.plan(design, served, workspace) do
+      plan = if source, do: Map.put(plan, "model_source", source), else: plan
+
+      changeset
+      |> Ash.Changeset.force_change_attributes(%{started_at: started_at, plan: plan})
+      |> Ash.Changeset.put_context(:attempts, attempts)
+    else
+      {:error, reason} ->
+        Ash.Changeset.add_error(changeset, UnknownError.exception(error: reason))
     end
   end
 

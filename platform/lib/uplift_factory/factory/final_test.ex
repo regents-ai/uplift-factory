@@ -127,7 +127,8 @@ defmodule UpliftFactory.Factory.FinalTest do
       Map.merge(summary, %{
         "selected" => selected,
         "verdict" => verdict(summary, selected, job.skill_terms.level),
-        "internal_verdict" => internal_verdict(summary, selected, selection, job.skill_terms.level),
+        "internal_verdict" =>
+          internal_verdict(summary, selected, selection, job.skill_terms.level),
         "regressions" => regressions(summary, selected),
         "pass_bar" => pass_bar,
         "pass_bar_met" => summary["arms"][selected][@set]["score"] >= pass_bar
@@ -165,8 +166,10 @@ defmodule UpliftFactory.Factory.FinalTest do
   """
   @spec internal_verdict(map(), String.t(), map(), float()) :: String.t()
   def internal_verdict(_summary, "original", selection, _level) do
-    candidates = selection["candidates"] || []
-    if length(candidates) <= 1, do: "no_candidate_found", else: "candidate_rejected"
+    case selection["candidates"] do
+      [_, _ | _] -> "candidate_rejected"
+      _ -> "no_candidate_found"
+    end
   end
 
   def internal_verdict(summary, selected, _selection, level) do
@@ -527,22 +530,33 @@ defmodule UpliftFactory.Factory.FinalTest do
           ) <>
           " (The chance test compares the two versions case by case: a Cochran-Mantel-Haenszel test.)"
 
-      case comparison["case_level"] do
-        %{"n_cases" => n_cases, "p_value" => cp, "improved_cases" => imp, "regressed_cases" => reg}
-        when is_integer(n_cases) and is_number(cp) ->
-          base_line <>
-            " Across #{count(n_cases, "independent final case", "independent final cases")} " <>
-            "(#{imp} improved, #{reg} regressed), the case-clustered paired test gives #{chance(cp)} times by chance" <>
-            if(n_cases < 6,
-              do: " (note: fewer than 6 independent cases cannot establish domain-level significance at 5 in 100).",
-              else: "."
-            )
-
-        _ ->
-          base_line
-      end
+      append_case_level(base_line, comparison["case_level"])
     end
   end
+
+  defp append_case_level(
+         base_line,
+         %{
+           "n_cases" => n_cases,
+           "p_value" => cp,
+           "improved_cases" => imp,
+           "regressed_cases" => reg
+         }
+       )
+       when is_integer(n_cases) and is_number(cp) do
+    suffix =
+      if n_cases < 6,
+        do:
+          " (note: fewer than 6 independent cases cannot establish domain-level significance at 5 in 100).",
+        else: "."
+
+    base_line <>
+      " Across #{count(n_cases, "independent final case", "independent final cases")} " <>
+      "(#{imp} improved, #{reg} regressed), the case-clustered paired test gives #{chance(cp)} times by chance" <>
+      suffix
+  end
+
+  defp append_case_level(base_line, _case_level), do: base_line
 
   defp chance(p) when p < 0.001, do: "fewer than 1 in 1,000"
   defp chance(p), do: "about #{in_100(p)} in 100"
