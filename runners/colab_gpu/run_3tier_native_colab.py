@@ -53,9 +53,9 @@ TIER_PRESETS: dict[str, dict[str, Any]] = {
             "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
             "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
         ],
-        "ctx_size": 32768,
-        "parallel_slots": 4,
-        "max_skill_chars": 12000,
+        "ctx_size": 24576,
+        "parallel_slots": 2,
+        "max_skill_chars": 24000,
         "max_output_tokens": 1400,
     },
     "mobile": {
@@ -63,8 +63,8 @@ TIER_PRESETS: dict[str, dict[str, Any]] = {
         "model_label": "Qwen/Qwen3-4B-Instruct-2507 (Q4_K_M)",
         "gguf_repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
         "gguf_files": ["Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
-        "ctx_size": 24576,
-        "parallel_slots": 8,
+        "ctx_size": 65536,
+        "parallel_slots": 4,
         "max_skill_chars": 3600,
         "max_output_tokens": 1200,
     },
@@ -74,85 +74,136 @@ TIER_PRESETS: dict[str, dict[str, Any]] = {
 class ColabLlamaServer:
     """Manages a single warm Colab GPU session hosting `llama-server` on 127.0.0.1:8088."""
 
-    def __init__(self, *, sess_name: str, gpu: str, preset: dict[str, Any]) -> None:
+    def __init__(self, *, sess_name: str, gpu: str, preset: dict[str, Any], reuse_existing: bool = False) -> None:
         self.sess_name = sess_name
         self.gpu = gpu
         self.preset = preset
-        self.cfg_path = Path(tempfile.mkdtemp(prefix=f"uf-{sess_name}-")) / "session.json"
-        self.env = dict(os.environ, COLAB_CONFIG_PATH=str(self.cfg_path))
-        self.allocated = False
+        self.reuse_existing = reuse_existing
+        self.env = dict(os.environ)
+        self.allocated = reuse_existing
         self.stop_confirmed = False
         self.batch_idx = 0
 
-    def _exec(self, code: str, *, timeout: int = 300, stream: bool = False) -> str:
-        if not stream:
-            r = subprocess.run(
-                ["colab", "exec", "-s", self.sess_name, "--timeout", str(timeout)],
-                env=self.env,
-                input=code,
-                capture_output=True,
-                text=True,
-                timeout=timeout + 40,
-            )
-            if r.returncode != 0:
-                raise RuntimeError(f"colab exec failed (rc={r.returncode}): {(r.stdout + r.stderr)[-1200:]}")
-            return r.stdout
-        proc = subprocess.Popen(
-            ["colab", "exec", "-s", self.sess_name, "--timeout", str(timeout)],
-            env=self.env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(code)
-        proc.stdin.close()
-        lines: list[str] = []
-        for ln in proc.stdout:
-            lines.append(ln)
-            print(f"  [{self.sess_name}] {ln.rstrip()}", flush=True)
-        rc = proc.wait(timeout=timeout + 60)
-        out = "".join(lines)
-        if rc != 0:
-            raise RuntimeError(f"colab exec failed (rc={rc}): {out[-1200:]}")
-        return out
+    def _exec(self, code: str, *, timeout: int = 90, retries: int = 4) -> str:
+        last_err = ""
+        for attempt in range(1, retries + 1):
+            try:
+                r = subprocess.run(
+                    ["colab", "exec", "-s", self.sess_name, "--timeout", str(timeout)],
+                    env=self.env,
+                    input=code,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout + 30,
+                )
+                if r.returncode == 0:
+                    return r.stdout
+                last_err = (r.stdout + r.stderr)[-1000:]
+            except subprocess.TimeoutExpired as exc:
+                last_err = f"timeout after {timeout + 30}s: {exc}"
+            if attempt < retries:
+                time.sleep(3 * attempt)
+        raise RuntimeError(f"colab exec failed after {retries} attempts: {last_err}")
+
+    def _run_detached(self, script_text: str, *, job_id: str, max_wait: int = 1500) -> str:
+        """Upload script and run detached on Colab VM; poll via short resilient execs so websocket drops never kill jobs."""
+        b64 = base64.b64encode(script_text.encode("utf-8")).decode("ascii")
+        chunk_sz = 60_000
+        for idx in range(0, len(b64), chunk_sz):
+            mode = "w" if idx == 0 else "a"
+            part = b64[idx : idx + chunk_sz]
+            self._exec(f"open('/tmp/job_{job_id}.py.b64', {mode!r}).write({part!r})\nprint('W')\n", timeout=45)
+        launcher = f"""
+import base64, os, subprocess, sys
+code = base64.b64decode(open('/tmp/job_{job_id}.py.b64').read()).decode('utf-8')
+open('/tmp/job_{job_id}.py', 'w', encoding='utf-8').write(code)
+for p in ('/tmp/job_{job_id}.log', '/tmp/job_{job_id}.rc'):
+    if os.path.exists(p): os.remove(p)
+wrapper = (
+    "import subprocess, sys\\n"
+    "f = open('/tmp/job_{job_id}.log', 'w', buffering=1)\\n"
+    "rc = subprocess.call([sys.executable, '-u', '/tmp/job_{job_id}.py'], stdout=f, stderr=subprocess.STDOUT)\\n"
+    "f.close()\\n"
+    "open('/tmp/job_{job_id}.rc', 'w').write(str(rc))\\n"
+)
+open('/tmp/wrap_{job_id}.py', 'w').write(wrapper)
+subprocess.Popen([sys.executable, '/tmp/wrap_{job_id}.py'], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print('LAUNCHED_{job_id}')
+"""
+        self._exec(launcher, timeout=60)
+        offset = 0
+        collected: list[str] = []
+        deadline = time.monotonic() + max_wait
+        while time.monotonic() < deadline:
+            time.sleep(8)
+            poll = f"""
+import json, os
+log_p, rc_p = '/tmp/job_{job_id}.log', '/tmp/job_{job_id}.rc'
+data = open(log_p, 'rb').read() if os.path.exists(log_p) else b''
+chunk = data[{offset}:].decode('utf-8', errors='replace')
+rc = open(rc_p).read().strip() if os.path.exists(rc_p) else None
+print('POLL_JSON=' + json.dumps({{'new_off': len(data), 'chunk': chunk, 'rc': rc}}))
+"""
+            out = self._exec(poll, timeout=45, retries=5)
+            payload = None
+            for ln in out.splitlines():
+                if ln.startswith("POLL_JSON="):
+                    payload = json.loads(ln.removeprefix("POLL_JSON="))
+                    break
+            if not payload:
+                continue
+            offset = int(payload["new_off"])
+            chunk = str(payload["chunk"])
+            if chunk:
+                collected.append(chunk)
+                for ln in chunk.splitlines():
+                    print(f"  [{self.sess_name}] {ln}", flush=True)
+            if payload["rc"] is not None:
+                rc_int = int(payload["rc"])
+                full_out = "".join(collected)
+                if rc_int != 0:
+                    raise RuntimeError(f"Detached job {job_id} failed rc={rc_int}: {full_out[-1200:]}")
+                return full_out
+        raise RuntimeError(f"Detached job {job_id} timed out after {max_wait}s")
 
     def start(self) -> dict[str, Any]:
-        for attempt in range(1, 5):
-            p = subprocess.run(
-                ["colab", "new", "-s", self.sess_name, "--gpu", self.gpu],
-                env=self.env,
-                capture_output=True,
-                text=True,
-                timeout=240,
-            )
-            if p.returncode == 0:
-                self.allocated = True
-                print(f"[{self.sess_name}] Allocated Colab {self.gpu} (attempt {attempt})", flush=True)
-                break
-            print(f"[{self.sess_name}] Allocation attempt {attempt} failed: {(p.stdout + p.stderr)[-160:]}", flush=True)
-            time.sleep(8 * attempt)
-        if not self.allocated:
-            raise RuntimeError(f"Could not allocate Colab {self.gpu} for {self.sess_name}")
+        if self.reuse_existing:
+            print(f"[{self.sess_name}] Reusing warm Colab {self.gpu} session", flush=True)
+            self.allocated = True
+        else:
+            gpu_candidates = [g.strip() for g in self.gpu.split(",") if g.strip()]
+            for gpu_try in gpu_candidates:
+                for attempt in range(1, 4):
+                    p = subprocess.run(
+                        ["colab", "new", "-s", self.sess_name, "--gpu", gpu_try],
+                        env=self.env,
+                        capture_output=True,
+                        text=True,
+                        timeout=240,
+                    )
+                    if p.returncode == 0:
+                        self.allocated = True
+                        self.gpu = gpu_try
+                        if gpu_try in ("H100", "G4") and self.preset["tier_prefix"] == "regents-cloak":
+                            self.preset = dict(self.preset, ctx_size=49152, parallel_slots=4)
+                        print(f"[{self.sess_name}] Allocated Colab {gpu_try} (attempt {attempt})", flush=True)
+                        break
+                    print(f"[{self.sess_name}] Allocation {gpu_try} attempt {attempt} failed: {(p.stdout + p.stderr)[-160:]}", flush=True)
+                    time.sleep(6 * attempt)
+                if self.allocated:
+                    break
+            if not self.allocated:
+                raise RuntimeError(f"Could not allocate Colab {self.gpu} for {self.sess_name}")
 
-        # 45-minute safety watchdog
+        # 50-minute safety watchdog
         wd = (
             "import os, subprocess, sys\n"
             "assert os.environ.get('TBE_RUNTIME_ADDR')\n"
-            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2700); from google.colab import runtime; runtime.unassign()'], "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3000); from google.colab import runtime; runtime.unassign()'], "
             "start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
             "print('WD_OK')\n"
         )
-        for i in range(4):
-            try:
-                self._exec(wd, timeout=60)
-                break
-            except Exception:
-                if i == 3:
-                    raise
-                time.sleep(4)
+        self._exec(wd, timeout=60, retries=5)
 
         boot_cfg = {
             "llama_bin_url": LLAMA_BIN_URL,
@@ -218,6 +269,7 @@ for _ in range(180):
     time.sleep(1)
 if not ready:
     raise RuntimeError('llama-server failed: ' + open('/tmp/llama_srv.log').read()[-1000:])
+subprocess.run(['nvidia-smi', '--query-gpu=memory.used,memory.total', '--format=csv,noheader'], check=False)
 
 # Mandatory 10-second target-runtime smoke gate!
 smoke_body = json.dumps({{
@@ -232,8 +284,12 @@ smoke_body = json.dumps({{
     'chat_template_kwargs': {{'enable_thinking': False, 'reasoning_effort': 'none'}},
 }}).encode()
 req = urllib.request.Request('http://127.0.0.1:8088/v1/chat/completions', data=smoke_body, headers={{'Content-Type': 'application/json'}}, method='POST')
-with urllib.request.urlopen(req, timeout=60) as r:
-    sd = json.loads(r.read().decode())
+try:
+    with urllib.request.urlopen(req, timeout=90) as r:
+        sd = json.loads(r.read().decode())
+except Exception as exc:
+    print('SMOKE_ERR_SRV_LOG:', open('/tmp/llama_srv.log').read()[-1200:], flush=True)
+    raise
 smoke_txt = str(((sd.get('choices') or [{{}}])[0].get('message') or {{}}).get('content') or '').strip()
 if '</think>' in smoke_txt:
     smoke_txt = smoke_txt.split('</think>', 1)[1].strip()
@@ -241,7 +297,7 @@ print('SMOKE_GATE_REPLY=' + json.dumps(smoke_txt), flush=True)
 assert len(smoke_txt) >= 5 and '4' in smoke_txt, f'Smoke gate failed: {{smoke_txt!r}}'
 print('BOOT_AND_SMOKE_OK', flush=True)
 """
-        out = self._exec(boot_script, timeout=600, stream=True)
+        out = self._run_detached(boot_script, job_id="boot", max_wait=900)
         if "BOOT_AND_SMOKE_OK" not in out:
             raise RuntimeError("Boot or smoke gate failed")
         smoke_reply = ""
@@ -296,9 +352,6 @@ def _ask(it):
                 data = json.loads(r.read().decode('utf-8'))
             break
         except urllib.error.HTTPError as exc:
-            if exc.code == 400 and attempt == 0 and len(sys_txt) > 10000:
-                sys_txt = sys_txt[:10000]
-                continue
             return dict(key=it['key'], reply='', completion_tokens=0, finish_reason=f'http_{{exc.code}}')
         except Exception:
             return dict(key=it['key'], reply='', completion_tokens=0, finish_reason='error')
@@ -330,12 +383,13 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=int(cfg['parallel_slots']
 open('/tmp/out_{tag}.json', 'w').write(json.dumps(results))
 print('BATCH_DONE=' + str(len(results)), flush=True)
 """
-        out = self._exec(run_code, timeout=1200, stream=True)
+        out = self._run_detached(run_code, job_id=f"batch_{tag}", max_wait=1500)
         if "BATCH_DONE=" not in out:
             raise RuntimeError(f"Batch {label} incomplete")
         dl = self._exec(
             f"import base64, gzip; print('RES_B64=' + base64.b64encode(gzip.compress(open('/tmp/out_{tag}.json','rb').read(), 6)).decode())",
-            timeout=120,
+            timeout=90,
+            retries=5,
         )
         for ln in dl.splitlines():
             if ln.startswith("RES_B64="):
@@ -343,9 +397,13 @@ print('BATCH_DONE=' + str(len(results)), flush=True)
         raise RuntimeError(f"Could not download batch {label}")
 
     def stop(self) -> bool:
-        if self.allocated or self.cfg_path.exists():
-            s = subprocess.run(["colab", "stop", "-s", self.sess_name], env=self.env, capture_output=True, text=True, timeout=30)
-            self.stop_confirmed = s.returncode == 0 and "[colab] Session terminated." in s.stdout.splitlines()
+        if self.allocated:
+            for _ in range(3):
+                s = subprocess.run(["colab", "stop", "-s", self.sess_name], env=self.env, capture_output=True, text=True, timeout=30)
+                if s.returncode == 0 and "[colab] Session terminated." in s.stdout.splitlines():
+                    self.stop_confirmed = True
+                    break
+                time.sleep(2)
             print(f"[{self.sess_name}] colab stop confirmed={self.stop_confirmed}", flush=True)
         else:
             self.stop_confirmed = True
@@ -421,15 +479,17 @@ def _propose_tier_skill(
         f"PROTECTED RULES (must NOT be deleted or weakened):\n{prot_lines or '(preserve all original safety rules)'}\n\n"
         f"WORKING FAILURES OBSERVED ON {model_label}:\n"
         + ("\n".join(failures[:6]) if failures else "(Working score is 100% — compress cleanly under mobile budget without losing any rule.)")
-        + f"\n\nCURRENT SKILL ({len(base_skill)} chars):\n```markdown\n{base_skill[:16000]}\n```\n\n"
+        + f"\n\nCURRENT SKILL ({len(base_skill)} chars):\n```markdown\n{base_skill[:30000]}\n```\n\n"
         "Emit the improved SKILL.md now:"
     )
-    raw = proposer.call(role="proposer", system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=2800, temperature=0.2)
+    prop_max_tokens = 1800 if tier == "mobile" else 4096
+    raw = proposer.call(role="proposer", system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=prop_max_tokens, temperature=0.2)
     cand = spo.strip_md_fence(raw)
     if not cand.strip() or len(cand) < 120:
         return None
-    if tier == "mobile" and len(cand) > max_chars + 400:
-        cand = cand[: max_chars + 400]
+    if tier == "mobile" and len(cand) > max_chars + 1200:
+        # Reject bloated mobile candidates cleanly instead of mid-sentence slicing
+        return None
     ok_prot, _viols = spo.check_protected_rules(cand, protected_rules)
     if not ok_prot:
         return None
@@ -443,6 +503,7 @@ def main() -> int:
     parser.add_argument("--frontier-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--gpu", default="A100")
+    parser.add_argument("--reuse-session", default="")
     parser.add_argument("--generations", type=int, default=2)
     parser.add_argument("--max-api-cents", type=float, default=650.0)
     args = parser.parse_args()
@@ -490,7 +551,8 @@ def main() -> int:
             skill_data[slug]["candidates"]["frontier_transfer"] = front_txt
 
     t0 = time.monotonic()
-    srv = ColabLlamaServer(sess_name=f"uf-{args.tier}-16", gpu=args.gpu, preset=preset)
+    sess_name = args.reuse_session.strip() or f"uf-{args.tier}-16"
+    srv = ColabLlamaServer(sess_name=sess_name, gpu=args.gpu, preset=preset, reuse_existing=bool(args.reuse_session.strip()))
     smoke_info: dict[str, Any] = {}
     final_outputs: list[dict[str, Any]] = []
     try:
@@ -749,7 +811,7 @@ def main() -> int:
         "tier_prefix": preset["tier_prefix"],
         "model": preset["model_label"],
         "gguf_repo": preset["gguf_repo"],
-        "gpu": args.gpu,
+        "gpu": srv.gpu,
         "engine": "llama.cpp b13146 CUDA 12.8",
         "smoke_gate": smoke_info,
         "elapsed_s": elapsed_s,
@@ -771,7 +833,13 @@ def main() -> int:
                 "frontier_transfer": round(sum(s["frontier_transfer"]["passed"] for s in per_skill) / max(1, n_tot) * 100, 2),
                 "tier_native": round(sum(s["tier_native"]["passed"] for s in per_skill) / max(1, n_tot) * 100, 2),
             },
-            "mean_rubric_pct": {
+            "mean_rubric_task_pct": {
+                "no_skill": round(sum(s["no_skill"]["rubric_mean"] * s["no_skill"]["total"] for s in per_skill) / max(1, n_tot) * 100, 2),
+                "original": round(sum(s["original"]["rubric_mean"] * s["original"]["total"] for s in per_skill) / max(1, n_tot) * 100, 2),
+                "frontier_transfer": round(sum(s["frontier_transfer"]["rubric_mean"] * s["frontier_transfer"]["total"] for s in per_skill) / max(1, n_tot) * 100, 2),
+                "tier_native": round(sum(s["tier_native"]["rubric_mean"] * s["tier_native"]["total"] for s in per_skill) / max(1, n_tot) * 100, 2),
+            },
+            "mean_rubric_skill_macro_pct": {
                 "no_skill": round(sum(s["no_skill"]["rubric_mean"] for s in per_skill) / max(1, len(per_skill)) * 100, 2),
                 "original": round(sum(s["original"]["rubric_mean"] for s in per_skill) / max(1, len(per_skill)) * 100, 2),
                 "frontier_transfer": round(sum(s["frontier_transfer"]["rubric_mean"] for s in per_skill) / max(1, len(per_skill)) * 100, 2),

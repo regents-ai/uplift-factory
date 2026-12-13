@@ -1,0 +1,2339 @@
+{
+  "schema": "techtree.skills-sh-16-3tier-report.v1",
+  "skills_count": 16,
+  "tiers_count": 3,
+  "catalog_skills_emitted": 48,
+  "cumulative_skills_sh_installs": 3533334,
+  "frozen_final_tasks_per_tier": 76,
+  "total_blind_tier_task_evals": 228,
+  "total_api_usd": 26.33,
+  "api_breakdown_usd": {
+    "frontier": 23.62,
+    "cloak_proposer": 1.77,
+    "mobile_proposer": 0.94
+  },
+  "env_coevolution": {
+    "qualified_tasks": "244/256 (95.3%)",
+    "probes_added": 16,
+    "avg_initial_kb": 6.04,
+    "avg_final_kb": 6.52,
+    "frozen_final_sha256_intact": "16/16"
+  },
+  "tier_summaries": {
+    "frontier": {
+      "total_frozen_final_tasks": 76,
+      "skills_improved_held_out": 5,
+      "skills_zero_regression_improved": 3,
+      "skills_regressed": 0,
+      "mean_no_skill_rubric": 0.5841,
+      "mean_original_rubric": 0.8409,
+      "mean_nominated_rubric": 0.9037,
+      "paired_rubric_orig_vs_opt": {
+        "n": 76,
+        "mean_delta": 0.0603,
+        "p_perm_two_sided": 0.0036,
+        "p_perm_one_sided": 0.0021,
+        "ci95_low": 0.023,
+        "ci95_high": 0.1042
+      },
+      "paired_rubric_noskill_vs_opt": {
+        "n": 76,
+        "mean_delta": 0.3213,
+        "p_perm_two_sided": 0.0001,
+        "p_perm_one_sided": 0.0001,
+        "ci95_low": 0.2566,
+        "ci95_high": 0.3838
+      },
+      "binary_wins": 12,
+      "binary_losses": 2,
+      "mcnemar_p_two_sided": 0.012939,
+      "cost_per_improved_skill_usd": 4.724
+    },
+    "cloak": {
+      "skills_count": 16,
+      "total_frozen_final_tasks": 76,
+      "strict_passes": {
+        "no_skill": 7,
+        "original": 38,
+        "frontier_transfer": 38,
+        "tier_native": 39
+      },
+      "strict_pass_rate_pct": {
+        "no_skill": 9.21,
+        "original": 50.0,
+        "frontier_transfer": 50.0,
+        "tier_native": 51.32
+      },
+      "mean_rubric_task_pct": {
+        "no_skill": 41.34,
+        "original": 77.41,
+        "frontier_transfer": 80.26,
+        "tier_native": 79.28
+      },
+      "mean_rubric_skill_macro_pct": {
+        "no_skill": 40.64,
+        "original": 77.4,
+        "frontier_transfer": 80.13,
+        "tier_native": 79.17
+      },
+      "avg_chars": {
+        "original": 10022,
+        "frontier_transfer": 10532,
+        "tier_native": 10795
+      },
+      "tier_native_vs_original": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.0186,
+          "p_perm_two_sided": 0.42756,
+          "p_perm_one_sided": 0.21228,
+          "ci95_low": -0.0208,
+          "ci95_high": 0.0647
+        },
+        "binary_wins": 5,
+        "binary_losses": 4,
+        "mcnemar_p_two_sided": 1.0
+      },
+      "frontier_transfer_vs_original": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.0285,
+          "p_perm_two_sided": 0.10839,
+          "p_perm_one_sided": 0.05379,
+          "ci95_low": -0.0055,
+          "ci95_high": 0.0636
+        },
+        "binary_wins": 4,
+        "binary_losses": 4,
+        "mcnemar_p_two_sided": 1.0
+      },
+      "tier_native_vs_no_skill": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.3794,
+          "p_perm_two_sided": 0.0001,
+          "p_perm_one_sided": 0.0001,
+          "ci95_low": 0.3026,
+          "ci95_high": 0.4551
+        },
+        "binary_wins": 32,
+        "binary_losses": 0,
+        "mcnemar_p_two_sided": 0.0
+      },
+      "skills_improved_rubric": 5,
+      "skills_regressed_rubric": 2
+    },
+    "mobile": {
+      "skills_count": 16,
+      "total_frozen_final_tasks": 76,
+      "strict_passes": {
+        "no_skill": 0,
+        "original": 28,
+        "frontier_transfer": 26,
+        "tier_native": 31
+      },
+      "strict_pass_rate_pct": {
+        "no_skill": 0.0,
+        "original": 36.84,
+        "frontier_transfer": 34.21,
+        "tier_native": 40.79
+      },
+      "mean_rubric_task_pct": {
+        "no_skill": 29.93,
+        "original": 70.83,
+        "frontier_transfer": 71.38,
+        "tier_native": 71.71
+      },
+      "mean_rubric_skill_macro_pct": {
+        "no_skill": 29.67,
+        "original": 70.58,
+        "frontier_transfer": 71.1,
+        "tier_native": 70.89
+      },
+      "avg_chars": {
+        "original": 10022,
+        "frontier_transfer": 10532,
+        "tier_native": 9732
+      },
+      "tier_native_vs_original": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.0088,
+          "p_perm_two_sided": 0.64374,
+          "p_perm_one_sided": 0.31987,
+          "ci95_low": -0.0252,
+          "ci95_high": 0.0428
+        },
+        "binary_wins": 5,
+        "binary_losses": 2,
+        "mcnemar_p_two_sided": 0.453125
+      },
+      "frontier_transfer_vs_original": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.0055,
+          "p_perm_two_sided": 0.74103,
+          "p_perm_one_sided": 0.36966,
+          "ci95_low": -0.0186,
+          "ci95_high": 0.0274
+        },
+        "binary_wins": 1,
+        "binary_losses": 3,
+        "mcnemar_p_two_sided": 0.625
+      },
+      "tier_native_vs_no_skill": {
+        "paired_rubric": {
+          "n": 76,
+          "mean_delta": 0.4178,
+          "p_perm_two_sided": 0.0001,
+          "p_perm_one_sided": 0.0001,
+          "ci95_low": 0.3476,
+          "ci95_high": 0.4923
+        },
+        "binary_wins": 31,
+        "binary_losses": 0,
+        "mcnemar_p_two_sided": 0.0
+      },
+      "skills_improved_rubric": 4,
+      "skills_regressed_rubric": 2
+    }
+  },
+  "per_skill": [
+    {
+      "slug": "01-research",
+      "skills_sh_id": "mattpocock/skills/research",
+      "url": "https://skills.sh/mattpocock/skills/research",
+      "category": "Personal / Work",
+      "domain": "Structured Research",
+      "installs": 899310,
+      "orig_chars": 832,
+      "frontier_chars": 832,
+      "cloak_chars": 8343,
+      "mobile_chars": 832,
+      "frontier_verdict": "no_candidate_found",
+      "frontier_no_skill": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.3833,
+        "per_case_rubric": [
+          0.25,
+          0.25,
+          0.6667,
+          0.5,
+          0.25
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.6833,
+        "per_case_rubric": [
+          0.75,
+          0.75,
+          0.6667,
+          0.75,
+          0.5
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.6833,
+        "per_case_rubric": [
+          0.75,
+          0.75,
+          0.6667,
+          0.75,
+          0.5
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8333
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8333
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.75
+        },
+        "delta_native_vs_orig_rubric_pp": -8.33,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.5333
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.85
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.85
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.85
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.85,
+      "env_final_kb": 5.87,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "02-brainstorming",
+      "skills_sh_id": "obra/superpowers/brainstorming",
+      "url": "https://skills.sh/obra/superpowers/brainstorming",
+      "category": "Personal / Work",
+      "domain": "Brainstorming & Planning",
+      "installs": 463105,
+      "orig_chars": 15190,
+      "frontier_chars": 18927,
+      "cloak_chars": 18927,
+      "mobile_chars": 15190,
+      "frontier_verdict": "improved_held_out",
+      "frontier_no_skill": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.5,
+        "per_case_rubric": [
+          0.5,
+          0.25,
+          0.25,
+          0.75,
+          0.75
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 1,
+        "total": 5,
+        "pass_rate": 0.2,
+        "rubric_mean": 0.65,
+        "per_case_rubric": [
+          0.75,
+          0.5,
+          0.25,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.95,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.75,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "frontier_transfer",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.4
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.45
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.65
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.65
+        },
+        "delta_native_vs_orig_rubric_pp": 20.0,
+        "delta_trf_vs_orig_rubric_pp": 20.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.55
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.55
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.55
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 7.43,
+      "env_final_kb": 8.97,
+      "probes_added": 3,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "03-pdf",
+      "skills_sh_id": "anthropics/skills/pdf",
+      "url": "https://skills.sh/anthropics/skills/pdf",
+      "category": "Personal / Business",
+      "domain": "PDF Reading & Processing",
+      "installs": 248804,
+      "orig_chars": 8021,
+      "frontier_chars": 8021,
+      "cloak_chars": 8021,
+      "mobile_chars": 8021,
+      "frontier_verdict": "rejected_at_selection",
+      "frontier_no_skill": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.7333,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          1.0,
+          0.6667,
+          0.3333
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.8667,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          0.3333,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.8667,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          0.3333,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8
+        },
+        "original": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "frontier_transfer": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8667
+        },
+        "frontier_transfer": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8667
+        },
+        "tier_native": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8667
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.56,
+      "env_final_kb": 5.57,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "04-writing-guidelines",
+      "skills_sh_id": "vercel-labs/agent-skills/writing-guidelines",
+      "url": "https://skills.sh/vercel-labs/agent-skills/writing-guidelines",
+      "category": "Personal / Work",
+      "domain": "Clear Writing & Editing",
+      "installs": 155305,
+      "orig_chars": 1233,
+      "frontier_chars": 1233,
+      "cloak_chars": 9791,
+      "mobile_chars": 2856,
+      "frontier_verdict": "rejected_at_selection",
+      "frontier_no_skill": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.25,
+        "per_case_rubric": [
+          0.3333,
+          0.3333,
+          0.3333,
+          0.0,
+          0.25
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.6667,
+          0.3333,
+          0.75
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.6667,
+          0.3333,
+          0.75
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.25
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.5167
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.5167
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.5833
+        },
+        "delta_native_vs_orig_rubric_pp": 6.66,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.1167
+        },
+        "original": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.45
+        },
+        "frontier_transfer": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.45
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.5833
+        },
+        "delta_native_vs_orig_rubric_pp": 13.33,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.29,
+      "env_final_kb": 5.32,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "05-obsidian-markdown",
+      "skills_sh_id": "obsidianmd/obsidian-skills/obsidian-markdown",
+      "url": "https://skills.sh/obsidianmd/obsidian-skills/obsidian-markdown",
+      "category": "Personal Knowledge",
+      "domain": "Obsidian Notes & Vaults",
+      "installs": 104416,
+      "orig_chars": 6099,
+      "frontier_chars": 6099,
+      "cloak_chars": 9945,
+      "mobile_chars": 6099,
+      "frontier_verdict": "no_candidate_found",
+      "frontier_no_skill": {
+        "passed": 3,
+        "total": 5,
+        "pass_rate": 0.6,
+        "rubric_mean": 0.8667,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          0.6667,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "frontier_original": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.9333,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          1,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.9333,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.6667
+        },
+        "original": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "frontier_transfer": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3667
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.37,
+      "env_final_kb": 5.39,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "06-gws-calendar-agenda",
+      "skills_sh_id": "googleworkspace/cli/gws-calendar-agenda",
+      "url": "https://skills.sh/googleworkspace/cli/gws-calendar-agenda",
+      "category": "Personal / Work",
+      "domain": "Calendar Daily Agenda",
+      "installs": 54265,
+      "orig_chars": 1553,
+      "frontier_chars": 4063,
+      "cloak_chars": 3255,
+      "mobile_chars": 2682,
+      "frontier_verdict": "no_difference",
+      "frontier_no_skill": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          1.0,
+          0.3333,
+          0.6667,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "frontier_original": {
+        "passed": 5,
+        "total": 5,
+        "pass_rate": 1.0,
+        "rubric_mean": 1.0,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 5,
+        "total": 5,
+        "pass_rate": 1.0,
+        "rubric_mean": 1.0,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g1",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "frontier_transfer": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3333
+        },
+        "original": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8
+        },
+        "frontier_transfer": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.85
+        },
+        "tier_native": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.85
+        },
+        "delta_native_vs_orig_rubric_pp": 5.0,
+        "delta_trf_vs_orig_rubric_pp": 5.0
+      },
+      "env_initial_kb": 4.31,
+      "env_final_kb": 5.8,
+      "probes_added": 4,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "07-gws-gmail-triage",
+      "skills_sh_id": "googleworkspace/cli/gws-gmail-triage",
+      "url": "https://skills.sh/googleworkspace/cli/gws-gmail-triage",
+      "category": "Personal / Work",
+      "domain": "Gmail Inbox Triage",
+      "installs": 51578,
+      "orig_chars": 1203,
+      "frontier_chars": 1203,
+      "cloak_chars": 1203,
+      "mobile_chars": 2446,
+      "frontier_verdict": "original_saturated",
+      "frontier_no_skill": {
+        "passed": 3,
+        "total": 5,
+        "pass_rate": 0.6,
+        "rubric_mean": 0.8167,
+        "per_case_rubric": [
+          0.3333,
+          0.75,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      },
+      "frontier_original": {
+        "passed": 5,
+        "total": 5,
+        "pass_rate": 1.0,
+        "rubric_mean": 1.0,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 5,
+        "total": 5,
+        "pass_rate": 1.0,
+        "rubric_mean": 1.0,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3833
+        },
+        "original": {
+          "passed": 5,
+          "total": 5,
+          "pass_rate": 1.0,
+          "rubric_mean": 1.0
+        },
+        "frontier_transfer": {
+          "passed": 5,
+          "total": 5,
+          "pass_rate": 1.0,
+          "rubric_mean": 1.0
+        },
+        "tier_native": {
+          "passed": 5,
+          "total": 5,
+          "pass_rate": 1.0,
+          "rubric_mean": 1.0
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "native_g1",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3
+        },
+        "original": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.75
+        },
+        "frontier_transfer": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.75
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.85
+        },
+        "delta_native_vs_orig_rubric_pp": 10.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 4.8,
+      "env_final_kb": 4.82,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "08-no-ai-slop",
+      "skills_sh_id": "petergyang/no-ai-slop/no-ai-slop",
+      "url": "https://skills.sh/petergyang/no-ai-slop/no-ai-slop",
+      "category": "Personal / Work",
+      "domain": "Anti-Slop Human Writing",
+      "installs": 34750,
+      "orig_chars": 10853,
+      "frontier_chars": 12656,
+      "cloak_chars": 12656,
+      "mobile_chars": 10853,
+      "frontier_verdict": "improved_with_tradeoff",
+      "frontier_no_skill": {
+        "passed": 1,
+        "total": 3,
+        "pass_rate": 0.3333,
+        "rubric_mean": 0.6667,
+        "per_case_rubric": [
+          0.3333,
+          1.0,
+          0.6667
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 1,
+        "total": 3,
+        "pass_rate": 0.3333,
+        "rubric_mean": 0.6667,
+        "per_case_rubric": [
+          1.0,
+          0.3333,
+          0.6667
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 2,
+        "total": 3,
+        "pass_rate": 0.6667,
+        "rubric_mean": 0.8889,
+        "per_case_rubric": [
+          0.6667,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "frontier_transfer",
+        "no_skill": {
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.1111
+        },
+        "original": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333,
+          "rubric_mean": 0.6667
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333,
+          "rubric_mean": 0.6667
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333,
+          "rubric_mean": 0.6667
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.2222
+        },
+        "original": {
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.5556
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 3,
+          "pass_rate": 0.3333,
+          "rubric_mean": 0.5556
+        },
+        "tier_native": {
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.5556
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 4.18,
+      "env_final_kb": 4.25,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "09-copywriting",
+      "skills_sh_id": "coreyhaines31/marketingskills/copywriting",
+      "url": "https://skills.sh/coreyhaines31/marketingskills/copywriting",
+      "category": "Business",
+      "domain": "Marketing Copywriting",
+      "installs": 285345,
+      "orig_chars": 18593,
+      "frontier_chars": 18593,
+      "cloak_chars": 15108,
+      "mobile_chars": 4657,
+      "frontier_verdict": "rejected_at_selection",
+      "frontier_no_skill": {
+        "passed": 1,
+        "total": 4,
+        "pass_rate": 0.25,
+        "rubric_mean": 0.5833,
+        "per_case_rubric": [
+          1.0,
+          0.3333,
+          0.3333,
+          0.6667
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 3,
+        "total": 4,
+        "pass_rate": 0.75,
+        "rubric_mean": 0.9167,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 3,
+        "total": 4,
+        "pass_rate": 0.75,
+        "rubric_mean": 0.9167,
+        "per_case_rubric": [
+          1.0,
+          0.6667,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.4166
+        },
+        "original": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.8334
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.8334
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.75
+        },
+        "delta_native_vs_orig_rubric_pp": -8.34,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "native_g1",
+        "no_skill": {
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3333
+        },
+        "original": {
+          "passed": 1,
+          "total": 4,
+          "pass_rate": 0.25,
+          "rubric_mean": 0.75
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 4,
+          "pass_rate": 0.25,
+          "rubric_mean": 0.75
+        },
+        "tier_native": {
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3333
+        },
+        "delta_native_vs_orig_rubric_pp": -41.67,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.88,
+      "env_final_kb": 5.9,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "10-pptx",
+      "skills_sh_id": "anthropics/skills/pptx",
+      "url": "https://skills.sh/anthropics/skills/pptx",
+      "category": "Business",
+      "domain": "Presentation Decks (PPTX)",
+      "installs": 275880,
+      "orig_chars": 28171,
+      "frontier_chars": 20225,
+      "cloak_chars": 20225,
+      "mobile_chars": 28171,
+      "frontier_verdict": "improved_held_out",
+      "frontier_no_skill": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.5,
+        "per_case_rubric": [
+          0.0,
+          1.0,
+          1.0,
+          0.5,
+          0.0
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.85,
+        "per_case_rubric": [
+          0.75,
+          1.0,
+          1.0,
+          0.75,
+          0.75
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.95,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          0.75
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ]
+      },
+      "cloak": {
+        "winner_arm": "frontier_transfer",
+        "no_skill": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.4667
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.75
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.8
+        },
+        "delta_native_vs_orig_rubric_pp": 5.0,
+        "delta_trf_vs_orig_rubric_pp": 5.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.25
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6333
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6833
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6333
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 5.0
+      },
+      "env_initial_kb": 7.38,
+      "env_final_kb": 9.7,
+      "probes_added": 3,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "11-docx",
+      "skills_sh_id": "anthropics/skills/docx",
+      "url": "https://skills.sh/anthropics/skills/docx",
+      "category": "Business",
+      "domain": "Documents & Contracts (DOCX)",
+      "installs": 236739,
+      "orig_chars": 7443,
+      "frontier_chars": 9120,
+      "cloak_chars": 10045,
+      "mobile_chars": 9120,
+      "frontier_verdict": "no_difference",
+      "frontier_no_skill": {
+        "passed": 1,
+        "total": 4,
+        "pass_rate": 0.25,
+        "rubric_mean": 0.5625,
+        "per_case_rubric": [
+          1.0,
+          0.5,
+          0.0,
+          0.75
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 3,
+        "total": 4,
+        "pass_rate": 0.75,
+        "rubric_mean": 0.9375,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 3,
+        "total": 4,
+        "pass_rate": 0.75,
+        "rubric_mean": 0.9375,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g1",
+        "no_skill": {
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.4583
+        },
+        "original": {
+          "passed": 3,
+          "total": 4,
+          "pass_rate": 0.75,
+          "rubric_mean": 0.9167
+        },
+        "frontier_transfer": {
+          "passed": 3,
+          "total": 4,
+          "pass_rate": 0.75,
+          "rubric_mean": 0.9375
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 4,
+          "pass_rate": 1.0,
+          "rubric_mean": 1.0
+        },
+        "delta_native_vs_orig_rubric_pp": 8.33,
+        "delta_trf_vs_orig_rubric_pp": 2.08
+      },
+      "mobile": {
+        "winner_arm": "frontier_transfer",
+        "no_skill": {
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.2083
+        },
+        "original": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.7708
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.7708
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 4,
+          "pass_rate": 0.5,
+          "rubric_mean": 0.7708
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 6.17,
+      "env_final_kb": 6.71,
+      "probes_added": 3,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "12-xlsx",
+      "skills_sh_id": "anthropics/skills/xlsx",
+      "url": "https://skills.sh/anthropics/skills/xlsx",
+      "category": "Business",
+      "domain": "Spreadsheets & Budgets (XLSX)",
+      "installs": 216426,
+      "orig_chars": 9718,
+      "frontier_chars": 12310,
+      "cloak_chars": 9718,
+      "mobile_chars": 12310,
+      "frontier_verdict": "improved_with_tradeoff",
+      "frontier_no_skill": {
+        "passed": 1,
+        "total": 5,
+        "pass_rate": 0.2,
+        "rubric_mean": 0.5833,
+        "per_case_rubric": [
+          0.3333,
+          0.3333,
+          0.5,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "frontier_original": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.6833,
+        "per_case_rubric": [
+          1.0,
+          0.0,
+          0.75,
+          1.0,
+          0.6667
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          1,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.95,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          0.75,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.35
+        },
+        "original": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8
+        },
+        "frontier_transfer": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.65
+        },
+        "tier_native": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.8
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": -15.0
+      },
+      "mobile": {
+        "winner_arm": "frontier_transfer",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.4667
+        },
+        "frontier_transfer": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.45
+        },
+        "tier_native": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.45
+        },
+        "delta_native_vs_orig_rubric_pp": -1.67,
+        "delta_trf_vs_orig_rubric_pp": -1.67
+      },
+      "env_initial_kb": 7.42,
+      "env_final_kb": 8.87,
+      "probes_added": 3,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "13-sales-enablement",
+      "skills_sh_id": "coreyhaines31/marketingskills/sales-enablement",
+      "url": "https://skills.sh/coreyhaines31/marketingskills/sales-enablement",
+      "category": "Business",
+      "domain": "Sales Enablement & Decks",
+      "installs": 146432,
+      "orig_chars": 20807,
+      "frontier_chars": 20807,
+      "cloak_chars": 14853,
+      "mobile_chars": 20807,
+      "frontier_verdict": "no_candidate_found",
+      "frontier_no_skill": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.3667,
+        "per_case_rubric": [
+          0.25,
+          0.25,
+          0.5,
+          0.3333,
+          0.5
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          0.25,
+          1.0,
+          0.75,
+          1.0,
+          0.75
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          0,
+          1,
+          0
+        ]
+      },
+      "frontier_selected": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          0.25,
+          1.0,
+          0.75,
+          1.0,
+          0.75
+        ],
+        "per_case_bin": [
+          0,
+          1,
+          0,
+          1,
+          0
+        ]
+      },
+      "cloak": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.5333
+        },
+        "frontier_transfer": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.5333
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.5833
+        },
+        "delta_native_vs_orig_rubric_pp": 5.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3167
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.65
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.65
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.65
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 7.95,
+      "env_final_kb": 7.97,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "14-customer-research",
+      "skills_sh_id": "coreyhaines31/marketingskills/customer-research",
+      "url": "https://skills.sh/coreyhaines31/marketingskills/customer-research",
+      "category": "Business",
+      "domain": "Customer Research & Interviews",
+      "installs": 144986,
+      "orig_chars": 14449,
+      "frontier_chars": 18236,
+      "cloak_chars": 14449,
+      "mobile_chars": 14449,
+      "frontier_verdict": "improved_held_out",
+      "frontier_no_skill": {
+        "passed": 0,
+        "total": 5,
+        "pass_rate": 0.0,
+        "rubric_mean": 0.5667,
+        "per_case_rubric": [
+          0.75,
+          0.25,
+          0.6667,
+          0.6667,
+          0.5
+        ],
+        "per_case_bin": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 3,
+        "total": 5,
+        "pass_rate": 0.6,
+        "rubric_mean": 0.8833,
+        "per_case_rubric": [
+          1.0,
+          0.75,
+          1.0,
+          0.6667,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          1,
+          0,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 5,
+        "total": 5,
+        "pass_rate": 1.0,
+        "rubric_mean": 1.0,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3833
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6333
+        },
+        "frontier_transfer": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "tier_native": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6333
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 31.67
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.1167
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.7167
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.7167
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.7167
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 7.59,
+      "env_final_kb": 7.66,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "15-notion-api",
+      "skills_sh_id": "intellectronica/agent-skills/notion-api",
+      "url": "https://skills.sh/intellectronica/agent-skills/notion-api",
+      "category": "Business / Personal",
+      "domain": "Notion Workspace Ops",
+      "installs": 121396,
+      "orig_chars": 14670,
+      "frontier_chars": 14670,
+      "cloak_chars": 14670,
+      "mobile_chars": 14670,
+      "frontier_verdict": "original_saturated",
+      "frontier_no_skill": {
+        "passed": 2,
+        "total": 5,
+        "pass_rate": 0.4,
+        "rubric_mean": 0.75,
+        "per_case_rubric": [
+          1.0,
+          0.75,
+          0.5,
+          1.0,
+          0.5
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          1,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.95,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.75,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          1,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.95,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          0.75,
+          1.0,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          0,
+          1,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.6
+        },
+        "original": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.9
+        },
+        "frontier_transfer": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.9
+        },
+        "tier_native": {
+          "passed": 3,
+          "total": 5,
+          "pass_rate": 0.6,
+          "rubric_mean": 0.9
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3833
+        },
+        "original": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "frontier_transfer": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.95
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 6.09,
+      "env_final_kb": 6.11,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    },
+    {
+      "slug": "16-internal-comms",
+      "skills_sh_id": "anthropics/skills/internal-comms",
+      "url": "https://skills.sh/anthropics/skills/internal-comms",
+      "category": "Business",
+      "domain": "Exec Status & Internal Comms",
+      "installs": 94597,
+      "orig_chars": 1511,
+      "frontier_chars": 1511,
+      "cloak_chars": 1511,
+      "mobile_chars": 2551,
+      "frontier_verdict": "rejected_at_selection",
+      "frontier_no_skill": {
+        "passed": 1,
+        "total": 5,
+        "pass_rate": 0.2,
+        "rubric_mean": 0.4666,
+        "per_case_rubric": [
+          1.0,
+          0.3333,
+          0.3333,
+          0.3333,
+          0.3333
+        ],
+        "per_case_bin": [
+          1,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "frontier_original": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.9333,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          0.6667,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "frontier_selected": {
+        "passed": 4,
+        "total": 5,
+        "pass_rate": 0.8,
+        "rubric_mean": 0.9333,
+        "per_case_rubric": [
+          1.0,
+          1.0,
+          1.0,
+          0.6667,
+          1.0
+        ],
+        "per_case_bin": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ]
+      },
+      "cloak": {
+        "winner_arm": "original",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.2666
+        },
+        "original": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.7333
+        },
+        "frontier_transfer": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.7333
+        },
+        "tier_native": {
+          "passed": 2,
+          "total": 5,
+          "pass_rate": 0.4,
+          "rubric_mean": 0.7333
+        },
+        "delta_native_vs_orig_rubric_pp": 0.0,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "mobile": {
+        "winner_arm": "native_g2",
+        "no_skill": {
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "rubric_mean": 0.3333
+        },
+        "original": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.7334
+        },
+        "frontier_transfer": {
+          "passed": 1,
+          "total": 5,
+          "pass_rate": 0.2,
+          "rubric_mean": 0.7334
+        },
+        "tier_native": {
+          "passed": 4,
+          "total": 5,
+          "pass_rate": 0.8,
+          "rubric_mean": 0.9333
+        },
+        "delta_native_vs_orig_rubric_pp": 19.99,
+        "delta_trf_vs_orig_rubric_pp": 0.0
+      },
+      "env_initial_kb": 5.42,
+      "env_final_kb": 5.44,
+      "probes_added": 0,
+      "frozen_final_sha256_match": true
+    }
+  ]
+}
