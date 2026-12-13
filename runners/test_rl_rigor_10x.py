@@ -286,6 +286,270 @@ class TestEvalRigor(unittest.TestCase):
         self.assertFalse(cross_key_dup["clean"])
         self.assertEqual(len(cross_key_dup["id_overlaps"]), 1)
 
+    def test_default_bootstrap_10k_and_input_validation(self) -> None:
+        self.assertEqual(eval_rigor.DEFAULT_BOOTSTRAP_RESAMPLES, 10_000)
+
+        attempts = [
+            {"case_id": f"c{i}", "arm": "baseline", "repeat": 0, "solved": False, "reward": 0.0, "category": "grp"}
+            for i in range(4)
+        ] + [
+            {"case_id": f"c{i}", "arm": "candidate", "repeat": 0, "solved": True, "reward": 1.0, "category": "grp"}
+            for i in range(4)
+        ]
+        rep = eval_rigor.evaluate_arms_with_slices(attempts, seed=123)
+        boot = rep["overall"]["cluster_bootstrap_95"]
+        self.assertEqual(boot["n_resamples"], 10_000)
+        self.assertEqual(boot["n_clusters"], 4)
+        self.assertFalse(boot["ci_degenerate"])
+        self.assertEqual(boot["mean_delta"], 1.0)
+        self.assertEqual(boot["ci_low"], 1.0)
+        self.assertEqual(boot["ci_high"], 1.0)
+
+        # CLI default also uses 10,000 resamples
+        with tempfile.TemporaryDirectory(prefix="uf-rigor-cli-") as td:
+            att_path = Path(td) / "attempts.json"
+            out_path = Path(td) / "out.json"
+            att_path.write_text(json.dumps(attempts), encoding="utf-8")
+            rc = eval_rigor.main(["--attempts", str(att_path), "--out", str(out_path)])
+            self.assertEqual(rc, 0)
+            cli_out = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(cli_out["evaluation"]["overall"]["cluster_bootstrap_95"]["n_resamples"], 10_000)
+
+        # k == 0 and k == 1 mark ci_degenerate=True; 1-case negative slice is NOT statistically_negative
+        empty_boot = eval_rigor.cluster_bootstrap_paired_ci({})
+        self.assertEqual(empty_boot["n_resamples"], 10_000)
+        self.assertTrue(empty_boot["ci_degenerate"])
+
+        single_neg = [
+            {"case_id": "s1", "arm": "baseline", "repeat": 0, "solved": True, "reward": 1.0, "category": "tiny_reg"},
+            {"case_id": "s1", "arm": "candidate", "repeat": 0, "solved": False, "reward": 0.0, "category": "tiny_reg"},
+            {"case_id": "s2", "arm": "baseline", "repeat": 0, "solved": False, "reward": 0.50, "category": "tiny_noise"},
+            {"case_id": "s2", "arm": "candidate", "repeat": 0, "solved": False, "reward": 0.49, "category": "tiny_noise"},
+        ]
+        single_rep = eval_rigor.evaluate_arms_with_slices(single_neg, n_resamples=200, seed=7)
+        self.assertTrue(single_rep["slices"]["category"]["tiny_reg"]["cluster_bootstrap_95"]["ci_degenerate"])
+        # tiny_reg hits delta_rate (-1.0) <= -0.05 so it IS listed, but statistically_negative MUST be False for n=1.
+        # tiny_noise has delta_rate=0.0 and n=1 degenerate negative reward diff -> NOT falsely flagged.
+        self.assertEqual(len(single_rep["subgroup_regressions"]), 1)
+        self.assertEqual(single_rep["subgroup_regressions"][0]["slice_value"], "tiny_reg")
+        self.assertFalse(single_rep["subgroup_regressions"][0]["statistically_negative"])
+
+        # Fail-closed validation on invalid bootstrap parameters and cluster scores
+        for bad_n in (0, -5, True, 1.5):
+            with self.assertRaises(ValueError):
+                eval_rigor.cluster_bootstrap_paired_ci({"c1": ([0.0], [1.0])}, n_resamples=bad_n)  # type: ignore[arg-type]
+        for bad_alpha in (0.0, 1.0, -0.05, 1.5, float("nan"), True):
+            with self.assertRaises(ValueError):
+                eval_rigor.cluster_bootstrap_paired_ci({"c1": ([0.0], [1.0])}, alpha=bad_alpha)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            eval_rigor.cluster_bootstrap_paired_ci({"c1": ([], [1.0])})
+        with self.assertRaises(ValueError):
+            eval_rigor.cluster_bootstrap_paired_ci({"c1": ([float("nan")], [1.0])})
+
+    def test_exact_mcnemar_binomial_edge_cases_and_case_unit_discipline(self) -> None:
+        # Canonical exact two-sided binomial values (including symmetric/odd ties never exceeding 1.0)
+        expected = [
+            ((0, 0), 1.0),
+            ((1, 0), 1.0),
+            ((0, 1), 1.0),
+            ((1, 1), 1.0),
+            ((2, 2), 1.0),
+            ((2, 1), 1.0),
+            ((3, 2), 1.0),
+            ((2, 0), 0.5),
+            ((3, 0), 0.25),
+            ((4, 0), 0.125),
+            ((5, 0), 0.0625),
+            ((6, 0), 0.03125),
+            ((3, 1), 0.625),
+            ((10, 1), 24 / 2048),
+            ((12, 2), 212 / 16384),
+            ((2, 12), 212 / 16384),
+        ]
+        for (b, c), exp in expected:
+            got = eval_rigor.exact_mcnemar_p_value(b, c)
+            self.assertAlmostEqual(got, exp, places=15, msg=f"({b}, {c})")
+            self.assertEqual(got, eval_rigor.exact_mcnemar_p_value(c, b))
+            self.assertGreaterEqual(got, 0.0)
+            self.assertLessEqual(got, 1.0)
+
+        # Large discordant counts: no float OverflowError, smooth transition across n=2000/2001, clean underflow
+        self.assertEqual(eval_rigor.exact_mcnemar_p_value(1000, 999), 1.0)
+        self.assertEqual(eval_rigor.exact_mcnemar_p_value(1001, 1000), 1.0)
+        p_1000_0 = eval_rigor.exact_mcnemar_p_value(1000, 0)
+        self.assertGreater(p_1000_0, 0.0)
+        self.assertLess(p_1000_0, 1e-300)
+        p_2000 = eval_rigor.exact_mcnemar_p_value(1050, 950)
+        p_2001 = eval_rigor.exact_mcnemar_p_value(1051, 950)
+        self.assertGreater(p_2000, 0.02)
+        self.assertLess(p_2000, 0.03)
+        self.assertLess(p_2001, p_2000)
+        p_huge = eval_rigor.exact_mcnemar_p_value(50_000, 49_500)
+        self.assertGreater(p_huge, 0.10)
+        self.assertLess(p_huge, 0.13)
+        self.assertEqual(eval_rigor.exact_mcnemar_p_value(50_000, 0), 0.0)
+
+        # Fail-closed validation on non-integer / boolean / negative inputs
+        for bad in (-1, True, False, 1.5, "2"):
+            with self.assertRaises(ValueError):
+                eval_rigor.exact_mcnemar_p_value(bad, 0)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                eval_rigor.exact_mcnemar_p_value(0, bad)  # type: ignore[arg-type]
+
+        # Stat-unit discipline: 4 unique cases x 3 unanimous repeats MUST give n_cases=4 and p=0.125 (never n=12!)
+        unanimous_attempts: list[dict[str, Any]] = []
+        for i in range(4):
+            for r in range(3):
+                unanimous_attempts.append({"case_id": f"u{i}", "arm": "baseline", "repeat": r, "solved": False, "reward": 0.0})
+                unanimous_attempts.append({"case_id": f"u{i}", "arm": "candidate", "repeat": r, "solved": True, "reward": 1.0})
+        u_rep = eval_rigor.evaluate_arms_with_slices(unanimous_attempts, n_resamples=200, seed=7)
+        mc = u_rep["overall"]["exact_mcnemar"]
+        self.assertTrue(mc["applicable"])
+        self.assertEqual(mc["unit"], "case")
+        self.assertEqual(mc["n_cases"], 4)
+        self.assertEqual(mc["candidate_wins"], 4)
+        self.assertEqual(mc["baseline_wins"], 0)
+        self.assertEqual(mc["p_value"], 0.125)
+        self.assertEqual(mc["min_achievable_p_value"], 0.125)
+        self.assertEqual(u_rep["overall"]["paired_sign_flip"]["p_value"], 0.125)
+
+        # Non-unanimous multi-repeat solve rates MUST refuse silent >= 0.5 dichotomization
+        mixed_attempts = [
+            {"case_id": "m0", "arm": "baseline", "repeat": 0, "solved": False, "reward": 0.0},
+            {"case_id": "m0", "arm": "candidate", "repeat": 0, "solved": True, "reward": 1.0},
+            {"case_id": "m0", "arm": "baseline", "repeat": 1, "solved": True, "reward": 1.0},
+            {"case_id": "m0", "arm": "candidate", "repeat": 1, "solved": True, "reward": 1.0},
+            {"case_id": "m1", "arm": "baseline", "repeat": 0, "solved": False, "reward": 0.0},
+            {"case_id": "m1", "arm": "candidate", "repeat": 0, "solved": True, "reward": 1.0},
+            {"case_id": "m1", "arm": "baseline", "repeat": 1, "solved": False, "reward": 0.0},
+            {"case_id": "m1", "arm": "candidate", "repeat": 1, "solved": True, "reward": 1.0},
+        ]
+        m_rep = eval_rigor.evaluate_arms_with_slices(mixed_attempts, n_resamples=200, seed=7)
+        m_mc = m_rep["overall"]["exact_mcnemar"]
+        self.assertFalse(m_mc["applicable"])
+        self.assertEqual(m_mc["reason"], "non_unanimous_repeat_solve_rates")
+        self.assertIsNone(m_mc["p_value"])
+        self.assertEqual(m_mc["non_unanimous_cases"], 1)
+        self.assertEqual(m_mc["non_unanimous_case_ids"], ["m0"])
+        self.assertEqual(m_mc["min_achievable_p_value"], 0.5)
+        # Paired sign-flip handles fractional case means cleanly without thresholding
+        self.assertEqual(m_rep["overall"]["paired_sign_flip"]["method"], "exact_sign_flip")
+        self.assertEqual(m_rep["overall"]["paired_sign_flip"]["p_value"], 0.5)
+
+    def test_paired_sign_flip_exact_and_monte_carlo(self) -> None:
+        # Exact enumeration: 6 cases with 3 zeros and 3 positive gains -> exact p = 0.25
+        six_cases = {
+            "c0": ([0.5], [0.5]),
+            "c1": ([1.0], [1.0]),
+            "c2": ([0.0], [0.0]),
+            "c3": ([0.5], [0.75]),
+            "c4": ([0.0], [1.0 / 3.0]),
+            "c5": ([0.0], [1.0 / 3.0]),
+        }
+        sf6 = eval_rigor.paired_sign_flip_test(six_cases, n_resamples=10_000, seed=42)
+        self.assertEqual(sf6["method"], "exact_sign_flip")
+        self.assertEqual(sf6["n_clusters"], 6)
+        self.assertEqual(sf6["n_nonzero"], 3)
+        self.assertEqual(sf6["p_value"], 0.25)
+
+        # k = 20 with only 3 non-zero clusters still uses exact 2^3 enumeration (zero MC noise)
+        sparse_20 = {f"z{i}": ([0.5], [0.5]) for i in range(17)}
+        sparse_20.update({"p0": ([0.0], [1.0]), "p1": ([0.0], [1.0]), "p2": ([0.0], [1.0])})
+        sf_sparse = eval_rigor.paired_sign_flip_test(sparse_20, n_resamples=10_000, seed=42)
+        self.assertEqual(sf_sparse["method"], "exact_sign_flip")
+        self.assertEqual(sf_sparse["n_clusters"], 20)
+        self.assertEqual(sf_sparse["n_nonzero"], 3)
+        self.assertEqual(sf_sparse["p_value"], 0.25)
+
+        # m = 18 > 14 switches to seeded Phipson-Smyth Monte Carlo with positive p_value
+        dense_18 = {f"d{i}": ([0.0], [1.0]) for i in range(18)}
+        sf18_a = eval_rigor.paired_sign_flip_test(dense_18, n_resamples=10_000, seed=99)
+        sf18_b = eval_rigor.paired_sign_flip_test(dense_18, n_resamples=10_000, seed=99)
+        self.assertEqual(sf18_a["method"], "seeded_sign_flip_permutation")
+        self.assertEqual(sf18_a["p_value"], sf18_b["p_value"])
+        self.assertGreaterEqual(sf18_a["p_value"], 1.0 / 10_001)
+        self.assertLess(sf18_a["p_value"], 0.001)
+
+        # Exact tie -> p = 1.0
+        tie_cases = {"a": ([0.0], [1.0]), "b": ([1.0], [0.0])}
+        self.assertEqual(eval_rigor.paired_sign_flip_test(tie_cases)["p_value"], 1.0)
+
+        # Scale invariance: tiny non-zero deltas (1e-13) give exact p=0.125, while float cancellation (0.1+0.2 vs 0.3) -> 1.0
+        tiny_cases = {f"t{i}": ([0.0], [1e-13]) for i in range(4)}
+        self.assertEqual(eval_rigor.paired_sign_flip_test(tiny_cases)["p_value"], 0.125)
+        cancel_cases = {f"f{i}": ([0.3], [0.1 + 0.2]) for i in range(4)}
+        cancel_res = eval_rigor.paired_sign_flip_test(cancel_cases)
+        self.assertEqual(cancel_res["n_nonzero"], 0)
+        self.assertEqual(cancel_res["p_value"], 1.0)
+
+    def test_abba_pair_accounting_excluded_reasons_unmatched_and_order_balance(self) -> None:
+        attempts = [
+            # Case h1: forward (r=0) clean, reverse (r=1) candidate errored
+            {"case_id": "h1", "arm": "baseline", "repeat": 0, "order_direction": "forward", "solved": False, "reward": 0.0},
+            {"case_id": "h1", "arm": "candidate", "repeat": 0, "order_direction": "forward", "solved": True, "reward": 1.0},
+            {"case_id": "h1", "arm": "baseline", "repeat": 1, "order_direction": "reverse", "solved": False, "reward": 0.0},
+            {"case_id": "h1", "arm": "candidate", "repeat": 1, "order_direction": "reverse", "solved": False, "reward": None, "error": "oom"},
+            # Case h2: forward (r=0) both errored (baseline via NaN without error msg), reverse (r=1) missing candidate trial
+            {"case_id": "h2", "arm": "baseline", "repeat": 0, "order_direction": "forward", "solved": False, "reward": float("nan")},
+            {"case_id": "h2", "arm": "candidate", "repeat": 0, "order_direction": "forward", "solved": False, "reward": None, "error": "timeout"},
+            {"case_id": "h2", "arm": "baseline", "repeat": 1, "order_direction": "reverse", "solved": True, "reward": 1.0},
+            # Case h3: baseline-only case (missing candidate entirely)
+            {"case_id": "h3", "arm": "baseline", "repeat": 0, "order_direction": "forward", "solved": True, "reward": 1.0},
+            # Case h4: candidate-only case (missing baseline entirely)
+            {"case_id": "h4", "arm": "candidate", "repeat": 0, "order_direction": "reverse", "solved": True, "reward": 1.0},
+        ]
+        rep = eval_rigor.evaluate_arms_with_slices(attempts, n_resamples=400, seed=7)
+        ov = rep["overall"]
+        pa = ov["pair_accounting"]
+
+        self.assertEqual(ov["n_cases"], 1)
+        self.assertEqual(ov["excluded_errored_cases"], 1)
+        self.assertEqual(ov["excluded_errored_pairs"], 2)
+        self.assertEqual(ov["excluded_unmatched_pairs"], 3)
+        self.assertEqual(pa["pairing_mode"], "by_repeat")
+        self.assertEqual(pa["total_cases_observed"], 4)
+        self.assertEqual(pa["shared_raw_cases"], 2)
+        self.assertEqual(pa["included_cases"], 1)
+        self.assertEqual(pa["baseline_only_cases"], ["h3"])
+        self.assertEqual(pa["candidate_only_cases"], ["h4"])
+        self.assertEqual(pa["included_pairs"], 1)
+        self.assertEqual(pa["excluded_pairs_total"], 5)
+        self.assertEqual(pa["total_pairs"], pa["included_pairs"] + pa["excluded_pairs_total"])
+        self.assertAlmostEqual(pa["pair_retention_rate"], 1.0 / 6.0, places=6)
+
+        ob = pa["order_balance"]
+        self.assertEqual(ob["included_forward"], 1)
+        self.assertEqual(ob["included_reverse"], 0)
+        self.assertEqual(ob["excluded_forward"], 2)
+        self.assertEqual(ob["excluded_reverse"], 3)
+        self.assertFalse(ob["balanced"])
+
+        by_key = {(row["case_id"], row["repeat"]): row for row in pa["excluded_pairs"]}
+        self.assertEqual(len(by_key), 5)
+        self.assertEqual(by_key[("h1", 1)]["reason"], "candidate_errored")
+        self.assertEqual(by_key[("h1", 1)]["order_direction"], "reverse")
+        self.assertEqual(by_key[("h1", 1)]["candidate_error"], "oom")
+        self.assertEqual(by_key[("h2", 0)]["reason"], "both_arms_errored")
+        self.assertEqual(by_key[("h2", 0)]["baseline_error"], "non_finite_or_missing_reward")
+        self.assertEqual(by_key[("h2", 0)]["candidate_error"], "timeout")
+        self.assertEqual(by_key[("h2", 1)]["reason"], "missing_candidate_trial")
+        self.assertEqual(by_key[("h2", 1)]["missing_arms"], ["candidate"])
+        self.assertEqual(by_key[("h3", 0)]["reason"], "missing_candidate_case")
+        self.assertEqual(by_key[("h4", 0)]["reason"], "missing_baseline_case")
+        eval_rigor.assert_no_forbidden_keys(rep, "abba_pair_accounting_report")
+
+        # Fully balanced ABBA reports balanced=True and empty excluded_pairs
+        clean_abba = [
+            {"case_id": "b1", "arm": "baseline", "repeat": 0, "order_direction": "forward", "solved": False, "reward": 0.0},
+            {"case_id": "b1", "arm": "candidate", "repeat": 0, "order_direction": "forward", "solved": True, "reward": 1.0},
+            {"case_id": "b1", "arm": "baseline", "repeat": 1, "order_direction": "reverse", "solved": False, "reward": 0.0},
+            {"case_id": "b1", "arm": "candidate", "repeat": 1, "order_direction": "reverse", "solved": True, "reward": 1.0},
+        ]
+        clean_pa = eval_rigor.evaluate_arms_with_slices(clean_abba, n_resamples=200, seed=7)["overall"]["pair_accounting"]
+        self.assertTrue(clean_pa["order_balance"]["balanced"])
+        self.assertEqual(clean_pa["pair_retention_rate"], 1.0)
+        self.assertEqual(clean_pa["excluded_pairs"], [])
+
 
 class TestFailureAutopsy(unittest.TestCase):
     def test_four_bucket_root_cause_classification_and_remediation_priority(self) -> None:

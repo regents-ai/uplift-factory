@@ -584,6 +584,24 @@ class TestWave3BRegressions(unittest.TestCase):
         self.assertEqual(overall["errors_as_zero_sensitivity"]["candidate"]["solved"], 1)
         self.assertEqual(overall["errors_as_zero_sensitivity"]["candidate"]["rate"], 0.5)
         self.assertEqual(overall["errors_as_zero_sensitivity"]["delta_rate"], -0.5)
+        self.assertEqual(overall["cluster_bootstrap_95"]["n_resamples"], 10_000)
+        self.assertTrue(overall["exact_mcnemar"]["applicable"])
+        self.assertEqual(overall["exact_mcnemar"]["p_value"], 1.0)
+        pa = overall["pair_accounting"]
+        self.assertEqual(pa["pairing_mode"], "by_repeat")
+        self.assertEqual(pa["total_pairs"], 2)
+        self.assertEqual(pa["included_pairs"], 1)
+        self.assertEqual(pa["excluded_pairs_total"], 1)
+        self.assertEqual(pa["pair_retention_rate"], 0.5)
+        self.assertFalse(pa["order_balance"]["balanced"])
+        self.assertEqual(pa["order_balance"]["included_forward"], 1)
+        self.assertEqual(pa["order_balance"]["excluded_reverse"], 1)
+        self.assertEqual(len(pa["excluded_pairs"]), 1)
+        self.assertEqual(pa["excluded_pairs"][0]["case_id"], "h1")
+        self.assertEqual(pa["excluded_pairs"][0]["repeat"], 1)
+        self.assertEqual(pa["excluded_pairs"][0]["order_direction"], "reverse")
+        self.assertEqual(pa["excluded_pairs"][0]["reason"], "candidate_errored")
+        self.assertIn("abba candidate crash", pa["excluded_pairs"][0]["candidate_error"])
 
         slices = rep["eval_rigor"]["slices"]
         for key, val in (
@@ -1608,6 +1626,131 @@ class TestP0P1HardeningRegressions(unittest.TestCase):
             self.assertEqual(ledger2["status"], "signal_stopped")
             self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
             self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+
+    def test_tournament_p2_10k_bootstrap_exact_mcnemar_and_abba_pair_accounting(self) -> None:
+        working_items = [{"id": "w1", "prompt": "Working optimization benchmark task alpha."}]
+        held_out_items = [
+            {
+                "id": f"h{i}",
+                "prompt": f"Held-out independent verification task number {i} for strict ABBA scoring.",
+                "category": "core",
+            }
+            for i in range(4)
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Clean 4-case x 2-repeat ABBA: n_cases=4 (never 8), exact McNemar p=0.125, 10k bootstrap, balanced=True
+            clean_rep = run_tournament(
+                name="p2-clean-abba-4x2",
+                adapter=VerifiersAdapter(
+                    lambda cand, _item, _r: {
+                        "reward": 1.0 if cand["id"] == "cand" else 0.0,
+                        "solved": cand["id"] == "cand",
+                        "category": "core",
+                    }
+                ),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "clean",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            ov = clean_rep["eval_rigor"]["overall"]
+            self.assertEqual(ov["n_cases"], 4)
+            self.assertEqual(ov["cluster_bootstrap_95"]["n_resamples"], 10_000)
+            self.assertFalse(ov["cluster_bootstrap_95"]["ci_degenerate"])
+            self.assertTrue(ov["exact_mcnemar"]["applicable"])
+            self.assertEqual(ov["exact_mcnemar"]["unit"], "case")
+            self.assertEqual(ov["exact_mcnemar"]["n_cases"], 4)
+            self.assertEqual(ov["exact_mcnemar"]["candidate_wins"], 4)
+            self.assertEqual(ov["exact_mcnemar"]["p_value"], 0.125)
+            self.assertEqual(ov["exact_mcnemar"]["min_achievable_p_value"], 0.125)
+            self.assertEqual(ov["paired_sign_flip"]["method"], "exact_sign_flip")
+            self.assertEqual(ov["paired_sign_flip"]["p_value"], 0.125)
+            pa = ov["pair_accounting"]
+            self.assertEqual(pa["total_pairs"], 8)
+            self.assertEqual(pa["included_pairs"], 8)
+            self.assertEqual(pa["excluded_pairs_total"], 0)
+            self.assertEqual(pa["pair_retention_rate"], 1.0)
+            self.assertTrue(pa["order_balance"]["balanced"])
+            self.assertEqual(pa["order_balance"]["included_forward"], 4)
+            self.assertEqual(pa["order_balance"]["included_reverse"], 4)
+            self.assertEqual(pa["excluded_pairs"], [])
+            assert_no_forbidden_keys(clean_rep, "p2_clean_report")
+
+            # 2. Symmetric partial ABBA failures (h0 forward on base, h1 reverse on cand): 6/8 retained, still balanced
+            def _partial_fail(cand: dict[str, Any], item: dict[str, Any], repeat_idx: int) -> dict[str, Any]:
+                if item["id"] == "h0" and cand["id"] == "base" and repeat_idx == 0:
+                    raise RuntimeError("base forward timeout")
+                if item["id"] == "h1" and cand["id"] == "cand" and repeat_idx == 1:
+                    raise RuntimeError("cand reverse crash")
+                return {
+                    "reward": 1.0 if cand["id"] == "cand" else 0.0,
+                    "solved": cand["id"] == "cand",
+                    "category": "core",
+                }
+
+            part_rep = run_tournament(
+                name="p2-partial-abba-4x2",
+                adapter=VerifiersAdapter(_partial_fail),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "partial",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            p_pa = part_rep["eval_rigor"]["overall"]["pair_accounting"]
+            self.assertEqual(p_pa["total_pairs"], 8)
+            self.assertEqual(p_pa["included_pairs"], 6)
+            self.assertEqual(p_pa["excluded_errored_pairs"], 2)
+            self.assertEqual(p_pa["excluded_unmatched_pairs"], 0)
+            self.assertEqual(p_pa["pair_retention_rate"], 0.75)
+            self.assertTrue(p_pa["order_balance"]["balanced"])
+            self.assertEqual(p_pa["order_balance"]["included_forward"], 3)
+            self.assertEqual(p_pa["order_balance"]["included_reverse"], 3)
+            self.assertEqual(p_pa["order_balance"]["excluded_forward"], 1)
+            self.assertEqual(p_pa["order_balance"]["excluded_reverse"], 1)
+            by_pair = {(r["case_id"], r["repeat"]): r for r in p_pa["excluded_pairs"]}
+            self.assertEqual(by_pair[("h0", 0)]["reason"], "baseline_errored")
+            self.assertEqual(by_pair[("h0", 0)]["order_direction"], "forward")
+            self.assertEqual(by_pair[("h1", 1)]["reason"], "candidate_errored")
+            self.assertEqual(by_pair[("h1", 1)]["order_direction"], "reverse")
+            assert_no_forbidden_keys(part_rep, "p2_partial_report")
+
+            # 3. Challenger crashes on every held-out trial (candidate_arm=None): clean no_shared_cases McNemar
+            def _cand_all_fail(cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                if item["id"].startswith("h") and cand["id"] != "base":
+                    raise RuntimeError("challenger dead")
+                return {"reward": 1.0, "solved": True}
+
+            none_rep = run_tournament(
+                name="p2-no-challenger",
+                adapter=VerifiersAdapter(_cand_all_fail),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items[:1],
+                baseline_id="base",
+                out_dir=Path(td) / "no_cand",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            n_ov = none_rep["eval_rigor"]["overall"]
+            self.assertFalse(n_ov["exact_mcnemar"]["applicable"])
+            self.assertEqual(n_ov["exact_mcnemar"]["reason"], "no_shared_cases")
+            self.assertIsNone(n_ov["exact_mcnemar"]["p_value"])
+            self.assertEqual(n_ov["pair_accounting"]["pairing_mode"], "none")
+            self.assertEqual(n_ov["pair_accounting"]["excluded_unmatched_pairs"], 0)
+            self.assertEqual(n_ov["pair_accounting"]["excluded_pairs"], [])
 
 
 if __name__ == "__main__":
