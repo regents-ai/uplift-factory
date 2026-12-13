@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import subprocess
@@ -19,6 +20,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNNERS_DIR = REPO_ROOT / "runners"
@@ -36,8 +38,15 @@ from model_goal.campaign_loop import run_autonomous_campaign
 from model_goal.colab_driver import dispatch_tournament_to_colab
 from model_goal.planner import GoalSpec, plan_goal_blueprint
 from openenv_export import export_openenv_bundle
-from pool import ColabPool, PoolBudgetExceeded, StageConfig, run_successive_halving
+from pool import (
+    ColabPool,
+    PoolBudgetExceeded,
+    StageConfig,
+    _LocalWorkerSession,
+    run_successive_halving,
+)
 from reward_probes import audit_harbor_verifier_static, probe_openenv_bundle
+import session as colab_session
 from tournament import (
     HELD_OUT_TRACK_IDS,
     OBS_LEN,
@@ -456,6 +465,427 @@ class TestVrcSimAndHarborOpenEnvProbes(unittest.TestCase):
             self.assertEqual(ora["reward"], 1.0)
             self.assertFalse(nop["solved"])
             self.assertEqual(nop["reward"], 0.0)
+
+
+class TestWave3BRegressions(unittest.TestCase):
+    def test_stage2_abba_failed_trial_preserves_attribution_slices_and_paired_eval(self) -> None:
+        working_items = [
+            {
+                "id": "w1",
+                "prompt": "Compute sparse eigenvalue decomposition for tridiagonal matrix working instance.",
+            }
+        ]
+        held_out_items = [
+            {
+                "id": "h1",
+                "prompt": "Derive closed-form recurrence bounds for non-overlapping combinatorics held-out task.",
+                "category": "math",
+                "difficulty": "hard",
+                "domain": "combinatorics",
+                "condition": "strict",
+            }
+        ]
+
+        def _rollout(cand: dict[str, Any], item: dict[str, Any], repeat_idx: int) -> dict[str, Any]:
+            if item["id"] == "h1" and cand["id"] == "cand" and repeat_idx == 1:
+                raise RuntimeError("abba candidate crash")
+            return {
+                "reward": 1.0,
+                "solved": True,
+                "category": item.get("category"),
+                "difficulty": item.get("difficulty"),
+                "domain": item.get("domain"),
+                "condition": item.get("condition"),
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            rep = run_tournament(
+                name="abba-failed-attribution",
+                adapter=VerifiersAdapter(_rollout),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td),
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+
+        attempts = rep["stage2_held_out_abba"]["attempts"]
+        self.assertEqual(len(attempts), 4)
+        self.assertFalse(any(a.get("arm") == "unknown" for a in attempts))
+
+        failed = [a for a in attempts if a.get("error")]
+        self.assertEqual(len(failed), 1)
+        err_rec = failed[0]
+        self.assertEqual(err_rec["arm"], "cand")
+        self.assertEqual(err_rec["case_id"], "h1")
+        self.assertEqual(err_rec["repeat"], 1)
+        self.assertEqual(err_rec["order_direction"], "reverse")
+        self.assertFalse(err_rec["solved"])
+        self.assertIsNone(err_rec["reward"])
+        self.assertIn("abba candidate crash", err_rec["error"])
+        for key, expected in (
+            ("category", "math"),
+            ("difficulty", "hard"),
+            ("domain", "combinatorics"),
+            ("condition", "strict"),
+        ):
+            self.assertEqual(err_rec.get(key), expected)
+
+        preview_by_key = {
+            (row["arm"], row["item_id"], row["repeat"]): row
+            for row in rep["stage2_held_out_abba"]["schedule_preview"]
+        }
+        expected_slot = preview_by_key[("cand", "h1", 1)]
+        self.assertEqual(err_rec["trial_index"], expected_slot["trial_index"])
+        self.assertEqual(err_rec["order_direction"], expected_slot["order_direction"])
+
+        # Failed trial must count in arm_stats (2 trials, 0.5 solve/mean reward) and paired eval slices.
+        by_arm = {row["arm"]: row for row in rep["stage2_held_out_abba"]["finalist_leaderboard"]}
+        self.assertEqual(by_arm["cand"]["n_trials"], 2)
+        self.assertEqual(by_arm["cand"]["mean_reward"], 0.5)
+        self.assertEqual(by_arm["cand"]["solve_rate"], 0.5)
+        self.assertEqual(by_arm["base"]["n_trials"], 2)
+        self.assertEqual(by_arm["base"]["mean_reward"], 1.0)
+
+        overall = rep["eval_rigor"]["overall"]
+        self.assertEqual(overall["candidate"]["arm"], "cand")
+        self.assertEqual(overall["candidate"]["attempts"], 2)
+        self.assertEqual(overall["candidate"]["solved"], 1)
+        self.assertEqual(overall["candidate"]["rate"], 0.5)
+        self.assertEqual(overall["delta_rate"], -0.5)
+
+        slices = rep["eval_rigor"]["slices"]
+        for key, val in (
+            ("category", "math"),
+            ("difficulty", "hard"),
+            ("domain", "combinatorics"),
+            ("condition", "strict"),
+        ):
+            sub = slices[key][val]
+            self.assertEqual(sub["candidate"]["attempts"], 2)
+            self.assertEqual(sub["candidate"]["solved"], 1)
+            self.assertEqual(sub["candidate"]["rate"], 0.5)
+            self.assertEqual(sub["delta_rate"], -0.5)
+
+        assert_no_forbidden_keys(rep, "abba_failed_report")
+
+    def test_winner_id_vs_top_challenger_id_losing_tie_and_all_crashing(self) -> None:
+        working_items = [
+            {
+                "id": "w1",
+                "prompt": "Optimize quantized attention kernel latency on synthetic working sequence alpha.",
+            }
+        ]
+        held_out_items = [
+            {
+                "id": "h1",
+                "prompt": "Verify held-out theorem prover accuracy across distinct benchmark lemma beta.",
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Losing challenger (0.0) vs baseline (1.0)
+            losing_adapter = VerifiersAdapter(
+                lambda cand, _item, _r: {
+                    "reward": 1.0 if cand["id"] == "base" else 0.0,
+                    "solved": cand["id"] == "base",
+                }
+            )
+            rep_losing = run_tournament(
+                name="losing-challenger",
+                adapter=losing_adapter,
+                candidates=[{"id": "base"}, {"id": "loser"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "losing",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertEqual(rep_losing["winner_id"], "base")
+            self.assertEqual(rep_losing["top_challenger_id"], "loser")
+            self.assertEqual(rep_losing["eval_rigor"]["overall"]["candidate"]["arm"], "loser")
+            self.assertEqual(rep_losing["eval_rigor"]["overall"]["delta_rate"], -1.0)
+
+            # 2. Exact tie prefers baseline for winner_id while still exposing top_challenger_id
+            tie_adapter = VerifiersAdapter(lambda _cand, _item, _r: {"reward": 1.0, "solved": True})
+            rep_tie = run_tournament(
+                name="tie-prefers-baseline",
+                adapter=tie_adapter,
+                candidates=[{"id": "base"}, {"id": "tied_cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "tie",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertEqual(rep_tie["winner_id"], "base")
+            self.assertEqual(rep_tie["top_challenger_id"], "tied_cand")
+            self.assertEqual(rep_tie["eval_rigor"]["overall"]["candidate"]["arm"], "tied_cand")
+            self.assertEqual(rep_tie["eval_rigor"]["overall"]["delta_rate"], 0.0)
+
+            # 3. All-crashing arms on held-out Stage 2 return winner_id=None and top_challenger_id=None
+            def _all_crash(_cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                if item["id"] == "h1":
+                    raise RuntimeError("held-out harness crash")
+                return {"reward": 1.0, "solved": True}
+
+            rep_crash = run_tournament(
+                name="all-crashing",
+                adapter=VerifiersAdapter(_all_crash),
+                candidates=[{"id": "base"}, {"id": "crash_cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "crash",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertIsNone(rep_crash["winner_id"])
+            self.assertIsNone(rep_crash["top_challenger_id"])
+            self.assertTrue(all(a.get("error") for a in rep_crash["stage2_held_out_abba"]["attempts"]))
+            self.assertFalse(any(a.get("arm") == "unknown" for a in rep_crash["stage2_held_out_abba"]["attempts"]))
+
+            # 4. Only challenger crashes on Stage 2 while baseline succeeds -> baseline wins, top_challenger_id=None
+            def _challenger_crash(cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                if item["id"] == "h1" and cand["id"] != "base":
+                    raise RuntimeError("challenger only crash")
+                return {"reward": 1.0, "solved": True}
+
+            rep_cand_crash = run_tournament(
+                name="challenger-only-crashing",
+                adapter=VerifiersAdapter(_challenger_crash),
+                candidates=[{"id": "base"}, {"id": "crash_cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "cand_crash",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertEqual(rep_cand_crash["winner_id"], "base")
+            self.assertIsNone(rep_cand_crash["top_challenger_id"])
+
+    def test_pool_map_tasks_ledger_status_errors_teardown_and_boot_failure(self) -> None:
+        # 1. Single candidate error -> ledger status "completed_with_errors" (not "failed")
+        with tempfile.TemporaryDirectory() as td:
+            pool = ColabPool(
+                workers=2,
+                gpu="T4",
+                max_cu=20.0,
+                state_dir=Path(td),
+                backend="colab",
+                usage_reader=lambda: {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                session_factory=lambda **kw: _FakeColabSession(**kw),
+            )
+
+            def _mixed_work(_sess: Any, task: dict[str, Any], _ctx: dict[str, Any]) -> dict[str, Any]:
+                if task["id"] == "bad":
+                    raise RuntimeError("candidate raised")
+                return {"ok": True}
+
+            results = pool.map_tasks([{"id": "good"}, {"id": "bad"}], _mixed_work)
+            self.assertTrue(results[0].ok)
+            self.assertFalse(results[1].ok)
+            self.assertIn("candidate raised", str(results[1].error))
+            ledger = json.loads((Path(td) / "spend_pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["status"], "completed_with_errors")
+            self.assertEqual(ledger["tasks_completed"], 1)
+            self.assertEqual(ledger["tasks_failed"], 1)
+
+        # 2. Teardown usage_reader error warns on stderr without turning a clean run "failed"
+        with tempfile.TemporaryDirectory() as td:
+            task_finished = threading.Event()
+
+            def _teardown_failing_usage() -> dict[str, float | int | None]:
+                if task_finished.is_set():
+                    raise RuntimeError("usage endpoint 503")
+                return {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0}
+
+            pool = ColabPool(
+                workers=1,
+                gpu="T4",
+                max_cu=20.0,
+                state_dir=Path(td),
+                backend="colab",
+                usage_reader=_teardown_failing_usage,
+                session_factory=lambda **kw: _FakeColabSession(**kw),
+            )
+
+            def _clean_work(_sess: Any, task: dict[str, Any], _ctx: dict[str, Any]) -> dict[str, Any]:
+                task_finished.set()
+                return {"task": task["id"]}
+
+            stderr_buf = io.StringIO()
+            with mock.patch.object(sys, "stderr", stderr_buf):
+                results = pool.map_tasks([{"id": "clean_1"}], _clean_work)
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0].ok)
+            self.assertIn("Warning: failed reading pool usage during teardown: usage endpoint 503", stderr_buf.getvalue())
+            ledger = json.loads((Path(td) / "spend_pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["status"], "completed")
+
+        # 3. All-worker boot failure -> ledger "failed" and orphaned tasks have gpu="unassigned"
+        class _BootFailSession:
+            def __init__(self, *, worker_id: str, gpu: str | None, state_dir: Path, config_path: Path, **_kw: Any) -> None:
+                self.name = f"bootfail-{worker_id}"
+                self.gpu = gpu
+                self.requested_gpu = gpu
+                self.config_path = config_path
+                self.started = False
+                self.stopped = False
+
+            def __enter__(self) -> _BootFailSession:
+                raise RuntimeError("no GPU slot available")
+
+            def stop(self, *, status_override: str | None = None) -> None:
+                self.stopped = True
+
+        with tempfile.TemporaryDirectory() as td:
+            pool = ColabPool(
+                workers=2,
+                gpu="T4",
+                max_cu=20.0,
+                state_dir=Path(td),
+                backend="colab",
+                usage_reader=lambda: {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                session_factory=lambda **kw: _BootFailSession(**kw),
+            )
+            results = pool.map_tasks([{"id": "orphan_1"}, {"id": "orphan_2"}], lambda _s, t, _c: t)
+            self.assertEqual(len(results), 2)
+            for res in results:
+                self.assertFalse(res.ok)
+                self.assertEqual(res.worker_id, "none")
+                self.assertEqual(res.session_name, "none")
+                self.assertEqual(res.gpu, "unassigned")
+            ledger = json.loads((Path(td) / "spend_pool.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["status"], "failed")
+            self.assertEqual(ledger["resolved_gpu"], "unassigned")
+            self.assertEqual(ledger["tasks_failed"], 2)
+            self.assertTrue(all(w["gpu"] == "unassigned" for w in ledger["workers"].values()))
+            self.assertEqual(pool.public_telemetry()["gpu"], "unassigned")
+
+    def test_reported_session_gpu_consistency_across_local_session_and_pool(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # 1. _LocalWorkerSession: "unassigned" pre-start, "LOCAL_CPU" once started
+            local_sess = _LocalWorkerSession("w1", td_path, gpu="T4")
+            self.assertEqual(colab_session.reported_session_gpu(local_sess), "unassigned")
+            self.assertEqual(local_sess.telemetry()["gpu"], "unassigned")
+            self.assertEqual(local_sess.requested_gpu, "T4")
+            with local_sess:
+                self.assertEqual(colab_session.reported_session_gpu(local_sess), "LOCAL_CPU")
+                self.assertEqual(local_sess.telemetry()["gpu"], "LOCAL_CPU")
+
+            # 2. ColabSession pre-start, active GPU, active CPU, and failed auto cascade (zero real CLI calls)
+            cs = colab_session.ColabSession(
+                gpu="T4",
+                state_dir=td_path / "cs_t4",
+                install_signal_handlers=False,
+            )
+            self.assertEqual(colab_session.reported_session_gpu(cs), "unassigned")
+            self.assertEqual(cs.telemetry()["gpu"], "unassigned")
+            cs._write_journal("starting")
+            journal_pre = json.loads(cs.journal_path.read_text(encoding="utf-8"))
+            self.assertEqual(journal_pre["gpu"], "unassigned")
+            self.assertEqual(journal_pre["requested_gpu"], "T4")
+
+            cs.started = True
+            cs.gpu = "L4"
+            self.assertEqual(colab_session.reported_session_gpu(cs), "L4")
+            self.assertEqual(cs.telemetry()["gpu"], "L4")
+            cs._write_journal("running")
+            journal_active = json.loads(cs.journal_path.read_text(encoding="utf-8"))
+            self.assertEqual(journal_active["gpu"], "L4")
+
+            cs.gpu = "auto"
+            self.assertEqual(colab_session.reported_session_gpu(cs), "unassigned")
+            cs.gpu = None
+            self.assertEqual(colab_session.reported_session_gpu(cs), "CPU")
+
+            # Failed auto cascade resets self.gpu to None and reports "unassigned" in journal & telemetry
+            auto_sess = colab_session.ColabSession(
+                gpu="auto",
+                state_dir=td_path / "cs_auto",
+                assign_wait_seconds=0.0,
+                install_signal_handlers=False,
+            )
+            auto_stderr = io.StringIO()
+            with (
+                mock.patch.object(sys, "stderr", auto_stderr),
+                mock.patch.object(
+                    colab_session,
+                    "read_usage",
+                    return_value={"balance_cu": 100.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                ),
+                mock.patch.object(
+                    colab_session,
+                    "run_colab",
+                    side_effect=colab_session.ColabError("503 GPU unavailable"),
+                ),
+            ):
+                with self.assertRaises(colab_session.ColabError):
+                    auto_sess.__enter__()
+            self.assertIn("unavailable", auto_stderr.getvalue())
+            self.assertFalse(auto_sess.started)
+            self.assertIsNone(auto_sess.gpu)
+            self.assertEqual(colab_session.reported_session_gpu(auto_sess), "unassigned")
+            self.assertEqual(auto_sess.telemetry()["gpu"], "unassigned")
+            auto_journal = json.loads(auto_sess.journal_path.read_text(encoding="utf-8"))
+            self.assertEqual(auto_journal["status"], "failed_assign")
+            self.assertEqual(auto_journal["requested_gpu"], "auto")
+            self.assertEqual(auto_journal["gpu"], "unassigned")
+
+            # 3. ColabPool._worker_meta, public_telemetry, and PoolTaskResult.gpu: local vs active GPU
+            local_pool = ColabPool(
+                workers=1,
+                gpu="T4",
+                state_dir=td_path / "pool_local",
+                backend="local",
+            )
+            local_res = local_pool.map_tasks([{"id": "loc1"}], lambda _s, t, _c: t)
+            self.assertEqual(local_res[0].gpu, "LOCAL_CPU")
+            self.assertEqual(local_pool._worker_meta["w1"]["gpu"], "LOCAL_CPU")
+            self.assertEqual(local_pool.public_telemetry()["gpu"], "LOCAL_CPU")
+
+            class _AssignedL4Session(_FakeColabSession):
+                def __init__(self, **kw: Any) -> None:
+                    super().__init__(**kw)
+                    self.started = False
+                    self.gpu = "auto"
+
+                def __enter__(self) -> _AssignedL4Session:
+                    super().__enter__()
+                    self.started = True
+                    self.gpu = "L4"
+                    return self
+
+            gpu_pool = ColabPool(
+                workers=1,
+                gpu="auto",
+                state_dir=td_path / "pool_gpu",
+                backend="colab",
+                usage_reader=lambda: {"balance_cu": 500.0, "usage_rate_per_hr": 0.0, "active_assignments": 0},
+                session_factory=lambda **kw: _AssignedL4Session(**kw),
+            )
+            gpu_res = gpu_pool.map_tasks([{"id": "gpu1"}], lambda _s, t, _c: t)
+            self.assertEqual(gpu_res[0].gpu, "L4")
+            self.assertEqual(gpu_pool._worker_meta["w1"]["gpu"], "L4")
+            self.assertEqual(gpu_pool.public_telemetry()["gpu"], "L4")
 
 
 if __name__ == "__main__":
