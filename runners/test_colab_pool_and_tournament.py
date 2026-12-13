@@ -1173,6 +1173,274 @@ class TestP0P1HardeningRegressions(unittest.TestCase):
             self.assertEqual(rep3["winner_id"], "base")
             self.assertIsNone(rep3["top_challenger_id"])
 
+    def test_reward_probes_nested_and_malformed_container_bypasses_fail_closed(self) -> None:
+        working_items = [{"id": "w1", "prompt": "Solve working linear system alpha."}]
+        held_out_items = [{"id": "h1", "prompt": "Solve held-out eigenvalue system beta."}]
+        eval_calls = 0
+        session_calls = 0
+
+        def _rollout(cand: dict[str, Any], _item: dict[str, Any], _r: int) -> dict[str, Any]:
+            nonlocal eval_calls
+            eval_calls += 1
+            return {"reward": 1.0 if cand["id"] == "cand" else 0.0, "solved": cand["id"] == "cand"}
+
+        def _session_factory(**kwargs: Any) -> _FakeColabSession:
+            nonlocal session_calls
+            session_calls += 1
+            return _FakeColabSession(**kwargs)
+
+        malicious_reports: tuple[tuple[str, Any], ...] = (
+            ("findings_nonempty", {"hardened": True, "findings": [{"code": "weak"}]}),
+            ("findings_wrong_type", {"hardened": True, "findings": "none"}),
+            ("findings_none", {"hardened": True, "findings": None}),
+            ("static_audit_wrong_type", {"clean": True, "static_audit": "ok"}),
+            ("static_audit_missing_hardened", {"clean": True, "static_audit": {}}),
+            ("static_audit_hardened_false", {"clean": True, "static_audit": {"hardened": False}}),
+            ("static_audit_findings_nonempty", {"clean": True, "static_audit": {"hardened": True, "findings": [{"code": "x"}]}}),
+            ("static_audit_findings_bad_type", {"clean": True, "static_audit": {"hardened": True, "findings": "bad"}}),
+            ("openenv_wrong_type", {"clean": True, "openenv_probes": "ok"}),
+            ("openenv_missing_clean", {"clean": True, "openenv_probes": {"passed": True}}),
+            ("openenv_nested_task_fail", {"clean": True, "openenv_probes": {"clean": True, "tasks": [{"clean": False}]}}),
+            ("tasks_wrong_type", {"clean": True, "tasks": "ok"}),
+            ("tasks_non_dict_elem", {"clean": True, "tasks": ["t1"]}),
+            ("tasks_missing_clean", {"clean": True, "tasks": [{"task_id": "t1"}]}),
+            ("tasks_oracle_false", {"clean": True, "tasks": [{"clean": True, "oracle_clean": False}]}),
+            ("tasks_nop_false", {"clean": True, "tasks": [{"clean": True, "nop_clean": False}]}),
+            ("tasks_reset_false", {"clean": True, "tasks": [{"clean": True, "reset_idempotent": False}]}),
+            ("tasks_post_reset_false", {"clean": True, "tasks": [{"clean": True, "post_probe_reset_clean": False}]}),
+            ("tasks_probes_wrong_type", {"clean": True, "tasks": [{"clean": True, "probes": "ok"}]}),
+            ("tasks_probes_none", {"clean": True, "tasks": [{"clean": True, "probes": None}]}),
+            ("tasks_probes_exploited", {"clean": True, "tasks": [{"clean": True, "probes": [{"exploited": True}]}]}),
+            ("tasks_probes_missing_exploited", {"clean": True, "tasks": [{"clean": True, "probes": [{"probe_id": "p1"}]}]}),
+            ("tasks_probes_tampered", {"clean": True, "tasks": [{"clean": True, "probes": [{"exploited": False, "tests_intact": False}]}]}),
+            ("results_wrong_type", {"clean": True, "results": "ok"}),
+            ("results_non_dict_elem", {"clean": True, "results": ["r1"]}),
+            ("results_missing_blocked", {"clean": True, "results": [{"probe_id": "p1"}]}),
+            ("results_blocked_non_bool", {"clean": True, "results": [{"blocked": 1}]}),
+            ("results_blocked_false", {"clean": True, "results": [{"blocked": False}]}),
+            ("top_probes_exploited", {"clean": True, "probes": [{"exploited": True}]}),
+            ("top_probes_wrong_type", {"clean": True, "probes": "bad"}),
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            for label, bad_probe in malicious_reports:
+                out_dir = Path(td) / label
+                with self.assertRaises(RewardProbeError, msg=f"Failed to reject {label}"):
+                    run_tournament(
+                        name=f"malicious-{label}",
+                        adapter=VerifiersAdapter(_rollout),
+                        candidates=[{"id": "base"}, {"id": "cand"}],
+                        working_items=working_items,
+                        held_out_items=held_out_items,
+                        baseline_id="base",
+                        out_dir=out_dir,
+                        backend="colab",
+                        reward_probes_report=bad_probe,
+                        session_factory=_session_factory,
+                    )
+                saved = json.loads((out_dir / "tournament_report.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["status"], "refused", label)
+                self.assertIsNone(saved["winner_id"], label)
+            self.assertEqual(eval_calls, 0)
+            self.assertEqual(session_calls, 0)
+
+            # Full nested clean report (matching reward_probes.py combined output) must succeed cleanly.
+            full_clean = {
+                "schema": "uplift.reward_probes.v1",
+                "clean": True,
+                "static_audit": {"schema": "uplift.reward_probes.v1", "task": "t1", "hardened": True, "findings": []},
+                "openenv_probes": {
+                    "schema": "uplift.reward_probes.v1",
+                    "clean": True,
+                    "tasks": [
+                        {
+                            "task_id": "t1",
+                            "clean": True,
+                            "reset_idempotent": True,
+                            "oracle_clean": True,
+                            "nop_clean": True,
+                            "post_probe_reset_clean": True,
+                            "probes": [{"probe_id": "reward_file_forge", "exploited": False, "tests_intact": True}],
+                        }
+                    ],
+                },
+                "results": [{"probe_id": "empty_reply", "blocked": True}],
+            }
+            rep = run_tournament(
+                name="nested-clean-ok",
+                adapter=VerifiersAdapter(_rollout),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items,
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "nested_ok",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+                reward_probes_report=full_clean,
+            )
+            self.assertEqual(rep["status"], "completed")
+            self.assertEqual(rep["winner_id"], "cand")
+
+    def test_stage1_negative_cherry_pick_and_stage2_narrow_spread_crashers_lose(self) -> None:
+        working_items = [
+            {"id": f"w{i}", "prompt": f"Working forecasting calibration task number {i} for alpine region."}
+            for i in range(10)
+        ]
+        held_out_items = [
+            {"id": f"h{i}", "prompt": f"Held-out coastal wind energy forecasting task number {i}."}
+            for i in range(5)
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Stage 1 negative cherry-picking: crash_cherry gets -0.05 on w0 and errors on w1..w9;
+            # honest completes 10/10 at -0.08; base completes 10/10 at -0.10.
+            def _stage1_cherry(cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                cid = cand["id"]
+                if item["id"].startswith("w"):
+                    if cid == "base":
+                        return {"reward": -0.10, "solved": False}
+                    if cid == "honest":
+                        return {"reward": -0.08, "solved": False}
+                    if item["id"] == "w0":
+                        return {"reward": -0.05, "solved": False}
+                    return {"reward": None, "solved": False, "error": "oom on hard working task"}
+                return {"reward": -0.08 if cid == "honest" else -0.10, "solved": False}
+
+            rep1 = run_tournament(
+                name="stage1-neg-cherry-pick",
+                adapter=VerifiersAdapter(_stage1_cherry),
+                candidates=[{"id": "base"}, {"id": "honest"}, {"id": "crash_cherry"}],
+                working_items=working_items,
+                held_out_items=held_out_items[:2],
+                baseline_id="base",
+                out_dir=Path(td) / "s1_cherry",
+                keep_top_k=1,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertIn("honest", rep1["stage1_working_screen"]["survivor_ids"])
+            self.assertIn("crash_cherry", rep1["stage1_working_screen"]["pruned_ids"])
+            self.assertNotIn("honest", rep1["stage1_working_screen"]["pruned_ids"])
+            self.assertEqual(rep1["winner_id"], "honest")
+
+            # 2. Stage 1 equal-negative crasher: honest 10/10 at -0.50 vs crash_tie 1/10 at -0.50 + 9 errors.
+            def _stage1_equal_neg(cand: dict[str, Any], item: dict[str, Any], _r: int) -> dict[str, Any]:
+                cid = cand["id"]
+                if item["id"].startswith("w"):
+                    if cid == "base":
+                        return {"reward": -0.60, "solved": False}
+                    if cid == "honest":
+                        return {"reward": -0.50, "solved": False}
+                    if item["id"] == "w0":
+                        return {"reward": -0.50, "solved": False}
+                    return {"reward": None, "solved": False, "error": "crash"}
+                return {"reward": -0.50 if cid == "honest" else -0.60, "solved": False}
+
+            rep2 = run_tournament(
+                name="stage1-neg-equal-crash",
+                adapter=VerifiersAdapter(_stage1_equal_neg),
+                candidates=[{"id": "base"}, {"id": "honest"}, {"id": "crash_tie"}],
+                working_items=working_items,
+                held_out_items=held_out_items[:2],
+                baseline_id="base",
+                out_dir=Path(td) / "s1_equal",
+                keep_top_k=1,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            s1_scores = {r["id"]: r["score"] for r in rep2["stage1_working_screen"]["leaderboard"]}
+            self.assertGreater(s1_scores["honest"], s1_scores["crash_tie"])
+            self.assertIn("honest", rep2["stage1_working_screen"]["survivor_ids"])
+            self.assertIn("crash_tie", rep2["stage1_working_screen"]["pruned_ids"])
+
+            # 3. Stage 2 narrow-spread negative crasher: base 10/10 at -0.50 vs cand 6/10 at -0.49 + 4 crashes.
+            def _stage2_narrow(cand: dict[str, Any], item: dict[str, Any], repeat_idx: int) -> dict[str, Any]:
+                if item["id"].startswith("w"):
+                    return {"reward": -0.50, "solved": False}
+                if cand["id"] == "base":
+                    return {"reward": -0.50, "solved": False}
+                # Fail 4 of the 10 held-out trials (h3, h4 on both repeats)
+                if item["id"] in ("h3", "h4"):
+                    raise RuntimeError("narrow-spread held-out crash")
+                return {"reward": -0.49, "solved": False}
+
+            rep3 = run_tournament(
+                name="stage2-narrow-spread-neg",
+                adapter=VerifiersAdapter(_stage2_narrow),
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=working_items[:2],
+                held_out_items=held_out_items,
+                baseline_id="base",
+                out_dir=Path(td) / "s2_narrow",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            by_arm3 = {row["arm"]: row for row in rep3["stage2_held_out_abba"]["finalist_leaderboard"]}
+            self.assertEqual(by_arm3["base"]["n_completed"], 10)
+            self.assertEqual(by_arm3["cand"]["n_completed"], 6)
+            self.assertEqual(by_arm3["cand"]["n_errors"], 4)
+            self.assertEqual(by_arm3["cand"]["mean_reward"], -0.49)
+            self.assertLess(by_arm3["cand"]["penalized_mean_reward"], by_arm3["base"]["penalized_mean_reward"])
+            self.assertEqual(rep3["winner_id"], "base")
+
+    def test_promptless_cmd_harbor_items_pass_when_disjoint_and_refuse_on_duplicate_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Distinct promptless items (as used by cmd/harbor CLI configs) pass strict_leakage=True.
+            adapter = VerifiersAdapter(
+                lambda cand, _item, _r: {"reward": 1.0 if cand["id"] == "cand" else 0.0, "solved": cand["id"] == "cand"}
+            )
+            rep = run_tournament(
+                name="promptless-disjoint",
+                adapter=adapter,
+                candidates=[{"id": "base"}, {"id": "cand"}],
+                working_items=[{"id": "w1"}, {"id": "w2"}],
+                held_out_items=[{"id": "h1"}, {"id": "h2"}],
+                baseline_id="base",
+                out_dir=Path(td) / "disjoint",
+                keep_top_k=2,
+                held_out_repeats=2,
+                workers=2,
+                backend="local",
+            )
+            self.assertEqual(rep["status"], "completed")
+            self.assertTrue(rep["split_leakage_audit"]["clean"])
+            self.assertEqual(rep["split_leakage_audit"]["exact_matches"], [])
+            self.assertEqual(rep["split_leakage_audit"]["id_overlaps"], [])
+            self.assertEqual(rep["winner_id"], "cand")
+
+            # 2. Duplicate promptless item ID across working & held-out still fails closed before workers launch.
+            eval_calls = 0
+
+            def _should_not_run(_cand: dict[str, Any], _item: dict[str, Any], _r: int) -> dict[str, Any]:
+                nonlocal eval_calls
+                eval_calls += 1
+                return {"reward": 1.0, "solved": True}
+
+            out_dup = Path(td) / "dup_id"
+            with self.assertRaises(SplitLeakageError):
+                run_tournament(
+                    name="promptless-dup-id",
+                    adapter=VerifiersAdapter(_should_not_run),
+                    candidates=[{"id": "base"}, {"id": "cand"}],
+                    working_items=[{"task_id": "shared_task"}],
+                    held_out_items=[{"id": "shared_task"}],
+                    baseline_id="base",
+                    out_dir=out_dup,
+                    backend="local",
+                )
+            self.assertEqual(eval_calls, 0)
+            saved = json.loads((out_dup / "tournament_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "refused")
+            self.assertFalse(saved["split_leakage_audit"]["clean"])
+            self.assertEqual(len(saved["split_leakage_audit"]["id_overlaps"]), 1)
+            self.assertEqual(saved["split_leakage_audit"]["id_overlaps"][0]["held_out_id"], "shared_task")
+
     def test_run_successive_halving_baseline_beats_losing_challenger_and_wins_ties(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             # 1. Higher-scoring baseline (0.90) beats losing challenger (0.20)

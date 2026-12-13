@@ -262,6 +262,30 @@ class TestEvalRigor(unittest.TestCase):
         self.assertEqual(audit["prompt_repetition"]["flagged"][0]["id"], "h_repeat")
         self.assertLess(audit["prompt_repetition"]["flagged"][0]["unique_4gram_ratio"], 0.40)
 
+    def test_audit_split_leakage_promptless_disjoint_and_duplicate_ids(self) -> None:
+        clean_audit = eval_rigor.audit_split_leakage(
+            [{"id": "w1"}, {"id": "w2", "prompt": "   "}],
+            [{"id": "h1"}, {"id": "h2", "prompt": ""}],
+        )
+        self.assertTrue(clean_audit["clean"])
+        self.assertEqual(clean_audit["exact_matches"], [])
+        self.assertEqual(clean_audit["id_overlaps"], [])
+
+        dup_audit = eval_rigor.audit_split_leakage(
+            [{"id": "shared_task"}],
+            [{"id": "shared_task"}],
+        )
+        self.assertFalse(dup_audit["clean"])
+        self.assertEqual(len(dup_audit["id_overlaps"]), 1)
+        self.assertEqual(dup_audit["exact_matches"], [])
+
+        cross_key_dup = eval_rigor.audit_split_leakage(
+            [{"task_id": "oval-speedway"}],
+            [{"id": "oval-speedway"}],
+        )
+        self.assertFalse(cross_key_dup["clean"])
+        self.assertEqual(len(cross_key_dup["id_overlaps"]), 1)
+
 
 class TestFailureAutopsy(unittest.TestCase):
     def test_four_bucket_root_cause_classification_and_remediation_priority(self) -> None:

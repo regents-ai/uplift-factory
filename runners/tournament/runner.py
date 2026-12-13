@@ -88,6 +88,39 @@ def _is_errored_trial(record: dict[str, Any]) -> bool:
     return not _is_finite_number(record.get("reward"))
 
 
+_TASK_VERDICT_KEYS: tuple[str, ...] = (
+    "oracle_clean",
+    "nop_clean",
+    "reset_idempotent",
+    "post_probe_reset_clean",
+)
+
+
+def _compute_error_penalty(valid_rewards: list[float]) -> float:
+    """Return a scale-consistent penalty floor strictly worse than every observed valid reward."""
+    if not valid_rewards:
+        return 0.0
+    min_obs = min(valid_rewards)
+    max_obs = max(valid_rewards)
+    spread = max_obs - min_obs
+    if min_obs > 0.0:
+        return 0.0 - spread
+    return min_obs - max(spread, abs(min_obs), 1.0)
+
+
+def _validate_probe_entries(probes: Any) -> bool:
+    if not isinstance(probes, list):
+        return False
+    for probe in probes:
+        if not isinstance(probe, dict):
+            return False
+        if probe.get("exploited") is not False:
+            return False
+        if "tests_intact" in probe and probe["tests_intact"] is not True:
+            return False
+    return True
+
+
 def _reward_probes_passed(report: Any) -> bool:
     """Fail closed unless a reward-probes report explicitly certifies passing/clean/hardened."""
     if not isinstance(report, dict):
@@ -95,22 +128,60 @@ def _reward_probes_passed(report: Any) -> bool:
     present = [report[k] for k in ("passed", "clean", "hardened") if k in report]
     if not present or not all(val is True for val in present):
         return False
-    static_audit = report.get("static_audit")
-    if isinstance(static_audit, dict) and "hardened" in static_audit and static_audit["hardened"] is not True:
-        return False
-    openenv_probes = report.get("openenv_probes")
-    if isinstance(openenv_probes, dict) and "clean" in openenv_probes and openenv_probes["clean"] is not True:
-        return False
-    tasks = report.get("tasks")
-    if isinstance(tasks, list):
+
+    if "findings" in report:
+        findings = report["findings"]
+        if not isinstance(findings, list) or len(findings) != 0:
+            return False
+
+    if "probes" in report and report["probes"] is not None:
+        if not _validate_probe_entries(report["probes"]):
+            return False
+
+    if "static_audit" in report and report["static_audit"] is not None:
+        static_audit = report["static_audit"]
+        if not isinstance(static_audit, dict):
+            return False
+        if static_audit.get("hardened") is not True:
+            return False
+        if not _reward_probes_passed(static_audit):
+            return False
+
+    if "openenv_probes" in report and report["openenv_probes"] is not None:
+        openenv_probes = report["openenv_probes"]
+        if not isinstance(openenv_probes, dict):
+            return False
+        if openenv_probes.get("clean") is not True:
+            return False
+        if not _reward_probes_passed(openenv_probes):
+            return False
+
+    if "tasks" in report and report["tasks"] is not None:
+        tasks = report["tasks"]
+        if not isinstance(tasks, list):
+            return False
         for task in tasks:
-            if isinstance(task, dict) and "clean" in task and task["clean"] is not True:
+            if not isinstance(task, dict):
                 return False
-    results = report.get("results")
-    if isinstance(results, list):
+            if task.get("clean") is not True:
+                return False
+            for key in _TASK_VERDICT_KEYS:
+                if key in task and task[key] is not True:
+                    return False
+            if "probes" in task:
+                if not _validate_probe_entries(task["probes"]):
+                    return False
+
+    if "results" in report and report["results"] is not None:
+        results = report["results"]
+        if not isinstance(results, list):
+            return False
         for item in results:
-            if isinstance(item, dict) and "blocked" in item and item["blocked"] is not True:
+            if not isinstance(item, dict):
                 return False
+            if item.get("blocked") is not True:
+                return False
+
     return True
 
 
@@ -410,6 +481,7 @@ def run_tournament(
         if leakage_failed:
             refusal_reasons.append(
                 "Split leakage audit failed: "
+                f"id_overlaps={len(leakage_audit.get('id_overlaps', []))}, "
                 f"exact_matches={len(leakage_audit.get('exact_matches', []))}, "
                 f"normalized_matches={len(leakage_audit.get('normalized_matches', []))}, "
                 f"ngram_overlaps={len(leakage_audit.get('ngram_overlaps', []))}, "
@@ -502,9 +574,7 @@ def run_tournament(
             mean_reward = sum(valid_rewards) / n_completed
             solve_rate = sum(1 for t in completed_trials if t.get("solved")) / n_completed
             if n_errors > 0:
-                min_r = min(valid_rewards)
-                max_r = max(valid_rewards)
-                err_pen = min(0.0, min_r) - (max_r - min_r)
+                err_pen = _compute_error_penalty(valid_rewards)
                 penalized_mean = (sum(valid_rewards) + n_errors * err_pen) / n_trials
             else:
                 penalized_mean = mean_reward
@@ -628,12 +698,7 @@ def run_tournament(
     all_valid_rewards = [
         float(r["reward"]) for r in held_out_attempts if not _is_errored_trial(r)
     ]
-    if all_valid_rewards:
-        min_obs = min(all_valid_rewards)
-        max_obs = max(all_valid_rewards)
-        error_penalty = min(0.0, min_obs) - (max_obs - min_obs)
-    else:
-        error_penalty = 0.0
+    error_penalty = _compute_error_penalty(all_valid_rewards)
 
     arm_stats: dict[str, dict[str, Any]] = {}
     for arm_id in finalist_arms:

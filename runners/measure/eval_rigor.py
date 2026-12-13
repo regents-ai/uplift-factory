@@ -504,6 +504,14 @@ def _sha256_str(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _explicit_item_id(item: dict[str, Any]) -> str:
+    for key in ("id", "case_id", "task_id", "track_id"):
+        val = item.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return ""
+
+
 def audit_split_leakage(
     train_items: list[dict[str, Any]],
     held_out_items: list[dict[str, Any]],
@@ -517,22 +525,28 @@ def audit_split_leakage(
     """Audit train/working vs. held-out/final splits for contamination & leakage.
 
     Detects:
-      1. Exact SHA-256 prompt matches across splits.
-      2. NFKC + whitespace-normalized prompt matches across splits.
-      3. Word 6-gram containment / Jaccard near-duplicate prompt leakage.
-      4. Verbatim held-out prompt or answer strings embedded in candidate Skill/artifact text.
-      5. Within-prompt synthetic repetition inside held-out prompts.
+      1. Cross-split duplicate item IDs (`id` / `case_id` / `task_id` / `track_id`).
+      2. Exact SHA-256 prompt matches across splits (for non-empty prompts).
+      3. NFKC + whitespace-normalized prompt matches across splits.
+      4. Word 6-gram containment / Jaccard near-duplicate prompt leakage.
+      5. Verbatim held-out prompt or answer strings embedded in candidate Skill/artifact text.
+      6. Within-prompt synthetic repetition inside held-out prompts.
     """
     assert_no_forbidden_keys(train_items, "train_items")
     assert_no_forbidden_keys(held_out_items, "held_out_items")
 
+    train_ids: dict[str, str] = {}
     train_exact: dict[str, str] = {}
     train_norm: dict[str, str] = {}
     train_grams: list[tuple[str, set[tuple[str, ...]]]] = []
     for idx, item in enumerate(train_items):
-        tid = str(item.get("id") or item.get("case_id") or f"train_{idx}")
+        explicit_tid = _explicit_item_id(item)
+        tid = explicit_tid or f"train_{idx}"
+        if explicit_tid:
+            train_ids[explicit_tid] = tid
         prompt = str(item.get("prompt") or item.get("instruction") or "")
-        train_exact[_sha256_str(prompt)] = tid
+        if prompt.strip():
+            train_exact[_sha256_str(prompt)] = tid
         norm = normalize_text(prompt)
         if norm:
             train_norm[norm] = tid
@@ -540,6 +554,7 @@ def audit_split_leakage(
         if grams:
             train_grams.append((tid, grams))
 
+    id_overlaps: list[dict[str, Any]] = []
     exact_matches: list[dict[str, Any]] = []
     normalized_matches: list[dict[str, Any]] = []
     ngram_overlaps: list[dict[str, Any]] = []
@@ -552,15 +567,17 @@ def audit_split_leakage(
     }
 
     for idx, item in enumerate(held_out_items):
-        hid = str(item.get("id") or item.get("case_id") or f"held_out_{idx}")
+        explicit_hid = _explicit_item_id(item)
+        hid = explicit_hid or f"held_out_{idx}"
+        if explicit_hid and explicit_hid in train_ids:
+            id_overlaps.append({"held_out_id": hid, "train_id": train_ids[explicit_hid]})
         prompt = str(item.get("prompt") or item.get("instruction") or "")
         answer = str(item.get("answer") or "")
         norm_p = normalize_text(prompt)
         norm_a = normalize_text(answer)
 
-        h_exact = _sha256_str(prompt)
-        if h_exact in train_exact:
-            exact_matches.append({"held_out_id": hid, "train_id": train_exact[h_exact]})
+        if prompt.strip() and _sha256_str(prompt) in train_exact:
+            exact_matches.append({"held_out_id": hid, "train_id": train_exact[_sha256_str(prompt)]})
         elif norm_p and norm_p in train_norm:
             normalized_matches.append({"held_out_id": hid, "train_id": train_norm[norm_p]})
         else:
@@ -595,7 +612,8 @@ def audit_split_leakage(
 
     prompt_rep = audit_prompt_self_repetition(held_out_items)
     clean = (
-        len(exact_matches) == 0
+        len(id_overlaps) == 0
+        and len(exact_matches) == 0
         and len(normalized_matches) == 0
         and len(ngram_overlaps) == 0
         and len(candidate_leaks) == 0
@@ -606,6 +624,7 @@ def audit_split_leakage(
         "clean": clean,
         "train_count": len(train_items),
         "held_out_count": len(held_out_items),
+        "id_overlaps": id_overlaps,
         "exact_matches": exact_matches,
         "normalized_matches": normalized_matches,
         "ngram_overlaps": ngram_overlaps,
