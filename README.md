@@ -1593,14 +1593,14 @@ and copy the held-out attempts to a fresh temporary directory.
 
 ```sh
 report=/path/to/tournament_report.json
-jq '{baseline_id, winner_id}' "$report"
+jq '{baseline_id, winner_id, top_challenger_id}' "$report"
 work=$(mktemp -d)
 jq '.stage2_held_out_abba.attempts' "$report" > "$work/attempts.json"
 ```
 
-If the winner is `null` or is the baseline itself, there is no separate
-winner to compare. Otherwise replace `base` and `measured` below with the
-reported `baseline_id` and `winner_id` respectively. Both Python 3.13
+If `top_challenger_id` is `null`, there is no measured challenger to compare
+against the baseline. Otherwise replace `base` and `measured` below with the
+reported `baseline_id` and `top_challenger_id` respectively. Both Python 3.13
 commands read the same JSON array and print results without changing the report.
 
 ```sh
@@ -1610,13 +1610,18 @@ python3 runners/measure/failure_autopsy.py --episodes "$work/attempts.json" \
   --baseline-arm base --candidate-arm measured
 ```
 
-The [tournament runner](runners/tournament/runner.py) picks the highest-ranked
-challenger with at least one error-free held-out attempt. A measured zero
-counts. If only the baseline has a result, it wins. If every attempt records
-an error, there is no winner. Since `c010d0e4`, the overall and category
-comparisons and paired failure analysis use that same winner and baseline.
-Older reports can name a winner but compare a failed challenger. Check
-that the winner has an error-free attempt before using an older report.
+The [tournament runner](runners/tournament/runner.py) separates
+`top_challenger_id` from `winner_id`. `top_challenger_id` is the
+highest-ranked non-baseline challenger with at least one error-free held-out
+attempt (or `null` when no challenger completed an error-free attempt); the
+overall and category comparisons and paired failure analysis compare
+`top_challenger_id` against `baseline_id`. `winner_id` is chosen from all
+ranked finalists with at least one error-free held-out attempt, including the
+baseline (preferring the baseline on ties, and returning `null` if every
+attempt records an error), so a losing challenger is never crowned over a
+higher-scoring baseline. Older reports without `top_challenger_id` may name
+a challenger as `winner_id` even when it scored below the baseline or failed;
+check that the arm has an error-free attempt before using an older report.
 
 The commands compare the supplied IDs without selecting a new winner.
 In the first result, `evaluation.overall.n_cases` counts shared cases.

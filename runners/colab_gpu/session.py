@@ -83,6 +83,18 @@ def _utc_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def reported_session_gpu(sess: Any) -> str:
+    """Return the actual device assigned to a session, or 'unassigned' before start."""
+    if not getattr(sess, "started", True):
+        return "unassigned"
+    if getattr(sess, "provider", None) == "local":
+        return "LOCAL_CPU"
+    gpu = getattr(sess, "gpu", None)
+    if gpu == "auto":
+        return "unassigned"
+    return str(gpu or "CPU")
+
+
 def run_colab(
     args: list[str],
     *,
@@ -232,7 +244,7 @@ class ColabSession:
             "session": self.name,
             "config_path": str(self.config_path),
             "requested_gpu": self.requested_gpu or "CPU",
-            "gpu": self.gpu or "CPU",
+            "gpu": reported_session_gpu(self),
             "status": status,
             "pid": os.getpid(),
             "started_at": self.started_at_iso,
@@ -312,6 +324,8 @@ class ColabSession:
                     break
                 except ColabError as error:
                     last_error = error
+                    if self.requested_gpu == "auto":
+                        self.gpu = None
                     if self._owns_config_path and self.config_path.exists():
                         try:
                             self.config_path.unlink()
@@ -773,7 +787,7 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
         return {
             "session": self.name,
             "requested_gpu": self.requested_gpu or "CPU",
-            "gpu": (self.gpu or "CPU") if self.started else "unassigned",
+            "gpu": reported_session_gpu(self),
             "elapsed_seconds": elapsed,
             "balance_before_cu": self.balance_before,
             "balance_after_cu": self.balance_after,

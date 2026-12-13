@@ -105,6 +105,7 @@ def _cmd_race(args: argparse.Namespace) -> int:
     summary = {
         "name": report["name"],
         "winner_id": report["winner_id"],
+        "top_challenger_id": report["top_challenger_id"],
         "baseline_id": report["baseline_id"],
         "overall_delta_rate": report["eval_rigor"]["overall"]["delta_rate"],
         "cluster_bootstrap_95": report["eval_rigor"]["overall"]["cluster_bootstrap_95"],

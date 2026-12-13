@@ -41,6 +41,7 @@ try:
         ColabSession,
         _atomic_write_json,
         read_usage,
+        reported_session_gpu,
     )
     from .warm_bootstrap import ensure_warm_environment
 except ImportError:
@@ -53,6 +54,7 @@ except ImportError:
         ColabSession,
         _atomic_write_json,
         read_usage,
+        reported_session_gpu,
     )
     from warm_bootstrap import ensure_warm_environment  # type: ignore[no-redef]
 
@@ -101,7 +103,8 @@ class _LocalWorkerSession:
 
     def __init__(self, worker_id: str, state_dir: Path, gpu: str | None = None) -> None:
         self.name = f"local-{worker_id}-{uuid.uuid4().hex[:6]}"
-        self.gpu = gpu or "LOCAL_CPU"
+        self.provider = "local"
+        self.gpu = "LOCAL_CPU"
         self.requested_gpu = gpu or "LOCAL_CPU"
         self.base_dir = state_dir
         self.config_path = state_dir / f"{self.name}.json"
@@ -127,7 +130,7 @@ class _LocalWorkerSession:
         return {
             "session": self.name,
             "requested_gpu": self.requested_gpu,
-            "gpu": self.gpu,
+            "gpu": reported_session_gpu(self),
             "elapsed_seconds": round(end_t - self.started_at, 3),
         }
 
@@ -323,7 +326,7 @@ class ColabPool:
             workers_pub = [
                 {
                     "worker_id": wid,
-                    "gpu": meta.get("gpu", "CPU"),
+                    "gpu": meta.get("gpu", "unassigned"),
                     "status": meta.get("status"),
                     "tasks_handled": meta.get("tasks_handled", 0),
                     "bootstrap_cache_hit": bool(meta.get("bootstrap_cache_hit", False)),
@@ -426,10 +429,7 @@ class ColabPool:
                     self._active_sessions[worker_id] = sess
                     if len(self._active_sessions) > self._peak_concurrent:
                         self._peak_concurrent = len(self._active_sessions)
-                    # Local evaluators may use the requested tier as a simulation input.
-                    self._worker_meta[worker_id]["gpu"] = (
-                        "LOCAL_CPU" if isinstance(sess, _LocalWorkerSession) else getattr(sess, "gpu", None) or "CPU"
-                    )
+                    self._worker_meta[worker_id]["gpu"] = reported_session_gpu(sess)
                     self._worker_meta[worker_id]["status"] = "warming"
                 self._write_ledger("running")
 
@@ -486,7 +486,7 @@ class ColabPool:
                             task_id=task_id,
                             worker_id=worker_id,
                             session_name=sess.name,
-                            gpu=str(getattr(sess, "gpu", None) or "CPU"),
+                            gpu=reported_session_gpu(sess),
                             ok=True,
                             elapsed_seconds=elapsed,
                             value=val,
@@ -505,7 +505,7 @@ class ColabPool:
                             task_id=task_id,
                             worker_id=worker_id,
                             session_name=sess.name,
-                            gpu=str(getattr(sess, "gpu", None) or "CPU"),
+                            gpu=reported_session_gpu(sess),
                             ok=False,
                             elapsed_seconds=elapsed,
                             error=str(exc),
@@ -523,7 +523,7 @@ class ColabPool:
                             task_id=task_id,
                             worker_id=worker_id,
                             session_name=sess.name,
-                            gpu=str(getattr(sess, "gpu", None) or "CPU"),
+                            gpu=reported_session_gpu(sess),
                             ok=False,
                             elapsed_seconds=elapsed,
                             error=str(exc),
@@ -564,14 +564,17 @@ class ColabPool:
                             worker["status"] = "stopped"
                     self._write_ledger("running")
 
+        batch_finished = False
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=n_workers) as ex:
                 futures = [ex.submit(_worker_loop, i) for i in range(n_workers)]
                 for fut in concurrent.futures.as_completed(futures):
                     fut.result()
+            batch_finished = True
             if not fatal_budget_exc:
                 # All workers have joined. Missing rows become failed results below.
-                self._tasks_failed += ordered_results.count(None)
+                with self._lock:
+                    self._tasks_failed += ordered_results.count(None)
         except KeyboardInterrupt:
             status = "signal_stopped"
             raise
@@ -579,22 +582,36 @@ class ColabPool:
             try:
                 self.stop_all_workers()
                 if self.backend == "colab" or self._usage_reader is not read_usage:
-                    after = self._usage_reader()
-                    if after.get("balance_cu") is not None:
-                        self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
-                    if after.get("active_assignments") is not None:
-                        self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
-                if all(r is not None and r.ok for r in ordered_results) and status != "signal_stopped":
-                    status = "completed"
+                    try:
+                        after = self._usage_reader()
+                        with self._lock:
+                            if after.get("balance_cu") is not None:
+                                self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
+                            if after.get("active_assignments") is not None:
+                                self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
+                    except Exception as exc:  # pragma: no cover - defensive teardown
+                        sys.stderr.write(f"Warning: failed reading pool usage during teardown: {exc}\n")
+                        sys.stderr.flush()
+                if batch_finished and not fatal_budget_exc and status != "signal_stopped":
+                    if all(r is not None and r.ok for r in ordered_results):
+                        status = "completed"
+                    elif any(r is not None for r in ordered_results):
+                        status = "completed_with_errors"
+                    else:
+                        status = "failed"
             finally:
                 if in_main:
                     if prev_sigterm is not None:
                         signal.signal(signal.SIGTERM, prev_sigterm)
                     if prev_sigint is not None:
                         signal.signal(signal.SIGINT, prev_sigint)
+                with self._lock:
+                    has_stop_failed = any(
+                        w.get("status") == "stop_failed" for w in self._worker_meta.values()
+                    )
                 if self.budget_tripped:
                     status = "budget_stopped"
-                elif any(w["status"] == "stop_failed" for w in self._worker_meta.values()):
+                elif has_stop_failed:
                     status = "stop_failed"
                 self._write_ledger(status)
 
@@ -611,7 +628,7 @@ class ColabPool:
                         task_id=task_id,
                         worker_id="none",
                         session_name="none",
-                        gpu=str(self.resolved_gpu or "CPU"),
+                        gpu="unassigned",
                         ok=False,
                         elapsed_seconds=0.0,
                         error="No pool worker was available to execute task.",

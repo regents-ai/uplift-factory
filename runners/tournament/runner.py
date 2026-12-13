@@ -471,17 +471,23 @@ def run_tournament(
 
     abba_results = final_pool.map_tasks(abba_schedule, _run_abba_trial)
     held_out_attempts: list[dict[str, Any]] = []
-    for res in abba_results:
+    for task, res in zip(abba_schedule, abba_results, strict=True):
         if res.ok and isinstance(res.value, dict):
             held_out_attempts.append(res.value)
         else:
+            item = task["item"]
+            case_id = str(item.get("id") or task["item_id"])
             held_out_attempts.append(
                 {
-                    "case_id": res.task_id,
-                    "arm": "unknown",
+                    "case_id": case_id,
+                    "arm": task["arm"],
+                    "repeat": int(task["repeat"]),
+                    "trial_index": task["trial_index"],
+                    "order_direction": task["order_direction"],
                     "solved": False,
                     "reward": None,
                     "error": res.error or "Trial failed",
+                    **{k: item[k] for k in ("category", "difficulty", "domain", "condition") if k in item},
                 }
             )
 
@@ -503,31 +509,36 @@ def run_tournament(
             "total_wall_hits": wall_hits,
         }
 
-    ranked_finalists = sorted(
-        arm_stats.values(),
-        key=lambda s: (s["mean_reward"], s["solve_rate"], -(s["mean_lap_time_s"] or 9999.0)),
-        reverse=True,
-    )
-    non_base_finalists = [s for s in ranked_finalists if not s["is_baseline"]]
     # Failed commands can record zero reward just like a completed trial.
     measured_arms = {trial.get("arm") for trial in held_out_attempts if not trial.get("error")}
-    winner_id = next(
-        (finalist["arm"] for finalist in non_base_finalists if finalist["arm"] in measured_arms),
-        baseline_id if baseline_id in measured_arms else None,
+    ranked_finalists = sorted(
+        arm_stats.values(),
+        key=lambda s: (
+            s["arm"] in measured_arms,
+            s["mean_reward"],
+            s["solve_rate"],
+            -(s["mean_lap_time_s"] if s["mean_lap_time_s"] is not None else 9999.0),
+            s["is_baseline"],
+        ),
+        reverse=True,
     )
+    measured_finalists = [s for s in ranked_finalists if s["arm"] in measured_arms]
+    non_base_measured = [s for s in measured_finalists if not s["is_baseline"]]
+    top_challenger_id = non_base_measured[0]["arm"] if non_base_measured else None
+    winner_id = measured_finalists[0]["arm"] if measured_finalists else None
 
     # 5. Pillar 4 (`eval_rigor`) + Pillar 5 (`failure_autopsy`)
     rigor_report = evaluate_arms_with_slices(
         held_out_attempts,
         baseline_arm=baseline_id,
-        candidate_arm=winner_id,
+        candidate_arm=top_challenger_id,
         slice_keys=("category", "difficulty", "domain", "condition"),
     )
     working_autopsy = analyze_episodes(stage1_trials)
     held_out_autopsy = analyze_episodes(
         held_out_attempts,
         baseline_arm=baseline_id,
-        candidate_arm=winner_id,
+        candidate_arm=top_challenger_id,
     )
 
     report = {
@@ -537,6 +548,7 @@ def run_tournament(
         "generated_at": _utc_iso(),
         "baseline_id": baseline_id,
         "winner_id": winner_id,
+        "top_challenger_id": top_challenger_id,
         "host_health": host_health,
         "matched_conditions": cond_check,
         "split_leakage_audit": leakage_audit,
