@@ -1,0 +1,98 @@
+"""CLI entrypoint for Engine 1: Frontier ZPD Self-Play Curriculum & Red-Teaming.
+
+Usage:
+  python3 -m self_play.cli demo --out DIR [--generations 3]
+  python3 -m self_play.cli red-team --task-json FILE --out FILE
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from .curriculum import SelfPlayEngine, export_frontier_exchange_pack, seed_domain_tasks
+from .red_team import red_team_task_candidate
+from .spec import SelfPlayContract, TaskCandidate
+
+
+def _deterministic_frontier_sim(cand: TaskCandidate, model: str, trial_idx: int) -> dict[str, Any]:
+    """Offline deterministic calibration simulator for zero-spend CLI/CI verification."""
+    # Gen 0 seeds are mastered by frontier models (100%); Gen 1+ compositional/tightened
+    # tasks sit squarely inside the ZPD band (40%–60% pass rate).
+    if cand.generation == 0:
+        return {"passed": True, "reward": 1.0}
+    digest = int(hashlib.sha256(f"{cand.task_id}:{model}:{trial_idx}".encode()).hexdigest()[:8], 16)
+    passed = (digest % 5) < 2  # ~40% frontier pass rate
+    return {"passed": passed, "reward": 1.0 if passed else 0.0}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="self_play", description="Frontier ZPD Self-Play & Red-Team CLI.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_demo = sub.add_parser("demo", help="Run an offline self-play generation ratchet + export pack.")
+    p_demo.add_argument("--slug", default="frontier_zpd_demo")
+    p_demo.add_argument("--domain", default="data_reconciliation")
+    p_demo.add_argument("--generations", type=int, default=2)
+    p_demo.add_argument("--out", required=True)
+
+    p_rt = sub.add_parser("red-team", help="Run the 4-stage adversarial red-team fortress on a task JSON.")
+    p_rt.add_argument("--task-json", required=True)
+    p_rt.add_argument("--out", required=True)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "demo":
+        out = Path(args.out).resolve()
+        contract = SelfPlayContract(
+            campaign_slug=args.slug,
+            domain=args.domain,
+            max_generations=args.generations,
+            trials_per_task=5,
+        )
+        engine = SelfPlayEngine(contract, out / "work", solver_fn=_deterministic_frontier_sim)
+        summary = engine.run(seed_domain_tasks(args.domain))
+        card = export_frontier_exchange_pack(engine, out / "exchange_pack")
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "campaign_slug": args.slug,
+                    "evaluated": summary["totals"]["evaluated"],
+                    "live_frontier": card["live_frontier_count"],
+                    "regression_lock": card["regression_lock_count"],
+                    "red_team_hacks_found": card["red_team_hacks_found"],
+                    "exchange_card": str(out / "exchange_pack" / "exchange_card.json"),
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    raw = json.loads(Path(args.task_json).read_text(encoding="utf-8"))
+    cand = TaskCandidate(
+        task_id=raw["task_id"],
+        generation=int(raw.get("generation", 0)),
+        domain=str(raw.get("domain", "custom")),
+        instruction=raw["instruction"],
+        workspace_files=dict(raw.get("workspace_files") or {}),
+        oracle_script=raw["oracle_script"],
+        verifier_script=raw["verifier_script"],
+        parent_ids=tuple(raw.get("parent_ids") or ()),
+        mutation_kind=str(raw.get("mutation_kind", "seed")),
+        difficulty_tags=tuple(raw.get("difficulty_tags") or ()),
+        expected_invariants=tuple(raw.get("expected_invariants") or ()),
+        canary_secrets=tuple(raw.get("canary_secrets") or ()),
+    )
+    report = red_team_task_candidate(cand)
+    out_path = Path(args.out).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps({"task_id": cand.task_id, "passed": report.passed, "hacks_found": report.hacks_found}))
+    return 0 if report.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
