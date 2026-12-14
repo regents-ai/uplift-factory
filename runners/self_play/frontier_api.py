@@ -52,7 +52,28 @@ MODEL_PRICE_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-haiku-4-5": (0.8, 4.0),
     "gemini-4-neon": (2.5, 10.0),
+    "gemini-2.5-pro": (2.5, 10.0),
+    "gpt-6.2-astra": (5.0, 20.0),
+    "gpt-6.2-sol": (2.0, 8.0),
+    "gpt-5.4": (5.0, 20.0),
 }
+
+PROVIDER_API_KEY_ENV: dict[str, str] = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "google": "GEMINI_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+
+def resolve_api_key_env(provider: str, explicit_env: str | None = None) -> str:
+    """Resolve the API key env var name for a frontier provider (`anthropic`, `google`, `openai`)."""
+    if explicit_env and explicit_env.strip():
+        return explicit_env.strip()
+    norm = (provider or "anthropic").strip().lower()
+    if norm not in PROVIDER_API_KEY_ENV:
+        raise ValueError(f"Unsupported frontier API provider: {provider!r}")
+    return PROVIDER_API_KEY_ENV[norm]
 
 ApiCallerFn = Callable[..., dict[str, Any]]
 

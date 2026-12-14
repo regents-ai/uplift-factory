@@ -371,6 +371,39 @@ class TestFrontierSelfPlayAndRedTeamer(unittest.TestCase):
             self.assertGreaterEqual(payload["live_frontier"], 1)
             self.assertTrue(Path(payload["exchange_card"]).is_file())
 
+            # Publish directly to canonical COGS-free techtree.frontier_exchange.pack.v1 JSON
+            pub_out = Path(td) / "published_pack.json"
+            pub_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "self_play.cli",
+                    "publish-pack",
+                    "--pack-dir",
+                    str(Path(td) / "exchange_pack"),
+                    "--pack-id",
+                    "demo-self-play-pack-v1",
+                    "--title",
+                    "Demo Self-Play Pack",
+                    "--out",
+                    str(pub_out),
+                ],
+                cwd=str(_RUNNERS_DIR),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            pub_res = json.loads(pub_proc.stdout)
+            self.assertEqual(pub_res["status"], "ok")
+            self.assertEqual(pub_res["schema"], "techtree.frontier_exchange.pack.v1")
+            self.assertTrue(pub_out.is_file())
+            pack_doc = json.loads(pub_out.read_text(encoding="utf-8"))
+            assert_no_forbidden_keys(pack_doc)
+            self.assertEqual(pack_doc["id"], "demo-self-play-pack-v1")
+            self.assertTrue(len(pack_doc["representative_instruction"]) > 20)
+            self.assertGreaterEqual(len(pack_doc["tasks"]), 2)
+            self.assertGreaterEqual(len(pack_doc["red_team_checks"]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

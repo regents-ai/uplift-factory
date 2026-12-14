@@ -11,6 +11,11 @@ from .curriculum import (
     export_frontier_exchange_pack,
     seed_domain_tasks,
 )
+from .exchange_publish import (
+    PACK_SCHEMA,
+    build_exchange_pack_payload,
+    write_exchange_pack_payload,
+)
 from .red_team import (
     ExploitDiagnostic,
     RedTeamReport,
@@ -34,6 +39,7 @@ __all__ = [
     "DEFAULT_PINNED_IMAGE",
     "ExploitDiagnostic",
     "FORBIDDEN_COST_KEYS",
+    "PACK_SCHEMA",
     "RedTeamReport",
     "RepairFn",
     "SCHEMA_VERSION",
@@ -42,10 +48,12 @@ __all__ = [
     "TaskCalibrationRecord",
     "TaskCandidate",
     "assert_no_forbidden_keys",
+    "build_exchange_pack_payload",
     "export_frontier_exchange_pack",
     "harden_verifier_from_exploits",
     "materialize_harbor_task",
     "red_team_task_candidate",
     "seed_domain_tasks",
     "sha256_tree",
+    "write_exchange_pack_payload",
 ]

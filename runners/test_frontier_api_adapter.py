@@ -19,6 +19,7 @@ from self_play.frontier_api import (  # type: ignore[import-not-found]
     BudgetExceededError,
     FrontierSandboxSolver,
     FrontierTaskProposer,
+    resolve_api_key_env,
 )
 
 
@@ -154,6 +155,18 @@ class TestFrontierApiAdapter(unittest.TestCase):
             tight_meter = ApiBudgetMeter(max_usd=0.05)
             tight_proposer = FrontierTaskProposer(budget=tight_meter, caller_fn=repair_caller)
             self.assertIsNone(tight_proposer.repair_oracle(seed, fake_rt))
+
+    def test_multi_provider_api_key_resolution_and_gemini_budget(self) -> None:
+        self.assertEqual(resolve_api_key_env("anthropic"), "ANTHROPIC_API_KEY")
+        self.assertEqual(resolve_api_key_env("google"), "GEMINI_API_KEY")
+        self.assertEqual(resolve_api_key_env("openai"), "OPENAI_API_KEY")
+        self.assertEqual(resolve_api_key_env("google", "CUSTOM_KEY"), "CUSTOM_KEY")
+        with self.assertRaises(ValueError):
+            resolve_api_key_env("unsupported_provider")
+
+        meter = ApiBudgetMeter(max_usd=5.0)
+        usd = meter.record(role="frontier_solver", model="gemini-4-neon", prompt_tokens=100_000, completion_tokens=50_000)
+        self.assertAlmostEqual(usd, 0.75, places=4)
 
 
 if __name__ == "__main__":

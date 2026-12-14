@@ -14,11 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from .curriculum import SelfPlayEngine, export_frontier_exchange_pack, seed_domain_tasks
+from .exchange_publish import write_exchange_pack_payload
 from .frontier_api import (
     ApiBudgetMeter,
     FrontierSandboxSolver,
     FrontierTaskProposer,
     load_env_file_into_os,
+    resolve_api_key_env,
 )
 from .red_team import red_team_task_candidate
 from .spec import SelfPlayContract, TaskCandidate
@@ -48,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     p_live = sub.add_parser("live-poc", help="Run a hard-budget-capped live Frontier API Self-Play PoC.")
     p_live.add_argument("--slug", default="frontier_live_poc_v1")
     p_live.add_argument("--domain", default="enterprise_systems")
+    p_live.add_argument("--provider", default="anthropic", choices=("anthropic", "google", "openai"))
+    p_live.add_argument("--proposer-provider", default=None, choices=("anthropic", "google", "openai"))
+    p_live.add_argument("--api-key-env", default=None)
+    p_live.add_argument("--proposer-api-key-env", default=None)
     p_live.add_argument("--solver-model", default="claude-fable-5-2")
     p_live.add_argument("--proposer-model", default="claude-opus-5-5")
     p_live.add_argument("--generations", type=int, default=3)
@@ -56,6 +62,18 @@ def main(argv: list[str] | None = None) -> int:
     p_live.add_argument("--max-usd", type=float, default=8.0)
     p_live.add_argument("--env-file", default=None)
     p_live.add_argument("--out", required=True)
+
+    p_pub = sub.add_parser(
+        "publish-pack",
+        help="Convert an Exchange Pack dir into a COGS-free techtree.frontier_exchange.pack.v1 JSON file.",
+    )
+    p_pub.add_argument("--pack-dir", required=True)
+    p_pub.add_argument("--pack-id", required=True)
+    p_pub.add_argument("--title", required=True)
+    p_pub.add_argument("--category", default="frontier_self_play")
+    p_pub.add_argument("--category-label", default="Frontier Self-Play (Path 2F)")
+    p_pub.add_argument("--proposer-model", default="CompositionalMutator")
+    p_pub.add_argument("--out", required=True)
 
     p_rt = sub.add_parser("red-team", help="Run the 4-stage adversarial red-team fortress on a task JSON.")
     p_rt.add_argument("--task-json", required=True)
@@ -89,23 +107,40 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    if args.cmd == "publish-pack":
+        res = write_exchange_pack_payload(
+            args.pack_dir,
+            args.out,
+            pack_id=args.pack_id,
+            title=args.title,
+            category=args.category,
+            category_label=args.category_label,
+            proposer_model=args.proposer_model,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.cmd == "live-poc":
         if args.env_file:
             load_env_file_into_os(args.env_file)
         out = Path(args.out).resolve()
         out.mkdir(parents=True, exist_ok=True)
         budget = ApiBudgetMeter(max_usd=min(float(args.max_usd), 9.50))
+        solver_provider = args.provider
+        proposer_provider = args.proposer_provider or solver_provider
+        solver_key_env = resolve_api_key_env(solver_provider, args.api_key_env)
+        proposer_key_env = resolve_api_key_env(proposer_provider, args.proposer_api_key_env)
         solver = FrontierSandboxSolver(
-            provider="anthropic",
-            api_key_env="ANTHROPIC_API_KEY",
+            provider=solver_provider,
+            api_key_env=solver_key_env,
             budget=budget,
             effort="low",
             max_tokens=2048,
         )
         proposer = FrontierTaskProposer(
-            provider="anthropic",
+            provider=proposer_provider,
             model=args.proposer_model,
-            api_key_env="ANTHROPIC_API_KEY",
+            api_key_env=proposer_key_env,
             budget=budget,
             effort="low",
             max_tokens=12000,

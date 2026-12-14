@@ -24,6 +24,25 @@ defmodule UpliftFactory.Factory.TraceRefinery do
     run_python_json(args)
   end
 
+  @doc "Ingests a Regents Cloak / `nemo-relay/1` JSONL transcript through Cloak-Shield and refines it."
+  @spec refine_cloak(keyword()) :: {:ok, map()} | {:error, String.t()}
+  def refine_cloak(opts) do
+    jsonl = opts |> Keyword.fetch!(:jsonl) |> Path.expand()
+    out = opts |> Keyword.fetch!(:out) |> Path.expand()
+    mode = Keyword.get(opts, :mode, "private_diffusion")
+    org_terms = Keyword.get(opts, :org_terms, [])
+    blocked_tools = Keyword.get(opts, :blocked_tools, [])
+
+    org_args = Enum.flat_map(org_terms, &["--org-term", to_string(&1)])
+    tool_args = Enum.flat_map(blocked_tools, &["--blocked-tool", to_string(&1)])
+
+    args =
+      ["-m", "refinery.cli", "refine-cloak", "--jsonl", jsonl, "--mode", mode, "--out", out] ++
+        org_args ++ tool_args
+
+    run_python_json(args)
+  end
+
   @doc "Runs the offline sample refinery pipeline into `:out`."
   @spec run_demo(keyword()) :: {:ok, map()} | {:error, String.t()}
   def run_demo(opts) do

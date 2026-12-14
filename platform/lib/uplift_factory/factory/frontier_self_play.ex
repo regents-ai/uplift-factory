@@ -47,6 +47,40 @@ defmodule UpliftFactory.Factory.FrontierSelfPlay do
     run_python_json(args)
   end
 
+  @doc "Converts an Exchange Pack directory into a COGS-free `techtree.frontier_exchange.pack.v1` JSON file."
+  @spec publish_pack(keyword()) :: {:ok, map()} | {:error, String.t()}
+  def publish_pack(opts) do
+    pack_dir = opts |> Keyword.fetch!(:pack_dir) |> Path.expand()
+    pack_id = Keyword.fetch!(opts, :pack_id)
+    title = Keyword.fetch!(opts, :title)
+    out = opts |> Keyword.fetch!(:out) |> Path.expand()
+    category = Keyword.get(opts, :category, "frontier_self_play")
+    category_label = Keyword.get(opts, :category_label, "Frontier Self-Play (Path 2F)")
+    proposer_model = Keyword.get(opts, :proposer_model, "CompositionalMutator")
+
+    args = [
+      "-m",
+      "self_play.cli",
+      "publish-pack",
+      "--pack-dir",
+      pack_dir,
+      "--pack-id",
+      pack_id,
+      "--title",
+      title,
+      "--category",
+      category,
+      "--category-label",
+      category_label,
+      "--proposer-model",
+      proposer_model,
+      "--out",
+      out
+    ]
+
+    run_python_json(args)
+  end
+
   # Executes python3 directly without a shell using fixed module args.
   # sobelow_skip ["CI.System"]
   defp run_python_json(args) do

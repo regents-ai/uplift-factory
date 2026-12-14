@@ -106,6 +106,61 @@ class TestMicroRSIAutopilot(unittest.TestCase):
             self.assertFalse(payload["auto_deployed"])
             self.assertEqual(payload["refinery_tasks_certified"], 2)
 
+    def test_cli_run_cloak_jsonl_end_to_end_with_zero_secret_leakage(self) -> None:
+        from refinery import sample_cloak_relay_records  # type: ignore[import-not-found]
+
+        raw_secrets = (
+            "AcmeCorp",
+            "alice@acmecorp.com",
+            "sk-ant-cloaklivekey998877665544",
+            "cloak-0123456789abcdef0123456789abcdef",
+            "cus_LiveProd7741",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            jsonl_path = root / "cloak_prod.jsonl"
+            jsonl_path.write_text(
+                "\n".join(json.dumps(r) for r in sample_cloak_relay_records()) + "\n",
+                encoding="utf-8",
+            )
+            out_dir = root / "mrsi_out"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "micro_rsi.cli",
+                    "run-cloak",
+                    "--jsonl",
+                    str(jsonl_path),
+                    "--deployment-id",
+                    "cloak_prod_test",
+                    "--org-term",
+                    "AcmeCorp",
+                    "--out",
+                    str(out_dir),
+                ],
+                cwd=str(_RUNNERS_DIR),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            payload = json.loads(proc.stdout)
+            assert_no_forbidden_keys(payload)
+            self.assertEqual(payload["status"], "proposal_ready_for_pr")
+            self.assertTrue(payload["proposal_ready"])
+            self.assertFalse(payload["auto_deployed"])
+            self.assertEqual(payload["refinery_tasks_certified"], 2)
+            self.assertTrue(payload["zero_leak_verified"])
+            self.assertEqual(payload["red_team_hacks_found"], 0)
+            self.assertEqual(payload["cloak_ingest"]["traces_emitted"], 2)
+            self.assertEqual(len(payload["proposal_sha256"]), 64)
+
+            for fp in (out_dir / "cycle_001" / "refinery_private" / "harbor").rglob("*"):
+                if fp.is_file():
+                    body = fp.read_text(encoding="utf-8", errors="replace")
+                    for sec in raw_secrets:
+                        self.assertNotIn(sec, body, f"Raw Cloak secret {sec!r} leaked into {fp}")
+
 
 if __name__ == "__main__":
     unittest.main()
