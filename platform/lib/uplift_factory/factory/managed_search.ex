@@ -62,6 +62,7 @@ defmodule UpliftFactory.Factory.ManagedSearch do
   @impl true
   def inputs(job) do
     %{project: project} = Ash.load!(job, :project, actor: %System{})
+    rb = job.runbook || %{}
 
     %{
       "lane" => Atom.to_string(project.kind),
@@ -83,7 +84,19 @@ defmodule UpliftFactory.Factory.ManagedSearch do
           "python@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90"
         )
     }
+    |> maybe_put("preferred_model", Map.get(rb, :preferred_model))
+    |> maybe_put("target_effort", Map.get(rb, :target_effort))
+    |> maybe_put("api_provider", Map.get(rb, :api_provider))
+    |> maybe_put("api_model", Map.get(rb, :api_model))
+    |> maybe_put("evaluation_mode", Map.get(rb, :evaluation_mode))
+    |> maybe_put("env_mode", Map.get(rb, :env_mode))
+    |> maybe_put("case_format", Map.get(rb, :case_format))
+    |> maybe_put("repo_url", Map.get(rb, :repo_url))
   end
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, _key, ""), do: map
+  defp maybe_put(map, key, val), do: Map.put(map, key, val)
 
   @impl true
   def reads(inputs), do: [inputs["source"]]

@@ -772,6 +772,168 @@ class TestBuySkillUpliftX402(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_stripe_mpp_spt_pay_overcharge_refusal_and_settlement(self):
+        """Stdlib-only offline E2E test for Stripe MPP method='stripe' Shared Payment Tokens (spt_...)."""
+        state: dict[str, object] = {"price_cents": "1000", "creds": [], "idempotency_keys": []}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                idem = self.headers.get("Idempotency-Key")
+                if idem:
+                    state["idempotency_keys"].append(idem)
+
+                auth = self.headers.get("Authorization") or ""
+                if not auth.startswith("Payment "):
+                    req_obj = {
+                        "amount": state["price_cents"],
+                        "currency": "usd",
+                        "methodDetails": {"networkId": "internal"},
+                    }
+                    req_b64 = cli.encode_b64url_json(req_obj)
+                    chal = {
+                        "id": "mpp_stripe_env_01",
+                        "realm": "regents.sh",
+                        "method": "stripe",
+                        "intent": "charge",
+                        "expires": "2099-01-01T00:00:00Z",
+                        "request": req_obj,
+                        "request_base64url": req_b64,
+                    }
+                    self.send_response(402)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header(
+                        "WWW-Authenticate",
+                        f'Payment id="mpp_stripe_env_01", realm="regents.sh", method="stripe", '
+                        f'intent="charge", expires="2099-01-01T00:00:00Z", request="{req_b64}"',
+                    )
+                    self.end_headers()
+                    self.wfile.write(
+                        json.dumps(
+                            {
+                                "status": "payment_required",
+                                "lane": "environments",
+                                "price_usdc": "10.00",
+                                "material_sha256": "b" * 64,
+                                "mpp_challenges": [chal],
+                            }
+                        ).encode()
+                    )
+                    return
+
+                cred = cli.decode_b64_json(auth.removeprefix("Payment "))
+                state["creds"].append(cred)
+                assert cred["challenge"]["method"] == "stripe"
+                assert cred["payload"]["spt"] == "spt_test_env_42"
+                assert body.get("repo_url") == "https://github.com/regents-ai/techtree"
+                assert body.get("target_harness") == "harbor"
+                assert body.get("expected_nop_reward") == 0.0
+                self.send_response(201)
+                self.send_header("Content-Type", "application/json")
+                self.send_header(
+                    "Payment-Receipt",
+                    cli.encode_b64url_json(
+                        {"method": "stripe", "status": "succeeded", "reference": "pi_test_spt_42"}
+                    ),
+                )
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "order_id": "44444444-5555-4666-8777-888888888888",
+                            "state": "paid",
+                            "offer": "environments-uplift-v1",
+                            "payment_rail": "stripe_checkout",
+                            "status_token": "tok_stripe_spt_42",
+                        }
+                    ).encode()
+                )
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        script = str(Path(__file__).resolve().parent / "buy_skill_uplift_x402.py")
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("PAYER_PRIVATE_KEY", "STRIPE_SPT")}
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # 1. Overcharge refusal ($15.00 > default $10.00 env cap)
+                state["price_cents"] = "1500"
+                p_refuse = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "--origin",
+                        f"http://127.0.0.1:{port}",
+                        "--lane",
+                        "environments",
+                        "--rail",
+                        "stripe-spt",
+                        "pay",
+                        "--repo-url",
+                        "https://github.com/regents-ai/techtree",
+                        "--target-harness",
+                        "harbor",
+                        "--stripe-spt",
+                        "spt_test_env_42",
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(p_refuse.returncode, 0)
+                self.assertIn("Refusing to pay", p_refuse.stderr)
+
+                # 2. Successful $10.00 Stripe MPP SPT settlement with durable journal + Payment-Receipt
+                state["price_cents"] = "1000"
+                journal = Path(tmp) / "spt.journal.json"
+                receipt = Path(tmp) / "spt.receipt.json"
+                p_ok = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "--origin",
+                        f"http://127.0.0.1:{port}",
+                        "--lane",
+                        "environments",
+                        "--rail",
+                        "stripe-spt",
+                        "pay",
+                        "--repo-url",
+                        "https://github.com/regents-ai/techtree",
+                        "--target-harness",
+                        "harbor",
+                        "--expected-nop-reward",
+                        "0.0",
+                        "--stripe-spt",
+                        "spt_test_env_42",
+                        "--journal",
+                        str(journal),
+                        "--receipt-out",
+                        str(receipt),
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_ok.returncode, 0, p_ok.stderr + p_ok.stdout)
+                out = json.loads(p_ok.stdout)
+                self.assertEqual(out["status"], 201)
+                self.assertEqual(out["body"]["order_id"], "44444444-5555-4666-8777-888888888888")
+                self.assertEqual(out["mpp_payment_receipt_decoded"]["reference"], "pi_test_spt_42")
+                self.assertTrue(len(state["idempotency_keys"]) >= 2)
+                jdata = json.loads(journal.read_text(encoding="utf-8"))
+                self.assertEqual(jdata["lane"], "environments")
+                self.assertEqual(jdata["rail"], "stripe-spt")
+                self.assertEqual(jdata["status"], "confirmed")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

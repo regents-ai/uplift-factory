@@ -78,6 +78,7 @@ RAIL_SUFFIXES = {
     "dual": "",
     "x402": "/x402",
     "mpp": "/mpp",
+    "stripe-spt": "/mpp",
     "stripe": "/stripe",
 }
 RAIL_ENDPOINTS = {
@@ -96,7 +97,7 @@ def endpoint_for_rail(rail: str, lane: str = "skills") -> str:
     suffix = RAIL_SUFFIXES.get(rail)
     if suffix is None:
         raise SystemExit(
-            f"Unsupported --rail: {rail!r} (expected 'dual', 'x402', 'mpp', or 'stripe')"
+            f"Unsupported --rail: {rail!r} (expected 'dual', 'x402', 'mpp', 'stripe-spt', or 'stripe')"
         )
     return base + suffix
 
@@ -449,6 +450,85 @@ def validate_tempo_mpp_terms(
         "memo": memo,
         "supported_modes": supported_modes,
         "amount_atomic": str(amount_atomic),
+    }
+
+
+def parse_max_price_cents(max_price_usdc: str) -> int:
+    try:
+        dec = Decimal(str(max_price_usdc).strip())
+    except InvalidOperation as exc:
+        raise SystemExit(f"Invalid --max-price-usdc value: {max_price_usdc!r}") from exc
+    if dec <= 0:
+        raise SystemExit(f"--max-price-usdc must be positive; got {max_price_usdc!r}")
+    return int((dec * Decimal("100")).to_integral_exact())
+
+
+def extract_mpp_challenge(
+    headers: dict[str, list[str]], body: dict | None, method: str
+) -> dict | None:
+    """Find an MPP challenge by method from WWW-Authenticate headers or JSON body fallback."""
+    header_challenges = parse_mpp_challenges(headers)
+    match = next(
+        (c for c in header_challenges if c.get("method") == method and c.get("intent") == "charge"),
+        None,
+    )
+    if match:
+        return match
+    body_challenges = (body or {}).get("mpp_challenges") if isinstance(body, dict) else None
+    if not isinstance(body_challenges, list):
+        return None
+    for item in body_challenges:
+        if not isinstance(item, dict):
+            continue
+        if item.get("method") == method and item.get("intent") == "charge":
+            raw_req = item.get("request_base64url") or (
+                item.get("request") if isinstance(item.get("request"), str) else None
+            )
+            decoded_req = (
+                item.get("request")
+                if isinstance(item.get("request"), dict)
+                else decode_b64_json(raw_req)
+            )
+            return {
+                "id": item.get("id", ""),
+                "realm": item.get("realm", ""),
+                "method": item.get("method", ""),
+                "intent": item.get("intent", ""),
+                "expires": item.get("expires", ""),
+                "request": raw_req or "",
+                "request_decoded": decoded_req,
+            }
+    return None
+
+
+def validate_stripe_mpp_terms(match: dict, max_cents: int) -> dict[str, object]:
+    """Validate Stripe MPP method='stripe' Shared Payment Token challenge terms before sending."""
+    if match.get("method") != "stripe" or match.get("intent") != "charge":
+        raise SystemExit(
+            f"Refusing to pay: unexpected Stripe MPP method/intent "
+            f"{match.get('method')}/{match.get('intent')}."
+        )
+    req_decoded = match.get("request_decoded") or decode_b64_json(match.get("request"))
+    if not isinstance(req_decoded, dict):
+        raise SystemExit("Refusing to pay: unreadable Stripe MPP challenge request.")
+    currency = str(req_decoded.get("currency") or "").strip().lower()
+    if currency != "usd":
+        raise SystemExit(
+            f"Refusing to pay: unexpected Stripe MPP currency {currency!r} (expected 'usd')."
+        )
+    amount_cents = parse_exact_atomic_int(req_decoded.get("amount"), "Stripe MPP amount (cents)")
+    if amount_cents > max_cents:
+        raise SystemExit(
+            f"Refusing to pay: server requested {amount_cents} USD cents, "
+            f"exceeding --max-price-usdc cap ({max_cents} cents)."
+        )
+    details = req_decoded.get("methodDetails") or {}
+    return {
+        "method": "stripe",
+        "intent": "charge",
+        "currency": currency,
+        "amount_cents": str(amount_cents),
+        "network_id": details.get("networkId"),
     }
 
 
@@ -896,6 +976,8 @@ def build_payload(args: argparse.Namespace) -> dict:
 
     if repo_url:
         payload["repo_url"] = repo_url
+    if getattr(args, "expected_nop_reward", None) is not None:
+        payload["expected_nop_reward"] = args.expected_nop_reward
     if getattr(args, "preferred_model", None):
         payload["preferred_model"] = args.preferred_model
     if getattr(args, "target_effort", None):
@@ -1113,6 +1195,7 @@ def cmd_pay(args: argparse.Namespace) -> int:
     request_id = str(payload["request_id"])
 
     extra_headers = parse_extra_headers(args)
+    extra_headers.setdefault("Idempotency-Key", request_id)
 
     if rail == "stripe":
         journal_path = resolve_journal_path(args, request_id)
@@ -1159,8 +1242,9 @@ def cmd_pay(args: argparse.Namespace) -> int:
 
     max_price_str = args.max_price_usdc or default_max_price_for_lane(lane)
     max_atomic = parse_max_price_atomic(max_price_str)
+    max_cents = parse_max_price_cents(max_price_str)
     expected_pay_to = getattr(args, "expected_pay_to", None)
-    private_key = load_private_key(args)
+    private_key: str | None = load_private_key(args) if rail in ("x402", "mpp") else None
 
     pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=extra_headers)
     if pre_status != 402:
@@ -1180,6 +1264,7 @@ def cmd_pay(args: argparse.Namespace) -> int:
     }
 
     if rail == "x402":
+        assert private_key is not None
         pr_decoded = decode_b64_json(first_header(pre_headers, "payment-required")) or pre_body.get(
             "payment_required"
         )
@@ -1206,11 +1291,8 @@ def cmd_pay(args: argparse.Namespace) -> int:
             network=accepted_terms["network"],
         )
     elif rail == "mpp":
-        challenges = parse_mpp_challenges(pre_headers)
-        match = next(
-            (c for c in challenges if c.get("method") == "tempo" and c.get("intent") == "charge"),
-            None,
-        )
+        assert private_key is not None
+        match = extract_mpp_challenge(pre_headers, pre_body, "tempo")
         if not match:
             raise SystemExit("No Tempo MPP charge challenge advertised in 402 WWW-Authenticate header.")
         accepted_terms = validate_tempo_mpp_terms(
@@ -1231,6 +1313,26 @@ def cmd_pay(args: argparse.Namespace) -> int:
             amount_atomic=accepted_terms["amount_atomic"],
             network=accepted_terms["network"],
             signed_tx_hash=tx_hash,
+        )
+    elif rail == "stripe-spt":
+        match = extract_mpp_challenge(pre_headers, pre_body, "stripe")
+        if not match:
+            raise SystemExit(
+                'No Stripe MPP method="stripe" intent="charge" challenge advertised in 402 response.'
+            )
+        accepted_terms = validate_stripe_mpp_terms(match, max_cents)
+        spt = (getattr(args, "stripe_spt", None) or os.environ.get("STRIPE_SPT", "")).strip()
+        if not spt:
+            raise SystemExit(
+                f"Stripe MPP requires --stripe-spt spt_... or STRIPE_SPT env var "
+                f"(networkId={accepted_terms.get('network_id')}, amount={accepted_terms.get('amount_cents')} cents)."
+            )
+        payment_header_name = "Authorization"
+        payment_header_value = build_mpp_credential_header(match, {"spt": spt})
+        receipt_meta.update(
+            amount_cents=accepted_terms["amount_cents"],
+            currency=accepted_terms["currency"],
+            network_id=accepted_terms.get("network_id"),
         )
     else:
         raise SystemExit(f"Unsupported --rail for pay: {rail}")
@@ -1434,26 +1536,43 @@ def cmd_recover(args: argparse.Namespace) -> int:
 def cmd_submit(args: argparse.Namespace) -> int:
     lane = getattr(args, "lane", "skills") or "skills"
     rail = args.rail
+    stripe_spt = (getattr(args, "stripe_spt", None) or os.environ.get("STRIPE_SPT", "")).strip()
     if rail == "dual":
-        if args.tempo_tx_hash or args.tempo_raw_tx:
+        if stripe_spt:
+            rail = "stripe-spt"
+        elif args.tempo_tx_hash or args.tempo_raw_tx:
             rail = "mpp"
         elif args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE"):
             rail = "x402"
     url = args.origin.rstrip("/") + endpoint_for_rail(rail, lane=lane)
     payload = build_payload(args)
+    if not payload.get("request_id"):
+        payload["request_id"] = str(uuid.uuid4())
     headers: dict[str, str] = parse_extra_headers(args)
+    headers.setdefault("Idempotency-Key", str(payload["request_id"]))
 
     sig = args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE")
     mpp_cred = args.mpp_credential or os.environ.get("MPP_PAYMENT_CREDENTIAL")
 
     if rail == "stripe":
-        if not payload.get("request_id"):
-            payload["request_id"] = str(uuid.uuid4())
+        pass
     elif sig:
         headers["PAYMENT-SIGNATURE"] = sig.strip()
     elif mpp_cred:
         val = mpp_cred.strip()
         headers["Authorization"] = val if val.lower().startswith("payment ") else f"Payment {val}"
+    elif rail == "stripe-spt" or stripe_spt:
+        if not stripe_spt:
+            raise SystemExit("Provide --stripe-spt spt_... or set STRIPE_SPT for --rail stripe-spt.")
+        pre_status, pre_headers, pre_body = http_json("POST", url, payload=payload, headers=headers)
+        if pre_status != 402:
+            raise SystemExit(
+                f"Preflight expected HTTP 402 to obtain stripe MPP challenge, got {pre_status}: {json.dumps(pre_body)}"
+            )
+        match = extract_mpp_challenge(pre_headers, pre_body, "stripe")
+        if not match:
+            raise SystemExit('No MPP method="stripe" intent="charge" challenge advertised in 402 response')
+        headers["Authorization"] = build_mpp_credential_header(match, {"spt": stripe_spt})
     elif args.tempo_tx_hash or args.tempo_raw_tx:
         headers["Authorization"] = build_mpp_authorization(
             url, payload, "tempo", args.tempo_tx_hash, args.tempo_raw_tx, extra_headers=headers
@@ -1614,6 +1733,12 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
         help="Environment lane: requested task count (1..100)",
     )
     parser.add_argument(
+        "--expected-nop-reward",
+        dest="expected_nop_reward",
+        type=float,
+        help="Environment lane: expected nop reward floor (default 0.0)",
+    )
+    parser.add_argument(
         "--preferred-model",
         dest="preferred_model",
         help="Target model this Skill/Env runs on most (default & recommended: gemini-4-neon at high effort; also claude-opus-5-5, claude-fable-5-2, gpt-6.2-astra, gpt-6.2-sol, inkling-2-mini, qwen4-35b-a3b)",
@@ -1698,9 +1823,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--rail",
-        choices=("dual", "x402", "mpp", "stripe"),
+        choices=("dual", "x402", "mpp", "stripe-spt", "stripe"),
         default="dual",
-        help="Target endpoint rail: dual (/uplift), x402 (/uplift/x402), mpp (/uplift/mpp), or stripe (/uplift/stripe)",
+        help="Target endpoint rail: dual (/uplift), x402 (/uplift/x402), mpp (/uplift/mpp), stripe-spt (/uplift/mpp method='stripe'), or stripe (/uplift/stripe)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1728,7 +1853,12 @@ def main() -> int:
     )
     p_pay.add_argument(
         "--private-key-file",
-        help="Optional file path holding 0x-prefixed EVM private key (read only if env var unset; unused for --rail stripe)",
+        help="Optional file path holding 0x-prefixed EVM private key (read only if env var unset; unused for --rail stripe / stripe-spt)",
+    )
+    p_pay.add_argument(
+        "--stripe-spt",
+        dest="stripe_spt",
+        help="Stripe MPP Shared Payment Token (spt_...) for --rail stripe-spt (or set STRIPE_SPT)",
     )
     p_pay.add_argument(
         "--max-price-usdc",
@@ -1779,6 +1909,11 @@ def main() -> int:
         help="Base64-encoded x402 v2 PAYMENT-SIGNATURE header (Base or Arc)",
     )
     p_sub.add_argument("--mpp-credential", help="Pre-encoded MPP Authorization: Payment credential")
+    p_sub.add_argument(
+        "--stripe-spt",
+        dest="stripe_spt",
+        help="Stripe MPP Shared Payment Token (spt_...) for --rail stripe-spt (or set STRIPE_SPT)",
+    )
     p_sub.add_argument(
         "--tempo-tx-hash", help="Confirmed Tempo Mainnet (4217) USDC.e transfer tx hash (0x...)"
     )
