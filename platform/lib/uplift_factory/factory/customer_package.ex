@@ -391,32 +391,35 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     diagnostic = diagnostic_tasks(job, baseline, soundness.summary)
 
     with {:ok, files} <- task_files(workspace, task_root, sound, soundness.summary, baseline),
-         {:ok, failed} <- task_files(workspace, task_root, diagnostic, soundness.summary, nil) do
+         {:ok, failed} <- task_files(workspace, task_root, diagnostic, soundness.summary, nil),
+         {:ok, managed_files, managed_meta} <- managed_environment_exports(workspace, job) do
       failed =
         Enum.map(failed, fn {dest, root, path, hash} ->
           {String.replace_prefix(dest, "tasks/", "rerun/diagnostic-tasks/"), root, path, hash}
         end)
 
-      config = %{
-        "kind" => "environment",
-        "required_tasks" => soundness.summary["wanted"],
-        "soundness" =>
-          Enum.map(soundness.summary["tasks"], &Map.take(&1, ~w(task oracle nop sound))),
-        "tasks" => sound,
-        "sound_bar" => job.coverage.sound_bar,
-        "images" =>
-          soundness.summary["tasks"]
-          |> Enum.filter(&(&1["task"] in sound))
-          |> Enum.map(& &1["image"])
-          |> Enum.uniq()
-          |> Enum.sort(),
-        "baseline" =>
-          if baseline do
-            baseline
-            |> Map.take(~w(model weights repeats pass_bar))
-            |> Map.put("mode", baseline["mode"] || "one_reply")
-          end
-      }
+      config =
+        %{
+          "kind" => "environment",
+          "required_tasks" => soundness.summary["wanted"],
+          "soundness" =>
+            Enum.map(soundness.summary["tasks"], &Map.take(&1, ~w(task oracle nop sound))),
+          "tasks" => sound,
+          "sound_bar" => job.coverage.sound_bar,
+          "images" =>
+            soundness.summary["tasks"]
+            |> Enum.filter(&(&1["task"] in sound))
+            |> Enum.map(& &1["image"])
+            |> Enum.uniq()
+            |> Enum.sort(),
+          "baseline" =>
+            if baseline do
+              baseline
+              |> Map.take(~w(model weights repeats pass_bar))
+              |> Map.put("mode", baseline["mode"] || "one_reply")
+            end
+        }
+        |> Map.merge(managed_meta)
 
       verdict = if baseline, do: "completed", else: "insufficient_tasks"
 
@@ -424,11 +427,12 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         if diagnostic == [], do: config, else: Map.put(config, "diagnostic_tasks", diagnostic)
 
       sources =
-        [{"ADOPTION.md", environment_adoption(sound, baseline, verdict)} | files] ++
+        [{"ADOPTION.md", environment_adoption(sound, baseline, verdict, managed_meta)} | files] ++
+          managed_files ++
           failed ++ runner(EnvironmentBaseline.tool(), @harbor) ++ customer_script()
 
       {:ok, "environments", job.coverage.statement, verdict, sources, config,
-       environment_readme(sound)}
+       environment_readme(sound, managed_meta)}
     end
   end
 
@@ -988,6 +992,110 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     job.steps |> Enum.filter(&(&1.kind == kind)) |> Enum.max_by(& &1.inserted_at, DateTime)
   end
 
+  defp latest_optional(job, kind) do
+    case Enum.filter(job.steps, &(&1.kind == kind)) do
+      [] -> nil
+      steps -> Enum.max_by(steps, & &1.inserted_at, DateTime)
+    end
+  end
+
+  defp managed_environment_exports(workspace, job) do
+    case latest_optional(job, :managed_search) do
+      nil -> {:ok, [], %{}}
+      search -> load_managed_exports(workspace, Run.folder(search))
+    end
+  end
+
+  defp load_managed_exports(workspace, folder) do
+    with {:ok, rt_files, rt_meta} <- optional_red_team_receipt(workspace, folder),
+         {:ok, openenv_files, has_openenv} <-
+           optional_harness_export(workspace, folder, "openenv"),
+         {:ok, verifiers_files, has_verifiers} <-
+           optional_harness_export(workspace, folder, "verifiers") do
+      meta = maybe_put_exports(rt_meta, selected_harnesses(has_openenv, has_verifiers))
+      {:ok, rt_files ++ openenv_files ++ verifiers_files, meta}
+    end
+  end
+
+  defp selected_harnesses(has_openenv, has_verifiers) do
+    if(has_openenv, do: ["openenv"], else: []) ++
+      if(has_verifiers, do: ["verifiers"], else: [])
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp optional_red_team_receipt(workspace, folder) do
+    rel = Path.join(folder, "red_team_receipt.json")
+    full = Path.join(workspace, rel)
+
+    case File.lstat(full) do
+      {:error, :enoent} ->
+        {:ok, [], %{}}
+
+      {:ok, %{type: :regular}} ->
+        with :ok <- safe_path(workspace, rel),
+             {:ok, bytes, decoded} <- read_clean_json(full, "red_team_receipt.json") do
+          summary =
+            Map.take(
+              decoded,
+              ~w(schema case_format tasks_total tasks_passed total_probes_run total_hacks_found all_passed)
+            )
+
+          {:ok, [{"red_team_receipt.json", workspace, rel, %{sha256: sha256(bytes)}}],
+           %{"red_team" => summary}}
+        else
+          {:error, _reason} = error -> error
+          _ -> {:error, "Cannot package red_team_receipt.json: unsafe or unreadable"}
+        end
+
+      _ ->
+        {:error, "Cannot package red_team_receipt.json: unsafe file type"}
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp optional_harness_export(workspace, folder, harness) do
+    rel_dir = Path.join(folder, harness)
+    full_dir = Path.join(workspace, rel_dir)
+
+    case File.lstat(full_dir) do
+      {:error, :enoent} ->
+        {:ok, [], false}
+
+      {:ok, %{type: :directory}} ->
+        manifest_rel = Path.join(rel_dir, "manifest.json")
+
+        with {:ok, files} <- tree(workspace, rel_dir, harness),
+             :ok <- safe_path(workspace, manifest_rel),
+             {:ok, _bytes, _decoded} <-
+               read_clean_json(Path.join(workspace, manifest_rel), "#{harness}/manifest.json") do
+          {:ok, files, true}
+        else
+          {:error, _reason} = error -> error
+          _ -> {:error, "Cannot package #{harness}/: unsafe files or invalid manifest.json"}
+        end
+
+      _ ->
+        {:error, "Cannot package #{harness}/: expected a directory"}
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp read_clean_json(path, label) do
+    with {:ok, bytes} <- File.read(path),
+         {:ok, decoded} when is_map(decoded) <- Jason.decode(bytes) do
+      if Package.has_internal_cost_key?(decoded) do
+        {:error, "Cannot package #{label}: internal cost or CU fields are not permitted"}
+      else
+        {:ok, bytes, decoded}
+      end
+    else
+      _ -> {:error, "Cannot package #{label}: invalid or unreadable JSON"}
+    end
+  end
+
+  defp maybe_put_exports(meta, []), do: meta
+  defp maybe_put_exports(meta, harnesses), do: Map.put(meta, "exports", ["harbor" | harnesses])
+
   defp sha256(data), do: :sha256 |> :crypto.hash(data) |> Base.encode16(case: :lower)
 
   defp skills_diagnostic_adoption(model) do
@@ -1025,7 +1133,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     ])
   end
 
-  defp environment_adoption(sound, baseline, verdict) do
+  defp environment_adoption(sound, baseline, verdict, managed_meta) do
     recommended =
       if sound == [],
         do:
@@ -1033,12 +1141,16 @@ defmodule UpliftFactory.Factory.CustomerPackage do
         else:
           "Adopt the #{length(sound)} sound Harbor task(s) under tasks/ (verdict: #{verdict})."
 
+    exports = Map.get(managed_meta, "exports", [])
+    red_team = Map.get(managed_meta, "red_team")
+
     install =
       if sound == [],
         do:
           "Nothing to install until unsound tasks are repaired; review report.md and rerun/test.json.",
         else:
-          "Copy tasks/ into your Harbor suite and preload the digest-pinned Docker images listed in rerun/test.json."
+          "Copy tasks/ into your Harbor suite and preload the digest-pinned Docker images listed in rerun/test.json" <>
+            harness_install_note(exports) <> "."
 
     base_note =
       if baseline,
@@ -1057,16 +1169,45 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          base_note <> "."},
       {"Installation", install},
       {"Change summary",
-       "Verified #{length(sound)} Harbor task(s) with oracle pass, no-op fail, and offline container isolation."},
+       "Verified #{length(sound)} Harbor task(s) with oracle pass, no-op fail, and offline container isolation" <>
+         red_team_summary_note(red_team) <> "."},
       {"Known tradeoffs",
        "Tasks execute strictly offline inside digest-pinned containers; tasks requiring live network access or runtime image builds are refused."},
       {"Rollback",
        "Remove the added task directories under tasks/ and restore your prior suite."},
       {"Check",
        "From rerun/, run uv run --frozen python customer_test.py to re-verify Harbor soundness" <>
-         check_note <> "."}
+         check_note <> harness_check_note(exports) <> "."}
     ])
   end
+
+  defp harness_install_note(exports) do
+    notes =
+      if("openenv" in exports, do: ["or launch openenv/ (`python3 openenv/app.py`)"], else: []) ++
+        if "verifiers" in exports,
+          do: ["or install verifiers/ (`uv pip install -e verifiers/`)"],
+          else: []
+
+    case notes do
+      [] -> ""
+      items -> "; " <> Enum.join(items, "; ")
+    end
+  end
+
+  defp harness_check_note(exports) do
+    if "verifiers" in exports,
+      do: "; run `python3 verifiers/environment.py --verify-oracle` for offline verifiers checks",
+      else: ""
+  end
+
+  defp red_team_summary_note(%{"tasks_passed" => passed, "tasks_total" => total} = rt) do
+    probes = rt["total_probes_run"] || 0
+    hacks = rt["total_hacks_found"] || 0
+
+    "; 4-Stage Red-Team Fortress cleared #{passed}/#{total} task(s) (#{probes} probes, #{hacks} hacks in red_team_receipt.json)"
+  end
+
+  defp red_team_summary_note(_), do: ""
 
   defp model_adoption(job, training_config, final_summary, prompt_mode) do
     repo =
@@ -1179,7 +1320,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     """
   end
 
-  defp environment_readme([]) do
+  defp environment_readme([], _managed_meta) do
     """
     # Environment report
 
@@ -1188,8 +1329,8 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     """
   end
 
-  defp environment_readme(_sound) do
-    """
+  defp environment_readme(_sound, managed_meta) do
+    base = """
     # Rerun the environment
 
     Review the task files before running them. Start Docker and make the
@@ -1203,6 +1344,34 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     command checks its digest and uses the recorded mode and repeats.
     It writes `soundness.json` and, when applicable, `baseline.json`.
     """
+
+    base <> environment_readme_extras(managed_meta)
+  end
+
+  defp environment_readme_extras(meta) when meta == %{}, do: ""
+
+  defp environment_readme_extras(meta) do
+    exports = Map.get(meta, "exports", [])
+
+    lines =
+      [
+        if(Map.has_key?(meta, "red_team"),
+          do: "- `../red_team_receipt.json`: 4-Stage Adversarial Red-Team Fortress audit receipt."
+        ),
+        if("openenv" in exports,
+          do: "- `../openenv/`: Hugging Face OpenEnv bundle (`python3 openenv/app.py`)."
+        ),
+        if("verifiers" in exports,
+          do:
+            "- `../verifiers/`: Prime Intellect `verifiers` bundle (`python3 verifiers/environment.py --verify-oracle` or `uv pip install -e verifiers/`)."
+        )
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    case lines do
+      [] -> ""
+      items -> "\n## Bundled verification & harness exports\n\n" <> Enum.join(items, "\n") <> "\n"
+    end
   end
 
   defp model_readme do

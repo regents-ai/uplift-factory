@@ -538,6 +538,9 @@ defmodule UpliftFactory.Factory.Package do
     manifest.json
     rerun/test.json
     rerun/qualification.json
+    red_team_receipt.json
+    openenv/manifest.json
+    verifiers/manifest.json
     proof.model-climb.v1alpha1.json
     experiment.catalog-entry.json
     dead_ends.json
