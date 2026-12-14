@@ -11,6 +11,8 @@ alias UpliftFactory.Factory.{
   Job,
   ManagedOrder,
   Measurement,
+  ModelClimbGpu,
+  ModelClimbLocal,
   ModelServing,
   OrderBridge,
   Package,
@@ -1405,6 +1407,164 @@ try do
 
   IO.puts(
     "[PASS] 9. Techtree 3-rail bridge contract (Skills + Environments + Skill2Env + promo COGS caps)"
+  )
+
+  # ---------------------------------------------------------------------------
+  # 10. Model-Climb :inference track routing & placebo report invariants
+  # ---------------------------------------------------------------------------
+  inf_args =
+    ModelClimbGpu.args(
+      %{
+        "track" => "inference",
+        "study" => "jobs/j1/intake/model_climb",
+        "title" => "Inference Opt",
+        "statement" => "Test norm-topk",
+        "gpu" => "G4",
+        "max_cu" => 100.0,
+        "rollout_max_tokens" => 4096,
+        "improvement_bar" => 3.0,
+        "level" => 0.05
+      },
+      tmp_root,
+      Path.join(tmp_root, "inf_out")
+    )
+
+  assert!.(
+    String.ends_with?(hd(inf_args), "run_inference_opt.py"),
+    "track=inference must route to run_inference_opt.py, got #{inspect(hd(inf_args))}"
+  )
+
+  assert!.(
+    "--max-tokens" in inf_args and "4096" in inf_args,
+    "track=inference passes --max-tokens"
+  )
+
+  inf_ws = Path.join(tmp_root, "inf_ws")
+  inf_job_id = "33333333-4444-5555-6666-777777777777"
+  inf_intake = Path.join([inf_ws, "jobs", inf_job_id, "intake", "model_climb"])
+  File.mkdir_p!(inf_intake)
+  File.write!(Path.join(inf_intake, "description.md"), "Inference climb study.\n")
+
+  inf_md =
+    ModelClimbLocal.markdown(
+      %{
+        id: inf_job_id,
+        project: %{title: "Inference Opt", workspace: inf_ws},
+        model_climb_terms: %{
+          agreed_by: "tester",
+          agreed_at: t0,
+          statement: "Dynamic norm-topk with placebo audit",
+          track: :inference,
+          backend: :local,
+          gpu: nil,
+          improvement_bar: 3.0,
+          level: 0.05
+        }
+      },
+      %{
+        "study" => %{
+          "track" => "inference",
+          "model_config_id" => "qwen4-alexandria-k16-dynamic",
+          "parent_version_id" => "v1",
+          "parent_content_hash" => "abc",
+          "metric" => "accuracy_percent",
+          "direction" => "higher_is_better"
+        },
+        "evaluation" => %{
+          "verdict" => "not_improved",
+          "baseline_score" => 75.0,
+          "candidate_score" => 82.0,
+          "delta" => 7.0,
+          "signed_gain" => 7.0,
+          "p_value" => 0.01,
+          "results" => %{"release_gate" => "fail", "outcome" => "uplift"},
+          "uncertainty" => %{
+            "method" => "bootstrap",
+            "confidence" => 0.95,
+            "interval_low" => 2.0,
+            "interval_high" => 12.0
+          },
+          "paired_outcomes" => %{
+            "cases" => 40,
+            "both_correct" => 30,
+            "candidate_only_correct" => 8,
+            "base_only_correct" => 0,
+            "neither_correct" => 2
+          },
+          "breakdown_rows" => []
+        },
+        "artifact" => %{
+          "name" => "hook",
+          "schema_version" => "techtree.inference-hook.v1",
+          "format" => "inference-hook",
+          "size_bytes" => 1024,
+          "modified_tensors" => 0,
+          "sha256" => "deadbeef"
+        },
+        "proof" => %{
+          "path" => "proof.model-climb.v1alpha1.json",
+          "schema_version" => "techtree.model-climb.proof.v1alpha1",
+          "report_digest" => "sha256:rep",
+          "payload_digest" => "sha256:pay",
+          "signer_key_id" => "k1",
+          "catalog_entry_path" => "catalog_entry.json"
+        },
+        "efficiency" => %{
+          "has_telemetry" => true,
+          "baseline" => %{
+            "mean_output_tokens" => 1030.0,
+            "median_thinking_tokens" => 780.0,
+            "truncations" => 0,
+            "raw_tok_per_s" => 82.0,
+            "wall_seconds_per_solved" => 16.8
+          },
+          "candidate" => %{
+            "mean_output_tokens" => 845.0,
+            "median_thinking_tokens" => 610.0,
+            "truncations" => 0,
+            "raw_tok_per_s" => 77.8,
+            "wall_seconds_per_solved" => 11.47
+          },
+          "deltas" => %{
+            "output_tokens_pct" => -17.96,
+            "raw_tok_per_s_pct" => -5.12,
+            "wall_seconds_per_solved_pct" => -31.73
+          }
+        },
+        "footprint" => %{
+          "valid" => true,
+          "accounting" => %{
+            "total_storage_bytes" => 21_500_000_000,
+            "backbone_storage_bytes" => 9_980_000_000,
+            "embedding_table_bytes" => 11_520_000_000,
+            "gpu_vram_bytes" => 22_500_000_000,
+            "cpu_ram_bytes" => 2_000_000_000,
+            "active_params" => 3_000_000_000,
+            "total_params" => 35_000_000_000
+          }
+        },
+        "placebo_audit" => %{
+          "passed" => false,
+          "total_arms" => 0,
+          "total_placebos" => 0,
+          "promoted_placebos" => 0,
+          "placebo_false_discovery_rate" => nil,
+          "findings" => ["missing placebo_schedule.json"]
+        }
+      }
+    )
+
+  assert!.(
+    String.contains?(inf_md, "## Efficiency & Footprint Accounting"),
+    "efficiency section rendered"
+  )
+
+  assert!.(String.contains?(inf_md, "## Placebo Control Audit"), "placebo audit section rendered")
+  assert!.(String.contains?(inf_md, "FDR `n/a`"), "nil FDR rendered as n/a")
+  assert!.(String.contains?(inf_md, "missing placebo_schedule.json"), "placebo findings rendered")
+
+  IO.puts(
+    "[PASS] 10. Model-Climb :inference track routing & fail-closed placebo markdown invariants"
   )
 
   IO.puts("ALL_ELIXIR_INVARIANTS_PASSED")

@@ -12,6 +12,9 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
     (U8-safe native W8A8 FP8 + DeltaNet BF16 shielding + frequency-weighted
     Hybrid INT6/INT5 embedding + STE-W8A8 norm/decay calibration + 1,000-pos
     Phase B audit + `delta.submission.v2` bundle).
+  - For `track: :inference`: runs `runners/colab_gpu/run_inference_opt.py`
+    (training-free MoE dynamic norm-topk routing, 4-way A/B/C/D & lambda
+    ablation, adaptive recurrence, and blind Placebo Improvement controls).
 
   Both emit a signed `techtree.model-climb.proof.v1alpha1` document, a
   `techtree.experiments.v1` catalog entry, `dead_ends.json`, and `report.md`.
@@ -88,12 +91,14 @@ defmodule UpliftFactory.Factory.ModelClimbGpu do
   @impl true
   def args(inputs, workspace, dir) do
     script =
-      if inputs["track"] == "architecture",
-        do: "pack_arch_bundle.py",
-        else: "train_nullspace_rlvr.py"
+      case inputs["track"] do
+        "architecture" -> "pack_arch_bundle.py"
+        "inference" -> "run_inference_opt.py"
+        _ -> "train_nullspace_rlvr.py"
+      end
 
     track_args =
-      if inputs["track"] == "weights",
+      if inputs["track"] in ["weights", "inference"],
         do: ["--max-tokens", Integer.to_string(inputs["rollout_max_tokens"])],
         else: []
 

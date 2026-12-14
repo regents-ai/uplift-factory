@@ -240,7 +240,7 @@ defmodule Mix.Tasks.UpliftFactory.Agree do
       options
       |> parse_enum_opt(
         :track,
-        %{"weights" => :weights, "architecture" => :architecture},
+        %{"weights" => :weights, "architecture" => :architecture, "inference" => :inference},
         :weights
       )
       |> parse_enum_opt(:backend, %{"local" => :local, "colab" => :colab}, :local)

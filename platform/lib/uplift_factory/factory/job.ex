@@ -920,7 +920,7 @@ defmodule UpliftFactory.Factory.Job do
       argument :track, :atom,
         allow_nil?: false,
         default: :weights,
-        constraints: [one_of: [:weights, :architecture]]
+        constraints: [one_of: [:weights, :architecture, :inference]]
 
       argument :backend, :atom,
         allow_nil?: false,

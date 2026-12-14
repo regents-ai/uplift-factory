@@ -19,11 +19,75 @@ import math
 import random
 import shutil
 from collections import defaultdict
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from emit_proof import build_experiment_catalog_entry, build_model_climb_proof
+from emit_proof import assert_no_cost_fields, build_experiment_catalog_entry, build_model_climb_proof
+from inference_opt import (
+    MoeRoutingSpec,
+    compute_efficiency_metrics,
+    generate_sglang_norm_topk_hook,
+    validate_footprint_accounting,
+)
+from placebo import PLACEBO_SCHEMA, audit_placebo_promotions
 from preflight import check_study
+
+_ERROR_STATUSES = frozenset({"error", "timeout", "invalid"})
+
+
+def _exact_mcnemar_p_value(cand_wins: int, base_wins: int) -> float:
+    """Exact two-sided McNemar binomial p-value on discordant independent clusters."""
+    n = cand_wins + base_wins
+    if n == 0 or abs(cand_wins - base_wins) <= 1:
+        return 1.0
+    k = min(cand_wins, base_wins)
+    if n <= 2000:
+        term = 1
+        tail = 1
+        for i in range(k):
+            term = (term * (n - i)) // (i + 1)
+            tail += term
+        return round(min(1.0, float(Fraction(tail, 1 << (n - 1)))), 6)
+    log_pk = math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) - n * math.log(2.0)
+    total = math.exp(log_pk)
+    cur = total
+    for i in range(k, 0, -1):
+        cur *= i / (n - i + 1)
+        total += cur
+    return round(min(1.0, 2.0 * total), 6)
+
+
+def _weighted_sign_flip_p_value(
+    weighted_diffs: list[float], *, seed: int = 20261201, n_perm: int = 10000
+) -> float:
+    """Two-sided sign-flip permutation test on nonzero macro-weighted case clusters."""
+    nonzero = [d for d in weighted_diffs if abs(d) > 1e-12]
+    n = len(nonzero)
+    if n == 0:
+        return 1.0
+    obs = abs(sum(nonzero))
+    if obs <= 1e-12:
+        return 1.0
+    if n <= 14:
+        total = 1 << n
+        ge = 0
+        for mask in range(total):
+            s = 0.0
+            for i, d in enumerate(nonzero):
+                s += d if ((mask >> i) & 1) else -d
+            if abs(s) >= obs - 1e-12:
+                ge += 1
+        return round(ge / total, 6)
+    rng = random.Random(seed)
+    ge = 0
+    for _ in range(n_perm):
+        s = 0.0
+        for d in nonzero:
+            s += d if rng.getrandbits(1) else -d
+        if abs(s) >= obs - 1e-12:
+            ge += 1
+    return round((ge + 1) / (n_perm + 1), 6)
 
 
 def _paired_bootstrap_ci(
@@ -119,25 +183,60 @@ def run_local_climb(
     direction = study["direction"]
     lower_is_better = direction == "lower_is_better"
 
+    # Separate errored trials explicitly so candidate failures are NEVER silently dropped or scored as solved.
+    baseline_errored = 0
+    candidate_errored = 0
+    both_errored = 0
+    valid_rows: list[dict[str, Any]] = []
+    for r in rows:
+        b_err = bool(r.get("baseline_error")) or str(r.get("baseline_status", "")).lower() in _ERROR_STATUSES
+        c_err = bool(r.get("candidate_error")) or str(r.get("candidate_status", "")).lower() in _ERROR_STATUSES
+        if b_err and c_err:
+            both_errored += 1
+            continue
+        if b_err:
+            baseline_errored += 1
+            continue
+        if c_err:
+            candidate_errored += 1
+            continue
+        valid_rows.append(r)
+
+    excluded_pairs = baseline_errored + candidate_errored + both_errored
+    trial_accounting = {
+        "total_rows": len(rows),
+        "valid_pairs": len(valid_rows),
+        "excluded_pairs": excluded_pairs,
+        "baseline_errored": baseline_errored,
+        "candidate_errored": candidate_errored,
+        "both_errored": both_errored,
+        "error_rate": round(excluded_pairs / len(rows), 6) if rows else 0.0,
+    }
+    if not valid_rows:
+        raise ValueError("All paired_trials rows were errored; zero valid paired trials remain")
+
+    # Collapse repeats within each (domain, case_id) cluster to prevent pseudoreplication.
+    cluster_rows: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
+    for r in valid_rows:
+        dom = str(r["domain"])
+        cid = str(r.get("case_id") or r["id"])
+        cluster_rows[(dom, cid)].append((float(r["baseline"]), float(r["candidate"])))
+
     by_domain_base: dict[str, list[float]] = defaultdict(list)
     by_domain_cand: dict[str, list[float]] = defaultdict(list)
     by_domain_diff: dict[str, list[float]] = defaultdict(list)
-    all_diffs: list[float] = []
 
     both_ok = base_only = cand_only = neither = 0
-    for r in rows:
-        dom = str(r["domain"])
-        b = float(r["baseline"])
-        c = float(r["candidate"])
-        # Raw diff = candidate - baseline (negative is better for lower_is_better, positive for higher_is_better)
+    all_binary_clusters = not lower_is_better
+    for (dom, _cid), pairs in sorted(cluster_rows.items()):
+        b = sum(x for x, _ in pairs) / len(pairs)
+        c = sum(y for _, y in pairs) / len(pairs)
         diff = c - b
         by_domain_base[dom].append(b)
         by_domain_cand[dom].append(c)
         by_domain_diff[dom].append(diff)
-        all_diffs.append(diff)
 
         if lower_is_better:
-            # For continuous loss (bits/byte), record per-item wins relative to baseline threshold.
             if c < b - 1e-12:
                 cand_only += 1
             elif b < c - 1e-12:
@@ -145,6 +244,8 @@ def run_local_climb(
             else:
                 both_ok += 1
         else:
+            if b not in (0.0, 1.0) or c not in (0.0, 1.0):
+                all_binary_clusters = False
             b_pass = b >= 0.5
             c_pass = c >= 0.5
             if b_pass and c_pass:
@@ -167,14 +268,84 @@ def run_local_climb(
     ci_lo, ci_hi, _ = _paired_bootstrap_ci(
         {d: [x * scale for x in vs] for d, vs in by_domain_diff.items()}
     )
-    p_val = _sign_flip_p_value(all_diffs)
+    # Macro-domain weighted cluster diffs align the sign-flip test with the exact estimand `signed_gain`.
+    macro_weighted_diffs: list[float] = []
+    for d in domains:
+        w = 1.0 / (len(domains) * len(by_domain_diff[d]))
+        macro_weighted_diffs.extend(diff * w for diff in by_domain_diff[d])
+    p_val = _weighted_sign_flip_p_value(macro_weighted_diffs)
+    mcnemar_p = _exact_mcnemar_p_value(cand_only, base_only) if all_binary_clusters else None
 
-    bar_met = signed_gain >= improvement_bar and p_val < level
-    if bar_met:
+    efficiency = compute_efficiency_metrics(rows, lower_is_better=lower_is_better)
+    footprint = (
+        validate_footprint_accounting(study["footprint_accounting"])
+        if isinstance(study.get("footprint_accounting"), dict)
+        else None
+    )
+
+    placebo_cfg = study.get("placebo_controls") if isinstance(study.get("placebo_controls"), dict) else {}
+    placebo_required = bool(placebo_cfg.get("enabled") is True)
+    placebo_audit: dict[str, Any] | None = None
+    p_sched_path = study_dir / "placebo_schedule.json"
+    p_dec_path = study_dir / "placebo_decisions.json"
+    if p_sched_path.is_file() and p_dec_path.is_file():
+        blinded = json.loads(p_sched_path.read_text(encoding="utf-8"))
+        decisions_raw = json.loads(p_dec_path.read_text(encoding="utf-8"))
+        decisions_list = (
+            decisions_raw.get("decisions", decisions_raw)
+            if isinstance(decisions_raw, dict)
+            else decisions_raw
+        )
+        placebo_audit = audit_placebo_promotions(blinded, decisions_list)
+        assert_no_cost_fields(placebo_audit, context="placebo_audit")
+        (out_dir / "placebo_audit.json").write_text(
+            json.dumps(placebo_audit, indent=2) + "\n", encoding="utf-8"
+        )
+    elif placebo_required:
+        placebo_audit = {
+            "schema_version": PLACEBO_SCHEMA,
+            "passed": False,
+            "total_arms": 0,
+            "total_placebos": 0,
+            "promoted_placebos": 0,
+            "no_effect_placebos": 0,
+            "placebo_false_discovery_rate": 1.0,
+            "findings": [
+                "placebo_controls enabled in study.json but placebo_schedule.json or placebo_decisions.json is missing"
+            ],
+            "placebo_arms": [],
+            "real_arms": [],
+        }
+        (out_dir / "placebo_audit.json").write_text(
+            json.dumps(placebo_audit, indent=2) + "\n", encoding="utf-8"
+        )
+
+    placebo_failed = placebo_audit is not None and not placebo_audit["passed"]
+    footprint_failed = footprint is not None and not footprint["valid"]
+    candidate_error_failed = candidate_errored > 0
+    severe_reg_failed = not efficiency["guards"]["zero_severe_regressions"]
+
+    bar_met = (
+        signed_gain >= improvement_bar
+        and p_val < level
+        and not placebo_failed
+        and not footprint_failed
+        and not candidate_error_failed
+        and not severe_reg_failed
+    )
+    if placebo_failed or footprint_failed or candidate_error_failed:
+        outcome = "inconclusive"
+        verdict = "not_improved"
+        release_gate = "fail"
+    elif bar_met:
         outcome = "uplift"
         verdict = "improved"
         release_gate = "pass"
     elif signed_gain < 0 and p_val < level:
+        outcome = "regression"
+        verdict = "not_improved"
+        release_gate = "fail"
+    elif severe_reg_failed:
         outcome = "regression"
         verdict = "not_improved"
         release_gate = "fail"
@@ -195,15 +366,47 @@ def run_local_climb(
     # Record candidate artifact metadata (either real artifact file or deterministic manifest digest)
     cand_meta = dict(study.get("candidate_artifact", {}))
     artifact_name = str(cand_meta.get("name") or f"{study['model_config_id']}-local-candidate")
-    artifact_format = str(cand_meta.get("format") or ("bundle" if study["track"] == "architecture" else "dense-diff"))
-    artifact_schema = str(
-        cand_meta.get("schema_version")
-        or ("delta.submission.v2" if study["track"] == "architecture" else "delta.submission.v1")
+    default_format = (
+        "bundle"
+        if study["track"] == "architecture"
+        else ("inference-hook" if study["track"] == "inference" else "dense-diff")
     )
+    default_schema = (
+        "delta.submission.v2"
+        if study["track"] == "architecture"
+        else ("techtree.inference-hook.v1" if study["track"] == "inference" else "delta.submission.v1")
+    )
+    artifact_format = str(cand_meta.get("format") or default_format)
+    artifact_schema = str(cand_meta.get("schema_version") or default_schema)
 
     artifact_dir = out_dir / "deliverable"
     artifact_dir.mkdir(parents=True, exist_ok=True)
+    hook_path: Path | None = None
+    if study["track"] == "inference" and isinstance(study.get("inference_intervention"), dict):
+        raw_int = study["inference_intervention"]
+        spec = MoeRoutingSpec(
+            kind=str(raw_int.get("kind", "moe_norm_topk")),
+            k_train=int(raw_int.get("k_train", 8)),
+            k_exec=int(raw_int.get("k_exec", 16)),
+            k_norm=int(raw_int.get("k_norm", 8)),
+            gain_only=bool(raw_int.get("gain_only", False)),
+            gain_k=int(raw_int.get("gain_k", 16)),
+            extra_lambda=float(raw_int.get("extra_lambda", 1.0)),
+            router_temp=float(raw_int.get("router_temp", 1.0)),
+            mass_threshold=raw_int.get("mass_threshold"),
+            entropy_threshold=raw_int.get("entropy_threshold"),
+            k_max=int(raw_int.get("k_max", max(int(raw_int.get("k_exec", 16)), 16))),
+        )
+        hook_path = artifact_dir / "sglang_norm_topk_hook.py"
+        hook_path.write_text(generate_sglang_norm_topk_hook(spec), encoding="utf-8")
+
     manifest_out = artifact_dir / "manifest.json"
+    default_tensors = 0 if study["track"] == "inference" else (24 if study["track"] == "weights" else 115)
+    default_bytes = (
+        hook_path.stat().st_size
+        if hook_path is not None
+        else (138_414_104 if study["track"] == "weights" else 1_718_998_903)
+    )
     manifest_payload = {
         "schema_version": artifact_schema,
         "format": artifact_format,
@@ -212,8 +415,8 @@ def run_local_climb(
         "parent_content_hash": study["parent_content_hash"],
         "candidate_name": artifact_name,
         "frozen_prefixes": study.get("frozen_prefixes", []),
-        "modified_tensors": int(cand_meta.get("modified_tensors", 24 if study["track"] == "weights" else 115)),
-        "size_bytes": int(cand_meta.get("size_bytes", 138_414_104 if study["track"] == "weights" else 1_718_998_903)),
+        "modified_tensors": int(cand_meta.get("modified_tensors", default_tensors)),
+        "size_bytes": int(cand_meta.get("size_bytes", default_bytes)),
     }
     manifest_out.write_text(json.dumps(manifest_payload, indent=2) + "\n", encoding="utf-8")
     artifact_sha = str(cand_meta.get("sha256") or _sha256_file(manifest_out))
@@ -236,13 +439,18 @@ def run_local_climb(
         "backend": "local",
         "study": study,
         "recipe": {
-            "kind": "surgical_nullspace_rlvr" if study["track"] == "weights" else "capacity_pack_ste_w8a8",
+            "kind": (
+                "inference_time_optimization"
+                if study["track"] == "inference"
+                else ("surgical_nullspace_rlvr" if study["track"] == "weights" else "capacity_pack_ste_w8a8")
+            ),
             "hyperparameters": {
                 "improvement_bar": improvement_bar,
                 "level": level,
                 "rollout_max_tokens": study.get("rollout_max_tokens"),
                 "bundle_byte_cap": study.get("bundle_byte_cap"),
                 "audit_count": study.get("audit_count"),
+                "inference_intervention": study.get("inference_intervention"),
             },
         },
         "artifact": {
@@ -260,6 +468,7 @@ def run_local_climb(
             "delta": round(raw_delta, 6),
             "signed_gain": round(signed_gain, 6),
             "p_value": p_val,
+            "mcnemar_p_value": mcnemar_p,
             "improvement_bar": improvement_bar,
             "improvement_bar_met": bar_met,
             "level": level,
@@ -268,8 +477,10 @@ def run_local_climb(
             "breakdown_columns": ["Domain", "Baseline", "Candidate", "Delta"],
             "breakdown_rows": breakdown_rows,
             "evaluator_outputs": [f"sha256:{trials_sha}"],
+            "trial_accounting": trial_accounting,
             "paired_outcomes": {
-                "cases": len(rows),
+                "cases": len(cluster_rows),
+                "raw_rows": len(valid_rows),
                 "positives": both_ok + cand_only,
                 "negatives": base_only + neither,
                 "both_correct": both_ok,
@@ -301,6 +512,9 @@ def run_local_climb(
             ),
         },
         "dead_ends": dead_ends,
+        "efficiency": efficiency,
+        "footprint": footprint,
+        "placebo_audit": placebo_audit,
         "colab": {"gpu": "CPU", "elapsed_seconds": 0.0},
     }
 

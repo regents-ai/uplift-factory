@@ -1,8 +1,10 @@
 defmodule UpliftFactory.Factory.ModelClimbTerms do
   @moduledoc """
   What a Model-Climb job must show, as agreed before execution runs: the
-  hypothesis statement, competition track (`:weights` surgical null-space RLVR
-  or `:architecture` capacity-packing & STE-W8A8 calibration), execution backend
+  hypothesis statement, competition track (`:weights` surgical null-space RLVR,
+  `:architecture` capacity-packing & STE-W8A8 calibration, or `:inference`
+  training-free routing, recurrence & speculative optimization with blind
+  placebo controls), execution backend
   (`:local` deterministic verification or `:colab` NVIDIA GPU), optional Colab
   GPU tier and `max_cu` hard brake, rollout token budget (`rollout_max_tokens`,
   defaulting to 4096 to avoid long-CoT math truncation), minimum improvement
@@ -20,7 +22,7 @@ defmodule UpliftFactory.Factory.ModelClimbTerms do
     attribute :track, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:weights, :architecture]]
+      constraints: [one_of: [:weights, :architecture, :inference]]
 
     attribute :backend, :atom,
       allow_nil?: false,

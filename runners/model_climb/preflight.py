@@ -17,17 +17,40 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
 
-VALID_TRACKS = ("weights", "architecture")
+from inference_opt import MoeRoutingSpec, VALID_INTERVENTION_KINDS, validate_footprint_accounting
+from placebo import CANONICAL_PLACEBO_KINDS
+
+VALID_TRACKS = ("weights", "architecture", "inference")
 VALID_DIRECTIONS = ("higher_is_better", "lower_is_better")
 VALID_SOURCE_KINDS = ("deltaleague", "huggingface")
 HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 SLUG_RE = re.compile(r"\A[-a-zA-Z0-9_]{1,100}\Z")
+_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_ERROR_STATUSES = frozenset({"error", "timeout", "invalid"})
+
+
+def _reject_non_finite(constant: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant not allowed: {constant}")
+
+
+def _strict_json_loads(raw: str) -> Any:
+    return json.loads(raw, parse_constant=_reject_non_finite)
+
+
+def _norm_token(text: str) -> str:
+    return _ALNUM_RE.sub("", unicodedata.normalize("NFKC", text or "").lower())
+
+
+def _is_finite_number(val: Any) -> bool:
+    return not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(val)
 LEAKY_SPLIT_MARKERS = (
     "private_test",
     "held_out",
@@ -98,7 +121,7 @@ def _check_paired_trials(path: Path, findings: list[dict[str, str]]) -> dict[str
         return {"present": True, "rows": 0, "domains": []}
     for idx, ln in enumerate(lines, 1):
         try:
-            row = json.loads(ln)
+            row = _strict_json_loads(ln)
         except ValueError as exc:
             findings.append(_finding("paired_trials", f"line {idx}: invalid JSON ({exc})"))
             continue
@@ -109,16 +132,18 @@ def _check_paired_trials(path: Path, findings: list[dict[str, str]]) -> dict[str
         domain = row.get("domain")
         base_v = row.get("baseline")
         cand_v = row.get("candidate")
+        b_err = bool(row.get("baseline_error")) or str(row.get("baseline_status", "")).lower() in _ERROR_STATUSES
+        c_err = bool(row.get("candidate_error")) or str(row.get("candidate_status", "")).lower() in _ERROR_STATUSES
         if not isinstance(item_id, str) or not item_id.strip():
             findings.append(_finding("paired_trials", f"line {idx}: missing string id"))
         if not isinstance(domain, str) or not domain.strip():
             findings.append(_finding("paired_trials", f"line {idx}: missing string domain"))
         else:
             domains.add(domain)
-        if isinstance(base_v, bool) or not isinstance(base_v, (int, float)):
-            findings.append(_finding("paired_trials", f"line {idx}: baseline must be numeric"))
-        if isinstance(cand_v, bool) or not isinstance(cand_v, (int, float)):
-            findings.append(_finding("paired_trials", f"line {idx}: candidate must be numeric"))
+        if not b_err and not _is_finite_number(base_v):
+            findings.append(_finding("paired_trials", f"line {idx}: baseline must be a finite number"))
+        if not c_err and not _is_finite_number(cand_v):
+            findings.append(_finding("paired_trials", f"line {idx}: candidate must be a finite number"))
         rows += 1
     return {"present": True, "rows": rows, "domains": sorted(domains)}
 
@@ -202,10 +227,23 @@ def check_study(study_dir: Path) -> dict[str, Any]:
     if not isinstance(eval_suite, dict) or not isinstance(eval_suite.get("id"), str) or not eval_suite["id"].strip():
         findings.append(_finding("eval_suite", "eval_suite must be an object with non-empty id"))
     elif isinstance(train_sources, list):
-        eval_id_low = eval_suite["id"].lower()
+        eval_id_norm = _norm_token(eval_suite["id"])
+        eval_benchmarks = eval_suite.get("benchmarks") if isinstance(eval_suite.get("benchmarks"), list) else []
+        bench_norms = [(str(b), _norm_token(str(b))) for b in eval_benchmarks if isinstance(b, str) and len(_norm_token(b)) >= 4]
         for src in train_sources:
-            if isinstance(src, str) and eval_id_low in src.lower():
+            if not isinstance(src, str):
+                continue
+            src_norm = _norm_token(src)
+            if eval_id_norm and eval_id_norm in src_norm:
                 findings.append(_finding("leakage_guard", f"Training source {src!r} overlaps eval_suite id {eval_suite['id']!r}"))
+            for bench_raw, bench_norm in bench_norms:
+                if bench_norm in src_norm:
+                    findings.append(
+                        _finding(
+                            "leakage_guard",
+                            f"Training source {src!r} overlaps eval_suite benchmark {bench_raw!r}",
+                        )
+                    )
 
     # Track-specific hard invariants
     if track == "weights":
@@ -231,6 +269,52 @@ def check_study(study_dir: Path) -> dict[str, Any]:
         speed_cap = study.get("speed_multiplier_cap", 1.5)
         if isinstance(speed_cap, bool) or not isinstance(speed_cap, (int, float)) or speed_cap <= 0:
             findings.append(_finding("speed_multiplier_cap", "architecture track requires numeric speed_multiplier_cap > 0"))
+    elif track == "inference":
+        raw_int = study.get("inference_intervention")
+        if not isinstance(raw_int, dict):
+            findings.append(_finding("inference_intervention", "inference track requires an inference_intervention object"))
+        else:
+            kind = raw_int.get("kind")
+            if kind not in VALID_INTERVENTION_KINDS:
+                findings.append(_finding("inference_intervention", f"unsupported inference_intervention.kind {kind!r}"))
+            else:
+                try:
+                    spec = MoeRoutingSpec(
+                        kind=str(kind),
+                        k_train=int(raw_int.get("k_train", 8)),
+                        k_exec=int(raw_int.get("k_exec", 16)),
+                        k_norm=int(raw_int.get("k_norm", 8)),
+                        gain_only=bool(raw_int.get("gain_only", False)),
+                        gain_k=int(raw_int.get("gain_k", 16)),
+                        extra_lambda=float(raw_int.get("extra_lambda", 1.0)),
+                        router_temp=float(raw_int.get("router_temp", 1.0)),
+                        mass_threshold=raw_int.get("mass_threshold"),
+                        entropy_threshold=raw_int.get("entropy_threshold"),
+                        k_max=int(raw_int.get("k_max", max(int(raw_int.get("k_exec", 16)), 16))),
+                    )
+                    for err in spec.validate():
+                        findings.append(_finding("inference_intervention", err))
+                except (TypeError, ValueError) as exc:
+                    findings.append(_finding("inference_intervention", f"invalid intervention parameter: {exc}"))
+        placebo_cfg = study.get("placebo_controls")
+        if placebo_cfg is not None:
+            if not isinstance(placebo_cfg, dict):
+                findings.append(_finding("placebo_controls", "placebo_controls must be an object"))
+            else:
+                kinds = placebo_cfg.get("kinds", [])
+                if not isinstance(kinds, list) or not all(k in CANONICAL_PLACEBO_KINDS for k in kinds):
+                    findings.append(_finding("placebo_controls", f"placebo_controls.kinds must be a subset of {CANONICAL_PLACEBO_KINDS}"))
+                elif placebo_cfg.get("enabled") is True and not kinds:
+                    findings.append(_finding("placebo_controls", "placebo_controls.enabled=true requires at least one canonical placebo kind"))
+
+    if "footprint_accounting" in study:
+        fp = study["footprint_accounting"]
+        if not isinstance(fp, dict):
+            findings.append(_finding("footprint_accounting", "footprint_accounting must be an object"))
+        else:
+            fp_check = validate_footprint_accounting(fp)
+            for msg in fp_check["findings"]:
+                findings.append(_finding("footprint_accounting", msg))
 
     dead_ends = _check_dead_ends(study_dir / "dead_ends.json", findings)
     trials_info = _check_paired_trials(study_dir / "paired_trials.jsonl", findings)

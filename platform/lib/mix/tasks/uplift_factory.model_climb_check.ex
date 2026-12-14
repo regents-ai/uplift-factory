@@ -100,7 +100,7 @@ defmodule Mix.Tasks.UpliftFactory.ModelClimbCheck do
     do:
       line(
         "Next",
-        "Agree Model-Climb terms: mix uplift_factory.agree #{job.id} --track <weights|architecture> --backend <local|colab> ..."
+        "Agree Model-Climb terms: mix uplift_factory.agree #{job.id} --track <weights|architecture|inference> --backend <local|colab> ..."
       )
 
   defp next(_job, %{"usable" => false}),
