@@ -314,19 +314,27 @@ def _make_writable_for_cleanup(root: Path) -> None:
 
 
 def _rewrite_script_paths(script: str, sbx_app: Path, sbx_tests: Path, sbx_logs: Path, workdir: str) -> str:
+    prefix = r"(?:(?<![A-Za-z0-9_.-])|(?<=:-))"
+    suffix = r'(?=/|[\s"\'`;,$)}]|$)'
     out = re.sub(
-        r"(?<![A-Za-z0-9_.-])" + re.escape(workdir) + r'(?=/|[\s"\'`;,$)]|$)',
-        str(sbx_app),
+        prefix + re.escape(workdir) + suffix,
+        lambda _m: str(sbx_app),
         script,
     )
+    if workdir != "/workspace":
+        out = re.sub(
+            prefix + r"/workspace" + suffix,
+            lambda _m: str(sbx_app),
+            out,
+        )
     out = re.sub(
-        r'(?<![A-Za-z0-9_.-])/tests(?=/|[\s"\'`;,$)]|$)',
-        str(sbx_tests),
+        prefix + r"/tests" + suffix,
+        lambda _m: str(sbx_tests),
         out,
     )
     out = re.sub(
-        r'(?<![A-Za-z0-9_.-])/logs/verifier(?=/|[\s"\'`;,$)]|$)',
-        str(sbx_logs),
+        prefix + r"/logs/verifier" + suffix,
+        lambda _m: str(sbx_logs),
         out,
     )
     return out
@@ -473,6 +481,7 @@ class EpisodeSession:
             "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "HOME": str(self.home_dir),
             "TMPDIR": str(self.tmp_dir),
+            "WORKSPACE": str(self.workspace),
             "LANG": "C.UTF-8",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
@@ -595,7 +604,12 @@ class EpisodeSession:
             self.last_reward = reward if ok else 0.0
             self.done = True
             extra_info["oracle_exit_ok"] = ok
-            obs = vlog or out or "oracle evaluated"
+            extra_info["oracle_output"] = out[:1000]
+            extra_info["verifier_output"] = vlog[:1000]
+            if not ok and out:
+                obs = (f"[oracle_exit_error] {out}\n[verifier] {vlog}" if vlog else f"[oracle_exit_error] {out}")[:MAX_OUTPUT]
+            else:
+                obs = vlog or out or "oracle evaluated"
         elif kind in ("run_tests", "done", "finish"):
             reward, vlog = self.run_verifier()
             self.last_reward = reward

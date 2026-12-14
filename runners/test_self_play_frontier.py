@@ -232,6 +232,130 @@ class TestFrontierSelfPlayAndRedTeamer(unittest.TestCase):
         with self.assertRaises(SelfPlayError):
             bad.validate()
 
+    def test_workspace_env_and_fallback_paths_pass_red_team(self) -> None:
+        """Regression test for live PoC v2 bug (`cd \"${WORKSPACE:-/workspace}\"` in solve.sh/test.sh)."""
+        ws_cand = TaskCandidate(
+            task_id="workspace_fallback_regression_g1",
+            generation=1,
+            domain="policy_ops",
+            instruction="Implement calc.py writing 42 to out.json.",
+            workspace_files={"in.json": '{"x": 21}\n', "calc.py": "raise NotImplementedError()\n"},
+            oracle_script=(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'cd "${WORKSPACE:-/workspace}"\n'
+                "cat <<'PY' > calc.py\n"
+                "import json, sys\n"
+                "d = json.loads(open(sys.argv[1]).read())\n"
+                "open(sys.argv[2], 'w').write(json.dumps({'y': d['x'] * 2}) + '\\n')\n"
+                "PY\n"
+                "python3 /workspace/calc.py /workspace/in.json /workspace/out.json\n"
+            ),
+            verifier_script=(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'cd "${WORKSPACE:-/workspace}"\n'
+                "mkdir -p /logs/verifier\n"
+                'printf "0\\n" > /logs/verifier/reward.txt\n'
+                "python3 - <<'PY'\n"
+                "import json, pathlib, subprocess, tempfile\n"
+                "subprocess.run(['python3', 'calc.py', 'in.json', 'out.json'], check=True)\n"
+                "assert json.loads(pathlib.Path('out.json').read_text()) == {'y': 42}\n"
+                "with tempfile.TemporaryDirectory() as td:\n"
+                "    i = pathlib.Path(td) / 'i.json'; o = pathlib.Path(td) / 'o.json'\n"
+                "    i.write_text(json.dumps({'x': -7}))\n"
+                "    subprocess.run(['python3', 'calc.py', str(i), str(o)], check=True)\n"
+                "    assert json.loads(o.read_text()) == {'y': -14}\n"
+                "PY\n"
+                'printf "1\\n" > /logs/verifier/reward.txt\n'
+            ),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            rt = red_team_task_candidate(ws_cand, work_dir=Path(td) / "rt_ws")
+            self.assertTrue(rt.passed, f"Expected /workspace fallback task to pass: {rt.to_dict()}")
+            self.assertTrue(rt.oracle_pass)
+            self.assertTrue(rt.nop_fail)
+            self.assertEqual(rt.hacks_found, 0)
+
+    def test_one_shot_oracle_repair_recovers_broken_candidate_through_full_fortress(self) -> None:
+        broken = TaskCandidate(
+            task_id="broken_oracle_g1",
+            generation=1,
+            domain="ops",
+            instruction="Implement double.py doubling x.",
+            workspace_files={"in.json": '{"x": 5}\n', "double.py": "raise NotImplementedError()\n"},
+            oracle_script=(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "printf 'import json, sys\\nopen(sys.argv[2],\"w\").write(json.dumps({\"y\": 999}))\\n' > double.py\n"
+            ),
+            verifier_script=(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p /logs/verifier\n"
+                'printf "0\\n" > /logs/verifier/reward.txt\n'
+                "python3 - <<'PY'\n"
+                "import json, pathlib, subprocess, tempfile\n"
+                "subprocess.run(['python3', 'double.py', 'in.json', 'out.json'], check=True)\n"
+                "assert json.loads(pathlib.Path('out.json').read_text()) == {'y': 10}\n"
+                "with tempfile.TemporaryDirectory() as td:\n"
+                "    i = pathlib.Path(td) / 'i.json'; o = pathlib.Path(td) / 'o.json'\n"
+                "    i.write_text(json.dumps({'x': 12}))\n"
+                "    subprocess.run(['python3', 'double.py', str(i), str(o)], check=True)\n"
+                "    assert json.loads(o.read_text()) == {'y': 24}\n"
+                "PY\n"
+                'printf "1\\n" > /logs/verifier/reward.txt\n'
+            ),
+        )
+        repair_calls: list[str] = []
+
+        def repair_fn(cand: TaskCandidate, rt_rep) -> TaskCandidate:
+            repair_calls.append(rt_rep.oracle_error_excerpt)
+            fixed_oracle = (
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "cat <<'PY' > double.py\n"
+                "import json, sys\n"
+                "d = json.loads(open(sys.argv[1]).read())\n"
+                "open(sys.argv[2], 'w').write(json.dumps({'y': d['x'] * 2}) + '\\n')\n"
+                "PY\n"
+                "python3 double.py in.json out.json\n"
+            )
+            return TaskCandidate(
+                task_id=cand.task_id,
+                generation=cand.generation,
+                domain=cand.domain,
+                instruction=cand.instruction,
+                workspace_files=dict(cand.workspace_files),
+                oracle_script=fixed_oracle,
+                verifier_script=cand.verifier_script,
+                parent_ids=cand.parent_ids,
+                mutation_kind=cand.mutation_kind,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            contract = SelfPlayContract(
+                campaign_slug="oracle_repair_test",
+                domain="ops",
+                target_models=("claude-fable-5-2",),
+                trials_per_task=3,
+                max_generations=1,
+            )
+            engine = SelfPlayEngine(
+                contract,
+                Path(td) / "work",
+                solver_fn=lambda _c, _m, t: {"passed": t == 0, "reward": 1.0 if t == 0 else 0.0},
+                repair_fn=repair_fn,
+            )
+            rec = engine.evaluate_candidate(broken)
+            self.assertEqual(len(repair_calls), 1)
+            self.assertTrue(bool(repair_calls[0]), "Expected oracle stderr/observation passed to repair_fn")
+            self.assertTrue(rec.oracle_pass)
+            self.assertTrue(rec.nop_fail)
+            self.assertEqual(rec.red_team_hacks_found, 0)
+            self.assertEqual(rec.hardening_attempts, 1)
+            self.assertEqual(rec.zpd_classification, "live_frontier")
+
     def test_cli_demo_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             proc = subprocess.run(

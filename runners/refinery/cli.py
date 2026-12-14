@@ -3,6 +3,7 @@
 Usage:
   python3 -m refinery.cli demo --mode private_diffusion|lab_license_pack --out DIR
   python3 -m refinery.cli refine --traces FILE.jsonl --mode ... --out DIR [--org-term AcmeCorp]
+  python3 -m refinery.cli refine-cloak --jsonl FILE.jsonl --mode ... --out DIR [--org-term AcmeCorp]
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .cloak_ingest import ingest_cloak_jsonl
 from .compiler import ProductionTrace
 from .exporter import refine_traces_to_bundle, sample_production_traces
 
@@ -55,13 +57,36 @@ def main(argv: list[str] | None = None) -> int:
     p_ref.add_argument("--org-term", action="append", default=[])
     p_ref.add_argument("--out", required=True)
 
+    p_cloak = sub.add_parser(
+        "refine-cloak",
+        help="Ingest a Regents Cloak / nemo-relay/1 JSONL transcript via Cloak-Shield into Harbor+OpenEnv.",
+    )
+    p_cloak.add_argument("--jsonl", required=True)
+    p_cloak.add_argument("--mode", default="private_diffusion", choices=("private_diffusion", "lab_license_pack"))
+    p_cloak.add_argument("--org-term", action="append", default=[])
+    p_cloak.add_argument("--blocked-tool", action="append", default=[])
+    p_cloak.add_argument("--out", required=True)
+
     args = parser.parse_args(argv)
+    ingest_summary = None
     if args.cmd == "demo":
         manifest = refine_traces_to_bundle(
             sample_production_traces(),
             args.out,
             mode=args.mode,
             org_terms=("AcmeCorp", "AcmeHoldings"),
+        )
+    elif args.cmd == "refine-cloak":
+        traces, summary = ingest_cloak_jsonl(
+            Path(args.jsonl),
+            blocked_tools=tuple(args.blocked_tool),
+        )
+        ingest_summary = summary.to_dict()
+        manifest = refine_traces_to_bundle(
+            traces,
+            args.out,
+            mode=args.mode,
+            org_terms=tuple(args.org_term),
         )
     else:
         traces = _load_traces_jsonl(Path(args.traces))
@@ -71,18 +96,16 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             org_terms=tuple(args.org_term),
         )
-    print(
-        json.dumps(
-            {
-                "status": "ok",
-                "mode": manifest["mode"],
-                "tasks_certified": manifest["tasks_certified"],
-                "zero_leak_verified": manifest["privacy_audit"]["zero_leak_verified"],
-                "red_team_hacks_found": manifest["red_team_hacks_found"],
-            },
-            indent=2,
-        )
-    )
+    output_payload = {
+        "status": "ok",
+        "mode": manifest["mode"],
+        "tasks_certified": manifest["tasks_certified"],
+        "zero_leak_verified": manifest["privacy_audit"]["zero_leak_verified"],
+        "red_team_hacks_found": manifest["red_team_hacks_found"],
+    }
+    if ingest_summary is not None:
+        output_payload["cloak_ingest"] = ingest_summary
+    print(json.dumps(output_payload, indent=2))
     return 0
 
 

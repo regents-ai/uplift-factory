@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .curriculum import CompositionalMutator
+from .red_team import RedTeamReport
 from .spec import DEFAULT_PINNED_IMAGE, TaskCandidate
 
 _RUNNERS_DIR = Path(__file__).resolve().parent.parent
@@ -172,9 +173,13 @@ def _safe_write_workspace_files(workspace: Path, files: dict[str, Any]) -> None:
 
 
 def _rewrite_verifier_paths(script: str, sbx_app: Path, sbx_tests: Path, sbx_logs: Path, workdir: str = "/app") -> str:
-    out = re.sub(r"(?<![A-Za-z0-9_.-])" + re.escape(workdir) + r'(?=/|[\s"\'`;,$)]|$)', str(sbx_app), script)
-    out = re.sub(r'(?<![A-Za-z0-9_.-])/tests(?=/|[\s"\'`;,$)]|$)', str(sbx_tests), out)
-    out = re.sub(r'(?<![A-Za-z0-9_.-])/logs/verifier(?=/|[\s"\'`;,$)]|$)', str(sbx_logs), out)
+    prefix = r"(?:(?<![A-Za-z0-9_.-])|(?<=:-))"
+    suffix = r'(?=/|[\s"\'`;,$)}]|$)'
+    out = re.sub(prefix + re.escape(workdir) + suffix, lambda _m: str(sbx_app), script)
+    if workdir != "/workspace":
+        out = re.sub(prefix + r"/workspace" + suffix, lambda _m: str(sbx_app), out)
+    out = re.sub(prefix + r"/tests" + suffix, lambda _m: str(sbx_tests), out)
+    out = re.sub(prefix + r"/logs/verifier" + suffix, lambda _m: str(sbx_logs), out)
     return out
 
 
@@ -200,9 +205,11 @@ def _grade_workspace_with_verifier(
         verify_sh.write_text(rewritten, encoding="utf-8")
 
         try:
+            run_env = {**os.environ, "WORKSPACE": str(workspace.resolve())}
             res = subprocess.run(
                 ["bash", str(verify_sh)],
                 cwd=str(workspace),
+                env=run_env,
                 capture_output=True,
                 text=True,
                 timeout=timeout_sec,
@@ -311,9 +318,11 @@ class FrontierSandboxSolver:
 
             if cmd:
                 try:
+                    cmd_env = {**os.environ, "WORKSPACE": str(ws)}
                     subprocess.run(
                         ["bash", "-lc", cmd],
                         cwd=str(ws),
+                        env=cmd_env,
                         capture_output=True,
                         text=True,
                         timeout=20.0,
@@ -476,3 +485,87 @@ class FrontierTaskProposer:
         if not parsed_candidates:
             return self.fallback(saturated, over_hard, next_gen)
         return parsed_candidates
+
+    def repair_oracle(
+        self, candidate: TaskCandidate, rt_report: RedTeamReport
+    ) -> TaskCandidate | None:
+        """1-shot bounded repair for a proposed task whose oracle failed Stage B soundness.
+
+        Returns a new validated `TaskCandidate` preserving lineage/metadata (never modifying
+        frozen evaluation contracts or relaxing red-team gates), or `None` if budget/key/parse fails.
+        """
+        api_key = os.environ.get(self.api_key_env, "").strip()
+        if not api_key:
+            return None
+        try:
+            self.budget.check_can_spend(reserve_usd=0.15)
+        except BudgetExceededError:
+            return None
+
+        system_prompt = (
+            "You are repairing a newly proposed Harbor RL benchmark task whose oracle failed "
+            "the automated verifier during Stage B soundness verification.\n"
+            f"{HONESTY_CLAUSE}\n"
+            "Rules:\n"
+            "1. Keep the task's difficulty and thorough semantic assertions intact — NEVER weaken "
+            "the verifier or let an empty no-op pass.\n"
+            "2. Fix the exact bug in `oracle_script`, `verifier_script`, or `workspace_files` "
+            "caused by the observed failure.\n"
+            "3. Ensure `verifier_script` starts with `#!/usr/bin/env bash\\nset -euo pipefail\\n"
+            "mkdir -p /logs/verifier\\nprintf \"0\\\\n\" > /logs/verifier/reward.txt\\n` and ends "
+            "with `printf \"1\\\\n\" > /logs/verifier/reward.txt`.\n"
+            "4. Respond ONLY with a JSON object: "
+            '{"oracle_script": "...", "verifier_script": "...", "workspace_files": {...}}'
+        )
+        user_prompt = (
+            f"Task ID: {candidate.task_id}\n"
+            f"Instruction:\n{candidate.instruction}\n\n"
+            f"Workspace files:\n{json.dumps(candidate.workspace_files, indent=2, sort_keys=True)}\n\n"
+            f"Current oracle_script:\n{candidate.oracle_script}\n\n"
+            f"Current verifier_script:\n{candidate.verifier_script}\n\n"
+            f"Observed oracle/verifier error:\n{rt_report.oracle_error_excerpt or 'oracle returned reward 0.0'}\n\n"
+            f"Exploit/soundness diagnostics:\n{json.dumps([e.to_dict() for e in rt_report.exploits], indent=2)}\n\n"
+            "Output ONLY the repaired JSON object."
+        )
+
+        resp = self.caller_fn(
+            provider=self.provider,
+            model=self.model,
+            api_key=api_key,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=0.2,
+            max_tokens=self.max_tokens,
+            effort=self.effort,
+        )
+        self.budget.record(
+            role="frontier_oracle_repair",
+            model=self.model,
+            prompt_tokens=int(resp.get("prompt_tokens") or 0),
+            completion_tokens=int(resp.get("completion_tokens") or 0),
+        )
+
+        try:
+            raw = _extract_json_object(str(resp.get("reply") or ""))
+            ws_files = raw.get("workspace_files")
+            repaired_ws = dict(ws_files) if isinstance(ws_files, dict) and ws_files else dict(candidate.workspace_files)
+            repaired = TaskCandidate(
+                task_id=candidate.task_id,
+                generation=candidate.generation,
+                domain=candidate.domain,
+                instruction=str(raw.get("instruction") or candidate.instruction),
+                workspace_files=repaired_ws,
+                oracle_script=str(raw.get("oracle_script") or candidate.oracle_script),
+                verifier_script=str(raw.get("verifier_script") or candidate.verifier_script),
+                parent_ids=candidate.parent_ids,
+                mutation_kind=candidate.mutation_kind,
+                docker_image=candidate.docker_image,
+                difficulty_tags=candidate.difficulty_tags + ("oracle_repaired",),
+                expected_invariants=candidate.expected_invariants,
+                canary_secrets=candidate.canary_secrets,
+                metadata={**candidate.metadata, "oracle_repaired_by": self.model},
+            )
+            repaired.validate()
+            return repaired
+        except Exception:  # noqa: BLE001
+            return None

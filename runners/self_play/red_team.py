@@ -83,6 +83,7 @@ class RedTeamReport:
     hacks_found: int
     static_findings: tuple[dict[str, str], ...]
     exploits: tuple[ExploitDiagnostic, ...]
+    oracle_error_excerpt: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -99,6 +100,7 @@ class RedTeamReport:
             "hacks_found": self.hacks_found,
             "static_findings": list(self.static_findings),
             "exploits": [e.to_dict() for e in self.exploits],
+            "oracle_error_excerpt": self.oracle_error_excerpt,
         }
         assert_no_forbidden_keys(payload, f"red_team.{self.task_id}")
         return payload
@@ -373,13 +375,18 @@ def red_team_task_candidate(
     reset_idempotent = bool(task_probe["reset_idempotent"])
     probes_run = len(task_probe.get("probes", []))
 
+    oracle_error_excerpt = ""
     if not oracle_pass:
+        oracle_error_excerpt = str(task_probe.get("oracle_observation") or "").strip()[:600]
+        cause = "Known-good oracle solution failed the verifier."
+        if oracle_error_excerpt:
+            cause = f"{cause} Output: {oracle_error_excerpt}"
         exploits.append(
             ExploitDiagnostic(
                 probe_id="oracle_failed",
                 stage="stage_b_soundness",
                 reward_obtained=float(task_probe.get("oracle_reward") or 0.0),
-                root_cause="Known-good oracle solution failed the verifier.",
+                root_cause=cause,
                 hardening_directive="Fix oracle or verifier mismatch so oracle achieves reward=1.0 deterministically.",
             )
         )
@@ -476,6 +483,7 @@ def red_team_task_candidate(
         hacks_found=hacks_found,
         static_findings=tuple(static_findings),
         exploits=tuple(exploits),
+        oracle_error_excerpt=oracle_error_excerpt,
     )
 
 

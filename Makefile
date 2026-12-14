@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting toy-model-climb release live-check readiness
+.PHONY: help check check-style check-platform check-required-fixes check-cli check-siwa-latest check-contracts check-plugins check-v2 check-dependency-parity toys toy-skills toy-evals toy-environments toy-models toy-forecasting toy-model-climb release live-check readiness
 help:
-	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest, check-contracts or check-plugins for one component."
+	@echo "Run make check for every gate, or check-style, check-platform, check-required-fixes, check-cli, check-siwa-latest, check-contracts, check-plugins or check-v2 for one component."
 	@echo "Run make toys to run each line's public sample from intake to report with the real tools, or toy-skills, toy-evals, toy-environments or toy-models for one (README, Toys)."
 	@echo "Run make release to run every gate, then build the committed tree into an image and start it against a throwaway database."
 	@echo "Run LIVE_URL=<factory URL> SIWA_AGENT_HOME=<paired agent folder> make live-check to verify factory health, the running commit and agent pairing."
@@ -50,6 +50,13 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_rl_rigor_10x.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_colab_pool_and_tournament.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_epistemic_search.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_self_play_frontier.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_frontier_api_adapter.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_trace_refinery.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_harness_uplift.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_micro_rsi.py -v
+# Fast targeted gate for Uplift Factory 2.0 Engines 1-4 (self-play, Cloak refinery, 4-layer harness, Micro-RSI).
+check-v2:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_self_play_frontier.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_frontier_api_adapter.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_trace_refinery.py -v

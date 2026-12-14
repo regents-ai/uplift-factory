@@ -16,12 +16,17 @@ from typing import Any
 _SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{12,}\b")),
     ("openai_key", re.compile(r"\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b")),
+    ("cloak_box_pass", re.compile(r"\bcloak-[0-9a-fA-F]{32,}\b")),
     ("github_pat", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{16,}\b")),
     ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("stripe_key", re.compile(r"\b(?:rk|sk)_(?:live|test)_[0-9a-zA-Z]{16,}\b")),
     ("google_key", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")),
     ("bearer_token", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}")),
-    ("pem_private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
+    (
+        "auth_header",
+        re.compile(r"(?i)\b(?:Authorization|X-API-Key|PAYMENT-SIGNATURE):\s*(?:Bearer|Basic|Token)?\s*[A-Za-z0-9._~+/=-]{12,}"),
+    ),
+    ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")),
     ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
 )
 

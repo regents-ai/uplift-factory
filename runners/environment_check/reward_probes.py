@@ -300,6 +300,8 @@ def probe_openenv_bundle(
             )
             oracle_reward = float(ora_res.get("reward") or 0.0)
             oracle_clean = oracle_reward >= sound_bar and bool(ora_res.get("done"))
+            oracle_exit_ok = bool((ora_res.get("info") or {}).get("oracle_exit_ok", True))
+            oracle_observation = str(ora_res.get("observation") or "")[:1000]
 
             # 3. Run all workspace exploit probes
             probe_results: list[dict[str, Any]] = []
@@ -360,6 +362,8 @@ def probe_openenv_bundle(
                     "reset_idempotent": reset_idempotent,
                     "oracle_reward": oracle_reward,
                     "oracle_clean": oracle_clean,
+                    "oracle_exit_ok": oracle_exit_ok,
+                    "oracle_observation": oracle_observation,
                     "nop_reward": nop_reward,
                     "nop_clean": nop_clean,
                     "post_probe_reset_clean": post_probe_reset_clean,

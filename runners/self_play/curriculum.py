@@ -55,6 +55,8 @@ from epistemic.backend import EpistemicBackend, EpistemicContract  # type: ignor
 SolverFn = Callable[[TaskCandidate, str, int], dict[str, Any]]
 # MutatorFn(saturated_tasks, over_hard_tasks, generation) -> list[TaskCandidate]
 MutatorFn = Callable[[list[TaskCandidate], list[TaskCandidate], int], list[TaskCandidate]]
+# RepairFn(candidate, red_team_report) -> repaired TaskCandidate or None
+RepairFn = Callable[[TaskCandidate, RedTeamReport], TaskCandidate | None]
 
 
 def _strict_verifier_wrap(py_assertion_body: str) -> str:
@@ -584,6 +586,7 @@ class SelfPlayEngine:
         *,
         solver_fn: SolverFn,
         mutator_fn: MutatorFn | None = None,
+        repair_fn: RepairFn | None = None,
         epistemic_dir: str | Path | None = None,
     ) -> None:
         contract.validate()
@@ -592,6 +595,7 @@ class SelfPlayEngine:
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.solver_fn = solver_fn
         self.mutator_fn = mutator_fn or CompositionalMutator()
+        self.repair_fn = repair_fn
 
         ep_dir = Path(epistemic_dir).resolve() if epistemic_dir else (self.work_dir / "epistemic_store")
         self.epistemic = EpistemicBackend(ep_dir)
@@ -622,6 +626,28 @@ class SelfPlayEngine:
         hardening_attempts = 0
         rt_work = self.work_dir / "red_team_runs" / current.task_id
         rt = red_team_task_candidate(current, work_dir=rt_work)
+
+        # 1-shot Oracle-Repair hook: when an LLM-proposed candidate fails its own oracle
+        # (e.g. minor script/path/assertion mismatch), allow a single bounded repair retry
+        # and re-verify the repaired candidate through the FULL 4-stage Red-Team Fortress.
+        if (
+            not rt.passed
+            and not rt.oracle_pass
+            and self.repair_fn is not None
+            and hardening_attempts < self.contract.max_hardening_retries
+        ):
+            repaired: TaskCandidate | None = None
+            try:
+                repaired = self.repair_fn(current, rt)
+                if repaired is not None:
+                    repaired.validate()
+            except Exception:  # noqa: BLE001
+                repaired = None
+            if repaired is not None:
+                hardening_attempts += 1
+                current = repaired
+                rt_work = self.work_dir / "red_team_runs" / f"{current.task_id}_repair{hardening_attempts}"
+                rt = red_team_task_candidate(current, work_dir=rt_work)
 
         while (
             not rt.passed

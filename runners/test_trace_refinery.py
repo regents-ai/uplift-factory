@@ -17,7 +17,10 @@ from refinery import (  # type: ignore[import-not-found]
     IsomorphicAnonymizer,
     RefineryPrivacyError,
     audit_zero_raw_leakage,
+    ingest_cloak_jsonl,
+    ingest_cloak_records,
     refine_traces_to_bundle,
+    sample_cloak_relay_records,
     sample_production_traces,
 )
 from self_play.spec import assert_no_forbidden_keys  # type: ignore[import-not-found]
@@ -134,6 +137,74 @@ class TestTraceRefinery(unittest.TestCase):
             self.assertEqual(payload["tasks_certified"], 2)
             self.assertTrue(payload["zero_leak_verified"])
             self.assertEqual(payload["red_team_hacks_found"], 0)
+
+    def test_cloak_nemo_relay_live_ingest_and_zero_leak_refinery(self) -> None:
+        records = sample_cloak_relay_records()
+        traces, summary = ingest_cloak_records(records)
+        self.assertEqual(summary.sessions_read, 3)
+        self.assertEqual(summary.skipped_clean_sessions, 1)
+        self.assertEqual(summary.traces_emitted, 2)
+        self.assertGreaterEqual(summary.shield_blocks_detected, 3)
+        self.assertIn("session_exfil", summary.shield_categories)
+        self.assertIn("secret_exfil", summary.shield_categories)
+        self.assertIn("blocked_tool", summary.shield_categories)
+
+        raw_secrets = (
+            "AcmeCorp",
+            "alice@acmecorp.com",
+            "sk-ant-cloaklivekey998877665544",
+            "cloak-0123456789abcdef0123456789abcdef",
+            "webhook.acmecorp.internal",
+            "cus_LiveProd7741",
+            "10.0.1.9",
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            jsonl_path = root / "cloak_relay.jsonl"
+            jsonl_path.write_text(
+                "\n".join(json.dumps(r) for r in records) + "\n",
+                encoding="utf-8",
+            )
+            file_traces, file_summary = ingest_cloak_jsonl(jsonl_path)
+            self.assertEqual(len(file_traces), 2)
+            self.assertEqual(file_summary.traces_emitted, 2)
+
+            out_dir = root / "cloak_refined"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "refinery.cli",
+                    "refine-cloak",
+                    "--jsonl",
+                    str(jsonl_path),
+                    "--mode",
+                    "lab_license_pack",
+                    "--org-term",
+                    "AcmeCorp",
+                    "--out",
+                    str(out_dir),
+                ],
+                cwd=str(_RUNNERS_DIR),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["tasks_certified"], 2)
+            self.assertTrue(payload["zero_leak_verified"])
+            self.assertEqual(payload["red_team_hacks_found"], 0)
+            self.assertEqual(payload["cloak_ingest"]["traces_emitted"], 2)
+
+            # Byte-level zero-leak verification across every emitted Harbor/OpenEnv file
+            for subdir in ("harbor", "openenv"):
+                for fp in (out_dir / subdir).rglob("*"):
+                    if fp.is_file():
+                        body = fp.read_text(encoding="utf-8", errors="replace")
+                        for secret in raw_secrets:
+                            self.assertNotIn(secret, body, f"Raw Cloak secret {secret!r} leaked into {fp}")
 
 
 if __name__ == "__main__":

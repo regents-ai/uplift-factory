@@ -11,6 +11,12 @@ from .anonymizer import (
     RefineryPrivacyError,
     audit_zero_raw_leakage,
 )
+from .cloak_ingest import (
+    CloakIngestSummary,
+    ingest_cloak_jsonl,
+    ingest_cloak_records,
+    sample_cloak_relay_records,
+)
 from .compiler import (
     CompiledRefineryArtifact,
     ProductionTrace,
@@ -24,6 +30,7 @@ from .exporter import (
 
 __all__ = [
     "AnonymizationReport",
+    "CloakIngestSummary",
     "CompiledRefineryArtifact",
     "IsomorphicAnonymizer",
     "ProductionTrace",
@@ -31,6 +38,9 @@ __all__ = [
     "SCHEMA_VERSION",
     "audit_zero_raw_leakage",
     "compile_trace_to_task_and_case",
+    "ingest_cloak_jsonl",
+    "ingest_cloak_records",
     "refine_traces_to_bundle",
+    "sample_cloak_relay_records",
     "sample_production_traces",
 ]

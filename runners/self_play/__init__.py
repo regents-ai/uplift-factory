@@ -6,6 +6,7 @@ Safety & Anti-Hack Fortress) for Techtree + Uplift Factory (`techtree.self_play.
 
 from .curriculum import (
     CompositionalMutator,
+    RepairFn,
     SelfPlayEngine,
     export_frontier_exchange_pack,
     seed_domain_tasks,
@@ -34,6 +35,7 @@ __all__ = [
     "ExploitDiagnostic",
     "FORBIDDEN_COST_KEYS",
     "RedTeamReport",
+    "RepairFn",
     "SCHEMA_VERSION",
     "SelfPlayContract",
     "SelfPlayEngine",

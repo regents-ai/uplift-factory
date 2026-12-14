@@ -121,7 +121,13 @@ def main(argv: list[str] | None = None) -> int:
             trials_per_task=args.trials,
             max_generations=args.generations,
         )
-        engine = SelfPlayEngine(contract, out / "work", solver_fn=solver, mutator_fn=proposer)
+        engine = SelfPlayEngine(
+            contract,
+            out / "work",
+            solver_fn=solver,
+            mutator_fn=proposer,
+            repair_fn=proposer.repair_oracle,
+        )
         summary = engine.run(seed_domain_tasks(args.domain))
         card = export_frontier_exchange_pack(engine, out / "exchange_pack")
         # Persist internal API token/USD accounting STRICTLY outside exchange_pack/
