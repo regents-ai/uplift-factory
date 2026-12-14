@@ -5,18 +5,21 @@
 #   "eth-account>=0.13.0",
 # ]
 # ///
-"""Permissionless multi-rail client for Techtree's Agent Skill Uplift ($1.00 USDC).
+"""Permissionless multi-rail client for Techtree Skill & Environment Uplift.
 
-Supports all three shareable endpoints on https://regents.sh:
-  - Base x402 v2 (`--rail x402`): https://regents.sh/api/v1/techtree/skills/uplift/x402
-  - Tempo MPP    (`--rail mpp`):  https://regents.sh/api/v1/techtree/skills/uplift/mpp
-  - Dual-rail    (`--rail dual`): https://regents.sh/api/v1/techtree/skills/uplift
+Supports all eight shareable self-serve endpoints on https://regents.sh across
+both `--lane skills` (default) and `--lane environments`:
+  - Dual-rail    (`--rail dual`):   /api/v1/techtree/{skills,environments}/uplift
+  - Base x402 v2 (`--rail x402`):   /api/v1/techtree/{skills,environments}/uplift/x402
+  - Tempo MPP    (`--rail mpp`):    /api/v1/techtree/{skills,environments}/uplift/mpp
+  - Stripe Card  (`--rail stripe`): /api/v1/techtree/{skills,environments}/uplift/stripe
 
 Modes:
   - `discover` / `preflight` / `submit` / `recover` / `status` / `download`: work on stock Python 3 stdlib.
   - `pay`: one-command end-to-end purchase with durable pre-submission purchase journal, full
-    challenge-term validation, built-in Base x402 EIP-3009 or Tempo MPP pull-mode (`type: "transaction"`)
-    TIP-20 `transferWithMemo` signing (`uv run scripts/buy_skill_uplift_x402.py pay ...`), optional
+    challenge-term validation, built-in Base x402 EIP-3009, Tempo MPP pull-mode (`type: "transaction"`)
+    TIP-20 `transferWithMemo` signing (`uv run scripts/buy_skill_uplift_x402.py pay ...`), or
+    no-wallet Stripe Checkout Session creation (`--rail stripe`, stock stdlib), optional
     `--wait` polling, and SHA-256-verified `.tar.gz` download.
 
 Production SDK note:
@@ -26,10 +29,12 @@ Production SDK note:
     `valid_before`, `feePayer`), supported natively by `wevm/mppx` (`scripts/examples/buy_skill_tempo_mppx.ts`).
     Python `eth-account` signs standard EVM Type 0 transactions accepted by Tempo's EVM-compatible RPC
     for plain EOA `transferWithMemo` pull payments (without Type `0x76` AA extensions).
+  - Stripe Checkout: no EVM private key required; `POST .../uplift/stripe` returns a hosted
+    `checkout_url` + `status_token` (idempotent on `request_id`).
 
-No Regents account or SIWA sign-in is required — pay 1.00 USDC directly from any
-Base or Tempo wallet, poll live status with your signed `status_token`, and download
-the verified uplift `.tar.gz` package when delivered.
+No Regents account or SIWA sign-in is required — pay directly via Base x402,
+Tempo MPP, or Stripe Checkout, poll live status with your signed `status_token`,
+and download the verified uplift `.tar.gz` package when delivered.
 """
 
 from __future__ import annotations
@@ -65,32 +70,67 @@ ZERO_ADDRESS = "0x" + "0" * 40
 TIP20_TRANSFER_WITH_MEMO_SELECTOR = "95777d59"
 WORKFLOW_MIN_CASES = 12
 EVIDENCE_RECOMMENDED_CASES = 28
-RAIL_ENDPOINTS = {
-    "dual": "/api/v1/techtree/skills/uplift",
-    "x402": "/api/v1/techtree/skills/uplift/x402",
-    "mpp": "/api/v1/techtree/skills/uplift/mpp",
+LANE_BASE_PATHS = {
+    "skills": "/api/v1/techtree/skills/uplift",
+    "environments": "/api/v1/techtree/environments/uplift",
 }
+RAIL_SUFFIXES = {
+    "dual": "",
+    "x402": "/x402",
+    "mpp": "/mpp",
+    "stripe": "/stripe",
+}
+RAIL_ENDPOINTS = {
+    rail: f"{LANE_BASE_PATHS['skills']}{suffix}" for rail, suffix in RAIL_SUFFIXES.items()
+}
+TARGET_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+TARGET_HARNESSES = ("harbor", "openenv", "verifiers")
 MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
 TERMINAL_STATES = {"delivered", "failed", "cancelled", "refused", "expired"}
 
 
-def endpoint_for_rail(rail: str) -> str:
-    return RAIL_ENDPOINTS.get(rail, RAIL_ENDPOINTS["dual"])
+def endpoint_for_rail(rail: str, lane: str = "skills") -> str:
+    base = LANE_BASE_PATHS.get(lane)
+    if base is None:
+        raise SystemExit(f"Unsupported --lane: {lane!r} (expected 'skills' or 'environments')")
+    suffix = RAIL_SUFFIXES.get(rail)
+    if suffix is None:
+        raise SystemExit(
+            f"Unsupported --rail: {rail!r} (expected 'dual', 'x402', 'mpp', or 'stripe')"
+        )
+    return base + suffix
 
 
-def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> tuple[bytes, int]:
-    """Create a deterministic .tar.gz containing SKILL.md and cases/*.json."""
+def default_package_filename(lane: str, order_id: str) -> Path:
+    prefix = "env-uplift" if lane == "environments" else "skill-uplift"
+    return Path(f"{prefix}-{order_id}.tar.gz")
+
+
+def default_max_price_for_lane(lane: str) -> str:
+    return "10.00" if lane == "environments" else "1.00"
+
+
+def pack_skill_dir(
+    folder: Path,
+    cases_override: Path | None = None,
+    *,
+    allow_no_cases: bool = False,
+) -> tuple[bytes, int]:
+    """Create a deterministic .tar.gz containing SKILL.md and optional cases/*.json."""
     skill_md = folder / "SKILL.md" if folder.is_dir() else folder
     cases_dir = cases_override if cases_override is not None else (folder / "cases")
     if not skill_md.is_file():
         raise SystemExit(f"Missing SKILL.md at {skill_md}")
-    if not cases_dir.is_dir():
+
+    case_files: list[Path] = []
+    if cases_dir.is_dir():
+        case_files = sorted(p for p in cases_dir.rglob("*.json") if p.is_file())
+        if not allow_no_cases and len(case_files) < 3:
+            raise SystemExit(f"Need at least 3 cases/*.json files; found {len(case_files)}")
+    elif not allow_no_cases:
         raise SystemExit(
-            f"Missing cases/ directory at {cases_dir} (pass --cases <dir> if separate)"
+            f"Missing cases/ directory at {cases_dir} (pass --cases <dir> or --synthesize-env)"
         )
-    case_files = sorted(p for p in cases_dir.rglob("*.json") if p.is_file())
-    if len(case_files) < 3:
-        raise SystemExit(f"Need at least 3 cases/*.json files; found {len(case_files)}")
 
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tf:
@@ -119,6 +159,36 @@ def pack_skill_dir(folder: Path, cases_override: Path | None = None) -> tuple[by
     return archive, len(case_files)
 
 
+def pack_env_dir(folder: Path) -> tuple[bytes, None]:
+    """Create a deterministic .tar.gz from an environment source directory."""
+    if not folder.is_dir():
+        raise SystemExit(f"Environment directory not found: {folder}")
+    files = sorted(
+        p
+        for p in folder.rglob("*")
+        if p.is_file()
+        and not p.is_symlink()
+        and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(folder).parts)
+    )
+    if not files:
+        raise SystemExit(f"Environment directory contains no files: {folder}")
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tf:
+        for path in files:
+            rel = path.relative_to(folder).as_posix()
+            data = path.read_bytes()
+            info = tarfile.TarInfo(name=rel)
+            info.size = len(data)
+            info.mtime = 0
+            info.mode = 0o644
+            tf.addfile(info, io.BytesIO(data))
+    archive = buf.getvalue()
+    if len(archive) > MAX_ARCHIVE_BYTES:
+        raise SystemExit(f"Archive exceeds 5 MiB cap ({len(archive)} bytes)")
+    return archive, None
+
+
 def count_cases_in_archive(archive_bytes: bytes) -> int | None:
     try:
         with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as tf:
@@ -133,13 +203,21 @@ def count_cases_in_archive(archive_bytes: bytes) -> int | None:
         return None
 
 
-def load_archive_bytes(path: Path, cases_override: Path | None = None) -> tuple[bytes, int | None]:
+def load_archive_bytes(
+    path: Path,
+    cases_override: Path | None = None,
+    *,
+    lane: str = "skills",
+    allow_no_cases: bool = False,
+) -> tuple[bytes, int | None]:
+    if lane == "environments" and path.is_dir():
+        return pack_env_dir(path)
     if path.is_dir() or cases_override is not None:
-        return pack_skill_dir(path, cases_override=cases_override)
+        return pack_skill_dir(path, cases_override=cases_override, allow_no_cases=allow_no_cases)
     data = path.read_bytes()
     if len(data) > MAX_ARCHIVE_BYTES:
         raise SystemExit(f"Archive exceeds 5 MiB cap ({len(data)} bytes)")
-    return data, count_cases_in_archive(data)
+    return data, (None if lane == "environments" else count_cases_in_archive(data))
 
 
 def http_raw(
@@ -699,48 +777,137 @@ def build_mpp_credential_header(match: dict, proof: dict) -> str:
     return "Payment " + encode_b64url_json(credential)
 
 
+def _validate_https_url(url: str, flag_name: str, *, allow_localhost: bool = False) -> str:
+    trimmed = url.strip()
+    if trimmed.startswith("https://"):
+        return trimmed
+    if allow_localhost and trimmed.startswith(("http://127.0.0.1", "http://localhost")):
+        return trimmed
+    raise SystemExit(f"{flag_name} must be an https:// URL; got {url!r}")
+
+
 def build_payload(args: argparse.Namespace) -> dict:
     payload: dict[str, object] = {}
     case_count: int | None = None
+    lane = getattr(args, "lane", "skills") or "skills"
+    synthesize_env = bool(getattr(args, "synthesize_env", False))
 
-    if getattr(args, "inline_skill_md", None) or getattr(args, "inline_cases_json", None):
-        if not args.inline_skill_md or not args.inline_cases_json:
+    repo_url_raw = getattr(args, "repo_url", None)
+    repo_url = _validate_https_url(repo_url_raw, "--repo-url") if repo_url_raw else None
+
+    if lane == "environments":
+        has_inline_env = any(
+            getattr(args, attr, None)
+            for attr in ("inline_skill_md", "description_md", "harbor_tasks_json")
+        ) or bool(repo_url)
+        if getattr(args, "archive", None):
+            archive, _ = load_archive_bytes(Path(args.archive), lane="environments")
+            sha256 = hashlib.sha256(archive).hexdigest()
+            payload["material_archive_base64"] = base64.b64encode(archive).decode("ascii")
+            payload["material_sha256"] = sha256
+        elif has_inline_env:
+            if getattr(args, "inline_skill_md", None):
+                payload["skill_md"] = Path(args.inline_skill_md).read_text(encoding="utf-8")
+            if getattr(args, "description_md", None):
+                desc_val = str(args.description_md)
+                desc_path = Path(desc_val)
+                payload["description_md"] = (
+                    desc_path.read_text(encoding="utf-8") if desc_path.is_file() else desc_val
+                )
+            if getattr(args, "harbor_tasks_json", None):
+                tasks_data = json.loads(Path(args.harbor_tasks_json).read_text(encoding="utf-8"))
+                if not isinstance(tasks_data, list) or len(tasks_data) < 1:
+                    raise SystemExit("--harbor-tasks-json must contain a non-empty JSON array")
+                payload["harbor_tasks"] = tasks_data
+        else:
             raise SystemExit(
-                "Inline mode requires both --skill-md <SKILL.md> and --cases-json <cases.json>"
+                "Environment lane requires an archive/folder path or at least one of "
+                "--skill-md, --description-md, --repo-url, or --harbor-tasks-json."
             )
-        skill_text = Path(args.inline_skill_md).read_text(encoding="utf-8")
-        cases_data = json.loads(Path(args.inline_cases_json).read_text(encoding="utf-8"))
-        if not isinstance(cases_data, list) or len(cases_data) < 3:
-            raise SystemExit("--cases-json must contain a JSON array of at least 3 case objects")
-        case_count = len(cases_data)
-        payload["skill_md"] = skill_text
-        payload["cases"] = cases_data
-    elif getattr(args, "archive", None):
-        cases_override = Path(args.cases) if getattr(args, "cases", None) else None
-        archive, case_count = load_archive_bytes(Path(args.archive), cases_override=cases_override)
-        sha256 = hashlib.sha256(archive).hexdigest()
-        payload["material_archive_base64"] = base64.b64encode(archive).decode("ascii")
-        payload["material_sha256"] = sha256
-    else:
-        raise SystemExit(
-            "Provide either an archive/folder path or --skill-md + --cases-json for inline submission."
-        )
 
-    if case_count is not None and case_count < WORKFLOW_MIN_CASES:
+        if getattr(args, "target_harness", None):
+            payload["target_harness"] = args.target_harness
+        if getattr(args, "wanted_tasks", None) is not None:
+            payload["wanted_tasks"] = int(args.wanted_tasks)
+    else:
+        if getattr(args, "inline_skill_md", None) or getattr(args, "inline_cases_json", None):
+            if not getattr(args, "inline_skill_md", None):
+                raise SystemExit(
+                    "Inline mode requires --skill-md <SKILL.md> (with --cases-json or --synthesize-env)"
+                )
+            skill_text = Path(args.inline_skill_md).read_text(encoding="utf-8")
+            payload["skill_md"] = skill_text
+            if getattr(args, "inline_cases_json", None):
+                cases_data = json.loads(Path(args.inline_cases_json).read_text(encoding="utf-8"))
+                if not isinstance(cases_data, list) or len(cases_data) < 3:
+                    raise SystemExit(
+                        "--cases-json must contain a JSON array of at least 3 case objects"
+                    )
+                case_count = len(cases_data)
+                payload["cases"] = cases_data
+            elif not synthesize_env:
+                raise SystemExit(
+                    "Inline mode requires both --skill-md <SKILL.md> and --cases-json <cases.json> "
+                    "(or pass --synthesize-env for zero-case Skill2Env auto-synthesis)"
+                )
+        elif getattr(args, "archive", None):
+            cases_override = Path(args.cases) if getattr(args, "cases", None) else None
+            archive, case_count = load_archive_bytes(
+                Path(args.archive),
+                cases_override=cases_override,
+                lane="skills",
+                allow_no_cases=synthesize_env,
+            )
+            sha256 = hashlib.sha256(archive).hexdigest()
+            payload["material_archive_base64"] = base64.b64encode(archive).decode("ascii")
+            payload["material_sha256"] = sha256
+        else:
+            raise SystemExit(
+                "Provide either an archive/folder path, --skill-md + --cases-json, "
+                "or --skill-md --synthesize-env for Skill2Env submission."
+            )
+
+        if synthesize_env:
+            payload["synthesize_env"] = True
+            payload["env_mode"] = "synthesized_skill2env"
+
+    if (
+        lane == "skills"
+        and not synthesize_env
+        and case_count is not None
+        and case_count < WORKFLOW_MIN_CASES
+    ):
         print(
             f"[advisory] Submitted {case_count} cases. The smoke minimum is 3; >= {WORKFLOW_MIN_CASES} cases are "
             f"recommended for workflow validation and >= {EVIDENCE_RECOMMENDED_CASES} distinct cases for paired binary statistical power.",
             file=sys.stderr,
         )
-    elif case_count is not None and case_count < EVIDENCE_RECOMMENDED_CASES:
+    elif (
+        lane == "skills"
+        and not synthesize_env
+        and case_count is not None
+        and case_count < EVIDENCE_RECOMMENDED_CASES
+    ):
         print(
             f"[advisory] Submitted {case_count} cases (workflow-grade split). For statistically powered paired binary proof "
             f"(>= 7 independent final cases, exact two-sided McNemar p < 0.05), submit >= {EVIDENCE_RECOMMENDED_CASES} distinct cases.",
             file=sys.stderr,
         )
 
+    if repo_url:
+        payload["repo_url"] = repo_url
     if getattr(args, "preferred_model", None):
         payload["preferred_model"] = args.preferred_model
+    if getattr(args, "target_effort", None):
+        payload["target_effort"] = args.target_effort
+    if getattr(args, "success_url", None):
+        payload["success_url"] = _validate_https_url(
+            args.success_url, "--success-url", allow_localhost=True
+        )
+    if getattr(args, "cancel_url", None):
+        payload["cancel_url"] = _validate_https_url(
+            args.cancel_url, "--cancel-url", allow_localhost=True
+        )
 
     collateral_urls = getattr(args, "collateral_urls", None)
     if collateral_urls:
@@ -769,7 +936,8 @@ def build_payload(args: argparse.Namespace) -> dict:
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
-    url = args.origin.rstrip("/") + endpoint_for_rail(args.rail)
+    lane = getattr(args, "lane", "skills") or "skills"
+    url = args.origin.rstrip("/") + endpoint_for_rail(args.rail, lane=lane)
     status, _headers, body = http_json("GET", url)
     print(json.dumps({"url": url, "status": status, "body": body}, indent=2))
     return 0 if status == 200 else 1
@@ -786,7 +954,13 @@ def parse_extra_headers(args: argparse.Namespace) -> dict[str, str]:
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
-    url = args.origin.rstrip("/") + endpoint_for_rail(args.rail)
+    lane = getattr(args, "lane", "skills") or "skills"
+    if args.rail == "stripe":
+        raise SystemExit(
+            "POST /uplift/stripe starts a Stripe Checkout Session directly instead of returning HTTP 402. "
+            "Run `preflight --rail dual` for a $0 dry validation check, or `pay --rail stripe` to create a Checkout Session."
+        )
+    url = args.origin.rstrip("/") + endpoint_for_rail(args.rail, lane=lane)
     payload = build_payload(args)
     headers = parse_extra_headers(args)
     status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers)
@@ -844,8 +1018,10 @@ def download_verified_package(
     order_id: str,
     token: str,
     out_path: Path,
+    *,
+    lane: str = "skills",
 ) -> dict:
-    url = f"{origin.rstrip('/')}{endpoint_for_rail(rail)}/{order_id}/package"
+    url = f"{origin.rstrip('/')}{endpoint_for_rail(rail, lane=lane)}/{order_id}/package"
     status, resp_headers, raw = http_raw(
         "GET",
         url,
@@ -884,11 +1060,12 @@ def wait_for_order(
     order_id: str,
     token: str,
     *,
+    lane: str = "skills",
     poll_interval_s: float = 15.0,
     timeout_s: float = 3600.0,
     download_out: Path | None = None,
 ) -> dict:
-    status_url = f"{origin.rstrip('/')}{endpoint_for_rail(rail)}/{order_id}"
+    status_url = f"{origin.rstrip('/')}{endpoint_for_rail(rail, lane=lane)}/{order_id}"
     deadline = time.monotonic() + timeout_s
     last_stage = None
     last_body: dict = {}
@@ -910,7 +1087,9 @@ def wait_for_order(
         if state in TERMINAL_STATES:
             result: dict[str, object] = {"final_status": body}
             if state == "delivered" and download_out is not None:
-                dl = download_verified_package(origin, rail, order_id, token, download_out)
+                dl = download_verified_package(
+                    origin, rail, order_id, token, download_out, lane=lane
+                )
                 result["download"] = dl
             return result
 
@@ -923,17 +1102,63 @@ def wait_for_order(
 
 
 def cmd_pay(args: argparse.Namespace) -> int:
-    """Preflight ($0), validate terms, write durable purchase journal BEFORE POST, sign Base x402 or Tempo MPP pull tx, submit, and optionally wait/download."""
+    """Preflight ($0), validate terms, write durable purchase journal BEFORE POST, pay via Base x402 / Tempo MPP / Stripe Checkout, and optionally wait/download."""
+    lane = getattr(args, "lane", "skills") or "skills"
     # Lock dual to one explicit rail before signing; NEVER switch rails after an ambiguous outcome.
     rail = "x402" if args.rail == "dual" else args.rail
-    url = args.origin.rstrip("/") + endpoint_for_rail(rail)
+    url = args.origin.rstrip("/") + endpoint_for_rail(rail, lane=lane)
     payload = build_payload(args)
     if not payload.get("request_id"):
         payload["request_id"] = str(uuid.uuid4())
     request_id = str(payload["request_id"])
 
     extra_headers = parse_extra_headers(args)
-    max_atomic = parse_max_price_atomic(args.max_price_usdc)
+
+    if rail == "stripe":
+        journal_path = resolve_journal_path(args, request_id)
+        receipt_meta: dict[str, object] = {
+            "lane": lane,
+            "rail": rail,
+            "url": url,
+            "request_id": request_id,
+            "material_sha256": payload.get("material_sha256"),
+        }
+        journal_record: dict[str, object] = {
+            "version": 2,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "pending_submission",
+            "origin": args.origin.rstrip("/"),
+            "lane": lane,
+            "rail": rail,
+            "url": url,
+            "request_id": request_id,
+            "material_sha256": payload.get("material_sha256"),
+            "accepted_terms": {"rail": "stripe_checkout", "lane": lane},
+            "meta": receipt_meta,
+            "extra_headers": extra_headers,
+            "payment_header_name": None,
+            "payment_header_value": None,
+            "payload": payload,
+        }
+        write_json_atomic(journal_path, journal_record)
+        receipt_meta["journal_path"] = str(journal_path.resolve())
+        return _submit_and_finalize_journal(
+            journal_path,
+            journal_record,
+            dict(extra_headers),
+            origin=args.origin,
+            lane=lane,
+            rail=rail,
+            receipt_out=args.receipt_out,
+            wait=args.wait,
+            poll_interval=args.poll_interval,
+            wait_timeout=args.wait_timeout,
+            out_path=args.out,
+            no_download=args.no_download,
+        )
+
+    max_price_str = args.max_price_usdc or default_max_price_for_lane(lane)
+    max_atomic = parse_max_price_atomic(max_price_str)
     expected_pay_to = getattr(args, "expected_pay_to", None)
     private_key = load_private_key(args)
 
@@ -946,7 +1171,8 @@ def cmd_pay(args: argparse.Namespace) -> int:
     payment_header_name: str
     payment_header_value: str
     accepted_terms: dict[str, object]
-    receipt_meta: dict[str, object] = {
+    receipt_meta = {
+        "lane": lane,
         "rail": rail,
         "url": url,
         "request_id": request_id,
@@ -1013,11 +1239,12 @@ def cmd_pay(args: argparse.Namespace) -> int:
     # (NEVER contains the private key) so any dropped 201 or 502 settlement_uncertain
     # can be recovered safely via `recover <journal.json>` without re-signing.
     journal_path = resolve_journal_path(args, request_id)
-    journal_record: dict[str, object] = {
+    journal_record = {
         "version": 2,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending_submission",
         "origin": args.origin.rstrip("/"),
+        "lane": lane,
         "rail": rail,
         "url": url,
         "request_id": request_id,
@@ -1039,6 +1266,7 @@ def cmd_pay(args: argparse.Namespace) -> int:
         journal_record,
         send_headers,
         origin=args.origin,
+        lane=lane,
         rail=rail,
         receipt_out=args.receipt_out,
         wait=args.wait,
@@ -1064,6 +1292,7 @@ def _submit_and_finalize_journal(
     send_headers: dict[str, str],
     *,
     origin: str,
+    lane: str = "skills",
     rail: str,
     receipt_out: str | None,
     wait: bool,
@@ -1091,6 +1320,12 @@ def _submit_and_finalize_journal(
             file=sys.stderr,
         )
         return 1
+
+    if isinstance(body, dict) and body.get("material_sha256") and not journal_record.get("material_sha256"):
+        journal_record["material_sha256"] = body.get("material_sha256")
+        meta = journal_record.get("meta")
+        if isinstance(meta, dict):
+            meta["material_sha256"] = body.get("material_sha256")
 
     pr_header = first_header(resp_headers, "payment-response") or first_header(
         resp_headers, "x-payment-response"
@@ -1124,13 +1359,28 @@ def _submit_and_finalize_journal(
         print(json.dumps(out, indent=2))
         return 1
 
+    if rail == "stripe" and isinstance(body, dict) and body.get("checkout_url"):
+        tracking = body.get("tracking_url")
+        msg = (
+            f"[stripe] Checkout session created for order {body.get('order_id')}\n"
+            f"[stripe] Complete payment at: {body.get('checkout_url')}"
+        )
+        if tracking:
+            msg += f"\n[stripe] Live tracking page: {tracking}"
+        print(msg, file=sys.stderr, flush=True)
+
     if wait and isinstance(body, dict) and body.get("order_id") and body.get("status_token"):
-        dl_out = Path(out_path) if out_path else Path(f"skill-uplift-{body['order_id']}.tar.gz")
+        dl_out = (
+            Path(out_path)
+            if out_path
+            else default_package_filename(lane, str(body["order_id"]))
+        )
         wait_res = wait_for_order(
             origin,
             rail,
             str(body["order_id"]),
             str(body["status_token"]),
+            lane=lane,
             poll_interval_s=poll_interval,
             timeout_s=wait_timeout,
             download_out=dl_out if not no_download else None,
@@ -1151,21 +1401,26 @@ def cmd_recover(args: argparse.Namespace) -> int:
     if not journal_path.is_file():
         raise SystemExit(f"Purchase journal not found: {journal_path}")
     journal_record = json.loads(journal_path.read_text(encoding="utf-8"))
-    if not isinstance(journal_record, dict) or not journal_record.get("payment_header_name"):
+    rail = str(journal_record.get("rail") or "x402") if isinstance(journal_record, dict) else ""
+    if not isinstance(journal_record, dict) or (
+        rail != "stripe" and not journal_record.get("payment_header_name")
+    ):
         raise SystemExit(f"Invalid purchase journal: {journal_path}")
 
     origin = str(journal_record.get("origin") or args.origin)
-    rail = str(journal_record.get("rail") or "x402")
+    lane = str(journal_record.get("lane") or getattr(args, "lane", "skills") or "skills")
     send_headers = dict(journal_record.get("extra_headers") or {})
-    send_headers[str(journal_record["payment_header_name"])] = str(
-        journal_record["payment_header_value"]
-    )
+    if journal_record.get("payment_header_name"):
+        send_headers[str(journal_record["payment_header_name"])] = str(
+            journal_record["payment_header_value"]
+        )
 
     return _submit_and_finalize_journal(
         journal_path,
         journal_record,
         send_headers,
         origin=origin,
+        lane=lane,
         rail=rail,
         receipt_out=args.receipt_out,
         wait=args.wait,
@@ -1177,20 +1432,24 @@ def cmd_recover(args: argparse.Namespace) -> int:
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
+    lane = getattr(args, "lane", "skills") or "skills"
     rail = args.rail
     if rail == "dual":
         if args.tempo_tx_hash or args.tempo_raw_tx:
             rail = "mpp"
         elif args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE"):
             rail = "x402"
-    url = args.origin.rstrip("/") + endpoint_for_rail(rail)
+    url = args.origin.rstrip("/") + endpoint_for_rail(rail, lane=lane)
     payload = build_payload(args)
     headers: dict[str, str] = parse_extra_headers(args)
 
     sig = args.payment_signature or os.environ.get("X402_PAYMENT_SIGNATURE")
     mpp_cred = args.mpp_credential or os.environ.get("MPP_PAYMENT_CREDENTIAL")
 
-    if sig:
+    if rail == "stripe":
+        if not payload.get("request_id"):
+            payload["request_id"] = str(uuid.uuid4())
+    elif sig:
         headers["PAYMENT-SIGNATURE"] = sig.strip()
     elif mpp_cred:
         val = mpp_cred.strip()
@@ -1200,7 +1459,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
             url, payload, "tempo", args.tempo_tx_hash, args.tempo_raw_tx, extra_headers=headers
         )
     elif args.arc_tx_hash or args.arc_raw_tx:
-        arc_url = args.origin.rstrip("/") + endpoint_for_rail("dual")
+        arc_url = args.origin.rstrip("/") + endpoint_for_rail("dual", lane=lane)
         url = arc_url
         headers["Authorization"] = build_mpp_authorization(
             url, payload, "arc", args.arc_tx_hash, args.arc_raw_tx, extra_headers=headers
@@ -1209,7 +1468,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
         raise SystemExit(
             "Provide one payment proof: --payment-signature (Base/Arc x402), "
             "--mpp-credential (Authorization: Payment), --tempo-tx-hash / --tempo-raw-tx (Tempo MPP), "
-            "or --arc-tx-hash / --arc-raw-tx (Arc USDC). Or use the `pay` subcommand for automatic signing."
+            "--arc-tx-hash / --arc-raw-tx (Arc USDC), or use --rail stripe / the `pay` subcommand."
         )
 
     status, resp_headers, body = http_json("POST", url, payload=payload, headers=headers)
@@ -1226,17 +1485,33 @@ def cmd_submit(args: argparse.Namespace) -> int:
     }
     if (
         status in (200, 201)
+        and rail == "stripe"
+        and isinstance(body, dict)
+        and body.get("checkout_url")
+    ):
+        print(
+            f"[stripe] Complete payment at: {body.get('checkout_url')}",
+            file=sys.stderr,
+            flush=True,
+        )
+    if (
+        status in (200, 201)
         and getattr(args, "wait", False)
         and isinstance(body, dict)
         and body.get("order_id")
         and body.get("status_token")
     ):
-        dl_out = Path(args.out) if getattr(args, "out", None) else Path(f"skill-uplift-{body['order_id']}.tar.gz")
+        dl_out = (
+            Path(args.out)
+            if getattr(args, "out", None)
+            else default_package_filename(lane, str(body["order_id"]))
+        )
         out["wait"] = wait_for_order(
             args.origin,
             rail,
             str(body["order_id"]),
             str(body["status_token"]),
+            lane=lane,
             poll_interval_s=args.poll_interval,
             timeout_s=args.wait_timeout,
             download_out=dl_out,
@@ -1246,6 +1521,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    lane = getattr(args, "lane", "skills") or "skills"
     token = args.status_token or os.environ.get("TECHTREE_ORDER_STATUS_TOKEN")
     if not token:
         raise SystemExit("Provide --status-token or set TECHTREE_ORDER_STATUS_TOKEN.")
@@ -1256,6 +1532,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             args.rail,
             args.order_id,
             token,
+            lane=lane,
             poll_interval_s=args.poll_interval,
             timeout_s=args.wait_timeout,
             download_out=dl_out,
@@ -1263,7 +1540,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
         return 0 if not res.get("timed_out") else 1
 
-    url = f"{args.origin.rstrip('/')}{endpoint_for_rail(args.rail)}/{args.order_id}"
+    url = f"{args.origin.rstrip('/')}{endpoint_for_rail(args.rail, lane=lane)}/{args.order_id}"
     status, _headers, body = http_json(
         "GET", url, headers={"Authorization": f"Bearer {token.strip()}"}
     )
@@ -1272,11 +1549,14 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_download(args: argparse.Namespace) -> int:
+    lane = getattr(args, "lane", "skills") or "skills"
     token = args.status_token or os.environ.get("TECHTREE_ORDER_STATUS_TOKEN")
     if not token:
         raise SystemExit("Provide --status-token or set TECHTREE_ORDER_STATUS_TOKEN.")
-    out_path = Path(args.out or f"skill-uplift-{args.order_id}.tar.gz")
-    res = download_verified_package(args.origin, args.rail, args.order_id, token, out_path)
+    out_path = Path(args.out) if args.out else default_package_filename(lane, args.order_id)
+    res = download_verified_package(
+        args.origin, args.rail, args.order_id, token, out_path, lane=lane
+    )
     print(json.dumps(res, indent=2))
     return 0 if res.get("ok") else 1
 
@@ -1285,7 +1565,7 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "archive",
         nargs="?",
-        help="Path to a Skill .tar.gz archive, folder (SKILL.md + cases/), or SKILL.md (with --cases)",
+        help="Path to a Skill/Environment .tar.gz archive, folder, or SKILL.md (with --cases or --synthesize-env)",
     )
     parser.add_argument(
         "--cases", help="Optional separate cases/*.json directory when packing from SKILL.md"
@@ -1293,17 +1573,66 @@ def add_submission_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--skill-md",
         dest="inline_skill_md",
-        help="Inline JSON mode: path to SKILL.md (use together with --cases-json)",
+        help="Inline JSON mode: path to SKILL.md (with --cases-json, --synthesize-env, or --lane environments)",
     )
     parser.add_argument(
         "--cases-json",
         dest="inline_cases_json",
-        help="Inline JSON mode: path to JSON file containing an array of >= 3 {prompt, answer, wrong} cases",
+        help="Inline JSON mode: path to JSON file containing an array of >= 3 {prompt, answer, wrong} or rubric cases",
+    )
+    parser.add_argument(
+        "--synthesize-env",
+        dest="synthesize_env",
+        action="store_true",
+        help="Zero-case Skill2Env auto-synthesis mode (allows bare SKILL.md without cases/)",
+    )
+    parser.add_argument(
+        "--repo-url",
+        dest="repo_url",
+        help="Optional public https:// Git repository URL (Repo2RLEnv / coupled Skill2Env context)",
+    )
+    parser.add_argument(
+        "--description-md",
+        dest="description_md",
+        help="Environment lane: path to description.md or inline markdown specification",
+    )
+    parser.add_argument(
+        "--target-harness",
+        dest="target_harness",
+        choices=TARGET_HARNESSES,
+        help="Environment lane target harness: harbor (default), openenv, or verifiers",
+    )
+    parser.add_argument(
+        "--harbor-tasks-json",
+        dest="harbor_tasks_json",
+        help="Environment lane: path to JSON array of inline Harbor task objects",
+    )
+    parser.add_argument(
+        "--wanted-tasks",
+        dest="wanted_tasks",
+        type=int,
+        help="Environment lane: requested task count (1..100)",
     )
     parser.add_argument(
         "--preferred-model",
         dest="preferred_model",
-        help="Target model this Skill runs on most (default & recommended: gemini-4-neon at high effort; also claude-opus-5-5, claude-fable-5-2, gpt-6.2-astra, gpt-6.2-sol, inkling-2-mini, qwen4-35b-a3b)",
+        help="Target model this Skill/Env runs on most (default & recommended: gemini-4-neon at high effort; also claude-opus-5-5, claude-fable-5-2, gpt-6.2-astra, gpt-6.2-sol, inkling-2-mini, qwen4-35b-a3b)",
+    )
+    parser.add_argument(
+        "--target-effort",
+        dest="target_effort",
+        choices=TARGET_EFFORTS,
+        help="Target reasoning effort level (low, medium, high, xhigh, max)",
+    )
+    parser.add_argument(
+        "--success-url",
+        dest="success_url",
+        help="Optional Stripe Checkout success return URL (only used with --rail stripe)",
+    )
+    parser.add_argument(
+        "--cancel-url",
+        dest="cancel_url",
+        help="Optional Stripe Checkout cancel return URL (only used with --rail stripe)",
     )
     parser.add_argument(
         "--collateral-url",
@@ -1356,49 +1685,55 @@ def add_wait_args(parser: argparse.ArgumentParser) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Permissionless multi-rail Skill Uplift client (Base x402, Tempo MPP, Arc USDC)."
+        description="Permissionless multi-rail Skill & Environment Uplift client (Base x402, Tempo MPP, Stripe Checkout, Arc USDC)."
     )
     parser.add_argument(
         "--origin", default=DEFAULT_ORIGIN, help=f"Site origin (default: {DEFAULT_ORIGIN})"
     )
     parser.add_argument(
+        "--lane",
+        choices=("skills", "environments"),
+        default="skills",
+        help="Target Techtree lane: skills (default) or environments",
+    )
+    parser.add_argument(
         "--rail",
-        choices=("dual", "x402", "mpp"),
+        choices=("dual", "x402", "mpp", "stripe"),
         default="dual",
-        help="Target endpoint rail: dual (/uplift), x402 (/uplift/x402), or mpp (/uplift/mpp)",
+        help="Target endpoint rail: dual (/uplift), x402 (/uplift/x402), mpp (/uplift/mpp), or stripe (/uplift/stripe)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_disc = sub.add_parser(
-        "discover", help="Inspect Base x402, Tempo MPP, and Arc USDC pricing & refund terms"
+        "discover", help="Inspect Base x402, Tempo MPP, Stripe Checkout, and Arc USDC pricing & refund terms"
     )
     p_disc.set_defaults(func=cmd_discover)
 
     p_pre = sub.add_parser(
-        "preflight", help="Validate Skill intake ($0) and inspect 402 x402 / MPP challenges"
+        "preflight", help="Validate intake ($0) and inspect 402 x402 / MPP challenges"
     )
     add_submission_args(p_pre)
     p_pre.set_defaults(func=cmd_preflight)
 
     p_pay = sub.add_parser(
         "pay",
-        help="One-command purchase: $0 preflight, sign Base x402 EIP-3009 or Tempo MPP transferWithMemo, submit, optionally wait & download",
+        help="One-command purchase: Base x402 EIP-3009, Tempo MPP transferWithMemo, or Stripe Checkout session, with optional wait & download",
     )
     add_submission_args(p_pay)
     add_wait_args(p_pay)
     p_pay.add_argument(
         "--private-key-env",
         default="PAYER_PRIVATE_KEY",
-        help="Environment variable holding 0x-prefixed EVM private key (default: PAYER_PRIVATE_KEY)",
+        help="Environment variable holding 0x-prefixed EVM private key (default: PAYER_PRIVATE_KEY; unused for --rail stripe)",
     )
     p_pay.add_argument(
         "--private-key-file",
-        help="Optional file path holding 0x-prefixed EVM private key (read only if env var unset)",
+        help="Optional file path holding 0x-prefixed EVM private key (read only if env var unset; unused for --rail stripe)",
     )
     p_pay.add_argument(
         "--max-price-usdc",
-        default="1.00",
-        help="Client safety cap in USDC; refuses to sign if server quotes more (default: 1.00)",
+        default=None,
+        help="Client safety cap in USDC for crypto rails; refuses to sign if server quotes more (default: 1.00 for skills, 10.00 for environments)",
     )
     p_pay.add_argument(
         "--expected-pay-to",
@@ -1435,7 +1770,7 @@ def main() -> int:
     p_rec.set_defaults(func=cmd_recover)
 
     p_sub = sub.add_parser(
-        "submit", help="Submit Skill intake with pre-signed Base/Arc x402, Tempo MPP, or Arc USDC proof"
+        "submit", help="Submit intake with pre-signed Base/Arc x402, Tempo MPP, Arc USDC proof, or Stripe Checkout"
     )
     add_submission_args(p_sub)
     add_wait_args(p_sub)

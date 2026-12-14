@@ -909,8 +909,12 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     end
   end
 
-  defp diagnostic_tasks(%{runbook: %{managed_offer: "environments-pilot-v3"}}, nil, summary),
-    do: Enum.map(summary["tasks"], & &1["task"]) -- summary["sound_tasks"]
+  defp diagnostic_tasks(%{runbook: %{managed_offer: offer}}, nil, summary)
+       when is_binary(offer) do
+    if UpliftFactory.Factory.ManagedOrder.environment_offer?(offer),
+      do: Enum.map(summary["tasks"], & &1["task"]) -- summary["sound_tasks"],
+      else: []
+  end
 
   defp diagnostic_tasks(_job, _baseline, _summary), do: []
 

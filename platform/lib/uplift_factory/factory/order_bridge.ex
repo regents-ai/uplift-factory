@@ -88,21 +88,20 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  @doc "Takes in paid orders and paid Skills pilots from the configured site."
+  @doc "Recovers running claims and takes in paid orders and self-serve pilots from the configured site."
   @spec claim_paid_orders() :: :ok | {:error, term()}
   def claim_paid_orders do
     with {:ok, cfg} <- fetch_config(),
-         {:ok, paid} <- list_orders(cfg, "paid"),
-         {:ok, running} <- list_orders(cfg, "running") do
-      {pilots, ordinary} = Enum.split_with(paid, &pilot?/1)
-      pilot_orders = pilots ++ Enum.filter(running, &pilot?/1)
-      results = Enum.map(pilot_orders, &queue_pilot/1)
-      ordinary_result = ingest_all(cfg, ordinary)
+         {:ok, running} <- list_orders(cfg, "running"),
+         {:ok, paid} <- list_orders(cfg, "paid") do
+      {running_pilots, running_ordinary} = Enum.split_with(running, &pilot?/1)
+      {paid_pilots, paid_ordinary} = Enum.split_with(paid, &pilot?/1)
+      results = Enum.map(running_pilots ++ paid_pilots, &queue_pilot/1)
+      ordinary_result = ingest_all(cfg, running_ordinary ++ paid_ordinary)
       Enum.find(results, ordinary_result, &match?({:error, _}, &1))
     end
   end
 
-  @pilots ["skills-pilot-v2", "skills-pilot-v3", "skills-pilot-x402-v1"]
   defp pilot?(%{"offer" => nil, "manual_started_at" => t}) when is_binary(t), do: true
   defp pilot?(order), do: ManagedOrder.pilot?(order)
 
@@ -124,6 +123,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
   defp list_orders(cfg, state) do
     case request(:get, cfg, "#{cfg.path_prefix}?state=#{state}") do
       {:ok, %{status: 200, body: %{"orders" => orders}}} when is_list(orders) -> {:ok, orders}
+      {:ok, %{status: 200}} -> {:error, :invalid_orders_response}
       {:ok, %{status: status}} -> {:error, "site returned HTTP #{status}"}
       {:error, reason} -> {:error, reason}
     end
@@ -188,8 +188,13 @@ defmodule UpliftFactory.Factory.OrderBridge do
   defp confirm_stage(%{runbook: %{manual_started_at: %DateTime{}}}, id, digest, ack),
     do: verified_stage(id, digest, ack)
 
-  defp confirm_stage(%{runbook: %{skills_pilot_offer: offer}}, id, digest, ack)
-       when offer in @pilots, do: verified_stage(id, digest, ack)
+  defp confirm_stage(%{runbook: %{skills_pilot_offer: offer}}, id, digest, ack) do
+    if ManagedOrder.pilot_offer?(offer), do: verified_stage(id, digest, ack), else: :ok
+  end
+
+  defp confirm_stage(%{runbook: %{managed_offer: offer}}, id, digest, ack) do
+    if ManagedOrder.pilot_offer?(offer), do: verified_stage(id, digest, ack), else: :ok
+  end
 
   defp confirm_stage(_job, _id, _digest, _ack), do: :ok
 
@@ -247,14 +252,8 @@ defmodule UpliftFactory.Factory.OrderBridge do
           do: :ok,
           else: open_claimed_order(cfg, order, actor)
 
-      {:ok, %{runbook: %{manual_started_at: %DateTime{}}} = job} ->
-        resume_pilot(cfg, job)
-
-      {:ok, %{runbook: %{skills_pilot_offer: offer}} = job} when offer in @pilots ->
-        resume_pilot(cfg, job)
-
-      {:ok, _existing} ->
-        :ok
+      {:ok, existing} ->
+        handle_existing_order(cfg, existing)
 
       {:error, reason} ->
         {:error, reason}
@@ -262,6 +261,21 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   defp ingest_order(_cfg, _other), do: {:error, :invalid_order_payload}
+
+  defp handle_existing_order(cfg, %{runbook: %{manual_started_at: %DateTime{}}} = job),
+    do: resume_pilot(cfg, job)
+
+  defp handle_existing_order(cfg, %{runbook: %{skills_pilot_offer: offer}} = job)
+       when is_binary(offer) do
+    if ManagedOrder.pilot_offer?(offer), do: resume_pilot(cfg, job), else: :ok
+  end
+
+  defp handle_existing_order(cfg, %{runbook: %{managed_offer: offer}} = job)
+       when is_binary(offer) do
+    if ManagedOrder.pilot_offer?(offer), do: resume_pilot(cfg, job), else: :ok
+  end
+
+  defp handle_existing_order(_cfg, _existing), do: :ok
 
   defp resume_pilot(cfg, %{state: :awaiting_cases} = job) do
     with {:ok, failed} <- Factory.fail_job(job, actor: %SystemActor{}),
@@ -420,7 +434,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
   defp order_runbook(%{"offer" => offer} = order) when is_binary(offer) do
     cond do
       ManagedOrder.pilot?(order) -> ManagedOrder.runbook(order)
-      String.contains?(offer, "-pilot-") -> {:error, :unknown_pilot_offer}
+      String.contains?(offer, ["-pilot-", "-uplift-"]) -> {:error, :unknown_pilot_offer}
       true -> {:ok, parse_runbook(order["runbook"])}
     end
   end
@@ -451,11 +465,38 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   defp order_runbook(order), do: {:ok, parse_runbook(order["runbook"])}
 
-  defp check_pilot_material(%{skills_pilot_success: _}, dir) do
-    if File.dir?(Path.join(dir, "cases")), do: :ok, else: {:error, :missing_pilot_cases}
+  @doc false
+  # sobelow_skip ["Traversal.FileModule"]
+  def check_pilot_material(%{skills_pilot_success: _} = runbook, dir) do
+    synthesized? =
+      Map.get(runbook, :synthesize_env) == true or
+        Map.get(runbook, :env_mode) == "synthesized_skill2env"
+
+    cond do
+      not File.regular?(Path.join(dir, "SKILL.md")) ->
+        {:error, :missing_skill_md}
+
+      synthesized? or File.dir?(Path.join(dir, "cases")) ->
+        :ok
+
+      true ->
+        {:error, :missing_pilot_cases}
+    end
   end
 
-  defp check_pilot_material(_, _), do: :ok
+  # sobelow_skip ["Traversal.FileModule"]
+  def check_pilot_material(%{managed_offer: offer}, dir) do
+    if ManagedOrder.environment_offer?(offer) do
+      case File.ls(dir) do
+        {:ok, [_ | _]} -> :ok
+        _ -> {:error, :missing_environment_material}
+      end
+    else
+      :ok
+    end
+  end
+
+  def check_pilot_material(_, _), do: :ok
 
   defp parse_runbook(%{} = raw) do
     %{

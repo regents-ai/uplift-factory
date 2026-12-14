@@ -420,6 +420,358 @@ class TestBuySkillUpliftX402(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_endpoint_matrix_all_eight_lane_rail_routes(self):
+        expected = {
+            ("skills", "dual"): "/api/v1/techtree/skills/uplift",
+            ("skills", "x402"): "/api/v1/techtree/skills/uplift/x402",
+            ("skills", "mpp"): "/api/v1/techtree/skills/uplift/mpp",
+            ("skills", "stripe"): "/api/v1/techtree/skills/uplift/stripe",
+            ("environments", "dual"): "/api/v1/techtree/environments/uplift",
+            ("environments", "x402"): "/api/v1/techtree/environments/uplift/x402",
+            ("environments", "mpp"): "/api/v1/techtree/environments/uplift/mpp",
+            ("environments", "stripe"): "/api/v1/techtree/environments/uplift/stripe",
+        }
+        for (lane, rail), path in expected.items():
+            self.assertEqual(cli.endpoint_for_rail(rail, lane=lane), path)
+        # Backwards-compatible 1-arg signature defaults to skills
+        self.assertEqual(cli.endpoint_for_rail("x402"), "/api/v1/techtree/skills/uplift/x402")
+        self.assertEqual(cli.endpoint_for_rail("stripe"), "/api/v1/techtree/skills/uplift/stripe")
+        with self.assertRaises(SystemExit):
+            cli.endpoint_for_rail("x402", lane="models")
+        with self.assertRaises(SystemExit):
+            cli.endpoint_for_rail("wire", lane="skills")
+
+    def test_skill2env_and_environment_inline_payload_builders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skill_md = root / "SKILL.md"
+            skill_md.write_text("# My Skill\nAlways emit deterministic JSON.\n", encoding="utf-8")
+            desc_md = root / "description.md"
+            desc_md.write_text("Build a Harbor task suite for SQL migrations.\n", encoding="utf-8")
+            tasks_json = root / "tasks.json"
+            tasks_json.write_text(
+                json.dumps([{"id": "t1", "prompt": "Fix migration ordering"}]),
+                encoding="utf-8",
+            )
+
+            # 1. Zero-case Skill2Env (--synthesize-env, no --cases-json)
+            ns_s2e = type(
+                "NS",
+                (),
+                {
+                    "lane": "skills",
+                    "inline_skill_md": str(skill_md),
+                    "inline_cases_json": None,
+                    "archive": None,
+                    "synthesize_env": True,
+                    "repo_url": "https://github.com/regents-ai/example-repo",
+                    "preferred_model": "gemini-4-neon",
+                    "target_effort": "high",
+                    "title": "Zero-case Skill2Env",
+                },
+            )()
+            p_s2e = cli.build_payload(ns_s2e)
+            self.assertTrue(p_s2e["synthesize_env"])
+            self.assertEqual(p_s2e["env_mode"], "synthesized_skill2env")
+            self.assertEqual(p_s2e["repo_url"], "https://github.com/regents-ai/example-repo")
+            self.assertEqual(p_s2e["target_effort"], "high")
+            self.assertNotIn("cases", p_s2e)
+
+            # 2. Without --synthesize-env, bare --skill-md still requires --cases-json
+            ns_missing_cases = type(
+                "NS",
+                (),
+                {
+                    "lane": "skills",
+                    "inline_skill_md": str(skill_md),
+                    "inline_cases_json": None,
+                    "archive": None,
+                    "synthesize_env": False,
+                },
+            )()
+            with self.assertRaises(SystemExit) as ctx_s:
+                cli.build_payload(ns_missing_cases)
+            self.assertIn("--synthesize-env", str(ctx_s.exception))
+
+            # 3. Environment lane inline payload (no cases, accepts description_md + repo_url + harbor_tasks)
+            ns_env = type(
+                "NS",
+                (),
+                {
+                    "lane": "environments",
+                    "inline_skill_md": None,
+                    "description_md": str(desc_md),
+                    "harbor_tasks_json": str(tasks_json),
+                    "archive": None,
+                    "repo_url": "https://github.com/regents-ai/sql-bench",
+                    "target_harness": "harbor",
+                    "wanted_tasks": 8,
+                    "preferred_model": "claude-opus-5-5",
+                    "target_effort": "xhigh",
+                },
+            )()
+            p_env = cli.build_payload(ns_env)
+            self.assertIn("Harbor task suite", p_env["description_md"])
+            self.assertEqual(p_env["target_harness"], "harbor")
+            self.assertEqual(p_env["wanted_tasks"], 8)
+            self.assertEqual(p_env["target_effort"], "xhigh")
+            self.assertEqual(len(p_env["harbor_tasks"]), 1)
+
+            # 4. Reject non-https repo_url
+            ns_bad_repo = type(
+                "NS",
+                (),
+                {
+                    "lane": "environments",
+                    "description_md": "Inline text",
+                    "repo_url": "http://insecure.example.com/repo",
+                },
+            )()
+            with self.assertRaises(SystemExit):
+                cli.build_payload(ns_bad_repo)
+
+    def test_stripe_checkout_skills_and_environments_no_private_key_and_zero_cost_keys(self):
+        forbidden_keys = {
+            "cogs_cap_cents",
+            "actual_cost_cents",
+            "spend_cap_cents",
+            "cu_spent",
+            "max_cu",
+            "compute_units_used",
+            "reserved_cents",
+            "accounted_cents",
+        }
+
+        def assert_no_forbidden(obj):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    self.assertNotIn(k, forbidden_keys, f"Forbidden internal cost key leaked: {k}")
+                    assert_no_forbidden(v)
+            elif isinstance(obj, list):
+                for item in obj:
+                    assert_no_forbidden(item)
+
+        pkg_bytes = b"fake-stripe-uplift-package-tgz"
+        pkg_sha = hashlib.sha256(pkg_bytes).hexdigest()
+        seen = {"posts": [], "gets": [], "poll_counts": {}}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                seen["posts"].append((self.path, body))
+                assert self.headers.get("PAYMENT-SIGNATURE") is None
+                assert self.headers.get("Authorization") is None
+
+                lane = "environments" if "/environments/" in self.path else "skills"
+                order_id = (
+                    "22222222-3333-4444-8555-666666666666"
+                    if lane == "environments"
+                    else "33333333-4444-4555-8666-777777777777"
+                )
+                # Simulate transient 502 on first environment post to test stdlib Stripe recover
+                if lane == "environments" and len([p for p, _ in seen["posts"] if p == self.path]) == 1:
+                    self.send_response(502)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"error": {"code": "billing_provider_failed"}}).encode())
+                    return
+
+                self.send_response(201)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "order_id": order_id,
+                            "offer": "environments-uplift-v1" if lane == "environments" else "skills-pilot-x402-v1",
+                            "lane": lane,
+                            "state": "awaiting_payment",
+                            "active": True,
+                            "resumed": False,
+                            "payment_rail": "stripe_checkout",
+                            "checkout_url": f"https://checkout.stripe.com/c/pay/cs_test_{lane}",
+                            "stripe_checkout_session_id": f"cs_test_{lane}",
+                            "tracking_url": f"http://127.0.0.1/techtree/track/{order_id}#token=tok_{lane}",
+                            "status_token": f"tok_{lane}",
+                            "material_sha256": "a" * 64,
+                        }
+                    ).encode()
+                )
+
+            def do_GET(self):
+                seen["gets"].append(self.path)
+                lane = "environments" if "/environments/" in self.path else "skills"
+                assert self.headers.get("Authorization") == f"Bearer tok_{lane}"
+                if self.path.endswith("/package"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/gzip")
+                    self.send_header("X-Package-SHA256", pkg_sha)
+                    self.end_headers()
+                    self.wfile.write(pkg_bytes)
+                    return
+
+                cnt = seen["poll_counts"].get(lane, 0) + 1
+                seen["poll_counts"][lane] = cnt
+                st = "awaiting_payment" if cnt == 1 else "delivered"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "order_id": self.path.rsplit("/", 1)[-1],
+                            "lane": lane,
+                            "state": st,
+                            "live_progress": {"stage": st, "message": f"stripe-{st}"},
+                        }
+                    ).encode()
+                )
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            # Ensure NO PAYER_PRIVATE_KEY is present for Stripe checkout
+            clean_env = {k: v for k, v in os.environ.items() if k != "PAYER_PRIVATE_KEY"}
+            script = str(Path(__file__).resolve().parent / "buy_skill_uplift_x402.py")
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_dir = Path(tmp)
+                skill_md = tmp_dir / "SKILL.md"
+                skill_md.write_text("# Stripe Skill2Env\nUse strict JSON.\n", encoding="utf-8")
+
+                # 1. preflight --rail stripe refuses cleanly
+                p_pre = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "--origin",
+                        f"http://127.0.0.1:{port}",
+                        "--rail",
+                        "stripe",
+                        "preflight",
+                        "--skill-md",
+                        str(skill_md),
+                        "--synthesize-env",
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(p_pre.returncode, 0)
+                self.assertIn("Stripe Checkout Session", p_pre.stderr)
+
+                # 2. Skills lane + Skill2Env + Stripe Checkout + --wait + verified download
+                sk_out = tmp_dir / "skills.tar.gz"
+                sk_receipt = tmp_dir / "skills.receipt.json"
+                p_sk = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "--origin",
+                        f"http://127.0.0.1:{port}",
+                        "--lane",
+                        "skills",
+                        "--rail",
+                        "stripe",
+                        "pay",
+                        "--skill-md",
+                        str(skill_md),
+                        "--synthesize-env",
+                        "--target-effort",
+                        "high",
+                        "--success-url",
+                        f"http://127.0.0.1:{port}/ok",
+                        "--wait",
+                        "--poll-interval",
+                        "1",
+                        "--receipt-out",
+                        str(sk_receipt),
+                        "-o",
+                        str(sk_out),
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_sk.returncode, 0, p_sk.stderr + p_sk.stdout)
+                self.assertIn("https://checkout.stripe.com/c/pay/cs_test_skills", p_sk.stderr)
+                self.assertEqual(sk_out.read_bytes(), pkg_bytes)
+                sk_saved = json.loads(sk_receipt.read_text(encoding="utf-8"))
+                self.assertEqual(sk_saved["body"]["payment_rail"], "stripe_checkout")
+                self.assertEqual(sk_saved["wait"]["download"]["sha256"], pkg_sha)
+                assert_no_forbidden(sk_saved)
+                assert_no_forbidden(seen["posts"][0][1])
+                self.assertEqual(seen["posts"][0][0], "/api/v1/techtree/skills/uplift/stripe")
+                self.assertTrue(seen["posts"][0][1]["synthesize_env"])
+
+                # 3. Environments lane + Stripe Checkout: first POST hits 502 -> stdlib `recover` completes + downloads
+                env_journal = tmp_dir / "env.journal.json"
+                env_out = tmp_dir / "env.tar.gz"
+                p_env_502 = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "--origin",
+                        f"http://127.0.0.1:{port}",
+                        "--lane",
+                        "environments",
+                        "--rail",
+                        "stripe",
+                        "pay",
+                        "--description-md",
+                        "Build Harbor eval tasks for parser fuzzing",
+                        "--repo-url",
+                        "https://github.com/regents-ai/parser-bench",
+                        "--target-harness",
+                        "harbor",
+                        "--journal",
+                        str(env_journal),
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_env_502.returncode, 1)
+                self.assertTrue(env_journal.is_file())
+
+                p_env_rec = subprocess.run(
+                    [
+                        sys.executable,
+                        script,
+                        "recover",
+                        str(env_journal),
+                        "--wait",
+                        "--poll-interval",
+                        "1",
+                        "-o",
+                        str(env_out),
+                    ],
+                    env=clean_env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_env_rec.returncode, 0, p_env_rec.stderr + p_env_rec.stdout)
+                self.assertEqual(env_out.read_bytes(), pkg_bytes)
+                rec_json = json.loads(p_env_rec.stdout)
+                self.assertEqual(rec_json["body"]["offer"], "environments-uplift-v1")
+                self.assertEqual(rec_json["wait"]["download"]["sha256"], pkg_sha)
+                assert_no_forbidden(rec_json)
+                env_posts = [b for p, b in seen["posts"] if p == "/api/v1/techtree/environments/uplift/stripe"]
+                self.assertEqual(len(env_posts), 2)
+                self.assertEqual(env_posts[0]["request_id"], env_posts[1]["request_id"])
+                self.assertIn(
+                    "/api/v1/techtree/environments/uplift/stripe/22222222-3333-4444-8555-666666666666/package",
+                    seen["gets"],
+                )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

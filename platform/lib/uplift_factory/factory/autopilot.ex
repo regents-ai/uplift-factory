@@ -244,19 +244,25 @@ defmodule UpliftFactory.Factory.Autopilot do
     advanced(result)
   end
 
-  defp evaluate(
-         %{state: :awaiting_tasks, runbook: %{managed_offer: "environments-pilot-v3"}} = job,
-         actor
-       ) do
-    search = Enum.find(job.steps, &(&1.kind == :managed_search))
+  defp evaluate(%{state: :awaiting_tasks, runbook: %{managed_offer: offer}} = job, actor)
+       when is_binary(offer) do
+    if UpliftFactory.Factory.ManagedOrder.environment_offer?(offer) do
+      search = Enum.find(job.steps, &(&1.kind == :managed_search))
 
-    if Enum.any?(job.steps, &(&1.kind in [:task_check, :soundness])) do
-      advanced(Factory.fail_job(job, actor: actor))
+      if Enum.any?(job.steps, &(&1.kind in [:task_check, :soundness])) do
+        advanced(Factory.fail_job(job, actor: actor))
+      else
+        path =
+          Path.join([
+            job.project.workspace,
+            UpliftFactory.Factory.Step.Run.folder(search),
+            "tasks"
+          ])
+
+        advanced(Factory.supply_tasks(job, path, actor: actor))
+      end
     else
-      path =
-        Path.join([job.project.workspace, UpliftFactory.Factory.Step.Run.folder(search), "tasks"])
-
-      advanced(Factory.supply_tasks(job, path, actor: actor))
+      :ok
     end
   end
 

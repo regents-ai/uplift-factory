@@ -29,8 +29,18 @@ defmodule UpliftFactory.Factory.Runbook do
     attribute :skills_pilot_offer, :string, public?: true
     attribute :skills_pilot_success, :string, public?: true
     attribute :preferred_model, :string, public?: true
+    attribute :target_effort, :string, public?: true
+    attribute :api_provider, :string, public?: true
+    attribute :api_model, :string, public?: true
+    attribute :evaluation_mode, :string, public?: true
     attribute :eval_hf_model, :string, public?: true
     attribute :recommended_gpu, :string, public?: true
+    attribute :env_mode, :string, public?: true
+    attribute :synthesize_env, :boolean, default: false, public?: true
+    attribute :case_format, :string, public?: true
+    attribute :repo_url, :string, public?: true
+    attribute :payment_rail, :string, public?: true
+    attribute :coupled_env_snapshots, :boolean, default: false, public?: true
     attribute :collateral_urls, {:array, :string}, default: [], public?: true
     attribute :input_fileverse_url, :string, public?: true
 

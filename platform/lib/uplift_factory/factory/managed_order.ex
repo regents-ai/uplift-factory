@@ -2,12 +2,14 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @moduledoc "The paid offers and the scope of their recorded founder start."
   @skills_card_offer "skills-pilot-card-v1"
   @skills_x402_offer "skills-pilot-x402-v1"
+  @environments_uplift_offer "environments-uplift-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
-    "skills-pilot-x402-v1" => {"skill", 14_900, 1_000},
+    "skills-pilot-x402-v1" => {"skill", 14_900, 2_000},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
+    "environments-uplift-v1" => {"environment", 89_900, 7_500},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
   }
 
@@ -17,9 +19,22 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defguard is_managed_skill_offer(offer)
            when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)
 
-  def pilot?(%{"offer" => offer}),
+  @doc "True when `offer` is a managed or self-serve Environment uplift offer."
+  @spec environment_offer?(term()) :: boolean()
+  def environment_offer?(offer)
+      when offer in ["environments-pilot-v3", @environments_uplift_offer],
+      do: true
+
+  def environment_offer?(_offer), do: false
+
+  @doc "True when `offer` is a known managed or self-serve Techtree offer ID."
+  @spec pilot_offer?(term()) :: boolean()
+  def pilot_offer?(offer) when is_binary(offer),
     do: Map.has_key?(@offers, offer) or offer in ["models-pilot-v3", @skills_card_offer]
 
+  def pilot_offer?(_offer), do: false
+
+  def pilot?(%{"offer" => offer}), do: pilot_offer?(offer)
   def pilot?(_order), do: false
 
   def runbook(
@@ -37,6 +52,8 @@ defmodule UpliftFactory.Factory.ManagedOrder do
              cap > 0 do
     with {^kind, ^quote, max_cap} when cap <= max_cap <- terms(offer, order["model_tier"], quote),
          {:ok, at, 0} <- DateTime.from_iso8601(timestamp) do
+      env_mode = non_empty_string(order["env_mode"])
+
       rb = %{
         mode: :auto,
         auto_deliver: false,
@@ -46,8 +63,18 @@ defmodule UpliftFactory.Factory.ManagedOrder do
         order_success: success,
         model_tier: order["model_tier"],
         preferred_model: order["preferred_model"],
+        target_effort: non_empty_string(order["target_effort"]),
+        api_provider: non_empty_string(order["api_provider"]),
+        api_model: non_empty_string(order["api_model"]),
+        evaluation_mode: non_empty_string(order["evaluation_mode"]),
         eval_hf_model: order["eval_hf_model"],
         recommended_gpu: order["recommended_gpu"],
+        env_mode: env_mode,
+        synthesize_env: order["synthesize_env"] == true or env_mode == "synthesized_skill2env",
+        case_format: non_empty_string(order["case_format"]),
+        repo_url: normalize_https_url(order["repo_url"]),
+        payment_rail: non_empty_string(order["payment_rail"]),
+        coupled_env_snapshots: order["coupled_env_snapshots"] == true,
         collateral_urls: normalize_urls(order["collateral_urls"]),
         input_fileverse_url: order["input_fileverse_url"]
       }
@@ -67,15 +94,22 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms("models-pilot-v3", "standard", _quote), do: {"model", 149_000, 6_000}
   defp terms("models-pilot-v3", "moe", _quote), do: {"model", 299_000, 25_000}
 
-  defp terms(@skills_card_offer, nil, quote) when is_integer(quote) and quote > 0,
-    do: {"skill", quote, min(1_000, quote)}
+  # Card / Stripe promo & standard Skill Uplift orders: separate customer price
+  # ($1.00 promo up to $149.00 standard) from the internal $20 Colab COGS ceiling.
+  defp terms(@skills_card_offer, nil, quote) when is_integer(quote) and quote in 1..14_900,
+    do: {"skill", quote, 2_000}
 
-  # Call-less x402 / Arc / Tempo MPP promo & standard Skill Uplift orders:
-  # accept dynamic promo pricing (e.g. $1.00 = 100 cents up to $149.00 = 14_900 cents)
-  # while keeping the Colab COGS cap bounded at 2_000 cents ($20) for early-customer
-  # quality + empirical spend-vs-uplift plateau calibration.
+  # Call-less 3-rail (Base x402 / Tempo MPP / Circle Arc / Stripe Checkout) promo
+  # & standard Skill Uplift orders: accept dynamic buyer pricing ($1.00..$149.00)
+  # while keeping the internal Colab COGS ceiling bounded at 2_000 cents ($20).
   defp terms(@skills_x402_offer, nil, quote) when is_integer(quote) and quote in 1..14_900,
     do: {"skill", quote, 2_000}
+
+  # Call-less 3-rail Environment Uplift orders (`environments-uplift-v1`): accept
+  # dynamic buyer pricing ($0.01..$899.00, default $10 promo) with a $75 COGS cap.
+  defp terms(@environments_uplift_offer, nil, quote)
+       when is_integer(quote) and quote in 1..89_900,
+       do: {"environment", quote, 7_500}
 
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil
@@ -84,4 +118,18 @@ defmodule UpliftFactory.Factory.ManagedOrder do
     do: Enum.filter(urls, &(is_binary(&1) and String.starts_with?(&1, "https://")))
 
   defp normalize_urls(_), do: []
+
+  defp normalize_https_url(url) when is_binary(url) do
+    trimmed = String.trim(url)
+    if String.starts_with?(trimmed, "https://"), do: trimmed, else: nil
+  end
+
+  defp normalize_https_url(_), do: nil
+
+  defp non_empty_string(val) when is_binary(val) do
+    trimmed = String.trim(val)
+    if trimmed != "", do: trimmed, else: nil
+  end
+
+  defp non_empty_string(_), do: nil
 end

@@ -9,8 +9,10 @@ alias UpliftFactory.Factory.{
   CustomerPackage,
   Forecasting,
   Job,
+  ManagedOrder,
   Measurement,
   ModelServing,
+  OrderBridge,
   Package,
   SpendJournal
 }
@@ -1212,6 +1214,197 @@ try do
 
   IO.puts(
     "[PASS] 8. Everystate conformance receipt validation, scrubbing, Autopilot & CustomerPackage anti-smuggling"
+  )
+
+  # ---------------------------------------------------------------------------
+  # 9. Techtree 3-Rail Bridge Contract (Skills + Environments + Skill2Env + Promo Caps)
+  # ---------------------------------------------------------------------------
+  assert_eq!.(ManagedOrder.pilot_offer?("skills-pilot-x402-v1"), true, "skills x402 offer")
+  assert_eq!.(ManagedOrder.pilot_offer?("skills-pilot-card-v1"), true, "skills card offer")
+  assert_eq!.(ManagedOrder.pilot_offer?("environments-pilot-v3"), true, "env pilot offer")
+  assert_eq!.(ManagedOrder.pilot_offer?("environments-uplift-v1"), true, "env uplift offer")
+  assert_eq!.(ManagedOrder.pilot_offer?("unknown-uplift-v9"), false, "unknown uplift rejected")
+  assert_eq!.(ManagedOrder.environment_offer?("environments-uplift-v1"), true, "env offer helper")
+  assert_eq!.(ManagedOrder.environment_offer?("skills-pilot-x402-v1"), false, "skill not env")
+
+  base_bridge_order = %{
+    "manual_started_at" => "2026-12-14T12:00:00Z",
+    "preferred_model" => "gemini-4-neon",
+    "target_effort" => "high",
+    "api_provider" => "gemini",
+    "api_model" => "gemini-4-neon",
+    "evaluation_mode" => "frontier_api",
+    "env_mode" => "synthesized_skill2env",
+    "synthesize_env" => true,
+    "case_format" => "rubric",
+    "repo_url" => "https://github.com/regents-ai/example",
+    "payment_rail" => "stripe_checkout",
+    "coupled_env_snapshots" => true,
+    "success" => "Pass held-out verification"
+  }
+
+  # $1 Stripe promo card order MUST allow $20 (2_000 cents) internal COGS cap
+  card_promo_order =
+    Map.merge(base_bridge_order, %{
+      "offer" => "skills-pilot-card-v1",
+      "kind" => "skill",
+      "quote_cents" => 100,
+      "cogs_cap_cents" => 2_000,
+      "runbook" => %{"auto_deliver" => false, "max_gpu_cents" => 2_000}
+    })
+
+  {:ok, card_runbook} = ManagedOrder.runbook(card_promo_order)
+  assert_eq!.(card_runbook.max_gpu_cents, 2_000, "skills card $1 promo gets $20 COGS cap")
+  assert_eq!.(card_runbook.target_effort, "high", "target_effort preserved")
+  assert_eq!.(card_runbook.api_provider, "gemini", "api_provider preserved")
+  assert_eq!.(card_runbook.api_model, "gemini-4-neon", "api_model preserved")
+  assert_eq!.(card_runbook.evaluation_mode, "frontier_api", "evaluation_mode preserved")
+  assert_eq!.(card_runbook.env_mode, "synthesized_skill2env", "env_mode preserved")
+  assert_eq!.(card_runbook.synthesize_env, true, "synthesize_env preserved")
+  assert_eq!.(card_runbook.case_format, "rubric", "case_format preserved")
+
+  assert_eq!.(
+    card_runbook.repo_url,
+    "https://github.com/regents-ai/example",
+    "repo_url preserved"
+  )
+
+  assert_eq!.(card_runbook.payment_rail, "stripe_checkout", "payment_rail preserved")
+  assert_eq!.(card_runbook.coupled_env_snapshots, true, "coupled_env_snapshots preserved")
+
+  # Over-cap skills order MUST fail closed
+  assert_eq!.(
+    ManagedOrder.runbook(
+      card_promo_order
+      |> Map.put("cogs_cap_cents", 2_001)
+      |> Map.put("runbook", %{"auto_deliver" => false, "max_gpu_cents" => 2_001})
+    ),
+    {:error, :invalid_manual_start_or_price},
+    "skills COGS cap > $20 rejected"
+  )
+
+  # Dynamic-price Environment Uplift ($10 promo and $899 standard, $75 COGS cap)
+  for {quote_cents, cap_cents} <- [{1_000, 7_500}, {89_900, 7_500}] do
+    env_order =
+      Map.merge(base_bridge_order, %{
+        "offer" => "environments-uplift-v1",
+        "kind" => "environment",
+        "quote_cents" => quote_cents,
+        "cogs_cap_cents" => cap_cents,
+        "runbook" => %{"auto_deliver" => false, "max_gpu_cents" => cap_cents},
+        "env_mode" => "repo2rlenv",
+        "synthesize_env" => false,
+        "case_format" => "harbor"
+      })
+
+    {:ok, env_rb} = ManagedOrder.runbook(env_order)
+    assert_eq!.(env_rb.managed_offer, "environments-uplift-v1", "env offer stored")
+    assert_eq!.(env_rb.max_gpu_cents, cap_cents, "env COGS cap stored")
+    assert_eq!.(env_rb.env_mode, "repo2rlenv", "env_mode stored")
+    assert_eq!.(env_rb.case_format, "harbor", "case_format stored")
+  end
+
+  assert_eq!.(
+    ManagedOrder.runbook(%{
+      "offer" => "environments-uplift-v1",
+      "kind" => "environment",
+      "quote_cents" => 1_000,
+      "cogs_cap_cents" => 7_501,
+      "success" => "Oracle 1.0, no-op 0.0",
+      "runbook" => %{"auto_deliver" => false, "max_gpu_cents" => 7_501},
+      "manual_started_at" => "2026-12-14T12:00:00Z"
+    }),
+    {:error, :invalid_manual_start_or_price},
+    "env COGS cap > $75 rejected"
+  )
+
+  assert_eq!.(
+    ManagedOrder.runbook(%{
+      "offer" => "environments-uplift-v1",
+      "kind" => "environment",
+      "quote_cents" => 90_000,
+      "cogs_cap_cents" => 7_500,
+      "success" => "Oracle 1.0, no-op 0.0",
+      "runbook" => %{"auto_deliver" => false, "max_gpu_cents" => 7_500},
+      "manual_started_at" => "2026-12-14T12:00:00Z"
+    }),
+    {:error, :invalid_manual_start_or_price},
+    "env quote > $899 rejected"
+  )
+
+  # OrderBridge.check_pilot_material/2: Skill2Env zero-case vs supplied cases vs environment archive
+  s2e_dir = Path.join(tmp_root, "bridge_s2e")
+  File.mkdir_p!(s2e_dir)
+  File.write!(Path.join(s2e_dir, "SKILL.md"), "# Skill\nDo exact work.\n")
+
+  assert_eq!.(
+    OrderBridge.check_pilot_material(
+      %{skills_pilot_success: "ok", synthesize_env: true, env_mode: "synthesized_skill2env"},
+      s2e_dir
+    ),
+    :ok,
+    "Skill2Env accepts bare SKILL.md without cases/"
+  )
+
+  assert_eq!.(
+    OrderBridge.check_pilot_material(
+      %{skills_pilot_success: "ok", synthesize_env: false, env_mode: "supplied_cases"},
+      s2e_dir
+    ),
+    {:error, :missing_pilot_cases},
+    "Supplied-cases skill still requires cases/"
+  )
+
+  empty_dir = Path.join(tmp_root, "bridge_empty")
+  File.mkdir_p!(empty_dir)
+
+  assert_eq!.(
+    OrderBridge.check_pilot_material(
+      %{skills_pilot_success: "ok", synthesize_env: true},
+      empty_dir
+    ),
+    {:error, :missing_skill_md},
+    "Skill2Env still requires SKILL.md"
+  )
+
+  assert_eq!.(
+    OrderBridge.check_pilot_material(%{managed_offer: "environments-uplift-v1"}, empty_dir),
+    {:error, :missing_environment_material},
+    "Empty environment bundle rejected"
+  )
+
+  env_repo_dir = Path.join(tmp_root, "bridge_env_repo")
+  File.mkdir_p!(env_repo_dir)
+  File.write!(Path.join(env_repo_dir, "README.md"), "# Repo under test\n")
+
+  assert_eq!.(
+    OrderBridge.check_pilot_material(%{managed_offer: "environments-uplift-v1"}, env_repo_dir),
+    :ok,
+    "Non-empty environment repo bundle accepted"
+  )
+
+  # Internal cost-key guard verification
+  assert_eq!.(
+    Package.has_internal_cost_key?(%{
+      "order_id" => "abc",
+      "nested" => %{"cogs_cap_cents" => 2_000}
+    }),
+    true,
+    "internal cost key caught"
+  )
+
+  assert_eq!.(
+    Package.has_internal_cost_key?(%{
+      "order_id" => "abc",
+      "offer" => "environments-uplift-v1",
+      "payment_rail" => "stripe_checkout"
+    }),
+    false,
+    "customer-safe fields allowed"
+  )
+
+  IO.puts(
+    "[PASS] 9. Techtree 3-rail bridge contract (Skills + Environments + Skill2Env + promo COGS caps)"
   )
 
   IO.puts("ALL_ELIXIR_INVARIANTS_PASSED")
