@@ -132,7 +132,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "openrouter_model" => "google/gemini-4-neon",
       "default_effort" => "high",
       "recommended" => true,
-      "surrogate_id" => "inkling-2-mini"
+      "surrogate_id" => "qwen4-35b-a3b"
     },
     "claude-opus-5-5" => %{
       "model_id" => "claude-opus-5-5",
@@ -143,7 +143,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "api_key_env" => "ANTHROPIC_API_KEY",
       "openrouter_model" => "anthropic/claude-opus-5-5",
       "default_effort" => "high",
-      "surrogate_id" => "inkling-2-mini"
+      "surrogate_id" => "qwen4-35b-a3b"
     },
     "claude-fable-5-2" => %{
       "model_id" => "claude-fable-5-2",
@@ -154,7 +154,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "api_key_env" => "ANTHROPIC_API_KEY",
       "openrouter_model" => "anthropic/claude-fable-5-2",
       "default_effort" => "high",
-      "surrogate_id" => "inkling-2-mini"
+      "surrogate_id" => "qwen4-35b-a3b"
     },
     "gpt-6.2-astra" => %{
       "model_id" => "gpt-6.2-astra",
@@ -165,7 +165,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "api_key_env" => "OPENAI_API_KEY",
       "openrouter_model" => "openai/gpt-6.2-astra",
       "default_effort" => "high",
-      "surrogate_id" => "inkling-2-mini"
+      "surrogate_id" => "qwen4-35b-a3b"
     },
     "gpt-6.2-sol" => %{
       "model_id" => "gpt-6.2-sol",
@@ -176,7 +176,7 @@ defmodule UpliftFactory.Factory.TargetProfile do
       "api_key_env" => "OPENAI_API_KEY",
       "openrouter_model" => "openai/gpt-6.2-sol",
       "default_effort" => "high",
-      "surrogate_id" => "inkling-2-mini"
+      "surrogate_id" => "qwen4-35b-a3b"
     },
     "claude-sonnet-4" => %{
       "model_id" => "claude-sonnet-4",
