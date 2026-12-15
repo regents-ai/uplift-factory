@@ -30,6 +30,7 @@ defmodule UpliftFactory.Factory do
       define :list_jobs, action: :read
       define :open_skill, action: :open_skill, args: [:project_id, :material]
       define :open_eval, action: :open_eval, args: [:project_id, :material]
+      define :open_agent_bench, action: :open_agent_bench, args: [:project_id, :material]
       define :open_environment, action: :open_environment, args: [:project_id, :material]
       define :get_job, action: :read, get_by: [:id]
       define :get_job_by_external_order, action: :read, get_by: [:external_order_id]
@@ -52,6 +53,7 @@ defmodule UpliftFactory.Factory do
       define :review_cases, action: :review_cases
       define :finish_build, action: :finish_build
       define :finish_eval_baseline, action: :finish_eval_baseline
+      define :finish_agent_bench, action: :finish_agent_bench
       define :rerun_eval, action: :rerun, args: [:model]
       define :finish_rerun, action: :finish_rerun
       define :fail_rerun, action: :fail_rerun

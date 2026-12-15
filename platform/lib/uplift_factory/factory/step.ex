@@ -62,6 +62,7 @@ defmodule UpliftFactory.Factory.Step do
     :eval_baseline,
     :eval_rerun,
     :eval_prime_rl,
+    :agent_bench,
     :source_check,
     :task_check,
     :task_generation,

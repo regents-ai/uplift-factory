@@ -422,12 +422,25 @@ defmodule UpliftFactory.Factory.OrderBridge do
     params = %{external_order_id: order_id, runbook: runbook}
 
     case kind do
-      :skill -> Factory.open_skill(project_id, dir, params, actor: actor)
-      :eval -> Factory.open_eval(project_id, dir, params, actor: actor)
-      :environment -> Factory.open_environment(project_id, dir, params, actor: actor)
-      :model -> Factory.open_model(project_id, dir, params, actor: actor)
-      :forecasting -> Factory.open_forecasting(project_id, dir, params, actor: actor)
-      :model_climb -> Factory.open_model_climb(project_id, dir, params, actor: actor)
+      :skill ->
+        Factory.open_skill(project_id, dir, params, actor: actor)
+
+      :eval ->
+        if ManagedOrder.agent_bench_offer?(runbook[:managed_offer]),
+          do: Factory.open_agent_bench(project_id, dir, params, actor: actor),
+          else: Factory.open_eval(project_id, dir, params, actor: actor)
+
+      :environment ->
+        Factory.open_environment(project_id, dir, params, actor: actor)
+
+      :model ->
+        Factory.open_model(project_id, dir, params, actor: actor)
+
+      :forecasting ->
+        Factory.open_forecasting(project_id, dir, params, actor: actor)
+
+      :model_climb ->
+        Factory.open_model_climb(project_id, dir, params, actor: actor)
     end
   end
 
@@ -486,13 +499,21 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   # sobelow_skip ["Traversal.FileModule"]
   def check_pilot_material(%{managed_offer: offer}, dir) do
-    if ManagedOrder.environment_offer?(offer) do
-      case File.ls(dir) do
-        {:ok, [_ | _]} -> :ok
-        _ -> {:error, :missing_environment_material}
-      end
-    else
-      :ok
+    cond do
+      ManagedOrder.environment_offer?(offer) ->
+        case File.ls(dir) do
+          {:ok, [_ | _]} -> :ok
+          _ -> {:error, :missing_environment_material}
+        end
+
+      ManagedOrder.agent_bench_offer?(offer) ->
+        case File.ls(dir) do
+          {:ok, [_ | _]} -> :ok
+          _ -> {:error, :missing_agent_bench_material}
+        end
+
+      true ->
+        :ok
     end
   end
 

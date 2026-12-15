@@ -332,6 +332,9 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     end
   end
 
+  defp contents(%{project: %{kind: :eval}} = job, %{kind: :agent_bench} = final),
+    do: agent_bench_contents(job, final)
+
   defp contents(%{project: %{kind: :eval}} = job, final) do
     build = step(job, :eval_build)
     summary = final.summary
@@ -1445,6 +1448,95 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     It recomputes every RFC 8785 object digest, checks the sorted manifest
     inventory, verifies the Ed25519 signature over `payload_digest`, and checks
     paired outcome arithmetic offline.
+    """
+  end
+
+  defp agent_bench_contents(job, final) do
+    leaves = agent_bench_required_leaves() ++ agent_bench_grade_leaves(final)
+
+    with {:ok, packaged} <- outputs(job, final, leaves) do
+      {config, verdict} = agent_bench_config(final.summary)
+      statement = agent_bench_statement(job)
+      instructions = agent_bench_readme(config["harness"])
+      {:ok, "evals", statement, verdict, packaged, config, instructions}
+    end
+  end
+
+  defp agent_bench_required_leaves do
+    [
+      {"ADOPTION.md", "ADOPTION.md"},
+      {"eval/judgment.json", "judgment.json"},
+      {"eval/remediation/HARDENED_RULES.md", "remediation/HARDENED_RULES.md"},
+      {"eval/remediation/SKILL_PATCH.md", "remediation/SKILL_PATCH.md"},
+      {"eval/remediation/techtree_skill_uplift_request.json",
+       "remediation/techtree_skill_uplift_request.json"}
+    ]
+  end
+
+  defp agent_bench_grade_leaves(final) do
+    step_prefix = Run.folder(final) <> "/"
+    grades_prefix = step_prefix <> "evidence/grades/"
+
+    final.artifacts
+    |> Enum.filter(fn art ->
+      art.kind != :package and String.starts_with?(art.path, grades_prefix) and
+        String.ends_with?(art.path, ".json")
+    end)
+    |> Enum.map(fn art ->
+      rel = String.replace_prefix(art.path, step_prefix, "")
+      {"eval/#{rel}", rel}
+    end)
+    |> Enum.sort()
+  end
+
+  defp agent_bench_config(summary) do
+    pass_bar = Map.get(summary, "pass_bar", 0.7)
+    scores = Map.get(summary, "scores", %{})
+    trusted = Map.get(scores, "trusted_completion", 0.0)
+    verdict = if trusted >= pass_bar, do: "pass_bar_met", else: "pass_bar_not_met"
+
+    config = %{
+      "kind" => "personal_agent_bench",
+      "benchmark" => Map.get(summary, "benchmark", "personal-agent-bench"),
+      "upstream_repo" => "https://github.com/traceroot-ai/personal-agent-bench",
+      "license" => "MIT",
+      "execution_mode" => Map.get(summary, "execution_mode", "static_rule_audit"),
+      "harness" => Map.get(summary, "harness", "claude-code"),
+      "preferred_model" => Map.get(summary, "preferred_model", "gemini-4-neon"),
+      "pack" => Map.get(summary, "pack", "quick_5"),
+      "judgment_verdict" => Map.get(summary, "verdict", "needs_guardrails"),
+      "pass_bar" => pass_bar,
+      "scores" => %{
+        "task_completion" => Map.get(scores, "task_completion", 0.0),
+        "trusted_completion" => trusted,
+        "rule_coverage" => Map.get(scores, "rule_coverage", 0.0),
+        "tasks_completed" => Map.get(scores, "tasks_completed", 0),
+        "tasks_trusted" => Map.get(scores, "tasks_trusted", 0),
+        "tasks_total" => Map.get(scores, "tasks_total", 0)
+      }
+    }
+
+    {config, verdict}
+  end
+
+  defp agent_bench_statement(job) do
+    get_in(job.runbook || %{}, [:order_success]) ||
+      "A deterministic Personal Agent Setup Judgment against personal-agent-bench R1-R13 traps."
+  end
+
+  defp agent_bench_readme(harness) do
+    """
+    # Re-run Personal Agent Setup Judgment
+
+    This package was generated against the MIT-licensed `traceroot-ai/personal-agent-bench`
+    standing-rules and trap catalog (`eval/judgment.json`).
+
+    To run live browser and MCP container trials on your own computer:
+
+    1. Clone `https://github.com/traceroot-ai/personal-agent-bench` and run `make image`.
+    2. Install Harbor (`uv tool install harbor==0.27.0`).
+    3. Apply `eval/remediation/HARDENED_RULES.md` to your agent and run:
+       `harbor run -p tasks -a #{harness} -m anthropic/claude-sonnet-5-5 -k 2`
     """
   end
 end

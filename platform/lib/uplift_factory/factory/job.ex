@@ -209,6 +209,7 @@ defmodule UpliftFactory.Factory.Job do
       transition :review_cases, from: :awaiting_review, to: :build
       transition :finish_build, from: :build, to: :eval_baseline
       transition :finish_eval_baseline, from: :eval_baseline, to: :reported
+      transition :finish_agent_bench, from: :intake, to: :reported
       transition :rerun, from: :reported, to: :rerun
       transition :finish_rerun, from: :rerun, to: :reported
       transition :fail_rerun, from: :rerun, to: :reported
@@ -346,6 +347,15 @@ defmodule UpliftFactory.Factory.Job do
       validate {Material, kind: :eval}, only_when_valid?: true
       change {OpenIntake, material: "eval"}
       change {QueueStep, kind: :case_check}
+    end
+
+    # `material` is a personal agent setup folder for `personal-agent-bench-v1`.
+    create :open_agent_bench do
+      accept [:project_id, :external_order_id, :runbook]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :agent_bench}, only_when_valid?: true
+      change {OpenIntake, material: "agent_bench"}
+      change {QueueStep, kind: :agent_bench}
     end
 
     # `material` is the folder to take in: a Skill folder (holding SKILL.md) or a
@@ -566,6 +576,10 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     update :finish_eval_baseline do
+      change transition_state(:reported)
+    end
+
+    update :finish_agent_bench do
       change transition_state(:reported)
     end
 

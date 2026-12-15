@@ -87,7 +87,7 @@ defmodule UpliftFactory.Factory.Autopilot do
       )
       when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting, :model_climb] do
     expected = %{
-      eval: [:eval_baseline],
+      eval: [:eval_baseline, :agent_bench],
       environment: [:soundness, :environment_baseline],
       model: [:model_final_test],
       forecasting: [:forecast_eval],
@@ -463,10 +463,10 @@ defmodule UpliftFactory.Factory.Autopilot do
   end
 
   defp check_line_delivery(:eval, steps) do
-    case latest_step(steps, :eval_baseline) do
+    case latest_step(steps, :agent_bench) || latest_step(steps, :eval_baseline) do
       %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
         if Map.has_key?(summary, "error"),
-          do: {:escalate, "Eval baseline recorded an error; blocked auto-delivery"},
+          do: {:escalate, "Eval step recorded an error; blocked auto-delivery"},
           else: conformance_gate(summary, "Eval baseline")
 
       _other ->

@@ -3,11 +3,13 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @skills_card_offer "skills-pilot-card-v1"
   @skills_x402_offer "skills-pilot-x402-v1"
   @environments_uplift_offer "environments-uplift-v1"
+  @agent_bench_offer "personal-agent-bench-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
     "skills-pilot-x402-v1" => {"skill", 14_900, 2_000},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
+    "personal-agent-bench-v1" => {"eval", 50, 500},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
     "environments-uplift-v1" => {"environment", 89_900, 7_500},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
@@ -26,6 +28,11 @@ defmodule UpliftFactory.Factory.ManagedOrder do
       do: true
 
   def environment_offer?(_offer), do: false
+
+  @doc "True when `offer` is the self-serve Personal Agent Setup Judgment offer."
+  @spec agent_bench_offer?(term()) :: boolean()
+  def agent_bench_offer?(@agent_bench_offer), do: true
+  def agent_bench_offer?(_offer), do: false
 
   @doc "True when `offer` is a known managed or self-serve Techtree offer ID."
   @spec pilot_offer?(term()) :: boolean()
@@ -110,6 +117,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms(@environments_uplift_offer, nil, quote)
        when is_integer(quote) and quote in 1..89_900,
        do: {"environment", quote, 7_500}
+
+  # Call-less 3-rail Personal Agent Setup Judgment (`personal-agent-bench-v1`):
+  # dynamic buyer pricing ($0.01..$50.00, default $0.50) with a $5 COGS cap.
+  defp terms(@agent_bench_offer, nil, quote)
+       when is_integer(quote) and quote in 1..5_000,
+       do: {"eval", quote, 500}
 
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil

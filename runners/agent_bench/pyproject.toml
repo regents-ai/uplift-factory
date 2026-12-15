@@ -1,0 +1,10 @@
+# Pinned stdlib environment for Techtree Personal Agent Setup Judgment
+# (`personal-agent-bench-v1`, MIT attribution to traceroot-ai/personal-agent-bench).
+[project]
+name = "techtree-agent-bench"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false

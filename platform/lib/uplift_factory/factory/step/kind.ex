@@ -62,6 +62,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
   alias UpliftFactory.Factory
 
   alias UpliftFactory.Factory.{
+    AgentBench,
     Baseline,
     CaseCheck,
     EnvironmentBaseline,
@@ -110,6 +111,7 @@ defmodule UpliftFactory.Factory.Step.Kind do
     case_check: CaseCheck,
     eval_build: EvalBuild,
     eval_prime_rl: EvalPrimeRl,
+    agent_bench: AgentBench,
     source_check: SourceCheck,
     task_check: TaskCheck,
     task_generation: TaskGeneration,

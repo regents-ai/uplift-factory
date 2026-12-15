@@ -26,13 +26,16 @@ defmodule UpliftFactory.Factory.Job.Material do
     project_id = Ash.Changeset.get_attribute(changeset, :project_id)
     material = Ash.Changeset.get_argument(changeset, :material)
 
+    expected_project_kind = if kind == :agent_bench, do: :eval, else: kind
+
     case Ash.get(Project, project_id, actor: %System{}) do
-      {:ok, %Project{kind: ^kind}} ->
+      {:ok, %Project{kind: ^expected_project_kind}} ->
         folder(kind, material)
 
       {:ok, %Project{kind: other}} ->
         {:error,
-         field: :project_id, message: "This is #{line(other)} project, not #{line(kind)} project"}
+         field: :project_id,
+         message: "This is #{line(other)} project, not #{line(expected_project_kind)} project"}
 
       {:error, _not_found} ->
         {:error, field: :project_id, message: "No project has this id"}
@@ -63,6 +66,22 @@ defmodule UpliftFactory.Factory.Job.Material do
        else:
          {:error,
           field: :material, message: "Give an eval folder that holds description.md and cases/"}
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp folder(:agent_bench, material) do
+    with true <- File.dir?(material),
+         [] <- secrets(material) do
+      :ok
+    else
+      false ->
+        {:error, field: :material, message: "Give a personal agent setup folder"}
+
+      secrets ->
+        {:error,
+         field: :material,
+         message: "Remove the files that keep secrets first: #{Enum.join(secrets, ", ")}"}
+    end
   end
 
   # sobelow_skip ["Traversal.FileModule"]

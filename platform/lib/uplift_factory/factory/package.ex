@@ -123,7 +123,9 @@ defmodule UpliftFactory.Factory.Package do
   def final_step(%Job{project: %{kind: :skill}} = job),
     do: step(job, :final_test) || step(job, :baseline)
 
-  def final_step(%Job{project: %{kind: :eval}} = job), do: step(job, :eval_baseline)
+  def final_step(%Job{project: %{kind: :eval}} = job),
+    do: step(job, :agent_bench) || step(job, :eval_baseline)
+
   def final_step(%Job{project: %{kind: :model}} = job), do: step(job, :model_final_test)
   def final_step(%Job{project: %{kind: :forecasting}} = job), do: step(job, :forecast_eval)
 

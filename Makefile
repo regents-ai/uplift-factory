@@ -57,6 +57,7 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_harness_uplift.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_micro_rsi.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_managed_environment_v2.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_agent_bench.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_buy_skill_uplift_x402.py -v
 # Fast targeted gate for Uplift Factory 2.0 Engines 1-4 (self-play, Cloak refinery, 4-layer harness, Micro-RSI).
 check-v2:
@@ -66,6 +67,7 @@ check-v2:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_harness_uplift.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_micro_rsi.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_managed_environment_v2.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_agent_bench.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_buy_skill_uplift_x402.py -v
 # Read-only comparison with explicitly selected local site checkouts.
 # Example: make check-dependency-parity SITES="../regents ../patchbay"
