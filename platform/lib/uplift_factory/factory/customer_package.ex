@@ -335,6 +335,9 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   defp contents(%{project: %{kind: :eval}} = job, %{kind: :agent_bench} = final),
     do: agent_bench_contents(job, final)
 
+  defp contents(%{project: %{kind: :eval}} = job, %{kind: :trace_autofa} = final),
+    do: trace_autofa_contents(job, final)
+
   defp contents(%{project: %{kind: :eval}} = job, final) do
     build = step(job, :eval_build)
     summary = final.summary
@@ -1537,6 +1540,111 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     2. Install Harbor (`uv tool install harbor==0.27.0`).
     3. Apply `eval/remediation/HARDENED_RULES.md` to your agent and run:
        `harbor run -p tasks -a #{harness} -m anthropic/claude-sonnet-5-5 -k 2`
+    """
+  end
+
+  defp trace_autofa_contents(job, final) do
+    leaves = trace_autofa_required_leaves() ++ trace_autofa_detector_leaves(final)
+
+    with {:ok, packaged} <- outputs(job, final, leaves) do
+      {config, verdict} = trace_autofa_config(final.summary)
+      statement = trace_autofa_statement(job)
+      instructions = trace_autofa_readme(config["autofa_commit"])
+      {:ok, "evals", statement, verdict, packaged, config, instructions}
+    end
+  end
+
+  defp trace_autofa_required_leaves do
+    [
+      {"ADOPTION.md", "ADOPTION.md"},
+      {"eval/autofa/summary.json", "summary.json"},
+      {"eval/autofa/taxonomy.json", "taxonomy.json"},
+      {"eval/autofa/cheating_preflight.json", "cheating_preflight.json"},
+      {"eval/autofa/efficiency.json", "efficiency.json"},
+      {"eval/autofa/rubric_detections.json", "rubric_detections.json"},
+      {"eval/autofa/uplift_routing.json", "uplift_routing.json"}
+    ]
+  end
+
+  defp trace_autofa_detector_leaves(final) do
+    step_prefix = Run.folder(final) <> "/"
+    det_prefix = step_prefix <> "detectors/"
+
+    final.artifacts
+    |> Enum.filter(fn art ->
+      art.kind != :package and String.starts_with?(art.path, det_prefix) and
+        String.ends_with?(art.path, ".py")
+    end)
+    |> Enum.map(fn art ->
+      rel = String.replace_prefix(art.path, step_prefix, "")
+      {"eval/autofa/#{rel}", rel}
+    end)
+    |> Enum.sort()
+  end
+
+  defp trace_autofa_config(summary) do
+    pass_bar = Map.get(summary, "pass_bar", 0.7)
+    pass_rate = Map.get(summary, "pass_rate", 0.0)
+    cheating_status = Map.get(summary, "cheating_status", "no_cheating_found")
+    rollout_count = Map.get(summary, "rollout_count", 0)
+
+    verdict =
+      if rollout_count > 0 and cheating_status != "cheating_found" and pass_rate >= pass_bar,
+        do: "pass_bar_met",
+        else: "pass_bar_not_met"
+
+    config = %{
+      "kind" => "trace_autofa",
+      "schema" => Map.get(summary, "schema", "techtree.autofa_diagnosis.v1"),
+      "upstream_repo" => "https://github.com/NVIDIA/AutoFA",
+      "autofa_commit" =>
+        Map.get(summary, "autofa_commit", "70980d4e42882adb6a7b264117b4305f4369a1cc"),
+      "license" => Map.get(summary, "autofa_license", "Apache-2.0 AND CC-BY-4.0"),
+      "taxonomy_id" => Map.get(summary, "taxonomy_id", "autofa.interaction"),
+      "taxonomy_version" => Map.get(summary, "taxonomy_version", "1"),
+      "execution_mode" => Map.get(summary, "execution_mode", "deterministic_screen"),
+      "source_format" => Map.get(summary, "source_format", "generic-jsonl"),
+      "source_sha256" => Map.get(summary, "source_sha256", ""),
+      "harness" => Map.get(summary, "harness", "custom"),
+      "model_under_test" => Map.get(summary, "model_under_test", "gemini-4-neon"),
+      "benchmark" => Map.get(summary, "benchmark", "unknown"),
+      "pass_bar" => pass_bar,
+      "pass_rate" => pass_rate,
+      "rollout_count" => rollout_count,
+      "passed_count" => Map.get(summary, "passed_count", 0),
+      "failed_count" => Map.get(summary, "failed_count", 0),
+      "cheating_status" => cheating_status,
+      "cheating_flagged_count" => Map.get(summary, "cheating_flagged_count", 0),
+      "dominant_family" => Map.get(summary, "dominant_family", "none"),
+      "recommended_lane" => Map.get(summary, "recommended_lane", "none"),
+      "fault_family_shares" => Map.get(summary, "fault_family_shares", %{})
+    }
+
+    {config, verdict}
+  end
+
+  defp trace_autofa_statement(job) do
+    get_in(job.runbook || %{}, [:order_success]) ||
+      "Automated Failure Analysis diagnosis of evaluation traces powered by NVIDIA AutoFA."
+  end
+
+  defp trace_autofa_readme(commit) do
+    """
+    # Re-run Techtree Automated Failure Analysis (`trace-autofa-v1`)
+
+    This package was generated with pinned `NVIDIA/AutoFA` (`#{commit}`, Apache-2.0 code /
+    CC-BY-4.0 docs, prompts, and taxonomy adapted from Scale AI `arXiv:2607.28802`).
+
+    Inspect `eval/autofa/summary.json`, `eval/autofa/taxonomy.json`,
+    `eval/autofa/cheating_preflight.json`, `eval/autofa/uplift_routing.json`, and the
+    AST-audited Python detectors in `eval/autofa/detectors/`.
+
+    To replay locally with NVIDIA AutoFA:
+
+    1. Clone `https://github.com/NVIDIA/AutoFA` and check out `#{commit}`.
+    2. Run `uv sync --python 3.12`.
+    3. Run `uv run --no-sync autofa preflight cheating --input <your-run-dir>` and
+       `uv run --no-sync autofa classify --input <your-run-dir>`.
     """
   end
 end

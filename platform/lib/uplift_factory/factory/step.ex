@@ -63,6 +63,7 @@ defmodule UpliftFactory.Factory.Step do
     :eval_rerun,
     :eval_prime_rl,
     :agent_bench,
+    :trace_autofa,
     :source_check,
     :task_check,
     :task_generation,

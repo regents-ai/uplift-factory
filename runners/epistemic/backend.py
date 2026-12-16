@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -82,6 +83,16 @@ def sha256_file(path: str | Path) -> str:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def run_autofa_reviewer_a_gate(source: Path | list[dict[str, Any]]) -> dict[str, Any]:
+    """Run AutoFA cheating preflight + trace-only rubrics as automated Blind Reviewer A evidence."""
+    autofa_dir = Path(__file__).resolve().parent.parent / "autofa"
+    if str(autofa_dir) not in sys.path:
+        sys.path.insert(0, str(autofa_dir))
+    from techtree_autofa.hooks import screen_rollouts_for_promotion  # type: ignore[import-not-found]
+
+    return screen_rollouts_for_promotion(source)
 
 
 @dataclass

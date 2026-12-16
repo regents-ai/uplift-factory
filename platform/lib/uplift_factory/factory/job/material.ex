@@ -26,7 +26,7 @@ defmodule UpliftFactory.Factory.Job.Material do
     project_id = Ash.Changeset.get_attribute(changeset, :project_id)
     material = Ash.Changeset.get_argument(changeset, :material)
 
-    expected_project_kind = if kind == :agent_bench, do: :eval, else: kind
+    expected_project_kind = if kind in [:agent_bench, :trace_autofa], do: :eval, else: kind
 
     case Ash.get(Project, project_id, actor: %System{}) do
       {:ok, %Project{kind: ^expected_project_kind}} ->
@@ -76,6 +76,22 @@ defmodule UpliftFactory.Factory.Job.Material do
     else
       false ->
         {:error, field: :material, message: "Give a personal agent setup folder"}
+
+      secrets ->
+        {:error,
+         field: :material,
+         message: "Remove the files that keep secrets first: #{Enum.join(secrets, ", ")}"}
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp folder(:trace_autofa, material) do
+    with true <- File.dir?(material),
+         [] <- secrets(material) do
+      :ok
+    else
+      false ->
+        {:error, field: :material, message: "Give an evaluation trace folder"}
 
       secrets ->
         {:error,

@@ -1,0 +1,14 @@
+# Pinned environment for Techtree Automated Failure Analysis (`trace-autofa-v1`),
+# wrapping NVIDIA/AutoFA (Apache-2.0 for code; CC-BY-4.0 for docs/prompts/taxonomy)
+# at an exact commit SHA. Run `uv sync --frozen` once to populate the offline uv cache
+# used by `UpliftFactory.Runner.Uv` (`uv run --frozen --offline`).
+[project]
+name = "techtree-autofa"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "autofa @ git+https://github.com/NVIDIA/AutoFA@70980d4e42882adb6a7b264117b4305f4369a1cc",
+]
+
+[tool.uv]
+package = false

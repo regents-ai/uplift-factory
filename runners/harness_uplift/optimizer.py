@@ -34,6 +34,16 @@ for _d in (_RUNNERS_DIR, _MEASURE_DIR):
 import eval_rigor  # type: ignore[import-not-found]
 
 
+def map_autofa_to_harness_levers(failure_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Route AutoFA earliest-failure taxonomy counts onto HarnessUplift's 4 mutable layers."""
+    autofa_dir = _RUNNERS_DIR / "autofa"
+    if str(autofa_dir) not in sys.path:
+        sys.path.insert(0, str(autofa_dir))
+    from techtree_autofa.hooks import recommend_harness_mutation_layers  # type: ignore[import-not-found]
+
+    return recommend_harness_mutation_layers(failure_records)
+
+
 @dataclass(frozen=True)
 class HarnessCase:
     """One paired evaluation case tagged by primary failure lever."""

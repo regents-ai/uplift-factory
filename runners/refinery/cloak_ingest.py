@@ -484,6 +484,16 @@ def ingest_cloak_jsonl(
     )
 
 
+def filter_cloak_records_with_autofa(raw_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Filter Cloak / `nemo-relay/1` records with AutoFA to drop `EXT-SF`/`EXT-SSD`/`GRD-REF` noise."""
+    autofa_dir = _REPO_ROOT / "runners" / "autofa"
+    if str(autofa_dir) not in sys.path:
+        sys.path.insert(0, str(autofa_dir))
+    from techtree_autofa.hooks import filter_refinery_traces_with_autofa  # type: ignore[import-not-found]
+
+    return filter_refinery_traces_with_autofa(raw_records)
+
+
 def sample_cloak_relay_records() -> list[dict[str, Any]]:
     """Realistic offline Regents Cloak / `nemo-relay/1` JSONL transcript fixture with secrets/PII."""
     return [

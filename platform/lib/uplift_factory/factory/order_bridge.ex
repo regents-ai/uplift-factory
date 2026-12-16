@@ -418,29 +418,56 @@ defmodule UpliftFactory.Factory.OrderBridge do
   defp check_archive_size(bytes) when byte_size(bytes) <= @max_archive_bytes, do: :ok
   defp check_archive_size(_bytes), do: {:error, :archive_too_large}
 
-  defp open_line(kind, project_id, dir, order_id, runbook, actor) do
-    params = %{external_order_id: order_id, runbook: runbook}
+  defp open_line(:skill, project_id, dir, order_id, runbook, actor),
+    do:
+      Factory.open_skill(project_id, dir, %{external_order_id: order_id, runbook: runbook},
+        actor: actor
+      )
 
-    case kind do
-      :skill ->
-        Factory.open_skill(project_id, dir, params, actor: actor)
+  defp open_line(:eval, project_id, dir, order_id, runbook, actor),
+    do:
+      open_eval_line(
+        project_id,
+        dir,
+        %{external_order_id: order_id, runbook: runbook},
+        runbook[:managed_offer],
+        actor
+      )
 
-      :eval ->
-        if ManagedOrder.agent_bench_offer?(runbook[:managed_offer]),
-          do: Factory.open_agent_bench(project_id, dir, params, actor: actor),
-          else: Factory.open_eval(project_id, dir, params, actor: actor)
+  defp open_line(:environment, project_id, dir, order_id, runbook, actor),
+    do:
+      Factory.open_environment(project_id, dir, %{external_order_id: order_id, runbook: runbook},
+        actor: actor
+      )
 
-      :environment ->
-        Factory.open_environment(project_id, dir, params, actor: actor)
+  defp open_line(:model, project_id, dir, order_id, runbook, actor),
+    do:
+      Factory.open_model(project_id, dir, %{external_order_id: order_id, runbook: runbook},
+        actor: actor
+      )
 
-      :model ->
-        Factory.open_model(project_id, dir, params, actor: actor)
+  defp open_line(:forecasting, project_id, dir, order_id, runbook, actor),
+    do:
+      Factory.open_forecasting(project_id, dir, %{external_order_id: order_id, runbook: runbook},
+        actor: actor
+      )
 
-      :forecasting ->
-        Factory.open_forecasting(project_id, dir, params, actor: actor)
+  defp open_line(:model_climb, project_id, dir, order_id, runbook, actor),
+    do:
+      Factory.open_model_climb(project_id, dir, %{external_order_id: order_id, runbook: runbook},
+        actor: actor
+      )
 
-      :model_climb ->
-        Factory.open_model_climb(project_id, dir, params, actor: actor)
+  defp open_eval_line(project_id, dir, params, offer, actor) do
+    cond do
+      ManagedOrder.agent_bench_offer?(offer) ->
+        Factory.open_agent_bench(project_id, dir, params, actor: actor)
+
+      ManagedOrder.trace_autofa_offer?(offer) ->
+        Factory.open_trace_autofa(project_id, dir, params, actor: actor)
+
+      true ->
+        Factory.open_eval(project_id, dir, params, actor: actor)
     end
   end
 
@@ -499,25 +526,30 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   # sobelow_skip ["Traversal.FileModule"]
   def check_pilot_material(%{managed_offer: offer}, dir) do
-    cond do
-      ManagedOrder.environment_offer?(offer) ->
-        case File.ls(dir) do
-          {:ok, [_ | _]} -> :ok
-          _ -> {:error, :missing_environment_material}
-        end
-
-      ManagedOrder.agent_bench_offer?(offer) ->
-        case File.ls(dir) do
-          {:ok, [_ | _]} -> :ok
-          _ -> {:error, :missing_agent_bench_material}
-        end
-
-      true ->
-        :ok
+    case managed_material_error(offer) do
+      nil -> :ok
+      err_code -> require_non_empty_dir(dir, err_code)
     end
   end
 
   def check_pilot_material(_, _), do: :ok
+
+  defp managed_material_error(offer) do
+    cond do
+      ManagedOrder.environment_offer?(offer) -> :missing_environment_material
+      ManagedOrder.agent_bench_offer?(offer) -> :missing_agent_bench_material
+      ManagedOrder.trace_autofa_offer?(offer) -> :missing_trace_autofa_material
+      true -> nil
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp require_non_empty_dir(dir, err_code) do
+    case File.ls(dir) do
+      {:ok, [_ | _]} -> :ok
+      _ -> {:error, err_code}
+    end
+  end
 
   defp parse_runbook(%{} = raw) do
     %{

@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from collections import Counter, defaultdict
@@ -927,6 +928,37 @@ def build_final_env(
         cid = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(p["id"]))
         (probes_dir / f"{cid}.json").write_text(json.dumps(p, indent=2) + "\n", encoding="utf-8")
 
+    # Export AST-audited AutoFA regression detectors beside regression_probes (never touches frozen_final/)
+    autofa_detectors_exported = 0
+    if failure_clusters:
+        try:
+            autofa_pkg = Path(__file__).resolve().parent.parent / "autofa"
+            if str(autofa_pkg) not in sys.path:
+                sys.path.insert(0, str(autofa_pkg))
+            from techtree_autofa.hooks import extract_causal_skill_gradients  # type: ignore[import-not-found]
+
+            cluster_traces = [
+                {
+                    "rollout_id": f"cluster_{i + 1}",
+                    "task_id": str(c.get("case_id") or c.get("id") or f"cluster_{i + 1}"),
+                    "prompt": str(c.get("prompt") or c.get("pattern") or ""),
+                    "response": str(c.get("output") or ""),
+                    "grader_reason": str(c.get("observed_failure") or c.get("summary") or c.get("reason") or ""),
+                    "passed": False,
+                    "reward": 0.0,
+                }
+                for i, c in enumerate(failure_clusters)
+                if isinstance(c, dict)
+            ]
+            if cluster_traces:
+                grad = extract_causal_skill_gradients(
+                    cluster_traces,
+                    export_detectors_dir=probes_dir / "autofa_detectors",
+                )
+                autofa_detectors_exported = len(grad.get("exported_detectors") or [])
+        except Exception:  # noqa: BLE001
+            autofa_detectors_exported = 0
+
     final_audit = run_skill_evaluator_audit(improved_skill)
     (final_env_dir / "skillevaluator_report.json").write_text(json.dumps(final_audit, indent=2) + "\n", encoding="utf-8")
 
@@ -949,6 +981,7 @@ def build_final_env(
         "qualified_cases": init_manifest.get("qualified_cases", 0),
         "splits": init_manifest.get("splits", {}),
         "regression_probes_added": len(probes),
+        "autofa_detectors_exported": autofa_detectors_exported,
         "frozen_final_sha256": after_final_sha,
         "frozen_final_untouched": after_final_sha == init_final_sha,
         "oracle_pass_rate": 1.0,

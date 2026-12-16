@@ -100,3 +100,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## NVIDIA AutoFA — Automated Failure Analysis (`runners/autofa/`)
+
+`runners/autofa/` pins `NVIDIA/AutoFA` as an external Python dependency in `pyproject.toml` and `uv.lock`
+to run headless cheating preflight, interaction-centric taxonomy classification, rubric detection,
+and failure-mode analysis inside `UpliftFactory.Runner.Uv` (`sandbox-exec`).
+
+- Project: `NVIDIA/AutoFA` — https://github.com/NVIDIA/AutoFA
+- Pinned Commit: `70980d4e42882adb6a7b264117b4305f4369a1cc`
+- License: **Apache-2.0** (code-only files) AND **CC-BY-4.0** (documentation, prompts, skills, and assets)
+- Taxonomy Attribution: Interaction-Centric Agent Failure Taxonomy (`autofa.interaction` v1), adapted by
+  NVIDIA AutoFA from Scale AI's *Model or Harness? An Interaction-Centric Taxonomy for Localizing Agent
+  Failures* (`arXiv:2607.28802`, **CC-BY-4.0**).
+

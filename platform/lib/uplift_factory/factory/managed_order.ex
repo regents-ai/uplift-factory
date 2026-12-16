@@ -4,12 +4,14 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @skills_x402_offer "skills-pilot-x402-v1"
   @environments_uplift_offer "environments-uplift-v1"
   @agent_bench_offer "personal-agent-bench-v1"
+  @trace_autofa_offer "trace-autofa-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
     "skills-pilot-x402-v1" => {"skill", 14_900, 2_000},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
     "personal-agent-bench-v1" => {"eval", 50, 500},
+    "trace-autofa-v1" => {"eval", 100, 2_000},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
     "environments-uplift-v1" => {"environment", 89_900, 7_500},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
@@ -33,6 +35,11 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @spec agent_bench_offer?(term()) :: boolean()
   def agent_bench_offer?(@agent_bench_offer), do: true
   def agent_bench_offer?(_offer), do: false
+
+  @doc "True when `offer` is the self-serve AutoFA Trace Diagnosis offer."
+  @spec trace_autofa_offer?(term()) :: boolean()
+  def trace_autofa_offer?(@trace_autofa_offer), do: true
+  def trace_autofa_offer?(_offer), do: false
 
   @doc "True when `offer` is a known managed or self-serve Techtree offer ID."
   @spec pilot_offer?(term()) :: boolean()
@@ -123,6 +130,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms(@agent_bench_offer, nil, quote)
        when is_integer(quote) and quote in 1..5_000,
        do: {"eval", quote, 500}
+
+  # Call-less 3-rail Automated Failure Analysis (`trace-autofa-v1`):
+  # dynamic buyer pricing ($0.01..$50.00, $1.00 classify / $5.00 discover) with a $20 COGS cap.
+  defp terms(@trace_autofa_offer, nil, quote)
+       when is_integer(quote) and quote in 1..5_000,
+       do: {"eval", quote, 2_000}
 
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil

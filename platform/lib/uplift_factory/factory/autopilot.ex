@@ -87,7 +87,7 @@ defmodule UpliftFactory.Factory.Autopilot do
       )
       when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting, :model_climb] do
     expected = %{
-      eval: [:eval_baseline, :agent_bench],
+      eval: [:eval_baseline, :agent_bench, :trace_autofa],
       environment: [:soundness, :environment_baseline],
       model: [:model_final_test],
       forecasting: [:forecast_eval],
