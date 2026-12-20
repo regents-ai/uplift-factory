@@ -73,7 +73,17 @@ TRACK_REGISTRY: dict[str, YukonTrackSpec] = {
             "cargo test --release --locked --offline --lib 2>/dev/null || "
             "cargo build --release --locked --offline --bin build_circuit --bin eval_circuit"
         ),
-        benchmark_cmd="./benchmark.sh",
+        benchmark_cmd=(
+            "if bwrap --ro-bind / / --unshare-user -- /bin/true >/dev/null 2>&1; then "
+            "./benchmark.sh; "
+            "else "
+            "rm -f ops.bin score.json && "
+            "cargo build --release --locked --offline --bin build_circuit --bin eval_circuit && "
+            "SCR=$(mktemp -d) && (cd \"$SCR\" && \"$OLDPWD/target/release/build_circuit\") && "
+            "cp \"$SCR/ops.bin\" ./ops.bin && rm -rf \"$SCR\" && "
+            "./target/release/eval_circuit; "
+            "fi"
+        ),
         score_json_path="score.json",
         score_field="score",
         power_aware=False,
@@ -559,7 +569,7 @@ finally:
                 rel_delta_pct=None,
                 artifact_sha256=art_sha,
                 elapsed_seconds=round(time.monotonic() - t0, 3),
-                error=f"Benchmark failed (rc={payload['bm_rc']}): {(payload['bm_stderr'] or payload['bm_stdout'])[-400:]}",
+                error=f"Benchmark failed (rc={payload['bm_rc']}): {(payload['bm_stderr'] or payload['bm_stdout'])[-2400:]}",
             )
         raw_metrics = dict(payload.get("raw_metrics") or {})
         if self.score_parser is not None:
