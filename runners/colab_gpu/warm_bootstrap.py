@@ -110,6 +110,68 @@ PROFILES: dict[str, BootstrapProfile] = {
             "versions['wasmtime'] = getattr(wasmtime, '__version__', 'installed')"
         ),
     ),
+    "cuda_hopper": BootstrapProfile(
+        name="cuda_hopper",
+        pip_packages=(),
+        shell_setup=(),
+        verify_python=(
+            "import shutil, subprocess; "
+            "nvcc = shutil.which('nvcc'); "
+            "assert nvcc, 'nvcc not found after cuda_hopper bootstrap'; "
+            "versions['nvcc'] = subprocess.check_output([nvcc, '--version'], text=True).splitlines()[-1].strip(); "
+            "smi = shutil.which('nvidia-smi'); "
+            "assert smi, 'nvidia-smi not found after cuda_hopper bootstrap'; "
+            "q = subprocess.check_output([smi, '--query-gpu=name,compute_cap,memory.total,power.limit,clocks.max.sm,driver_version', '--format=csv,noheader'], text=True).strip(); "
+            "versions['gpu_info'] = q; "
+            "versions['ptxas'] = shutil.which('ptxas') or ''; "
+            "versions['cuobjdump'] = shutil.which('cuobjdump') or ''"
+        ),
+    ),
+    "rust_native": BootstrapProfile(
+        name="rust_native",
+        pip_packages=(),
+        shell_setup=(
+            (
+                'export PATH="$HOME/.cargo/bin:$PATH"; '
+                'if ! command -v rustc >/dev/null 2>&1; then '
+                'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable; '
+                'fi'
+            ),
+        ),
+        verify_python=(
+            "import os, shutil, subprocess; "
+            "cargo_bin = os.path.expanduser('~/.cargo/bin'); "
+            "env = dict(os.environ); env['PATH'] = cargo_bin + ':' + env.get('PATH', ''); "
+            "rustc = shutil.which('rustc', path=env['PATH']); "
+            "cargo = shutil.which('cargo', path=env['PATH']); "
+            "assert rustc and cargo, 'rustc/cargo not found after rust_native bootstrap'; "
+            "versions['rustc'] = subprocess.check_output([rustc, '--version'], text=True, env=env).strip(); "
+            "versions['cargo'] = subprocess.check_output([cargo, '--version'], text=True, env=env).strip(); "
+            "versions['nproc'] = str(os.cpu_count() or 1); "
+            "versions['cc'] = shutil.which('gcc') or shutil.which('cc') or shutil.which('clang') or ''"
+        ),
+    ),
+    "lean4_yukon": BootstrapProfile(
+        name="lean4_yukon",
+        pip_packages=(),
+        shell_setup=(
+            (
+                'export PATH="$HOME/.elan/bin:$PATH"; '
+                'if ! command -v elan >/dev/null 2>&1; then '
+                'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none; '
+                'fi'
+            ),
+        ),
+        verify_python=(
+            "import os, shutil, subprocess; "
+            "elan_bin = os.path.expanduser('~/.elan/bin'); "
+            "env = dict(os.environ); env['PATH'] = elan_bin + ':' + env.get('PATH', ''); "
+            "elan = shutil.which('elan', path=env['PATH']); "
+            "assert elan, 'elan not found after lean4_yukon bootstrap'; "
+            "versions['elan'] = subprocess.check_output([elan, '--version'], text=True, env=env).strip(); "
+            "versions['nproc'] = str(os.cpu_count() or 1)"
+        ),
+    ),
     "custom": BootstrapProfile(
         name="custom",
         pip_packages=(),
@@ -177,8 +239,11 @@ os.environ.setdefault("PIP_CACHE_DIR", str(cache_root / "pip"))
 os.environ.setdefault("UV_CACHE_DIR", str(cache_root / "uv"))
 os.environ.setdefault("HF_HOME", str(cache_root / "hf"))
 cargo_bin = os.path.expanduser("~/.cargo/bin")
-if cargo_bin not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = cargo_bin + ":" + os.environ.get("PATH", "")
+elan_bin = os.path.expanduser("~/.elan/bin")
+cuda_bin = "/usr/local/cuda/bin"
+for extra_bin in (cargo_bin, elan_bin, cuda_bin):
+    if extra_bin not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = extra_bin + ":" + os.environ.get("PATH", "")
 
 if marker.is_file() and not {bool(force_rebuild)!r}:
     cached = json.loads(marker.read_text(encoding="utf-8"))

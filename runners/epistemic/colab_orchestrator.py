@@ -71,6 +71,7 @@ class EpistemicColabOrchestrator:
         composed_recipe: dict[str, Any] | None = None,
         preflight_sample_examples: list[dict[str, Any]] | None = None,
         preflight_params_billions: float | None = None,
+        warm_pool: ColabPool | None = None,
     ) -> dict[str, Any]:
         """Execute a parallel distant-seed wave on ColabPool with hard CU caps and optional recipe preflight."""
         if composed_recipe is not None:
@@ -118,26 +119,37 @@ class EpistemicColabOrchestrator:
             tasks.append(seed_spec)
 
         eff_workers = max(1, min(int(workers), self.allocator.max_concurrent_vms, len(tasks)))
-        pool = ColabPool(
-            workers=eff_workers,
-            gpu=gpu,
-            high_mem=high_mem,
-            max_cu=allowed_cu,
-            state_dir=wave_dir / "colab_pool",
-            prefix=f"ep-{slug[:10]}-w{wave['wave']}",
-            bootstrap_profile=bootstrap_profile,
-            bootstrap_kwargs=bootstrap_kwargs,
-            backend=pool_backend,
-        )
-
-        results: list[PoolTaskResult] = pool.map_tasks(tasks, seed_runner)
-
-        # Reconcile actual CU spent from pool ledger into EpistemicBackend
-        cu_used = 0.0
-        if pool.ledger_path.exists():
-            ledger = json.loads(pool.ledger_path.read_text(encoding="utf-8"))
-            if ledger.get("compute_units_used") is not None:
-                cu_used = max(0.0, float(ledger["compute_units_used"]))
+        if warm_pool is not None:
+            pool = warm_pool
+            cu_before_wave = 0.0
+            if pool.ledger_path.exists():
+                prev_ledger = json.loads(pool.ledger_path.read_text(encoding="utf-8"))
+                if prev_ledger.get("compute_units_used") is not None:
+                    cu_before_wave = max(0.0, float(prev_ledger["compute_units_used"]))
+            results = pool.run_batch(tasks, seed_runner)
+            cu_used = 0.0
+            if pool.ledger_path.exists():
+                ledger = json.loads(pool.ledger_path.read_text(encoding="utf-8"))
+                if ledger.get("compute_units_used") is not None:
+                    cu_used = max(0.0, round(float(ledger["compute_units_used"]) - cu_before_wave, 4))
+        else:
+            pool = ColabPool(
+                workers=eff_workers,
+                gpu=gpu,
+                high_mem=high_mem,
+                max_cu=allowed_cu,
+                state_dir=wave_dir / "colab_pool",
+                prefix=f"ep-{slug[:10]}-w{wave['wave']}",
+                bootstrap_profile=bootstrap_profile,
+                bootstrap_kwargs=bootstrap_kwargs,
+                backend=pool_backend,
+            )
+            results = pool.map_tasks(tasks, seed_runner)
+            cu_used = 0.0
+            if pool.ledger_path.exists():
+                ledger = json.loads(pool.ledger_path.read_text(encoding="utf-8"))
+                if ledger.get("compute_units_used") is not None:
+                    cu_used = max(0.0, float(ledger["compute_units_used"]))
         if cu_used > 0.0:
             self.backend.record_cu_spend(
                 slug,

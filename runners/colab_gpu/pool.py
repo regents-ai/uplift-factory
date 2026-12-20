@@ -207,6 +207,284 @@ class ColabPool:
         self._tasks_total = 0
         self._tasks_completed = 0
         self._tasks_failed = 0
+        self._warm_open = False
+        self._warm_workers: dict[str, dict[str, Any]] = {}
+        self._warm_wave_count = 0
+
+    def open(self) -> ColabPool:
+        """Boot and warm-bootstrap up to `self.workers` persistent VMs for multi-wave reuse.
+
+        Use as a context manager (`with ColabPool(...) as pool: pool.run_batch(...)`) so every
+        VM is guaranteed to stop on exit, exception, or `PoolBudgetExceeded`.
+        """
+        if self._warm_open:
+            return self
+        self._stop_requested = False
+        self._signal_received = None
+        self._stop_event.clear()
+        if self.backend == "colab" or self._usage_reader is not read_usage:
+            before = self._usage_reader()
+            if self.balance_before_cu is None and before.get("balance_cu") is not None:
+                self.balance_before_cu = float(before["balance_cu"])  # type: ignore[arg-type]
+        self._write_ledger("warming")
+
+        def _boot_worker(worker_idx: int) -> None:
+            worker_id = f"w{worker_idx + 1}"
+            worker_dir = self.state_dir / "workers" / worker_id
+            if self.backend == "colab" and self._session_factory is None and worker_idx > 0:
+                time.sleep(0.5 * worker_idx)
+            if self._should_stop():
+                return
+            sess = self._create_session(worker_id, worker_dir)
+            if self.backend == "colab" and worker_idx > 0 and hasattr(sess, "assign_wait_seconds"):
+                sess.assign_wait_seconds = min(float(sess.assign_wait_seconds), 20.0)
+            with self._lock:
+                self._worker_meta[worker_id] = {
+                    "session": sess.name,
+                    "config_path": str(getattr(sess, "config_path", "")),
+                    "gpu": "unassigned",
+                    "status": "starting",
+                    "tasks_handled": 0,
+                    "bootstrap_cache_hit": False,
+                    "bootstrap_seconds": 0.0,
+                }
+            try:
+                sess.__enter__()
+                with self._lock:
+                    self._active_sessions[worker_id] = sess
+                    if len(self._active_sessions) > self._peak_concurrent:
+                        self._peak_concurrent = len(self._active_sessions)
+                    self._worker_meta[worker_id]["gpu"] = reported_session_gpu(sess)
+                    self._worker_meta[worker_id]["status"] = "warming"
+                self.check_pool_budget(force=True)
+                bootstrap_info: dict[str, Any] = {}
+                if self.bootstrap_profile and self.backend == "colab":
+                    bootstrap_info = ensure_warm_environment(
+                        sess,
+                        profile=self.bootstrap_profile,
+                        **self.bootstrap_kwargs,
+                    )
+                elif self.bootstrap_profile and self.backend == "local":
+                    bootstrap_info = {
+                        "profile": self.bootstrap_profile,
+                        "cache_hit": False,
+                        "elapsed_seconds": 0.0,
+                        "versions": {"python": sys.version.split()[0]},
+                    }
+                with self._lock:
+                    self._worker_meta[worker_id]["status"] = "active"
+                    self._worker_meta[worker_id]["bootstrap_cache_hit"] = bool(
+                        bootstrap_info.get("cache_hit", False)
+                    )
+                    self._worker_meta[worker_id]["bootstrap_seconds"] = float(
+                        bootstrap_info.get("elapsed_seconds", 0.0)
+                    )
+                    self._warm_workers[worker_id] = {
+                        "session": sess,
+                        "worker_dir": worker_dir,
+                        "bootstrap": bootstrap_info,
+                        "tasks_handled": 0,
+                    }
+            except PoolBudgetExceeded:
+                self._stop_requested = True
+                self._stop_event.set()
+                try:
+                    sess.stop(status_override="budget_stopped")
+                finally:
+                    with self._lock:
+                        self._active_sessions.pop(worker_id, None)
+                raise
+            except Exception as exc:
+                try:
+                    sess.stop()
+                finally:
+                    with self._lock:
+                        self._active_sessions.pop(worker_id, None)
+                        self._worker_meta[worker_id]["status"] = "boot_failed"
+                        self._worker_meta[worker_id]["error"] = str(exc)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.workers) as ex:
+            futs = [ex.submit(_boot_worker, i) for i in range(self.workers)]
+            for fut in concurrent.futures.as_completed(futs):
+                fut.result()
+
+        if not self._warm_workers:
+            self.close()
+            raise ColabError(f"ColabPool {self.pool_id} failed to boot any warm workers.")
+        self._warm_open = True
+        self._write_ledger("warm_idle")
+        return self
+
+    def run_batch(
+        self,
+        tasks: list[dict[str, Any]],
+        worker_fn: Callable[[Any, dict[str, Any], dict[str, Any]], Any],
+        *,
+        on_task_done: Callable[[PoolTaskResult], None] | None = None,
+    ) -> list[PoolTaskResult]:
+        """Run a task wave on already-booted warm workers without cold VM restarts."""
+        if not self._warm_open:
+            return self.map_tasks(tasks, worker_fn, on_task_done=on_task_done)
+        if not tasks:
+            return []
+        self.check_pool_budget(force=True)
+        self._warm_wave_count += 1
+        with self._lock:
+            self._tasks_total += len(tasks)
+        self._write_ledger("running")
+
+        work_q: queue.Queue[tuple[int, dict[str, Any]]] = queue.Queue()
+        for idx, task in enumerate(tasks):
+            work_q.put((idx, task))
+        ordered_results: list[PoolTaskResult | None] = [None] * len(tasks)
+        fatal_budget_exc: list[BaseException] = []
+        worker_ids = sorted(self._warm_workers.keys())
+
+        def _drain_worker(worker_id: str) -> None:
+            wrec = self._warm_workers[worker_id]
+            sess = wrec["session"]
+            worker_dir = wrec["worker_dir"]
+            bootstrap_info = wrec["bootstrap"]
+            while not self._should_stop():
+                try:
+                    idx, task = work_q.get_nowait()
+                except queue.Empty:
+                    break
+                task_id = str(task.get("task_id") or task.get("id") or f"task_{idx}")
+                vm_reused = wrec["tasks_handled"] > 0
+                t0 = time.monotonic()
+                try:
+                    self.check_pool_budget(force=False)
+                    ctx = {
+                        "worker_id": worker_id,
+                        "worker_dir": worker_dir,
+                        "vm_reused": vm_reused,
+                        "warm_wave": self._warm_wave_count,
+                        "bootstrap": bootstrap_info,
+                    }
+                    val = worker_fn(sess, task, ctx)
+                    elapsed = round(time.monotonic() - t0, 3)
+                    res = PoolTaskResult(
+                        task_id=task_id,
+                        worker_id=worker_id,
+                        session_name=sess.name,
+                        gpu=reported_session_gpu(sess),
+                        ok=True,
+                        elapsed_seconds=elapsed,
+                        value=val,
+                        bootstrap_cache_hit=bool(bootstrap_info.get("cache_hit", False) or vm_reused),
+                        vm_reused=vm_reused,
+                    )
+                    wrec["tasks_handled"] += 1
+                    with self._lock:
+                        self._tasks_completed += 1
+                        self._worker_meta[worker_id]["tasks_handled"] = wrec["tasks_handled"]
+                except PoolBudgetExceeded as exc:
+                    fatal_budget_exc.append(exc)
+                    self._stop_requested = True
+                    self._stop_event.set()
+                    elapsed = round(time.monotonic() - t0, 3)
+                    res = PoolTaskResult(
+                        task_id=task_id,
+                        worker_id=worker_id,
+                        session_name=sess.name,
+                        gpu=reported_session_gpu(sess),
+                        ok=False,
+                        elapsed_seconds=elapsed,
+                        error=str(exc),
+                        bootstrap_cache_hit=True,
+                        vm_reused=vm_reused,
+                    )
+                    with self._lock:
+                        self._tasks_failed += 1
+                    ordered_results[idx] = res
+                    work_q.task_done()
+                    break
+                except Exception as exc:
+                    elapsed = round(time.monotonic() - t0, 3)
+                    res = PoolTaskResult(
+                        task_id=task_id,
+                        worker_id=worker_id,
+                        session_name=sess.name,
+                        gpu=reported_session_gpu(sess),
+                        ok=False,
+                        elapsed_seconds=elapsed,
+                        error=str(exc),
+                        bootstrap_cache_hit=bool(bootstrap_info.get("cache_hit", False) or vm_reused),
+                        vm_reused=vm_reused,
+                    )
+                    wrec["tasks_handled"] += 1
+                    with self._lock:
+                        self._tasks_failed += 1
+                        self._worker_meta[worker_id]["tasks_handled"] = wrec["tasks_handled"]
+                ordered_results[idx] = res
+                if on_task_done is not None:
+                    on_task_done(res)
+                work_q.task_done()
+                if not self._should_stop():
+                    self._write_ledger("running")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(worker_ids)) as ex:
+            futs = [ex.submit(_drain_worker, wid) for wid in worker_ids]
+            for fut in concurrent.futures.as_completed(futs):
+                fut.result()
+
+        if self.backend == "colab" or self._usage_reader is not read_usage:
+            try:
+                live = self._usage_reader()
+                with self._lock:
+                    if live.get("balance_cu") is not None:
+                        self.balance_after_cu = float(live["balance_cu"])  # type: ignore[arg-type]
+                    if live.get("active_assignments") is not None:
+                        self.active_assignments_after = int(live["active_assignments"])  # type: ignore[arg-type]
+            except Exception:
+                pass
+
+        if fatal_budget_exc:
+            self.close()
+            raise fatal_budget_exc[0]
+
+        self._write_ledger("warm_idle")
+        return [
+            r
+            if r is not None
+            else PoolTaskResult(
+                task_id=str(tasks[i].get("task_id") or f"task_{i}"),
+                worker_id="none",
+                session_name="none",
+                gpu="unassigned",
+                ok=False,
+                elapsed_seconds=0.0,
+                error="No warm pool worker was available to execute task.",
+            )
+            for i, r in enumerate(ordered_results)
+        ]
+
+    def close(self) -> None:
+        """Stop all persistent warm workers and finalize the pool CU ledger."""
+        try:
+            self.stop_all_workers()
+            if self.backend == "colab" or self._usage_reader is not read_usage:
+                try:
+                    after = self._usage_reader()
+                    with self._lock:
+                        if after.get("balance_cu") is not None:
+                            self.balance_after_cu = float(after["balance_cu"])  # type: ignore[arg-type]
+                        if after.get("active_assignments") is not None:
+                            self.active_assignments_after = int(after["active_assignments"])  # type: ignore[arg-type]
+                except Exception:
+                    pass
+        finally:
+            self._warm_open = False
+            self._warm_workers.clear()
+            status = "budget_stopped" if self.budget_tripped else ("completed_with_errors" if self._tasks_failed else "completed")
+            self._write_ledger(status)
+
+    def __enter__(self) -> ColabPool:
+        return self.open()
+
+    def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
+        self.close()
 
     def _compute_used_cu(self, current_balance: float | None = None) -> float | None:
         bal = self.balance_after_cu if current_balance is None else current_balance
