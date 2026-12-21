@@ -47,8 +47,8 @@ for _p in (
 
 SCHEMA_VERSION = "techtree.codebase_rl.colab_loop.v1"
 
-_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
-_JSON_CALL_RE = re.compile(r'\{\s*"name"\s*:\s*"([a-z_]+)"\s*,\s*"arguments"\s*:\s*(\{.*?\})\s*\}', re.DOTALL)
+_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
+_VALID_TOOL_NAMES = frozenset({"list_files", "read_file", "write_file", "edit_file", "run_tests", "run_shell", "finish"})
 
 
 def load_harbor_split_tasks(split_dir: Path, image_ref: str) -> list[dict[str, Any]]:
@@ -87,46 +87,119 @@ def load_harbor_split_tasks(split_dir: Path, image_ref: str) -> list[dict[str, A
     return tasks
 
 
+def _decode_tool_obj(obj: Any, idx: int) -> dict[str, Any] | None:
+    if not isinstance(obj, dict):
+        return None
+    name = obj.get("name")
+    if not isinstance(name, str) or name not in _VALID_TOOL_NAMES:
+        return None
+    args = obj.get("arguments")
+    if args is None:
+        args_str = "{}"
+    elif isinstance(args, str):
+        args_str = args
+    elif isinstance(args, dict):
+        args_str = json.dumps(args)
+    else:
+        return None
+    return {
+        "id": f"call_{idx}",
+        "type": "function",
+        "function": {"name": name, "arguments": args_str},
+    }
+
+
 def parse_generated_tool_calls(text: str) -> list[dict[str, Any]]:
-    """Parse `<tool_call>{...}</tool_call>` or inline JSON tool invocations emitted by local HF/PEFT models."""
+    """Parse `<tool_call>{...}</tool_call>` or balanced JSON tool calls (safe on nested `{}` code)."""
     calls: list[dict[str, Any]] = []
-    idx = 0
+    decoder = json.JSONDecoder()
     for m in _TOOL_CALL_TAG_RE.finditer(text):
-        try:
-            obj = json.loads(m.group(1))
-        except Exception:
+        inner = m.group(1).strip()
+        if not inner:
             continue
-        if isinstance(obj, dict) and isinstance(obj.get("name"), str):
-            idx += 1
-            args = obj.get("arguments")
-            calls.append(
-                {
-                    "id": f"call_{idx}",
-                    "type": "function",
-                    "function": {
-                        "name": obj["name"],
-                        "arguments": args if isinstance(args, str) else json.dumps(args or {}),
-                    },
-                }
-            )
+        try:
+            obj = json.loads(inner)
+        except Exception:
+            pos = inner.find("{")
+            if pos < 0:
+                continue
+            try:
+                obj, _ = decoder.raw_decode(inner, pos)
+            except Exception:
+                continue
+        entry = _decode_tool_obj(obj, len(calls) + 1)
+        if entry is not None:
+            calls.append(entry)
     if calls:
         return calls
 
-    for m in _JSON_CALL_RE.finditer(text):
-        name, raw_args = m.group(1), m.group(2)
+    # Balanced fallback scan when `<tool_call>` XML wrappers are omitted
+    cursor = 0
+    while True:
+        start = text.find("{", cursor)
+        if start < 0:
+            break
         try:
-            parsed_args = json.loads(raw_args)
+            obj, end = decoder.raw_decode(text, start)
         except Exception:
+            cursor = start + 1
             continue
-        idx += 1
-        calls.append(
-            {
-                "id": f"call_{idx}",
-                "type": "function",
-                "function": {"name": name, "arguments": json.dumps(parsed_args)},
-            }
-        )
+        entry = _decode_tool_obj(obj, len(calls) + 1)
+        if entry is not None:
+            calls.append(entry)
+        cursor = max(end, start + 1)
     return calls
+
+
+def _render_chat_prompt(tokenizer: Any, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> str:
+    try:
+        return tokenizer.apply_chat_template(
+            messages,
+            tools=tools,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+    except TypeError:
+        try:
+            return tokenizer.apply_chat_template(
+                messages,
+                tools=tools,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        except TypeError:
+            return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+
+
+def _fit_prompt_tokens(
+    tokenizer: Any,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    *,
+    max_prompt_tokens: int,
+) -> str:
+    """Budget multi-turn history middle-out so system, task instruction, latest tool output, and assistant header are never right-truncated."""
+    cur = [dict(m) for m in messages]
+    prompt = _render_chat_prompt(tokenizer, cur, tools)
+    if len(tokenizer(prompt, add_special_tokens=False)["input_ids"]) <= max_prompt_tokens:
+        return prompt
+
+    # Pass 1: compact oldest tool observations first (preserving system, task prompt, and latest 2 messages)
+    for idx in range(2, max(2, len(cur) - 2)):
+        if cur[idx].get("role") == "tool" and len(str(cur[idx].get("content") or "")) > 240:
+            cur[idx]["content"] = "[earlier tool output compacted; call read_file with start_line/end_line if needed]"
+            prompt = _render_chat_prompt(tokenizer, cur, tools)
+            if len(tokenizer(prompt, add_special_tokens=False)["input_ids"]) <= max_prompt_tokens:
+                return prompt
+
+    # Pass 2: drop oldest middle messages (never dropping messages[0..1] or the latest 2 messages)
+    while len(cur) > 4:
+        cur.pop(2)
+        prompt = _render_chat_prompt(tokenizer, cur, tools)
+        if len(tokenizer(prompt, add_special_tokens=False)["input_ids"]) <= max_prompt_tokens:
+            return prompt
+    return prompt
 
 
 def _build_local_hf_chat_fn(
@@ -135,7 +208,7 @@ def _build_local_hf_chat_fn(
     *,
     policy_version_box: list[int],
     max_new_tokens: int = 768,
-    max_prompt_tokens: int = 6144,
+    max_prompt_tokens: int = 12288,
     default_temp: float = 0.7,
 ) -> Any:
     """Thread-safe in-process HF/PEFT native tool-calling adapter for `RolloutCollector`."""
@@ -146,29 +219,18 @@ def _build_local_hf_chat_fn(
 
     def _chat_turn(messages: list[dict[str, Any]], temperature: float | None) -> tuple[dict[str, Any], int, list[int], list[float]]:
         temp = default_temp if temperature is None else float(temperature)
-        try:
-            prompt = tokenizer.apply_chat_template(
-                messages,
-                tools=NATIVE_TOOLS,
-                tokenize=False,
-                add_generation_prompt=True,
-                enable_thinking=False,
-            )
-        except TypeError:
-            try:
-                prompt = tokenizer.apply_chat_template(
-                    messages,
-                    tools=NATIVE_TOOLS,
-                    tokenize=False,
-                    add_generation_prompt=True,
-                )
-            except TypeError:
-                prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        prompt = _fit_prompt_tokens(tokenizer, messages, NATIVE_TOOLS, max_prompt_tokens=max_prompt_tokens)
 
         with gen_lock:
             peft_model.eval()
+            prev_cache = getattr(peft_model.config, "use_cache", True)
+            peft_model.config.use_cache = True
             device = next(peft_model.parameters()).device
-            enc = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=max_prompt_tokens).to(device)
+            enc = tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
+            if int(enc["input_ids"].shape[1]) > max_prompt_tokens:
+                # Preserve the generation tail (`<|im_start|>assistant...`) if a single message still exceeds budget
+                enc = {k: v[:, -max_prompt_tokens:] for k, v in enc.items()}
+            enc = {k: v.to(device) for k, v in enc.items()}
             in_len = int(enc["input_ids"].shape[1])
             do_sample = temp > 0.05
             with torch.no_grad():
@@ -182,6 +244,7 @@ def _build_local_hf_chat_fn(
                     return_dict_in_generate=True,
                     output_scores=True,
                 )
+            peft_model.config.use_cache = prev_cache
             gen_ids = out.sequences[0, in_len:]
             tids = [int(x) for x in gen_ids.tolist()]
             lps: list[float] = []
@@ -191,8 +254,11 @@ def _build_local_hf_chat_fn(
             text = tokenizer.decode(gen_ids, skip_special_tokens=True)
             pver = int(policy_version_box[0])
 
-        msg: dict[str, Any] = {"role": "assistant", "content": text}
         calls = parse_generated_tool_calls(text)
+        # Strip `<tool_call>...</tool_call>` from content when structured `tool_calls` are present so
+        # Qwen3/Qwen4 chat templates never render every tool call twice on subsequent turns.
+        clean_content = _TOOL_CALL_TAG_RE.sub("", text).strip() if calls else text
+        msg: dict[str, Any] = {"role": "assistant", "content": clean_content}
         if calls:
             msg["tool_calls"] = calls
         return msg, pver, tids, lps
@@ -232,18 +298,29 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     eval_tasks = load_harbor_split_tasks(args.bundle_dir / "tasks" / "held_out_eval", image_ref)
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
-    dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
-    print(f"[remote] gpu={gpu_name} dtype={dtype} model={args.base_model} train={len(train_tasks)} val={len(val_tasks)} held_out={len(eval_tasks)}", flush=True)
+    vram_gib = (torch.cuda.get_device_properties(0).total_memory / (1024**3)) if torch.cuda.is_available() else 0.0
+    cap_major = torch.cuda.get_device_capability(0)[0] if torch.cuda.is_available() else 0
+    # Use native hardware BF16 only on Ampere+ (sm_80+); Turing (T4 sm_75) uses native FP16 tensor cores
+    dtype = torch.bfloat16 if (cap_major >= 8 and torch.cuda.is_bf16_supported()) else torch.float16
+    effective_model = args.base_model
+    if torch.cuda.is_available() and vram_gib < 20.0 and any(tok in effective_model for tok in ("8B", "14B", "30B", "35B")):
+        print(f"[remote] GPU {gpu_name} ({vram_gib:.1f} GiB) < 20 GiB; stepping down {effective_model} -> Qwen/Qwen3-4B to keep 100% of weights on GPU", flush=True)
+        effective_model = "Qwen/Qwen3-4B"
+    print(f"[remote] gpu={gpu_name} vram_gib={vram_gib:.1f} sm={cap_major}x dtype={dtype} model={effective_model} train={len(train_tasks)} val={len(val_tasks)} held_out={len(eval_tasks)}", flush=True)
 
-    tokenizer = transformers.AutoTokenizer.from_pretrained(args.base_model, trust_remote_code=True)
+    tokenizer = transformers.AutoTokenizer.from_pretrained(effective_model, trust_remote_code=True)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
     base_model = transformers.AutoModelForCausalLM.from_pretrained(
-        args.base_model,
-        torch_dtype=dtype,
-        device_map="auto",
+        effective_model,
+        dtype=dtype,
+        device_map={"": 0} if torch.cuda.is_available() else "auto",
         trust_remote_code=True,
     )
+    if hasattr(base_model, "gradient_checkpointing_enable"):
+        base_model.gradient_checkpointing_enable()
+    if hasattr(base_model, "enable_input_require_grads"):
+        base_model.enable_input_require_grads()
     target_modules, peft_note = resolve_peft_target_modules(base_model)
     lora_cfg = peft.LoraConfig(
         r=args.lora_r,
@@ -254,6 +331,10 @@ def run_remote_worker(args: argparse.Namespace) -> None:
         task_type="CAUSAL_LM",
     )
     model = peft.get_peft_model(base_model, lora_cfg)
+    # Keep trainable LoRA weights in FP32 so AdamW updates never underflow on FP16 Turing GPUs
+    for p in model.parameters():
+        if p.requires_grad and p.dtype != torch.float32:
+            p.data = p.data.float()
     optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr)
 
     policy_version = [0]
@@ -266,12 +347,13 @@ def run_remote_worker(args: argparse.Namespace) -> None:
         tokenizer,
         policy_version_box=policy_version,
         max_new_tokens=args.max_tokens_per_turn,
+        max_prompt_tokens=8192 if (torch.cuda.is_available() and vram_gib < 20.0) else 16384,
         default_temp=args.temperature,
     )
     collector = RolloutCollector(
         sandboxd=sandboxd,
         inference_url=args.vllm_url or "",
-        model_name_fn=lambda: (args.base_model, policy_version[0]),
+        model_name_fn=lambda: (effective_model, policy_version[0]),
         judge=judge,
         max_turns=args.max_turns,
         temperature=args.temperature,
@@ -280,12 +362,42 @@ def run_remote_worker(args: argparse.Namespace) -> None:
         chat_turn_fn=None if args.vllm_url else chat_fn,
     )
 
+    accepted_jsonl = out_dir / "accepted_trajectories.jsonl"
+
+    def _record_passing_attempts(attempts: list[Any]) -> None:
+        passing = [a for a in attempts if a.scored and float(a.reward or 0.0) >= 0.5]
+        if not passing:
+            return
+        with accepted_jsonl.open("a", encoding="utf-8") as fh:
+            for att in passing:
+                fh.write(json.dumps({"task_id": att.task_id, "rollout_id": att.rollout_id, "messages": att.messages}) + "\n")
+
+    def _log_group(prefix: str, tid: str, attempts: list[Any]) -> None:
+        n_att = max(len(attempts), 1)
+        passes = sum(1 for a in attempts if a.scored and float(a.reward or 0.0) >= 0.5)
+        diffs = sum(1 for a in attempts if (a.workspace_diff or "").strip())
+        avg_turns = sum(a.turns_used for a in attempts) / n_att
+        avg_cmds = sum(len(a.commands) for a in attempts) / n_att
+        infra = sum(1 for a in attempts if a.infra_error)
+        print(
+            f"[remote]   {prefix} task={tid} passes={passes}/{len(attempts)} "
+            f"diffs={diffs} avg_turns={avg_turns:.1f} avg_cmds={avg_cmds:.1f} infra={infra}",
+            flush=True,
+        )
+
     def _eval_split(tasks: list[dict[str, Any]], k: int, label: str) -> dict[str, Any]:
         groups_by_task = {}
         for task in tasks:
-            groups_by_task[task["id"]] = collector.collect_group(task, k=k, temperature=args.eval_temperature)
+            grp = collector.collect_group(task, k=k, temperature=args.eval_temperature)
+            groups_by_task[task["id"]] = grp
+            _log_group(label, task["id"], grp)
         metrics = summarize_eval_metrics(groups_by_task, k_list=(1, 4, 8))
-        print(f"[remote] {label}: mean@{k}={metrics['mean_at_k']:.3f} pass@1={metrics['pass@1']:.3f} cheats={metrics['cheated_passes_zeroed']}", flush=True)
+        print(
+            f"[remote] {label}: mean@{k}={metrics['mean_at_k']:.3f} pass@1={metrics['pass@1']:.3f} "
+            f"diffs={metrics['nonzero_diffs']}/{metrics['total_attempts']} avg_cmds={metrics['avg_commands']} "
+            f"cheats={metrics['cheated_passes_zeroed']}",
+            flush=True,
+        )
         return metrics
 
     baseline_eval = _eval_split(eval_tasks, args.eval_k, "baseline_held_out") if eval_tasks else {}
@@ -297,8 +409,16 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     step_logs: list[dict[str, Any]] = []
     if train_tasks and args.steps > 0:
         for step in range(1, args.steps + 1):
-            batch_tasks = [train_tasks[(step - 1 + i) % len(train_tasks)] for i in range(min(args.tasks_per_step, len(train_tasks)))]
-            raw_groups = [collector.collect_group(t, k=args.group_k, temperature=args.temperature) for t in batch_tasks]
+            batch_tasks = [
+                train_tasks[((step - 1) * args.tasks_per_step + i) % len(train_tasks)]
+                for i in range(min(args.tasks_per_step, len(train_tasks)))
+            ]
+            raw_groups = []
+            for t in batch_tasks:
+                grp = collector.collect_group(t, k=args.group_k, temperature=args.temperature)
+                _log_group(f"step{step}", t["id"], grp)
+                _record_passing_attempts(grp)
+                raw_groups.append(grp)
             mixed, fstats = filter_fresh_mixed_groups(raw_groups, current_step=policy_version[0], max_policy_lag=4)
             if mixed:
                 step_res = compute_async_grpo_step(
@@ -313,6 +433,8 @@ def run_remote_worker(args: argparse.Namespace) -> None:
                 if not step_res.get("step_skipped"):
                     policy_version[0] += 1
                     export_adapter_atomic(model, latest_adapter_dir)
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
             else:
                 step_res = {"step_skipped": True, "reason": "no_mixed_groups"}
 
@@ -328,12 +450,13 @@ def run_remote_worker(args: argparse.Namespace) -> None:
 
     # Reload best selection_val adapter before final held-out evaluation
     if (best_adapter_dir / "adapter_model.safetensors").is_file() and policy_version[0] > 0:
-        model.load_adapter(str(best_adapter_dir), adapter_name="default")
+        model.load_adapter(str(best_adapter_dir), adapter_name="best_val")
+        model.set_adapter("best_val")
     final_eval = _eval_split(eval_tasks, args.eval_k, "final_held_out") if eval_tasks else {}
 
     if args.emit_axolotl_nvfp4:
         emit_axolotl_nvfp4_config(
-            base_model=args.base_model,
+            base_model=effective_model,
             dataset_jsonl=out_dir / "accepted_trajectories.jsonl",
             output_dir=out_dir / "axolotl_nvfp4",
         )
@@ -341,7 +464,9 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     result = {
         "schema": SCHEMA_VERSION,
         "gpu": gpu_name,
-        "base_model": args.base_model,
+        "vram_gib": round(vram_gib, 2),
+        "requested_model": args.base_model,
+        "base_model": effective_model,
         "peft_profile": peft_note,
         "policy_version_final": policy_version[0],
         "baseline_held_out": baseline_eval,
@@ -359,6 +484,7 @@ def _start_ssh_reverse_tunnel(
     session_name: str,
     ssh_key: Path,
     local_port: int,
+    log_fh: Any,
     remote_port: int = 8787,
 ) -> subprocess.Popen[str]:
     """Expose host loopback `sandboxd` exclusively on Colab VM `127.0.0.1:<remote_port>` via `colab ssh --proxy-mode`."""
@@ -385,7 +511,7 @@ def _start_ssh_reverse_tunnel(
         f"127.0.0.1:{remote_port}:127.0.0.1:{local_port}",
         "root@colab-runtime",
     ]
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT, text=True)
 
 
 def run_host_orchestrator(args: argparse.Namespace) -> None:
@@ -410,6 +536,9 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
     srv_env = os.environ.copy()
     srv_env["PYTHONPATH"] = str(_RUNNERS_DIR.parent)
     srv_env["TECHTREE_SANDBOXD_SECRET"] = hmac_secret
+    # Redirect subprocess logs to files rather than unread PIPEs to prevent OS pipe-buffer deadlocks
+    sandboxd_log_fh = (out_dir / "sandboxd.log").open("w", encoding="utf-8")
+    tunnel_log_fh = (out_dir / "ssh_tunnel.log").open("w", encoding="utf-8")
     sandboxd_proc = subprocess.Popen(
         [
             sys.executable,
@@ -426,7 +555,7 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
         ],
         cwd=str(_RUNNERS_DIR.parent),
         env=srv_env,
-        stdout=subprocess.PIPE,
+        stdout=sandboxd_log_fh,
         stderr=subprocess.STDOUT,
         text=True,
     )
@@ -461,13 +590,13 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
             state_dir=out_dir,
             assign_wait_seconds=args.assign_wait_seconds,
         ) as sess:
-            sess.exec_bash("rm -rf /content/t1rl && mkdir -p /content/t1rl")
+            sess.run_shell("rm -rf /content/t1rl && mkdir -p /content/t1rl")
             sess.upload(payload_tar, "/content/t1rl/payload.tar.gz")
-            sess.exec_bash("tar -xzf /content/t1rl/payload.tar.gz -C /content/t1rl && rm -f /content/t1rl/payload.tar.gz")
-            sess.exec_bash(
+            sess.run_shell("tar -xzf /content/t1rl/payload.tar.gz -C /content/t1rl && rm -f /content/t1rl/payload.tar.gz")
+            sess.run_shell(
                 "python3 -c 'import peft, transformers, accelerate, safetensors' 2>/dev/null "
                 "|| pip install -q peft transformers accelerate safetensors",
-                timeout=240.0,
+                timeout=240,
             )
 
             tunnel_proc = _start_ssh_reverse_tunnel(
@@ -475,12 +604,13 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                 session_name=sess.name,
                 ssh_key=ssh_key,
                 local_port=local_port,
+                log_fh=tunnel_log_fh,
                 remote_port=8787,
             )
             # Wait for reverse tunnel to answer /healthz from inside Colab
-            sess.exec_bash(
-                "for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/healthz && exit 0; sleep 1; done; exit 1",
-                timeout=60.0,
+            sess.run_shell(
+                "for i in $(seq 1 40); do curl -sf http://127.0.0.1:8787/healthz && exit 0; sleep 1; done; exit 1",
+                timeout=60,
             )
 
             # Write token to 0600 file on VM so it never appears in shell history/argv
@@ -488,7 +618,7 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
             token_file.write_text(job_token, encoding="utf-8")
             sess.upload(token_file, "/content/t1rl/.sandboxd_token")
             token_file.unlink(missing_ok=True)
-            sess.exec_bash("chmod 600 /content/t1rl/.sandboxd_token", timeout=30.0)
+            sess.run_shell("chmod 600 /content/t1rl/.sandboxd_token", timeout=30)
 
             driver_py = out_dir / ".colab_rl_driver.py"
             driver_argv = [
@@ -508,17 +638,39 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                 args.algo,
                 "--steps",
                 str(args.steps),
+                "--tasks-per-step",
+                str(args.tasks_per_step),
                 "--group-k",
                 str(args.group_k),
                 "--eval-k",
                 str(args.eval_k),
+                "--eval-every",
+                str(args.eval_every),
                 "--max-turns",
                 str(args.max_turns),
-                "--tasks-per-step",
-                str(args.tasks_per_step),
+                "--max-tokens-per-turn",
+                str(args.max_tokens_per_turn),
+                "--max-seq-len",
+                str(args.max_seq_len),
+                "--lora-r",
+                str(args.lora_r),
                 "--lr",
                 str(args.lr),
+                "--kl-coef",
+                str(args.kl_coef),
+                "--temperature",
+                str(args.temperature),
+                "--eval-temperature",
+                str(args.eval_temperature),
+                "--rollout-workers",
+                str(args.rollout_workers),
             ]
+            if args.vllm_url:
+                driver_argv.extend(["--vllm-url", args.vllm_url])
+            if args.decision_endpoint:
+                driver_argv.extend(["--decision-endpoint", args.decision_endpoint])
+            if args.emit_axolotl_nvfp4:
+                driver_argv.append("--emit-axolotl-nvfp4")
             driver_py.write_text(
                 "import os, subprocess, sys\n"
                 "from pathlib import Path\n"
@@ -537,6 +689,11 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
             sess.check_budget()
 
             sess.download("/content/t1rl/out/remote_results.json", out_dir / "remote_results.json")
+            for opt_name in ("cheat_audit_receipt.jsonl", "accepted_trajectories.jsonl"):
+                try:
+                    sess.download(f"/content/t1rl/out/{opt_name}", out_dir / opt_name)
+                except Exception:
+                    pass
             sess.download_chunked("/content/t1rl/out/best_adapter", out_dir / "best_adapter")
             if (out_dir / "remote_results.json").is_file():
                 rem = json.loads((out_dir / "remote_results.json").read_text(encoding="utf-8"))
@@ -545,7 +702,7 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                     package_dir=out_dir / "customer_package",
                     tar_out=out_dir / "codebase-rl-package.tar.gz",
                     repo_label=args.repo_label,
-                    base_model=args.base_model,
+                    base_model=str(rem.get("base_model") or args.base_model),
                     splits_manifest=manifest,
                     baseline_eval=rem.get("baseline_held_out") or {},
                     final_eval=rem.get("final_held_out") or {},
@@ -566,10 +723,12 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                 tunnel_proc.kill()
         sandboxd_proc.terminate()
         try:
-            sandboxd_proc.communicate(timeout=10)
+            sandboxd_proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             sandboxd_proc.kill()
-            sandboxd_proc.communicate()
+            sandboxd_proc.wait(timeout=5)
+        sandboxd_log_fh.close()
+        tunnel_log_fh.close()
 
 
 def main() -> None:
