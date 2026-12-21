@@ -1,5 +1,5 @@
 """Statistical reliability, per-slice regression detection, prompt-repetition audit,
-and train/held-out leakage firewall for Techtree & Uplift Factory evaluations.
+and train/held-out leakage firewall for Techtree evaluations.
 
 Pure Python 3 standard library (`uplift.eval_rigor.v1`) so this module runs
 completely offline and can ship verbatim inside customer rerun bundles or

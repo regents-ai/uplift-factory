@@ -16,7 +16,14 @@ defmodule UpliftFactory.Factory.Autopilot do
 
   alias UpliftFactory.Actors.System
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Forecasting, Measurement, OrderBridge, SpendJournal}
+
+  alias UpliftFactory.Factory.{
+    Forecasting,
+    Measurement,
+    OrderBridge,
+    SpecializationVerification,
+    SpendJournal
+  }
 
   @training_gpu_limit_ms :timer.hours(4)
 
@@ -73,19 +80,41 @@ defmodule UpliftFactory.Factory.Autopilot do
   @doc """
   Checks hard delivery invariants for a `:reported` job before `OrderBridge`
   uploads a customer package. Requires `job` loaded with `[:project, :steps]`.
+
+  Every eligible delivery passes through the decoupled `SpecializationVerification`
+  zero-tolerance single-flaw hard veto gate.
   """
   @spec may_deliver?(struct()) :: {:ok, :deliver} | {:hold, :manual} | {:escalate, String.t()}
-  def may_deliver?(%{escalation_reason: reason}) when is_binary(reason),
+  def may_deliver?(job) do
+    case check_delivery_eligibility(job) do
+      {:ok, :deliver} -> independent_auditor_gate(job)
+      other -> other
+    end
+  end
+
+  defp independent_auditor_gate(job) do
+    case SpecializationVerification.audit_job(job) do
+      {:ok, _doc} ->
+        {:ok, :deliver}
+
+      {:veto, doc} ->
+        count = get_in(doc, ["flaw_gate", "flaw_count"]) || 1
+        reason = get_in(doc, ["auditor", "veto_reason"]) || "single-flaw gate rejected run"
+        {:escalate, "Independent auditor hard veto (#{count} flaw(s)): #{reason}"}
+    end
+  end
+
+  defp check_delivery_eligibility(%{escalation_reason: reason}) when is_binary(reason),
     do: {:escalate, reason}
 
-  def may_deliver?(
-        %{
-          state: :reported,
-          project: %{kind: kind},
-          runbook: %{managed_offer: offer, manual_started_at: %DateTime{}}
-        } = job
-      )
-      when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting, :model_climb] do
+  defp check_delivery_eligibility(
+         %{
+           state: :reported,
+           project: %{kind: kind},
+           runbook: %{managed_offer: offer, manual_started_at: %DateTime{}}
+         } = job
+       )
+       when is_binary(offer) and kind in [:eval, :environment, :model, :forecasting, :model_climb] do
     expected = %{
       eval: [:eval_baseline, :agent_bench, :trace_autofa],
       environment: [:soundness, :environment_baseline],
@@ -103,46 +132,46 @@ defmodule UpliftFactory.Factory.Autopilot do
        else: {:escalate, "The managed order has no completed lane report."}
   end
 
-  def may_deliver?(
-        %{
-          state: :reported,
-          project: %{kind: :skill},
-          runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
-        } = job
-      ) do
+  defp check_delivery_eligibility(
+         %{
+           state: :reported,
+           project: %{kind: :skill},
+           runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
+         } = job
+       ) do
     if completed_pilot_report?(job.steps),
       do: {:ok, :deliver},
       else: {:escalate, "The pilot has no completed report to stage."}
   end
 
-  def may_deliver?(
-        %{
-          state: :reported,
-          project: %{kind: :skill},
-          runbook: %{auto_deliver: true, skills_pilot_success: statement}
-        } = job
-      )
-      when is_binary(statement) do
+  defp check_delivery_eligibility(
+         %{
+           state: :reported,
+           project: %{kind: :skill},
+           runbook: %{auto_deliver: true, skills_pilot_success: statement}
+         } = job
+       )
+       when is_binary(statement) do
     if completed_pilot_report?(job.steps),
       do: {:ok, :deliver},
       else: {:escalate, "Skills pilot has no completed report"}
   end
 
-  def may_deliver?(
-        %{
-          state: :reported,
-          project: %{kind: kind},
-          runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
-        } = job
-      )
-      when kind in [:eval, :environment, :model, :forecasting, :model_climb],
-      do: check_line_delivery(kind, job.steps)
+  defp check_delivery_eligibility(
+         %{
+           state: :reported,
+           project: %{kind: kind},
+           runbook: %{manual_started_at: %DateTime{}, auto_deliver: false}
+         } = job
+       )
+       when kind in [:eval, :environment, :model, :forecasting, :model_climb],
+       do: check_line_delivery(kind, job.steps)
 
-  def may_deliver?(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do
+  defp check_delivery_eligibility(%{runbook: %{auto_deliver: true}, project: %{kind: kind}} = job) do
     check_line_delivery(kind, job.steps)
   end
 
-  def may_deliver?(_job), do: {:hold, :manual}
+  defp check_delivery_eligibility(_job), do: {:hold, :manual}
 
   @doc "Whether a pilot has a completed diagnostic or held-out comparison."
   def completed_pilot_report?(steps) do

@@ -2,7 +2,7 @@ defmodule UpliftFactory.Factory.SkillTrace do
   @moduledoc "Customer-safe, job-bound measurement history for a founder's optional release."
   require Ash.Query
   alias UpliftFactory.Actors.System
-  alias UpliftFactory.Factory.Attempt
+  alias UpliftFactory.Factory.{Attempt, SpecializationVerification}
 
   @lanes %{
     eval: "evals",
@@ -59,6 +59,12 @@ defmodule UpliftFactory.Factory.SkillTrace do
         budget: customer_budget(summary)
       })
       |> Map.merge(Map.take(summary, ["attempt_notes"]))
+      |> Map.put(
+        "specialization_verification",
+        job
+        |> SpecializationVerification.build_for_job()
+        |> SpecializationVerification.trace_summary()
+      )
 
     trace = Jason.encode!(payload)
 

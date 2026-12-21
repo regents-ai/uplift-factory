@@ -19,13 +19,14 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     ModelClimbLocal,
     ModelServing,
     Package,
+    SpecializationVerification,
     Workspace
   }
 
   alias UpliftFactory.Factory.Step.Run
   alias UpliftFactory.Runner.Uv
 
-  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py requalify.py)
+  @measure ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py customer_test.py requalify.py eval_rigor.py data_hygiene.py strategy_router.py independent_auditor.py)
   @harbor ~w(pyproject.toml uv.lock baseline.py soundness.py autofa_preflight.py one_reply.py multi_turn.py trials.py no_network_docker.py docker-compose-no-pull.yaml)
   @forecasting ~w(.python-version pyproject.toml uv.lock license_gate.py intake_check.py evaluate.py customer_forecast_test.py)
   @model_climb ~w(.python-version pyproject.toml uv.lock emit_proof.py customer_model_climb_test.py)
@@ -42,14 +43,18 @@ defmodule UpliftFactory.Factory.CustomerPackage do
          {:ok, report} <- report(final),
          {:ok, line, success, verdict, sources, config, instructions} <- contents(job, final),
          {:ok, receipt} <- conformance(final, job.project.workspace, limit),
-         config = with_conformance(config, receipt),
+         {:ok, sv_files, sv_sha256} <- verification_files(job, verdict),
+         config =
+           config
+           |> with_conformance(receipt)
+           |> Map.put("specialization_verification_sha256", sv_sha256),
          false <- Package.has_internal_cost_key?(config),
          {generated_files, source_entries} = Enum.split_with(sources, &(tuple_size(&1) == 2)),
          :ok <- check_generated(generated_files),
          base_files = [
            {"rerun/README.md", instructions},
            {"rerun/test.json", Jason.encode!(config, pretty: true) <> "\n"}
-           | Package.order_receipt(job) ++ generated_files
+           | Package.order_receipt(job) ++ sv_files ++ generated_files
          ],
          base_bytes = Enum.reduce(base_files, 0, fn {_p, b}, acc -> acc + byte_size(b) end),
          true <- base_bytes <= limit,
@@ -456,8 +461,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     with {:ok, proof} <- case_proof(baseline, cases, "held_out", held_out_folder),
          {:ok, final_proof} <- case_proof(final, cases, "held_out", held_out_folder),
          :ok <- same_cases(proof, final_proof),
-         {:ok, adapter} <-
-           outputs(job, training, Enum.map(@adapter, &{"adapter/#{&1}", "adapter/#{&1}"})),
+         {:ok, adapter} <- model_adapter_outputs(job, training, final),
          {:ok, recipe} <- plan_outputs(job, plan, training),
          serve_files = ModelServing.files(training_config, final.summary),
          openshell = ModelServing.openshell_containment(serve_files),
@@ -710,6 +714,50 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     if Enum.all?(proof, fn {path, digest} -> checks[path] == digest end),
       do: :ok,
       else: {:error, "The eval's measured cases do not match the built package"}
+  end
+
+  defp verification_files(job, verdict) do
+    sandbox_bytes = SpecializationVerification.build_sandbox_receipt_bytes(job)
+
+    digests = [
+      %{
+        "path" => "rerun/sandbox_receipt.json",
+        "sha256" => "sha256:" <> sha256(sandbox_bytes),
+        "kind" => if(verdict == "improved", do: "candidate_eval", else: "baseline_eval")
+      }
+    ]
+
+    sv_doc = SpecializationVerification.build_for_job(job, sandbox_receipt_digests: digests)
+
+    if verdict in ["improved", "pass_bar_met", "completed"] and
+         sv_doc["auditor"]["verdict"] == "hard_veto" do
+      {:error,
+       "Independent auditor hard veto blocked packaging: #{sv_doc["auditor"]["veto_reason"]}"}
+    else
+      sv_bytes = Jason.encode!(sv_doc, pretty: true) <> "\n"
+
+      {:ok,
+       [
+         {"rerun/sandbox_receipt.json", sandbox_bytes},
+         {"rerun/specialization_verification.json", sv_bytes}
+       ], "sha256:" <> sha256(sv_bytes)}
+    end
+  end
+
+  defp model_adapter_outputs(job, training, final) do
+    verdict = final.summary["verdict"]
+    retained? = final.summary["baseline_retained"] == true
+
+    case outputs(job, training, Enum.map(@adapter, &{"adapter/#{&1}", "adapter/#{&1}"})) do
+      {:ok, _files} = ok ->
+        ok
+
+      {:error, _reason} when verdict in ["not_improved", "inconclusive"] and retained? ->
+        {:ok, []}
+
+      {:error, _reason} = err ->
+        err
+    end
   end
 
   defp plan_outputs(job, plan, training) do

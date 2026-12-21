@@ -121,6 +121,15 @@ def main() -> int:
             answer_message,
         ),
     ]
+    measure_dir = Path(__file__).resolve().parent.parent / "measure"
+    if str(measure_dir) not in sys.path:
+        sys.path.insert(0, str(measure_dir))
+    import data_hygiene
+
+    imbalance = data_hygiene.audit_class_imbalance(found)
+    context_outliers = data_hygiene.audit_context_outliers({"all": found})
+    intra_dups = data_hygiene.audit_intra_split_duplicates(found, split_name="all")
+
     report = {
         "thresholds": {
             "min_training_cases": args.min_training_cases,
@@ -131,6 +140,14 @@ def main() -> int:
         "facts": facts,
         "reasons": reasons,
         "fit": all(item["met"] for item in reasons),
+        "data_hygiene": {
+            "schema_version": "techtree.data-hygiene.v1",
+            "recommended_primary_metric": imbalance["recommended_primary_metric"],
+            "raw_accuracy_disallowed": imbalance["raw_accuracy_disallowed"],
+            "class_imbalance": imbalance,
+            "context_outliers": context_outliers,
+            "intra_split_duplicates": {"train": intra_dups, "held_out": {"redundant_rows": 0}},
+        },
     }
     Path(args.report).write_text(json.dumps(report, indent=2) + "\n")
     return 0

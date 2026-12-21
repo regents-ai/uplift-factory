@@ -53,6 +53,7 @@ defmodule UpliftFactory.Factory.Package do
     Job,
     Measurement,
     SkillTerms,
+    SpecializationVerification,
     Workspace
   }
 
@@ -63,7 +64,7 @@ defmodule UpliftFactory.Factory.Package do
   @model_bytes 128 * 1024 * 1024
   @model_climb_bytes 256 * 1024 * 1024
   # The measuring tool's files the rerun needs, from `runners/measure`.
-  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py requalify.py)
+  @rerun ~w(.python-version pyproject.toml uv.lock measure.py proper_scoring.py everystate_conform.py one_reply.py skill_tasks.py final_test.py requalify.py eval_rigor.py data_hygiene.py strategy_router.py independent_auditor.py)
   # Each tool a Skills job runs, as the customer knows it: its name and maker.
   @tools %{
     "skillevaluator" => {"SkillEvaluator", "NVIDIA"},
@@ -94,8 +95,12 @@ defmodule UpliftFactory.Factory.Package do
       with {:ok, files} <- CustomerPackage.files(job, @most_bytes),
            do: checked(files, @most_bytes)
     else
-      contents = Enum.sort(order_receipt(job) ++ contents(job))
-      checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
+      final = step(job, :final_test)
+
+      with {:ok, sv_files} <- skill_verification_files(job, final) do
+        contents = Enum.sort(order_receipt(job) ++ sv_files ++ contents(job))
+        checked([{"manifest.json", manifest(job, contents)} | contents], @most_bytes)
+      end
     end
   end
 
@@ -542,6 +547,8 @@ defmodule UpliftFactory.Factory.Package do
     manifest.json
     rerun/test.json
     rerun/qualification.json
+    rerun/sandbox_receipt.json
+    rerun/specialization_verification.json
     red_team_receipt.json
     openenv/manifest.json
     verifiers/manifest.json
@@ -778,6 +785,42 @@ defmodule UpliftFactory.Factory.Package do
   end
 
   defp step(job, kind), do: Enum.find(job.steps, &(&1.kind == kind))
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp skill_verification_files(job, final) do
+    sandbox_bytes = SpecializationVerification.build_sandbox_receipt_bytes(job)
+    report = Enum.find(final.artifacts, &(&1.kind == :report))
+    report_bytes = File.read!(Path.join(job.project.workspace, report.path))
+
+    digests = [
+      %{
+        "path" => "rerun/sandbox_receipt.json",
+        "sha256" => "sha256:" <> sha256(sandbox_bytes),
+        "kind" =>
+          if(final.summary["verdict"] == "improved", do: "candidate_eval", else: "baseline_eval")
+      },
+      %{
+        "path" => "report.md",
+        "sha256" => "sha256:" <> sha256(report_bytes),
+        "kind" => "candidate_eval"
+      }
+    ]
+
+    sv_doc = SpecializationVerification.build_for_job(job, sandbox_receipt_digests: digests)
+
+    if final.summary["verdict"] == "improved" and sv_doc["auditor"]["verdict"] == "hard_veto" do
+      {:error,
+       "Independent auditor hard veto blocked packaging: #{sv_doc["auditor"]["veto_reason"]}"}
+    else
+      sv_bytes = Jason.encode!(sv_doc, pretty: true) <> "\n"
+
+      {:ok,
+       [
+         {"rerun/sandbox_receipt.json", sandbox_bytes},
+         {"rerun/specialization_verification.json", sv_bytes}
+       ]}
+    end
+  end
 
   defp object(pairs), do: Jason.OrderedObject.new(pairs)
 
