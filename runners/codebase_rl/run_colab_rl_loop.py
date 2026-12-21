@@ -488,20 +488,52 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
             token_file.write_text(job_token, encoding="utf-8")
             sess.upload(token_file, "/content/t1rl/.sandboxd_token")
             token_file.unlink(missing_ok=True)
+            sess.exec_bash("chmod 600 /content/t1rl/.sandboxd_token", timeout=30.0)
 
-            remote_cmd = (
-                "chmod 600 /content/t1rl/.sandboxd_token && "
-                "TECHTREE_SANDBOXD_TOKEN=$(cat /content/t1rl/.sandboxd_token) "
-                "PYTHONPATH=/content/t1rl:/content/t1rl/runners:/content/t1rl/runners/codebase_rl:"
-                "/content/t1rl/runners/sandboxd:/content/t1rl/runners/environment_check:/content/t1rl/runners/autofa "
-                "python3 /content/t1rl/runners/codebase_rl/run_colab_rl_loop.py "
-                f"--mode remote --bundle-dir /content/t1rl/bundle --out-dir /content/t1rl/out "
-                f"--sandboxd-url http://127.0.0.1:8787 --base-model {args.base_model} "
-                f"--algo {args.algo} --steps {args.steps} --group-k {args.group_k} --eval-k {args.eval_k} "
-                f"--max-turns {args.max_turns} --tasks-per-step {args.tasks_per_step} --lr {args.lr}"
+            driver_py = out_dir / ".colab_rl_driver.py"
+            driver_argv = [
+                sys.executable,
+                "/content/t1rl/runners/codebase_rl/run_colab_rl_loop.py",
+                "--mode",
+                "remote",
+                "--bundle-dir",
+                "/content/t1rl/bundle",
+                "--out-dir",
+                "/content/t1rl/out",
+                "--sandboxd-url",
+                "http://127.0.0.1:8787",
+                "--base-model",
+                args.base_model,
+                "--algo",
+                args.algo,
+                "--steps",
+                str(args.steps),
+                "--group-k",
+                str(args.group_k),
+                "--eval-k",
+                str(args.eval_k),
+                "--max-turns",
+                str(args.max_turns),
+                "--tasks-per-step",
+                str(args.tasks_per_step),
+                "--lr",
+                str(args.lr),
+            ]
+            driver_py.write_text(
+                "import os, subprocess, sys\n"
+                "from pathlib import Path\n"
+                "env = os.environ.copy()\n"
+                "env['TECHTREE_SANDBOXD_TOKEN'] = Path('/content/t1rl/.sandboxd_token').read_text().strip()\n"
+                "env['PYTHONPATH'] = ':'.join([\n"
+                "    '/content/t1rl', '/content/t1rl/runners', '/content/t1rl/runners/codebase_rl',\n"
+                "    '/content/t1rl/runners/sandboxd', '/content/t1rl/runners/environment_check', '/content/t1rl/runners/autofa',\n"
+                "])\n"
+                f"argv = [sys.executable] + {driver_argv[1:]!r}\n"
+                "raise SystemExit(subprocess.call(argv, env=env))\n",
+                encoding="utf-8",
             )
-            res = sess.exec_bash(remote_cmd, timeout=args.remote_timeout)
-            print(res["stdout"][-4000:], flush=True)
+            sess.run_driver(driver_py, "/content/t1rl/driver", poll_seconds=10.0)
+            driver_py.unlink(missing_ok=True)
             sess.check_budget()
 
             sess.download("/content/t1rl/out/remote_results.json", out_dir / "remote_results.json")
