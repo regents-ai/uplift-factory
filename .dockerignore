@@ -5,10 +5,15 @@
 !platform/
 !skills/
 !cli/commands.json
+!runners/
 
 # Build output, fetched dependencies and local state stay out of the image
 # context; the build fetches dependencies itself from mix.lock and
 # package-lock.json.
+runners/**/.venv/
+runners/**/__pycache__/
+runners/**/*.pyc
+runners/**/.pytest_cache/
 platform/_build/
 platform/deps/
 platform/node_modules/

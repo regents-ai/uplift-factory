@@ -1,0 +1,76 @@
+# Always-on Uplift Factory cloud worker image (Elixir OrderBridge + Python runners).
+# Build from the repository root:
+#   fly deploy . --config platform/fly.worker.toml --app uplift-factory-worker
+FROM docker.io/library/gcc@sha256:07280eb2e744f1b7a2d8d4a3894c089ea07266c109758afc388a634bd098e4eb AS native
+FROM docker.io/hexpm/elixir@sha256:bb266918bb26de22fb02ff19430f47e76331001601df0fc820806c21cd4164e0 AS elixir
+FROM docker.io/library/node@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39 AS node
+FROM docker.io/library/debian@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS slim
+
+FROM native AS assets
+ENV npm_config_nodedir=/usr/local
+WORKDIR /app
+COPY --from=node /usr/local /usr/local
+COPY platform/package.json platform/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM native AS build
+ENV MIX_ENV=prod
+ENV HOME=/root
+WORKDIR /app/platform
+COPY --from=elixir /usr/local /usr/local
+COPY --from=assets /usr/local/bin/node /usr/local/bin/node
+COPY --from=assets /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+RUN mix local.hex 2.6.0 --force && \
+  mix local.rebar rebar3 https://builds.hex.pm/installs/1.18.4/rebar3-3.28.0-otp-29 \
+    --sha512 b51946058fbe4aa823185bfe27204be59be439982ac3a3e1dbd9f8260b9af046fcfdfbd9066283c3fbba5a2a45dc3570550c12a9a548daf223b80cac222a6d0f \
+    --force
+
+COPY platform/mix.exs platform/mix.lock ./
+COPY platform/config config
+RUN mix deps.get --only prod --check-locked && mix deps.compile
+
+COPY platform/lib lib
+COPY platform/priv priv
+COPY platform/rel rel
+COPY platform/assets assets
+COPY platform/contracts contracts
+COPY skills /app/skills
+COPY cli/commands.json /app/cli/commands.json
+COPY --from=assets /app/node_modules node_modules
+RUN mix compile && mix assets.deploy && mix release
+
+FROM elixir AS runtime-support
+COPY --from=slim /etc/os-release /slim-os-release
+RUN set -eu; \
+  mkdir /runtime-support; \
+  cp /usr/lib/*-linux-gnu/libcrypto.so.3 /runtime-support/
+
+FROM slim AS app
+ENV LANG=C.UTF-8
+ENV HOME=/app
+ENV UPLIFT_FACTORY_WORKSPACES=/data/workspaces
+WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+       ca-certificates coreutils curl git libsctp1 python3 python3-pip python3-venv \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=runtime-support /runtime-support/libcrypto.so.3 /usr/lib/
+
+RUN groupadd --system --gid 1001 app \
+  && useradd --system --uid 1001 --gid app --home-dir /app app \
+  && mkdir -p /data/workspaces \
+  && chown -R app:app /app /data
+
+COPY --from=build --chown=app:app /app/platform/_build/prod/rel/uplift_factory ./
+COPY --chown=app:app runners /app/runners
+
+ARG SOURCE_COMMIT
+RUN test -n "$SOURCE_COMMIT"
+ENV SOURCE_COMMIT=$SOURCE_COMMIT
+
+USER app
+EXPOSE 4000
+CMD ["/app/bin/uplift_factory", "start"]

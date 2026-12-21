@@ -48,11 +48,12 @@ defmodule UpliftFactory.Factory.OrderBridge do
   @claimed_marker ".claimed"
   @material_subdir "material"
 
-  @doc "True when both site URL and operator token file are configured."
+  @doc "True when site URL and operator token (file or env) are configured."
   @spec enabled?() :: boolean()
   def enabled? do
     case config() do
       %{site_url: url, token_file: file} when is_binary(url) and is_binary(file) -> true
+      %{site_url: url, token_env: var} when is_binary(url) and is_binary(var) -> true
       _other -> false
     end
   end
@@ -91,15 +92,42 @@ defmodule UpliftFactory.Factory.OrderBridge do
   @doc "Recovers running claims and takes in paid orders and self-serve pilots from the configured site."
   @spec claim_paid_orders() :: :ok | {:error, term()}
   def claim_paid_orders do
-    with {:ok, cfg} <- fetch_config(),
-         {:ok, running} <- list_orders(cfg, "running"),
-         {:ok, paid} <- list_orders(cfg, "paid") do
-      {running_pilots, running_ordinary} = Enum.split_with(running, &pilot?/1)
-      {paid_pilots, paid_ordinary} = Enum.split_with(paid, &pilot?/1)
-      results = Enum.map(running_pilots ++ paid_pilots, &queue_pilot/1)
-      ordinary_result = ingest_all(cfg, running_ordinary ++ paid_ordinary)
-      Enum.find(results, ordinary_result, &match?({:error, _}, &1))
+    with {:ok, cfg} <- fetch_config() do
+      _ = emit_heartbeat(cfg)
+
+      with {:ok, running} <- list_orders(cfg, "running"),
+           {:ok, paid} <- list_orders(cfg, "paid") do
+        {running_pilots, running_ordinary} = Enum.split_with(running, &pilot?/1)
+        {paid_pilots, paid_ordinary} = Enum.split_with(paid, &pilot?/1)
+        results = Enum.map(running_pilots ++ paid_pilots, &queue_pilot/1)
+        ordinary_result = ingest_all(cfg, running_ordinary ++ paid_ordinary)
+        Enum.find(results, ordinary_result, &match?({:error, _}, &1))
+      end
     end
+  end
+
+  @doc "Reports live worker identity, configured frontier API providers, and GPU tiers to the Techtree site."
+  @spec emit_heartbeat(map()) :: :ok
+  def emit_heartbeat(cfg) do
+    heartbeat_path =
+      cfg.path_prefix
+      |> String.replace_suffix("/orders", "")
+      |> Kernel.<>("/heartbeat")
+
+    _ =
+      request(:post, cfg, heartbeat_path,
+        receive_timeout: 5_000,
+        json: %{
+          worker_id: cfg.worker_id,
+          providers: live_providers(),
+          gpus: live_gpus(),
+          host: worker_host()
+        }
+      )
+
+    :ok
+  rescue
+    _ -> :ok
   end
 
   defp pilot?(%{"offer" => nil, "manual_started_at" => t}) when is_binary(t), do: true
@@ -706,11 +734,11 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   defp config, do: Application.get_env(:uplift_factory, :factory_site_bridge)
 
-  # Token file path is explicitly configured by the operator in runtime.exs.
+  # Token file path or env var is explicitly configured by the operator in runtime.exs.
   # sobelow_skip ["Traversal.FileModule"]
   defp fetch_config do
     case config() do
-      %{site_url: url, token_file: file} = cfg when is_binary(url) and is_binary(file) ->
+      %{site_url: url} = cfg when is_binary(url) and url != "" ->
         prefix =
           case Map.get(cfg, :path_prefix, @default_path_prefix) do
             p when is_binary(p) and p != "" ->
@@ -720,17 +748,14 @@ defmodule UpliftFactory.Factory.OrderBridge do
               @default_path_prefix
           end
 
-        with {:ok, raw} <- File.read(file),
-             token = String.trim(raw),
-             true <- token != "" do
+        with {:ok, token} <- read_bridge_token(cfg) do
           {:ok,
            %{
              site_url: String.trim_trailing(url, "/"),
              token: token,
-             path_prefix: prefix
+             path_prefix: prefix,
+             worker_id: cfg[:worker_id] || worker_host()
            }}
-        else
-          _ -> {:error, :unreadable_operator_token}
         end
 
       _ ->
@@ -738,15 +763,94 @@ defmodule UpliftFactory.Factory.OrderBridge do
     end
   end
 
-  defp request(method, %{site_url: base, token: token}, path, opts \\ []) do
+  # sobelow_skip ["Traversal.FileModule"]
+  defp read_bridge_token(%{token_file: file}) when is_binary(file) and file != "" do
+    with {:ok, raw} <- File.read(file),
+         token = String.trim(raw),
+         true <- token != "" do
+      {:ok, token}
+    else
+      _ -> {:error, :unreadable_operator_token}
+    end
+  end
+
+  defp read_bridge_token(%{token_env: var}) when is_binary(var) and var != "" do
+    case System.get_env(var) do
+      raw when is_binary(raw) ->
+        token = String.trim(raw)
+        if token != "", do: {:ok, token}, else: {:error, :unreadable_operator_token}
+
+      _ ->
+        {:error, :unreadable_operator_token}
+    end
+  end
+
+  defp read_bridge_token(_), do: {:error, :unreadable_operator_token}
+
+  defp request(method, %{site_url: base, token: token} = cfg, path, opts \\ []) do
+    worker_headers = [
+      {"authorization", "Bearer " <> token},
+      {"x-worker-id", Map.get(cfg, :worker_id) || worker_host()},
+      {"x-worker-providers", Enum.join(live_providers(), ",")},
+      {"x-worker-gpus", Enum.join(live_gpus(), ",")},
+      {"x-worker-host", worker_host()}
+    ]
+
     defaults = [
       method: method,
       url: base <> path,
-      headers: [{"authorization", "Bearer " <> token}],
+      headers: worker_headers,
       redirect: false,
       receive_timeout: 30_000
     ]
 
     Req.request(Keyword.merge(defaults, opts))
+  end
+
+  defp live_providers do
+    [
+      {"ANTHROPIC_API_KEY", "anthropic"},
+      {"GEMINI_API_KEY", "gemini"},
+      {"OPENAI_API_KEY", "openai"},
+      {"OPENROUTER_API_KEY", "openrouter"}
+    ]
+    |> Enum.reduce([], fn {env, name}, acc ->
+      case System.get_env(env) do
+        v when is_binary(v) and v != "" -> [name | acc]
+        _ -> acc
+      end
+    end)
+    |> then(fn list ->
+      if live_gpus() != [], do: ["colab" | list], else: list
+    end)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp live_gpus do
+    case Application.get_env(:uplift_factory, :skills_colab_policy, %{}) do
+      map when is_map(map) ->
+        map
+        |> Map.keys()
+        |> Enum.map(&to_string/1)
+        |> Enum.filter(&(&1 in ~w(T4 L4 G4 A100 H100)))
+        |> Enum.sort()
+
+      _ ->
+        []
+    end
+  end
+
+  defp worker_host do
+    case System.get_env("FLY_MACHINE_ID") do
+      id when is_binary(id) and id != "" ->
+        "fly:" <> id
+
+      _ ->
+        case :inet.gethostname() do
+          {:ok, name} -> to_string(name)
+          _ -> "uplift-worker"
+        end
+    end
   end
 end

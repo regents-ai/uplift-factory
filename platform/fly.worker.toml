@@ -1,0 +1,49 @@
+# Always-on Fly.io worker configuration for Uplift Factory OrderBridge.
+# Deploy via: scripts/deploy_worker.sh uplift-factory-worker
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = "120s"
+
+[build]
+  dockerfile = "Dockerfile.worker"
+
+[deploy]
+  release_command = "/app/bin/migrate"
+
+[env]
+  PORT = "4000"
+  UPLIFT_FACTORY_DEPLOYMENT_ROLE = "production"
+  UPLIFT_FACTORY_SITE_URL = "https://regents.sh"
+  UPLIFT_FACTORY_WORKSPACES = "/data/workspaces"
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 500
+    hard_limit = 1000
+
+[[mounts]]
+  source = "uplift_workspaces"
+  destination = "/data/workspaces"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 2
+  memory_mb = 4096
+
+[[http_service.checks]]
+  grace_period = "30s"
+  interval = "15s"
+  method = "GET"
+  path = "/healthz"
+  protocol = "http"
+  timeout = "5s"
+
+  [http_service.checks.headers]
+    Host = "localhost"

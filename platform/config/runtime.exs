@@ -13,27 +13,32 @@ config :uplift_factory,
        System.get_env("UPLIFT_FACTORY_WORKSPACES", Path.expand("~/uplift-factory-workspaces"))
 
 # Optional bridge to a public Techtree site for automated order intake & package
-# delivery (UpliftFactory.Factory.OrderBridge). Inert until both are set.
-case {System.get_env("UPLIFT_FACTORY_SITE_URL"),
-      System.get_env("UPLIFT_FACTORY_OPERATOR_TOKEN_FILE")} do
-  {site_url, token_file}
-  when is_binary(site_url) and site_url != "" and is_binary(token_file) and token_file != "" ->
-    case URI.new(site_url) do
-      {:ok, %URI{scheme: scheme, host: host}}
-      when scheme in ["http", "https"] and host not in [nil, ""] ->
-        config :uplift_factory, :factory_site_bridge, %{
-          site_url: site_url,
-          token_file: token_file,
-          path_prefix:
-            System.get_env("UPLIFT_FACTORY_ORDERS_PATH_PREFIX", "/api/v1/techtree/factory/orders")
-        }
+# delivery (UpliftFactory.Factory.OrderBridge). Supports either a local token
+# file (`UPLIFT_FACTORY_OPERATOR_TOKEN_FILE`) or a cloud secret env var
+# (`UPLIFT_FACTORY_OPERATOR_TOKEN`, e.g. on Fly.io). Inert until configured.
+site_url = System.get_env("UPLIFT_FACTORY_SITE_URL")
+token_file = System.get_env("UPLIFT_FACTORY_OPERATOR_TOKEN_FILE")
+token_env = System.get_env("UPLIFT_FACTORY_OPERATOR_TOKEN")
 
-      _invalid ->
-        raise "UPLIFT_FACTORY_SITE_URL must be an http or https address"
-    end
+if is_binary(site_url) and site_url != "" and
+     ((is_binary(token_file) and token_file != "") or
+        (is_binary(token_env) and token_env != "")) do
+  case URI.new(site_url) do
+    {:ok, %URI{scheme: scheme, host: host}}
+    when scheme in ["http", "https"] and host not in [nil, ""] ->
+      config :uplift_factory, :factory_site_bridge, %{
+        site_url: site_url,
+        token_file: if(is_binary(token_file) and token_file != "", do: token_file),
+        token_env:
+          if(is_binary(token_env) and token_env != "", do: "UPLIFT_FACTORY_OPERATOR_TOKEN"),
+        worker_id: System.get_env("UPLIFT_FACTORY_WORKER_ID") || System.get_env("FLY_MACHINE_ID"),
+        path_prefix:
+          System.get_env("UPLIFT_FACTORY_ORDERS_PATH_PREFIX", "/api/v1/techtree/factory/orders")
+      }
 
-  _unset ->
-    :ok
+    _invalid ->
+      raise "UPLIFT_FACTORY_SITE_URL must be an http or https address"
+  end
 end
 
 # Without its Privy settings a local server answers every page while nobody can
