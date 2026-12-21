@@ -36,6 +36,7 @@ defmodule UpliftFactory.MixProject do
       # by sibling paths; these pins replace them.
       {:regent_oauth,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "oauth", override: true},
+      {:boruta, "== 2.3.9", override: true},
       # The Claude connector's identity tools at /mcp (UpliftFactory.Agents.Connection).
       {:regent_mcp_agents, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "mcp_agents"},
       {:lumis, "~> 0.1"},
