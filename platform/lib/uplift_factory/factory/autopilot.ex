@@ -89,7 +89,7 @@ defmodule UpliftFactory.Factory.Autopilot do
     expected = %{
       eval: [:eval_baseline, :agent_bench, :trace_autofa],
       environment: [:soundness, :environment_baseline],
-      model: [:model_final_test],
+      model: [:model_final_test, :codebase_rl],
       forecasting: [:forecast_eval],
       model_climb: [:model_climb_local, :model_climb_gpu]
     }
@@ -444,21 +444,14 @@ defmodule UpliftFactory.Factory.Autopilot do
   end
 
   defp check_line_delivery(:model, steps) do
-    final = latest_step(steps, :model_final_test)
-    training = Enum.find(steps, &(&1.kind in [:training, :training_gpu]))
+    case latest_step(steps, :codebase_rl) do
+      %{finished_at: %DateTime{}, summary: summary} when is_map(summary) ->
+        if Map.has_key?(summary, "error"),
+          do: {:escalate, "Codebase RL step recorded an error; blocked auto-delivery"},
+          else: {:ok, :deliver}
 
-    cond do
-      is_nil(final) or is_nil(final.finished_at) ->
-        {:escalate, "Model job has no finished final test; blocked auto-delivery"}
-
-      model_worse?(final.summary) ->
-        {:escalate, "Model final test verdict is worse than baseline; blocked auto-delivery"}
-
-      is_nil(training) or not is_map(get_in(training.summary, ["weights", "files"])) ->
-        {:escalate, "Model training lacks verified source weight hashes; blocked auto-delivery"}
-
-      true ->
-        conformance_gate(final.summary, "Model final test")
+      _ ->
+        check_standard_model_delivery(steps)
     end
   end
 
@@ -525,6 +518,25 @@ defmodule UpliftFactory.Factory.Autopilot do
 
       _other ->
         {:escalate, "Model-Climb job has no finished climb step; blocked auto-delivery"}
+    end
+  end
+
+  defp check_standard_model_delivery(steps) do
+    final = latest_step(steps, :model_final_test)
+    training = Enum.find(steps, &(&1.kind in [:training, :training_gpu]))
+
+    cond do
+      is_nil(final) or is_nil(final.finished_at) ->
+        {:escalate, "Model job has no finished final test; blocked auto-delivery"}
+
+      model_worse?(final.summary) ->
+        {:escalate, "Model final test verdict is worse than baseline; blocked auto-delivery"}
+
+      is_nil(training) or not is_map(get_in(training.summary, ["weights", "files"])) ->
+        {:escalate, "Model training lacks verified source weight hashes; blocked auto-delivery"}
+
+      true ->
+        conformance_gate(final.summary, "Model final test")
     end
   end
 

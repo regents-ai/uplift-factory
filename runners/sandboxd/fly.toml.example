@@ -1,0 +1,24 @@
+# Fly.io Machine / Dedicated Linux Docker Host deployment template for Techtree sandboxd.
+# Requires a host with Docker daemon access (Hetzner / EC2 / Fly DinD machine).
+app = "techtree-sandboxd"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  SANDBOXD_HOST = "0.0.0.0"
+  SANDBOXD_PORT = "8787"
+  SANDBOXD_MAX_SESSIONS = "64"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  cpu_kind = "performance"
+  cpus = 32
+  memory_mb = 65536

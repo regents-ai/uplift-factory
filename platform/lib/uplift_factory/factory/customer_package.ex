@@ -442,6 +442,9 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     end
   end
 
+  defp contents(%{project: %{kind: :model}} = job, %{kind: :codebase_rl} = final),
+    do: codebase_rl_contents(job, final)
+
   defp contents(%{project: %{kind: :model}} = job, final) do
     training = Enum.find(job.steps, &(&1.kind in [:training, :training_gpu]))
     plan = step(job, :training_plan)
@@ -1645,6 +1648,66 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     2. Run `uv sync --python 3.12`.
     3. Run `uv run --no-sync autofa preflight cheating --input <your-run-dir>` and
        `uv run --no-sync autofa classify --input <your-run-dir>`.
+    """
+  end
+
+  defp codebase_rl_contents(job, final) do
+    leaves = codebase_rl_leaves(final)
+
+    with {:ok, packaged} <- outputs(job, final, leaves) do
+      summary = final.summary || %{}
+      verdict = Map.get(summary, "verdict", "completed")
+
+      config = %{
+        "kind" => "codebase_rl",
+        "schema" => Map.get(summary, "schema", "techtree.codebase_rl.package.v1"),
+        "repo" => Map.get(summary, "repo", "unknown"),
+        "base_model" =>
+          Map.get(summary, "base_model", "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16"),
+        "model_tier" => Map.get(summary, "model_tier", "standard"),
+        "image_ref" => Map.get(summary, "image_ref", ""),
+        "manifest" => Map.get(summary, "manifest", %{}),
+        "verdict" => verdict
+      }
+
+      statement =
+        get_in(job.runbook || %{}, [:order_success]) ||
+          "Tier 1 Codebase RL specialist trained on chronological offline Harbor tasks."
+
+      instructions = codebase_rl_readme(config["base_model"], config["repo"])
+      {:ok, "models", statement, verdict, packaged, config, instructions}
+    end
+  end
+
+  defp codebase_rl_leaves(final) do
+    step_prefix = Run.folder(final) <> "/"
+
+    extra =
+      final.artifacts
+      |> Enum.filter(fn art ->
+        art.kind != :package and
+          (String.starts_with?(art.path, step_prefix <> "adapter/") or
+             String.starts_with?(art.path, step_prefix <> "mined/splits_manifest.json"))
+      end)
+      |> Enum.map(fn art ->
+        rel = String.replace_prefix(art.path, step_prefix, "")
+        {rel, rel}
+      end)
+      |> Enum.sort()
+
+    [{"codebase_rl/summary.json", "summary.json"} | extra]
+  end
+
+  defp codebase_rl_readme(base_model, repo) do
+    """
+    # Techtree Tier 1 Codebase RL Package (`codebase-rl-v1`)
+
+    - Target repository: `#{repo}`
+    - Base model: `#{base_model}`
+
+    Inspect `codebase_rl/summary.json`, `mined/splits_manifest.json`, and any LoRA adapter
+    weights under `adapter/`. All held-out chronological Harbor tasks execute offline
+    without `.git` history or network access.
     """
   end
 end

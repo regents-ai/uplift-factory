@@ -211,6 +211,7 @@ defmodule UpliftFactory.Factory.Job do
       transition :finish_eval_baseline, from: :eval_baseline, to: :reported
       transition :finish_agent_bench, from: :intake, to: :reported
       transition :finish_trace_autofa, from: :intake, to: :reported
+      transition :finish_codebase_rl, from: :intake, to: :reported
       transition :rerun, from: :reported, to: :rerun
       transition :finish_rerun, from: :rerun, to: :reported
       transition :fail_rerun, from: :rerun, to: :reported
@@ -366,6 +367,15 @@ defmodule UpliftFactory.Factory.Job do
       validate {Material, kind: :trace_autofa}, only_when_valid?: true
       change {OpenIntake, material: "trace_autofa"}
       change {QueueStep, kind: :trace_autofa}
+    end
+
+    # `material` is a Codebase RL request folder (`codebase-rl/request.json`) for `codebase-rl-v1`.
+    create :open_codebase_rl do
+      accept [:project_id, :external_order_id, :runbook]
+      argument :material, :string, allow_nil?: false
+      validate {Material, kind: :codebase_rl}, only_when_valid?: true
+      change {OpenIntake, material: "codebase_rl"}
+      change {QueueStep, kind: :codebase_rl}
     end
 
     # `material` is the folder to take in: a Skill folder (holding SKILL.md) or a
@@ -594,6 +604,10 @@ defmodule UpliftFactory.Factory.Job do
     end
 
     update :finish_trace_autofa do
+      change transition_state(:reported)
+    end
+
+    update :finish_codebase_rl do
       change transition_state(:reported)
     end
 

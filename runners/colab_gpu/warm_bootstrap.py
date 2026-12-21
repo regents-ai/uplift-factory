@@ -83,6 +83,30 @@ PROFILES: dict[str, BootstrapProfile] = {
             "versions['peft'] = peft.__version__"
         ),
     ),
+    "codebase_rl_g4": BootstrapProfile(
+        name="codebase_rl_g4",
+        pip_packages=(
+            "uv",
+            "transformers>=5.2.0",
+            "trl>=0.16",
+            "peft>=0.15",
+            "accelerate",
+            "safetensors",
+            "bitsandbytes",
+            "huggingface_hub>=0.28",
+            "vllm",
+        ),
+        shell_setup=(),
+        verify_python=(
+            "import torch, transformers, peft, trl; "
+            "versions['torch'] = torch.__version__; "
+            "versions['transformers'] = transformers.__version__; "
+            "versions['peft'] = peft.__version__; "
+            "versions['trl'] = trl.__version__; "
+            "versions['cuda'] = str(torch.cuda.is_available()); "
+            "versions['gpu'] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none'"
+        ),
+    ),
     "rust_wasm_sim": BootstrapProfile(
         name="rust_wasm_sim",
         pip_packages=("wasmtime",),

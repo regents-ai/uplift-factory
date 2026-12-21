@@ -25,11 +25,19 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from harbor.agents.base import BaseAgent
-from harbor.environments.base import BaseEnvironment
-from harbor.models.agent.context import AgentContext
+try:
+    from harbor.agents.base import BaseAgent
+    from harbor.environments.base import BaseEnvironment
+    from harbor.models.agent.context import AgentContext
+except ImportError:
+    BaseAgent = object  # type: ignore[assignment,misc]
+    BaseEnvironment = Any  # type: ignore[assignment,misc]
+    AgentContext = Any  # type: ignore[assignment,misc]
 
-from one_reply import MAX_TOKENS, TEMPERATURE, TOP_P
+try:
+    from one_reply import MAX_TOKENS, TEMPERATURE, TOP_P
+except ImportError:
+    MAX_TOKENS, TEMPERATURE, TOP_P = 4096, 1.0, 0.95
 
 MAX_TURNS = 6
 MAX_SCRIPT = 8192
