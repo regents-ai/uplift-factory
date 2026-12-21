@@ -179,7 +179,7 @@ class RolloutCollector:
         self,
         *,
         sandboxd: SandboxdClient,
-        inference_url: str,
+        inference_url: str = "",
         model_name_fn: Callable[[], tuple[str, int]],
         judge: InlineCheatJudge,
         max_turns: int = 32,
@@ -187,6 +187,7 @@ class RolloutCollector:
         max_tokens_per_turn: int = 1024,
         api_key: str = "EMPTY",
         max_workers: int = 16,
+        chat_turn_fn: Callable[[list[dict[str, Any]], float | None], tuple[dict[str, Any], int, list[int], list[float]]] | None = None,
     ) -> None:
         self.sandboxd = sandboxd
         self.inference_url = inference_url.rstrip("/")
@@ -197,9 +198,12 @@ class RolloutCollector:
         self.max_tokens_per_turn = int(max_tokens_per_turn)
         self.api_key = api_key
         self.max_workers = max(1, min(int(max_workers), 64))
+        self._chat_turn_override = chat_turn_fn
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def _chat_turn(self, messages: list[dict[str, Any]], *, temperature: float | None = None) -> tuple[dict[str, Any], int, list[int], list[float]]:
+        if self._chat_turn_override is not None:
+            return self._chat_turn_override(messages, temperature)
         model_name, policy_ver = self.model_name_fn()
         payload: dict[str, Any] = {
             "model": model_name,
