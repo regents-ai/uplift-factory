@@ -440,11 +440,15 @@ defmodule UpliftFactory.Factory.OrderBridge do
         actor: actor
       )
 
-  defp open_line(:model, project_id, dir, order_id, runbook, actor),
-    do:
-      Factory.open_model(project_id, dir, %{external_order_id: order_id, runbook: runbook},
-        actor: actor
-      )
+  defp open_line(:model, project_id, dir, order_id, runbook, actor) do
+    params = %{external_order_id: order_id, runbook: runbook}
+
+    if ManagedOrder.codebase_rl_offer?(runbook[:managed_offer]) do
+      Factory.open_codebase_rl(project_id, dir, params, actor: actor)
+    else
+      Factory.open_model(project_id, dir, params, actor: actor)
+    end
+  end
 
   defp open_line(:forecasting, project_id, dir, order_id, runbook, actor),
     do:
@@ -539,6 +543,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
       ManagedOrder.environment_offer?(offer) -> :missing_environment_material
       ManagedOrder.agent_bench_offer?(offer) -> :missing_agent_bench_material
       ManagedOrder.trace_autofa_offer?(offer) -> :missing_trace_autofa_material
+      ManagedOrder.codebase_rl_offer?(offer) -> :missing_codebase_rl_material
       true -> nil
     end
   end

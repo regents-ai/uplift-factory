@@ -5,6 +5,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @environments_uplift_offer "environments-uplift-v1"
   @agent_bench_offer "personal-agent-bench-v1"
   @trace_autofa_offer "trace-autofa-v1"
+  @codebase_rl_offer "codebase-rl-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
@@ -14,6 +15,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
     "trace-autofa-v1" => {"eval", 100, 2_000},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
     "environments-uplift-v1" => {"environment", 89_900, 7_500},
+    "codebase-rl-v1" => {"model", 9_900, 10_000},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
   }
 
@@ -40,6 +42,11 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @spec trace_autofa_offer?(term()) :: boolean()
   def trace_autofa_offer?(@trace_autofa_offer), do: true
   def trace_autofa_offer?(_offer), do: false
+
+  @doc "True when `offer` is the self-serve Tier 1 Codebase RL offer."
+  @spec codebase_rl_offer?(term()) :: boolean()
+  def codebase_rl_offer?(@codebase_rl_offer), do: true
+  def codebase_rl_offer?(_offer), do: false
 
   @doc "True when `offer` is a known managed or self-serve Techtree offer ID."
   @spec pilot_offer?(term()) :: boolean()
@@ -136,6 +143,16 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms(@trace_autofa_offer, nil, quote)
        when is_integer(quote) and quote in 1..5_000,
        do: {"eval", quote, 2_000}
+
+  # Call-less 3-rail Tier 1 Codebase RL (`codebase-rl-v1`):
+  # standard 4B-14B ($99 promo..$1,490) or MoE 30B-35B ($299 promo..$2,990), bounded COGS cap.
+  defp terms(@codebase_rl_offer, tier, quote)
+       when tier in [nil, "standard"] and is_integer(quote) and quote in 1..149_000,
+       do: {"model", quote, 10_000}
+
+  defp terms(@codebase_rl_offer, "moe", quote)
+       when is_integer(quote) and quote in 1..299_000,
+       do: {"model", quote, 10_000}
 
   defp terms(offer, nil, _quote), do: Map.get(@offers, offer)
   defp terms(_offer, _tier, _quote), do: nil

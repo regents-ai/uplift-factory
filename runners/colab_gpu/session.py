@@ -367,9 +367,87 @@ class ColabSession:
         live = read_usage()
         self.usage_rate_per_hr = live["usage_rate_per_hr"]
         self._write_journal("active")
-        # Give a fresh GPU runtime a brief moment to settle before opening the first kernel websocket.
+        # Give a fresh runtime a brief moment to settle, then confirm kernel readiness
+        # with retries so transient cold websocket drops ("Connection was lost") never
+        # abort the first real workload step.
         time.sleep(3.0)
+        self._wait_for_kernel_ready()
         return self
+
+    def _wait_for_kernel_ready(self, *, attempts: int = 4) -> None:
+        last_err: Exception | None = None
+        for idx in range(attempts):
+            try:
+                out = self.exec_python(
+                    "print('UF_KERNEL_READY')",
+                    echo=False,
+                    retries=2,
+                    exec_timeout=30,
+                    subprocess_timeout=45.0,
+                )
+                if "UF_KERNEL_READY" in out:
+                    return
+            except ColabError as exc:
+                last_err = exc
+                if not _is_transient(str(exc)) or idx + 1 >= attempts:
+                    raise
+                time.sleep(2.5 * (idx + 1))
+        if last_err is not None:
+            raise last_err
+
+    def run_shell(
+        self,
+        command: str,
+        *,
+        cwd: str = "/content",
+        env_extra: dict[str, str] | None = None,
+        timeout: int = 600,
+        check: bool = True,
+        echo: bool = False,
+    ) -> dict[str, Any]:
+        """Run a shell command on the Colab VM via Python subprocess (safe against magic interpolation)."""
+        payload_code = f"""
+import json, os, subprocess, time
+t0 = time.monotonic()
+env = dict(os.environ)
+for extra_bin in (os.path.expanduser("~/.cargo/bin"), os.path.expanduser("~/.elan/bin"), "/usr/local/cuda/bin"):
+    if extra_bin not in env.get("PATH", ""):
+        env["PATH"] = extra_bin + ":" + env.get("PATH", "")
+env.update({dict(env_extra or {})!r})
+proc = subprocess.run(
+    ["bash", "-lc", {command!r}],
+    cwd={cwd!r},
+    env=env,
+    text=True,
+    capture_output=True,
+    timeout={int(timeout)},
+)
+res = {{
+    "returncode": proc.returncode,
+    "stdout": proc.stdout[-65536:],
+    "stderr": proc.stderr[-32768:],
+    "elapsed_seconds": round(time.monotonic() - t0, 3),
+}}
+print("UF_SHELL_RESULT:" + json.dumps(res), flush=True)
+"""
+        out = self.exec_python(
+            payload_code,
+            echo=echo,
+            retries=3,
+            exec_timeout=max(60, int(timeout) + 30),
+            subprocess_timeout=float(timeout) + 90.0,
+        )
+        parsed: dict[str, Any] | None = None
+        for line in reversed(out.splitlines()):
+            if line.startswith("UF_SHELL_RESULT:"):
+                parsed = json.loads(line[len("UF_SHELL_RESULT:") :])
+                break
+        if parsed is None:
+            raise ColabError(f"Remote shell command did not emit UF_SHELL_RESULT; tail: {out[-400:]!r}")
+        if check and int(parsed["returncode"]) != 0:
+            tail = (parsed["stderr"] or parsed["stdout"])[-1200:]
+            raise ColabError(f"Remote shell failed (rc={parsed['returncode']}): {tail}")
+        return parsed
 
     def upload(self, local: Path, remote: str) -> None:
         run_colab(["upload", "-s", self.name, str(local), remote], config_path=self.config_path, retries=4)

@@ -17,7 +17,7 @@ import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Sequence
 
-from .ipo_loss import ipo_policy_loss
+from .ipo_loss import ipo_policy_loss, reinforce_k_policy_loss
 
 
 @dataclass(frozen=True)
@@ -241,13 +241,44 @@ def compile_echo_sample(
     return s
 
 
+def compile_reinforce_k_group(
+    group_id: str,
+    rollouts: list[dict[str, Any]],
+    *,
+    std_normalize: bool = False,
+    kl_beta: float = 0.05,
+    ref_kl_coef: float = 0.0,
+) -> list[TokenTrainingSample]:
+    """Compile an asynchronous REINFORCE-K rollout group onto the algorithm-blind wire.
+
+    Uses group-centered advantages (default `std_normalize=False`, Dr.GRPO/REINFORCE style)
+    and stores `kl_beta` in sample metadata so the trainer applies rollout-referenced KL
+    against `inference_logprobs` without needing a separate frozen reference model pass.
+    """
+    samples = compile_grpo_group(
+        group_id,
+        rollouts,
+        std_normalize=std_normalize,
+        ref_kl_coef=ref_kl_coef,
+    )
+    for s in samples:
+        s.algorithm = "reinforce_k"
+        s.metadata["reinforce_k_kl_beta"] = float(kl_beta)
+    return samples
+
+
 def compute_three_component_loss(
     samples: list[TokenTrainingSample],
     trainer_logprobs_per_sample: list[Sequence[float]],
     *,
     ipo_eps: float = 0.3,
+    policy_loss_mode: str = "ipo",
+    reinforce_k_beta: float = 0.05,
+    reinforce_k_estimator: str = "k3",
 ) -> dict[str, Any]:
-    """Algorithm-blind global-token-normalized 3-component loss (`rl + ce + ref_kl`) with IPO mask."""
+    """Algorithm-blind global-token-normalized 3-component loss (`rl + ce + ref_kl`) with IPO or REINFORCE-K."""
+    if policy_loss_mode not in ("ipo", "reinforce_k"):
+        raise ValueError(f"policy_loss_mode must be 'ipo' or 'reinforce_k'; got {policy_loss_mode!r}")
     if len(samples) != len(trainer_logprobs_per_sample):
         raise ValueError("samples and trainer_logprobs_per_sample length mismatch")
 
@@ -283,17 +314,36 @@ def compute_three_component_loss(
                 kl_num += float(s.ref_kl_weights[idx]) * kl_tok
                 kl_den += float(s.ref_kl_weights[idx])
 
-    rl_res = ipo_policy_loss(rl_lp_t, rl_lp_i, rl_adv, token_weights=rl_w, eps=ipo_eps) if rl_lp_t else {"loss": 0.0, "masked_fraction": 0.0, "active_weight_sum": 0.0}
+    if rl_lp_t:
+        if policy_loss_mode == "reinforce_k":
+            rl_res = reinforce_k_policy_loss(
+                rl_lp_t,
+                rl_lp_i,
+                rl_adv,
+                token_weights=rl_w,
+                kl_beta=reinforce_k_beta,
+                kl_estimator=reinforce_k_estimator,
+            )
+        else:
+            rl_res = ipo_policy_loss(rl_lp_t, rl_lp_i, rl_adv, token_weights=rl_w, eps=ipo_eps)
+    else:
+        rl_res = {"loss": 0.0, "masked_fraction": 0.0, "active_weight_sum": 0.0}
     ce_loss = ce_num / ce_den if ce_den > 0.0 else 0.0
     ref_kl_loss = kl_num / kl_den if kl_den > 0.0 else 0.0
     total_loss = float(rl_res["loss"]) + ce_loss + ref_kl_loss
-    return {
+    out = {
         "total_loss": round(total_loss, 6),
         "rl_loss": round(float(rl_res["loss"]), 6),
         "ce_loss": round(ce_loss, 6),
         "ref_kl_loss": round(ref_kl_loss, 6),
+        "policy_loss_mode": policy_loss_mode,
         "ipo_masked_fraction": rl_res["masked_fraction"],
         "rl_active_tokens": rl_res["active_weight_sum"],
         "ce_active_tokens": round(ce_den, 4),
         "ref_kl_active_tokens": round(kl_den, 4),
     }
+    if policy_loss_mode == "reinforce_k":
+        out["rollout_kl_loss"] = rl_res.get("rollout_kl_loss", 0.0)
+        out["is_ratio_variance"] = rl_res.get("is_ratio_variance", 0.0)
+        out["effective_sample_size_ratio"] = rl_res.get("effective_sample_size_ratio", 1.0)
+    return out

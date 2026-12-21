@@ -85,7 +85,13 @@ defmodule UpliftFactory.Factory.SkillTrace do
     run =
       Enum.find(
         job.steps,
-        &(&1.kind in [:skill_colab, :managed_search, :training_gpu, :model_climb_gpu])
+        &(&1.kind in [
+            :skill_colab,
+            :managed_search,
+            :training_gpu,
+            :model_climb_gpu,
+            :codebase_rl
+          ])
       )
 
     receipt = run && UpliftFactory.Factory.SkillColab.interrupted_receipt(run.summary)

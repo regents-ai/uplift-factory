@@ -72,6 +72,8 @@ defmodule UpliftFactory.Factory do
       define :stop_soundness, action: :stop_soundness
       define :finish_environment_baseline, action: :finish_environment_baseline
       define :open_model, action: :open_model, args: [:project_id, :material]
+      define :open_codebase_rl, action: :open_codebase_rl, args: [:project_id, :material]
+      define :finish_codebase_rl, action: :finish_codebase_rl
 
       define :open_model_from_eval,
         action: :open_model_from_eval,

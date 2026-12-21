@@ -187,3 +187,146 @@ def replay_eps_calibration(
         "total_tokens": len(trainer_logprobs),
         "sweep": table,
     }
+
+
+def reinforce_k_policy_loss(
+    trainer_logprobs: Sequence[float],
+    inference_logprobs: Sequence[float],
+    advantages: Sequence[float],
+    *,
+    token_weights: Sequence[float] | None = None,
+    kl_beta: float = 0.05,
+    kl_estimator: str = "k3",
+    max_log_ratio_guard: float = 20.0,
+) -> dict[str, Any]:
+    """REINFORCE-K (NVIDIA, Dec 2026): unclipped importance sampling + rollout-referenced KL penalty.
+
+    Solves asynchronous RL weight lag and inference/trainer kernel mismatch without token dropping,
+    ratio clipping, or a separate frozen reference model forward pass:
+      - Policy gradient term: `-(rho_t.detach() * A_t * log_pi_t)` with unclipped `rho_t = exp(log_p - log_q)`
+        (only guarded against float overflow at `+-max_log_ratio_guard`), keeping token reward updates unbiased.
+      - Rollout-KL penalty term: `+ kl_beta * KL_est(log_p, log_q)` directly against the rollout engine's
+        recorded `inference_logprobs` `q`, bounding importance-weight variance.
+    """
+    if kl_beta < 0.0:
+        raise ValueError(f"kl_beta must be non-negative; got {kl_beta}")
+    if kl_estimator not in ("k3", "quadratic"):
+        raise ValueError(f"kl_estimator must be 'k3' or 'quadratic'; got {kl_estimator!r}")
+
+    # PyTorch differentiable tensor fast path for GPU training loops
+    try:
+        import torch  # type: ignore[import-not-found]
+
+        if isinstance(trainer_logprobs, torch.Tensor):
+            inf_lp = (
+                inference_logprobs
+                if isinstance(inference_logprobs, torch.Tensor)
+                else torch.as_tensor(inference_logprobs, device=trainer_logprobs.device, dtype=trainer_logprobs.dtype)
+            )
+            adv = (
+                advantages
+                if isinstance(advantages, torch.Tensor)
+                else torch.as_tensor(advantages, device=trainer_logprobs.device, dtype=trainer_logprobs.dtype)
+            )
+            w = (
+                torch.ones_like(trainer_logprobs)
+                if token_weights is None
+                else (
+                    token_weights
+                    if isinstance(token_weights, torch.Tensor)
+                    else torch.as_tensor(token_weights, device=trainer_logprobs.device, dtype=trainer_logprobs.dtype)
+                )
+            )
+            delta = (trainer_logprobs - inf_lp).clamp(-max_log_ratio_guard, max_log_ratio_guard)
+            ratio = torch.exp(delta)
+            ratio_det = ratio.detach()
+            if kl_estimator == "quadratic":
+                kl_tok = 0.5 * delta * delta
+            else:
+                # Non-negative Schulman k3 reverse-KL estimator against rollout policy q:
+                # E_q[q/p - 1 - log(q/p)] = exp(-delta) - 1 + delta >= 0
+                kl_tok = (torch.exp(-delta) - 1.0 + delta).clamp_min(0.0)
+            denom = w.sum().clamp_min(1.0)
+            pg_loss = -(w * ratio_det * adv * trainer_logprobs).sum() / denom
+            kl_loss = (w * kl_tok).sum() / denom
+            total = pg_loss + kl_beta * kl_loss
+            active = w > 0
+            if active.any():
+                r_act = ratio_det[active]
+                r_mean = float(r_act.mean().item())
+                r_var = float(r_act.var(unbiased=False).item())
+                ess_ratio = float(((r_act.sum() ** 2) / (r_act.pow(2).sum().clamp_min(1e-12) * r_act.numel())).item())
+            else:
+                r_mean, r_var, ess_ratio = 1.0, 0.0, 1.0
+            return {
+                "loss": total,
+                "pg_loss": float(pg_loss.item()),
+                "rollout_kl_loss": float(kl_loss.item()),
+                "kl_beta": float(kl_beta),
+                "masked_fraction": 0.0,
+                "mean_is_ratio": round(r_mean, 6),
+                "is_ratio_variance": round(r_var, 6),
+                "effective_sample_size_ratio": round(ess_ratio, 6),
+                "active_weight_sum": float(w.sum().item()),
+            }
+    except ImportError:
+        pass
+
+    n = len(trainer_logprobs)
+    if n == 0:
+        return {
+            "loss": 0.0,
+            "pg_loss": 0.0,
+            "rollout_kl_loss": 0.0,
+            "kl_beta": float(kl_beta),
+            "masked_fraction": 0.0,
+            "mean_is_ratio": 1.0,
+            "is_ratio_variance": 0.0,
+            "effective_sample_size_ratio": 1.0,
+            "active_weight_sum": 0.0,
+        }
+    if len(inference_logprobs) != n or len(advantages) != n:
+        raise ValueError("trainer_logprobs, inference_logprobs, and advantages must have equal length")
+    w_seq = [1.0] * n if token_weights is None else list(token_weights)
+
+    pg_num = 0.0
+    kl_num = 0.0
+    w_sum = 0.0
+    ratios: list[float] = []
+    for lt, li, adv_v, w_v in zip(trainer_logprobs, inference_logprobs, advantages, w_seq):
+        if w_v <= 0.0:
+            continue
+        delta = max(-max_log_ratio_guard, min(max_log_ratio_guard, float(lt) - float(li)))
+        ratio = math.exp(delta)
+        ratios.append(ratio)
+        if kl_estimator == "quadratic":
+            kl_tok = 0.5 * delta * delta
+        else:
+            kl_tok = max(0.0, math.exp(-delta) - 1.0 + delta)
+        pg_num += -(w_v * ratio * float(adv_v) * float(lt))
+        kl_num += w_v * kl_tok
+        w_sum += w_v
+
+    denom = max(1.0, w_sum)
+    pg_loss = pg_num / denom
+    kl_loss = kl_num / denom
+    total = pg_loss + kl_beta * kl_loss
+    if ratios:
+        r_mean = sum(ratios) / len(ratios)
+        r_var = sum((r - r_mean) ** 2 for r in ratios) / len(ratios)
+        r_sum = sum(ratios)
+        r_sq = sum(r * r for r in ratios)
+        ess_ratio = (r_sum * r_sum) / max(1e-12, r_sq * len(ratios))
+    else:
+        r_mean, r_var, ess_ratio = 1.0, 0.0, 1.0
+    return {
+        "loss": total,
+        "pg_loss": round(pg_loss, 6),
+        "rollout_kl_loss": round(kl_loss, 6),
+        "kl_beta": float(kl_beta),
+        "masked_fraction": 0.0,
+        "mean_is_ratio": round(r_mean, 6),
+        "is_ratio_variance": round(r_var, 6),
+        "effective_sample_size_ratio": round(ess_ratio, 6),
+        "active_weight_sum": round(w_sum, 6),
+    }

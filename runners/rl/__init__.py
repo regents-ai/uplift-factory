@@ -7,6 +7,7 @@ from .algo_wire import (
     compile_grpo_group,
     compile_opd_sample,
     compile_opsd_sample,
+    compile_reinforce_k_group,
     compile_sft_sample,
     compute_three_component_loss,
 )
@@ -15,6 +16,7 @@ from .ipo_loss import (
     compute_ipo_mask,
     compute_ipo_vs_icepop_diagnostics,
     ipo_policy_loss,
+    reinforce_k_policy_loss,
     replay_eps_calibration,
 )
 from .length_penalty import (
@@ -34,10 +36,12 @@ __all__ = [
     "compile_grpo_group",
     "compile_opd_sample",
     "compile_opsd_sample",
+    "compile_reinforce_k_group",
     "compile_sft_sample",
     "compute_ipo_mask",
     "compute_ipo_vs_icepop_diagnostics",
     "compute_three_component_loss",
     "ipo_policy_loss",
+    "reinforce_k_policy_loss",
     "replay_eps_calibration",
 ]

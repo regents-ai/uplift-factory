@@ -45,7 +45,14 @@ defmodule UpliftFactory.Factory.Step do
 
   alias UpliftFactory.Factory.Step.{Complete, Fail, Reserve, Start}
 
-  @gpu_kinds [:eval_prime_rl, :training_gpu, :model_climb_gpu, :skill_colab, :managed_search]
+  @gpu_kinds [
+    :eval_prime_rl,
+    :training_gpu,
+    :model_climb_gpu,
+    :codebase_rl,
+    :skill_colab,
+    :managed_search
+  ]
   @all_kinds [
     :skill_check,
     :scoring_check,
@@ -77,6 +84,7 @@ defmodule UpliftFactory.Factory.Step do
     :training,
     :training_gpu,
     :model_final_test,
+    :codebase_rl,
     :forecast_intake,
     :forecast_eval,
     :model_climb_intake,

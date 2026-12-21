@@ -43,7 +43,7 @@ defmodule UpliftFactory.Factory.Job.Resume do
       {gpu, local} =
         Enum.split_with(
           remaining,
-          &(&1.kind in [:eval_prime_rl, :training_gpu, :model_climb_gpu])
+          &(&1.kind in [:eval_prime_rl, :training_gpu, :model_climb_gpu, :codebase_rl])
         )
 
       AshOban.run_triggers(local, :run)

@@ -10,7 +10,23 @@ defmodule UpliftFactory.Epistemic.Campaign do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
-  @tracks [:halo, :writing_9b, :vrc, :yukon_mlxfast, :techtree_meta, :verifier_arena, :custom]
+  @tracks [
+    :halo,
+    :writing_9b,
+    :vrc,
+    :yukon_mlxfast,
+    :yukon_tpow,
+    :yukon_ecdsafail,
+    :yukon_consensus,
+    :yukon_recursion,
+    :yukon_lean,
+    :yukon_commit_golf,
+    :yukon_hashsmash,
+    :yukon_curvesmash,
+    :techtree_meta,
+    :verifier_arena,
+    :custom
+  ]
   @statuses [
     :active,
     :saturated_handover,
