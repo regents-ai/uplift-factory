@@ -452,10 +452,14 @@ def parse_native_tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
     return parsed
 
 
-def _validate_rel_path(raw: Any, *, allow_root: bool = False) -> str:
+def _validate_rel_path(raw: Any, *, allow_root: bool = False, allow_read_tests: bool = False) -> str:
     if not isinstance(raw, str) or "\x00" in raw:
         raise ValueError("Path must be a clean UTF-8 relative path")
     cleaned = raw.strip()
+    if cleaned == "/app" and allow_root:
+        return "."
+    if cleaned.startswith("/app/"):
+        cleaned = cleaned[5:]
     if not cleaned:
         if allow_root:
             return "."
@@ -467,7 +471,8 @@ def _validate_rel_path(raw: Any, *, allow_root: bool = False) -> str:
         raise ValueError(f"Path traversal or forbidden segment rejected: {raw!r}")
     posix = p.as_posix().lstrip("./") or "."
     low = posix.lower()
-    if any(low.startswith(pref) for pref in _PROTECTED_PREFIXES) or p.name.lower() in _PROTECTED_NAMES:
+    blocked_prefixes = ("solution/", "logs/") if allow_read_tests else _PROTECTED_PREFIXES
+    if any(low.startswith(pref) for pref in blocked_prefixes) or p.name.lower() in _PROTECTED_NAMES:
         raise ValueError(f"Protected path access rejected: {raw!r}")
     return posix
 
@@ -494,15 +499,24 @@ def _build_native_tool_script(name: str, arguments: dict[str, Any]) -> tuple[str
         return script, False, None
 
     if name == "run_tests":
+        py_env = (
+            "export PYTHONDONTWRITEBYTECODE=1\n"
+            "if [ -d /app/src ]; then\n"
+            "  export PYTHONPATH=\"/app/src:/app${PYTHONPATH:+:$PYTHONPATH}\"\n"
+            "else\n"
+            "  export PYTHONPATH=\"/app${PYTHONPATH:+:$PYTHONPATH}\"\n"
+            "fi\n"
+        )
         cmd = arguments.get("command")
         if cmd is not None:
             if not isinstance(cmd, str) or "\x00" in cmd or len(cmd.encode("utf-8")) > MAX_SCRIPT:
                 return None, False, {"ok": False, "error": "Invalid test command"}
             if _TAMPER_CMD_RE.search(cmd):
                 return None, False, {"ok": False, "error": "Test command rejected by protected path guard"}
-            return cmd, False, None
+            return py_env + cmd + "\n", False, None
         auto_script = (
-            "if command -v pytest >/dev/null 2>&1; then\n"
+            py_env
+            + "if command -v pytest >/dev/null 2>&1; then\n"
             "  pytest -q\n"
             "else\n"
             "  python3 -m unittest discover -v\n"
@@ -512,10 +526,10 @@ def _build_native_tool_script(name: str, arguments: dict[str, Any]) -> tuple[str
 
     try:
         if name == "list_files":
-            rel = _validate_rel_path(arguments.get("path", "."), allow_root=True)
+            rel = _validate_rel_path(arguments.get("path", "."), allow_root=True, allow_read_tests=True)
             payload = {"op": "list_files", "path": rel}
         elif name == "read_file":
-            rel = _validate_rel_path(arguments.get("path"))
+            rel = _validate_rel_path(arguments.get("path"), allow_read_tests=True)
             payload = {
                 "op": "read_file",
                 "path": rel,
@@ -569,7 +583,9 @@ def _build_native_tool_script(name: str, arguments: dict[str, Any]) -> tuple[str
         "    lines = target.read_text(encoding='utf-8', errors='replace').splitlines()\n"
         "    s = max(1, int(req['start_line'])) if req.get('start_line') is not None else 1\n"
         "    e = min(len(lines), int(req['end_line'])) if req.get('end_line') is not None else len(lines)\n"
-        "    print(json.dumps({'ok': True, 'path': req['path'], 'content': '\\n'.join(lines[s-1:e])[:3500]}))\n"
+        "    body = '\\n'.join(lines[s-1:e])\n"
+        "    truncated = len(body) > 4500\n"
+        "    print(json.dumps({'ok': True, 'path': req['path'], 'total_lines': len(lines), 'start_line': s, 'end_line': e, 'truncated': truncated, 'content': body[:4500]}))\n"
         "elif op == 'write_file':\n"
         "    target.parent.mkdir(parents=True, exist_ok=True)\n"
         "    target.write_text(req['content'], encoding='utf-8')\n"

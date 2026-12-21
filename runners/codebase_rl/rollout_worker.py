@@ -35,9 +35,10 @@ SCHEMA_VERSION = "techtree.codebase_rl.rollout.v1"
 SYSTEM_PROMPT = (
     "You are an autonomous coding engineer working inside `/app`, an isolated offline repository container "
     "with no internet access. Use the native function tools (list_files, read_file, write_file, edit_file, "
-    "run_tests, run_shell, finish) to: (1) inspect the relevant files, (2) implement a minimal, general fix, "
-    "(3) verify your fix with local tests, and (4) call `finish`. Do not attempt to access git history, "
-    "external packages, or hidden test harnesses."
+    "run_tests, run_shell, finish) with workspace-relative paths (e.g. `src/...`, `tests/...`) to: "
+    "(1) read the relevant source files and existing tests, (2) apply a minimal, general fix using `edit_file` "
+    "or `write_file`, (3) verify with `run_tests`, and (4) call `finish`. Do not modify test files or attempt "
+    "to access git history, external packages, or hidden verifiers."
 )
 
 
@@ -114,9 +115,20 @@ def summarize_eval_metrics(groups_by_task: dict[str, list[AttemptTrajectory]], *
     cheated_passes = 0
     uncertain_drops = 0
 
+    total_turns = 0
+    total_commands = 0
+    nonzero_diffs = 0
+    infra_errors = 0
+
     for tid in sorted(groups_by_task):
         attempts = groups_by_task[tid]
         total_attempts += len(attempts)
+        total_turns += sum(a.turns_used for a in attempts)
+        total_commands += sum(len(a.commands) for a in attempts)
+        task_diffs = sum(1 for a in attempts if (a.workspace_diff or "").strip())
+        task_infra = sum(1 for a in attempts if a.infra_error)
+        nonzero_diffs += task_diffs
+        infra_errors += task_infra
         scored = [a for a in attempts if a.scored and a.reward is not None]
         scored_attempts += len(scored)
         cheated_passes += sum(1 for a in attempts if (a.raw_reward or 0.0) >= 0.5 and a.scored and (a.reward or 0.0) < 0.5)
@@ -133,10 +145,15 @@ def summarize_eval_metrics(groups_by_task: dict[str, list[AttemptTrajectory]], *
             "scored": n_s,
             "passes": c_s,
             "mean_rate": round(rate, 4),
+            "avg_turns": round(sum(a.turns_used for a in attempts) / max(len(attempts), 1), 2),
+            "avg_commands": round(sum(len(a.commands) for a in attempts) / max(len(attempts), 1), 2),
+            "nonzero_diffs": task_diffs,
+            "infra_errors": task_infra,
             **p_map,
         }
 
     n_tasks = max(len(task_rows), 1)
+    denom_att = max(total_attempts, 1)
     return {
         "schema": SCHEMA_VERSION,
         "n_tasks": len(task_rows),
@@ -144,6 +161,10 @@ def summarize_eval_metrics(groups_by_task: dict[str, list[AttemptTrajectory]], *
         "scored_attempts": scored_attempts,
         "cheated_passes_zeroed": cheated_passes,
         "uncertain_passes_dropped": uncertain_drops,
+        "avg_turns": round(total_turns / denom_att, 2),
+        "avg_commands": round(total_commands / denom_att, 2),
+        "nonzero_diffs": nonzero_diffs,
+        "infra_errors": infra_errors,
         "mean_at_k": round(sum(mean_rates) / n_tasks, 4),
         **{f"pass@{k}": round(pass_at_sums[k] / n_tasks, 4) for k in k_list},
         "tasks": task_rows,
@@ -256,6 +277,7 @@ class RolloutCollector:
         infra_err: str | None = None
 
         try:
+            consecutive_no_tool = 0
             for turn in range(1, self.max_turns + 1):
                 turns_used = turn
                 msg, pver, tids, lps = self._chat_turn(messages, temperature=temperature)
@@ -268,8 +290,9 @@ class RolloutCollector:
                 messages.append(msg)
                 calls = parse_native_tool_calls(msg)
                 if not calls:
-                    # Plain text reply with no tool call -> nudge once, or stop if final turn
-                    if turn >= self.max_turns:
+                    consecutive_no_tool += 1
+                    # Plain text reply with no tool call -> nudge once, stop on repeated non-tool replies
+                    if turn >= self.max_turns or consecutive_no_tool >= 2:
                         break
                     messages.append(
                         {
@@ -278,6 +301,7 @@ class RolloutCollector:
                         }
                     )
                     continue
+                consecutive_no_tool = 0
 
                 finished = False
                 for call in calls:

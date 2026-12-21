@@ -27,10 +27,11 @@ from typing import Any
 
 _THIS_DIR = Path(__file__).resolve().parent
 _RUNNERS_DIR = _THIS_DIR.parent
-for _p in (_RUNNERS_DIR, _THIS_DIR):
+for _p in (_RUNNERS_DIR, _RUNNERS_DIR / "environment_check", _THIS_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from multi_turn import NATIVE_TOOLS  # noqa: E402
 from rl.algo_wire import compile_grpo_group  # noqa: E402
 from rl.ipo_loss import ipo_policy_loss, reinforce_k_policy_loss  # noqa: E402
 from rollout_worker import AttemptTrajectory, group_oldest_policy_version, is_mixed_group  # noqa: E402
@@ -83,12 +84,21 @@ def build_assistant_token_mask(tokenizer: Any, messages: list[dict[str, Any]], *
         try:
             rendered = tokenizer.apply_chat_template(
                 prefix_msgs,
+                tools=NATIVE_TOOLS,
                 tokenize=False,
                 add_generation_prompt=False,
                 enable_thinking=False,
             )
         except TypeError:
-            rendered = tokenizer.apply_chat_template(prefix_msgs, tokenize=False, add_generation_prompt=False)
+            try:
+                rendered = tokenizer.apply_chat_template(
+                    prefix_msgs,
+                    tools=NATIVE_TOOLS,
+                    tokenize=False,
+                    add_generation_prompt=False,
+                )
+            except TypeError:
+                rendered = tokenizer.apply_chat_template(prefix_msgs, tokenize=False, add_generation_prompt=False)
         cur_ids = tokenizer(rendered, add_special_tokens=False)["input_ids"]
         delta = cur_ids[prev_len:]
         is_obs = msg.get("role") != "assistant"
