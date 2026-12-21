@@ -39,6 +39,7 @@ for _p in (
     _RUNNERS_DIR / "sandboxd",
     _RUNNERS_DIR / "environment_check",
     _RUNNERS_DIR / "autofa",
+    _RUNNERS_DIR / "measure",
     _RUNNERS_DIR,
     _THIS_DIR,
 ):
@@ -281,6 +282,7 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     from client import SandboxdClient
     from inline_judge import InlineCheatJudge
     from rollout_worker import RolloutCollector, summarize_eval_metrics
+    from run_tier1_job import load_bundle_hygiene_and_soundness, route_codebase_rl_strategy
 
     t0 = time.monotonic()
     out_dir = args.out_dir.resolve()
@@ -292,6 +294,17 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     sandboxd = SandboxdClient(args.sandboxd_url, token=sandboxd_token)
     manifest = json.loads((args.bundle_dir / "splits_manifest.json").read_text(encoding="utf-8"))
     image_ref = manifest["image_ref"]
+    hygiene_report, soundness_receipt = load_bundle_hygiene_and_soundness(
+        args.bundle_dir,
+        max_seq_len=args.max_seq_len,
+    )
+    (out_dir / "data_hygiene_receipt.json").write_text(
+        json.dumps(hygiene_report, indent=2) + "\n", encoding="utf-8"
+    )
+    if not hygiene_report["blocking_clean"]:
+        raise SystemExit(
+            f"Blocked before remote RL by data hygiene gate: {hygiene_report['blocking_hazard_codes']}"
+        )
 
     train_tasks = load_harbor_split_tasks(args.bundle_dir / "tasks" / "train_pool", image_ref)
     val_tasks = load_harbor_split_tasks(args.bundle_dir / "tasks" / "selection_val", image_ref)
@@ -385,12 +398,32 @@ def run_remote_worker(args: argparse.Namespace) -> None:
             flush=True,
         )
 
-    def _eval_split(tasks: list[dict[str, Any]], k: int, label: str) -> dict[str, Any]:
+    raw_eval_attempts: list[dict[str, Any]] = []
+
+    def _eval_split(
+        tasks: list[dict[str, Any]],
+        k: int,
+        label: str,
+        *,
+        record_arm: str | None = None,
+    ) -> dict[str, Any]:
         groups_by_task = {}
         for task in tasks:
             grp = collector.collect_group(task, k=k, temperature=args.eval_temperature)
             groups_by_task[task["id"]] = grp
             _log_group(label, task["id"], grp)
+            if record_arm is not None:
+                for att in grp:
+                    raw_eval_attempts.append(
+                        {
+                            "case_id": att.task_id,
+                            "repeat": int(att.attempt_index),
+                            "arm": record_arm,
+                            "solved": bool(att.scored and float(att.reward or 0.0) >= 0.5),
+                            "reward": float(att.reward) if (att.scored and att.reward is not None) else 0.0,
+                            "error": att.infra_error or (None if att.scored else att.judge_verdict),
+                        }
+                    )
         metrics = summarize_eval_metrics(groups_by_task, k_list=(1, 4, 8))
         print(
             f"[remote] {label}: mean@{k}={metrics['mean_at_k']:.3f} pass@1={metrics['pass@1']:.3f} "
@@ -400,14 +433,35 @@ def run_remote_worker(args: argparse.Namespace) -> None:
         )
         return metrics
 
-    baseline_eval = _eval_split(eval_tasks, args.eval_k, "baseline_held_out") if eval_tasks else {}
+    baseline_eval = _eval_split(eval_tasks, args.eval_k, "baseline_held_out", record_arm="original") if eval_tasks else {}
+    router_receipt = route_codebase_rl_strategy(
+        target_model=effective_model,
+        baseline_score=float(baseline_eval.get("mean_at_k", 0.0) or 0.0),
+        train_count=len(train_tasks),
+        held_out_count=len(eval_tasks),
+        data_hygiene_report=hygiene_report,
+    )
+    (out_dir / "strategy_router_receipt.json").write_text(
+        json.dumps(router_receipt, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"[remote] strategy_router: class={router_receipt['strategy_class']} "
+        f"method={router_receipt['strategy_method']} blocked={router_receipt['blocked_before_compute']} "
+        f"baseline_retained={router_receipt['baseline_retained']}",
+        flush=True,
+    )
+
     best_val_score = -1.0
     best_adapter_dir = out_dir / "best_adapter"
     latest_adapter_dir = out_dir / "latest_adapter"
     export_adapter_atomic(model, best_adapter_dir)
 
     step_logs: list[dict[str, Any]] = []
-    if train_tasks and args.steps > 0:
+    rl_skipped_reason: str | None = None
+    if router_receipt["blocked_before_compute"] or router_receipt["baseline_retained"]:
+        rl_skipped_reason = str(router_receipt.get("retention_reason") or "strategy_router_retained_baseline")
+        print(f"[remote] Skipping RL steps per strategy router: {rl_skipped_reason}", flush=True)
+    elif train_tasks and args.steps > 0:
         for step in range(1, args.steps + 1):
             batch_tasks = [
                 train_tasks[((step - 1) * args.tasks_per_step + i) % len(train_tasks)]
@@ -452,7 +506,14 @@ def run_remote_worker(args: argparse.Namespace) -> None:
     if (best_adapter_dir / "adapter_model.safetensors").is_file() and policy_version[0] > 0:
         model.load_adapter(str(best_adapter_dir), adapter_name="best_val")
         model.set_adapter("best_val")
-    final_eval = _eval_split(eval_tasks, args.eval_k, "final_held_out") if eval_tasks else {}
+    if rl_skipped_reason is not None:
+        # Untuned baseline retained: mirror baseline outcomes as candidate arm without redundant eval cost
+        final_eval = baseline_eval
+        for rec in list(raw_eval_attempts):
+            if rec["arm"] == "original":
+                raw_eval_attempts.append({**rec, "arm": "candidate"})
+    else:
+        final_eval = _eval_split(eval_tasks, args.eval_k, "final_held_out", record_arm="candidate") if eval_tasks else {}
 
     if args.emit_axolotl_nvfp4:
         emit_axolotl_nvfp4_config(
@@ -469,8 +530,13 @@ def run_remote_worker(args: argparse.Namespace) -> None:
         "base_model": effective_model,
         "peft_profile": peft_note,
         "policy_version_final": policy_version[0],
+        "rl_skipped_reason": rl_skipped_reason,
+        "data_hygiene": hygiene_report,
+        "strategy_router": router_receipt,
+        "soundness_receipt": soundness_receipt,
         "baseline_held_out": baseline_eval,
         "final_held_out": final_eval,
+        "raw_eval_attempts": raw_eval_attempts,
         "step_logs": step_logs,
         "elapsed_s": round(time.monotonic() - t0, 2),
     }
@@ -515,9 +581,9 @@ def _start_ssh_reverse_tunnel(
 
 
 def run_host_orchestrator(args: argparse.Namespace) -> None:
-    """Coordinate local Docker `sandboxd` + isolated Colab GPU session + SSH tunnel + COGS-free packaging."""
+    """Coordinate local Docker `sandboxd` + isolated Colab GPU session + SSH tunnel + audited COGS-free packaging."""
     from client import mint_job_token
-    from run_tier1_job import build_customer_package
+    from run_tier1_job import build_customer_package, load_bundle_hygiene_and_soundness
     from session import ColabSession
 
     out_dir = args.out_dir.resolve()
@@ -525,6 +591,19 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
     ssh_key = Path(args.ssh_key).expanduser().resolve()
     if not ssh_key.is_file():
         raise SystemExit(f"Colab SSH key not found at {ssh_key}")
+
+    # Pre-GPU Model Specializer data hygiene gate: reject leaky splits before spending 0.01 CU.
+    host_hygiene, host_soundness = load_bundle_hygiene_and_soundness(
+        args.bundle_dir,
+        max_seq_len=args.max_seq_len,
+    )
+    (out_dir / "data_hygiene_receipt.json").write_text(
+        json.dumps(host_hygiene, indent=2) + "\n", encoding="utf-8"
+    )
+    if not host_hygiene["blocking_clean"]:
+        raise SystemExit(
+            f"Blocked before Colab GPU allocation by data hygiene firewall: {host_hygiene['blocking_hazard_codes']}"
+        )
 
     hmac_secret = secrets.token_hex(32)
     job_token = mint_job_token(hmac_secret, job_id=args.job_id)
@@ -576,7 +655,9 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                 _RUNNERS_DIR / "codebase_rl",
                 _RUNNERS_DIR / "sandboxd" / "client.py",
                 _RUNNERS_DIR / "environment_check" / "multi_turn.py",
+                _RUNNERS_DIR / "environment_check" / "openenv_export.py",
                 _RUNNERS_DIR / "autofa" / "techtree_autofa",
+                _RUNNERS_DIR / "measure",
                 _RUNNERS_DIR / "rl",
             ):
                 if rel_src.exists():
@@ -678,7 +759,8 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                 "env['TECHTREE_SANDBOXD_TOKEN'] = Path('/content/t1rl/.sandboxd_token').read_text().strip()\n"
                 "env['PYTHONPATH'] = ':'.join([\n"
                 "    '/content/t1rl', '/content/t1rl/runners', '/content/t1rl/runners/codebase_rl',\n"
-                "    '/content/t1rl/runners/sandboxd', '/content/t1rl/runners/environment_check', '/content/t1rl/runners/autofa',\n"
+                "    '/content/t1rl/runners/sandboxd', '/content/t1rl/runners/environment_check',\n"
+                "    '/content/t1rl/runners/autofa', '/content/t1rl/runners/measure',\n"
                 "])\n"
                 f"argv = [sys.executable] + {driver_argv[1:]!r}\n"
                 "raise SystemExit(subprocess.call(argv, env=env))\n",
@@ -689,7 +771,11 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
             sess.check_budget()
 
             sess.download("/content/t1rl/out/remote_results.json", out_dir / "remote_results.json")
-            for opt_name in ("cheat_audit_receipt.jsonl", "accepted_trajectories.jsonl"):
+            for opt_name in (
+                "cheat_audit_receipt.jsonl",
+                "accepted_trajectories.jsonl",
+                "strategy_router_receipt.json",
+            ):
                 try:
                     sess.download(f"/content/t1rl/out/{opt_name}", out_dir / opt_name)
                 except Exception:
@@ -712,6 +798,12 @@ def run_host_orchestrator(args: argparse.Namespace) -> None:
                     },
                     adapter_dir=out_dir / "best_adapter",
                     harbor_held_out_dir=args.bundle_dir / "tasks" / "held_out_eval",
+                    data_hygiene_report=rem.get("data_hygiene") or host_hygiene,
+                    strategy_router_receipt=rem.get("strategy_router"),
+                    raw_attempts=rem.get("raw_eval_attempts"),
+                    soundness_receipt=rem.get("soundness_receipt") or host_soundness,
+                    node_id=args.job_id,
+                    strict_auditor_veto=True,
                 )
                 print("HOST_PACKAGE_READY:", json.dumps(pkg, indent=2), flush=True)
     finally:
