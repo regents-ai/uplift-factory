@@ -16,10 +16,14 @@ import sys
 from pathlib import Path
 
 MODEL_CLIMB_RUNNER = Path(__file__).resolve().parent.parent / "model_climb"
+RUNNERS_DIR = Path(__file__).resolve().parent.parent
 BUILTIN_RECIPES_DIR = MODEL_CLIMB_RUNNER / "recipes"
 if str(MODEL_CLIMB_RUNNER) not in sys.path:
     sys.path.insert(0, str(MODEL_CLIMB_RUNNER))
+if str(RUNNERS_DIR) not in sys.path:
+    sys.path.insert(0, str(RUNNERS_DIR))
 
+from drafter_synth.router import DRAFTER_STRATEGIES, route_drafter_synthesis  # noqa: E402
 from preflight import check_study  # noqa: E402
 
 
@@ -48,6 +52,54 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"Study failed offline preflight gate (0 CU spent): {intake['findings']}")
     if intake["track"] != "inference":
         raise SystemExit(f"run_inference_opt.py requires track='inference', got {intake['track']!r}")
+
+    study_raw = json.loads((study_dir / "study.json").read_text(encoding="utf-8"))
+    int_cfg = study_raw.get("inference_intervention") or {}
+    int_kind = str(int_cfg.get("kind") or "")
+    if int_kind in DRAFTER_STRATEGIES:
+        from run_drafter_synth import run_drafter_synthesis_on_colab  # noqa: E402
+
+        model_id = str(
+            study_raw.get("parent_hf_repo")
+            or int_cfg.get("model_id")
+            or study_raw.get("model_config_id")
+        )
+        assistant_id = int_cfg.get("assistant_model_id")
+        cfg_path = study_dir / "model_config.json"
+        plan = (
+            route_drafter_synthesis(
+                json.loads(cfg_path.read_text(encoding="utf-8")),
+                model_id=model_id,
+                external_assistant_id=assistant_id,
+                max_vram_overhead_gb=int_cfg.get("max_vram_overhead_gb"),
+            )
+            if cfg_path.is_file()
+            else None
+        )
+        result = run_drafter_synthesis_on_colab(
+            model_id=model_id,
+            assistant_id=assistant_id,
+            out_dir=out_dir / "drafter_synth",
+            gpu=args.gpu,
+            max_cu=args.max_cu,
+            dry_run=args.dry_run,
+            config_json=cfg_path if cfg_path.is_file() else None,
+        )
+        report_payload = {
+            "schema": "techtree-model-climb-drafter-synth/1",
+            "title": args.title,
+            "statement": args.statement,
+            "gpu": args.gpu,
+            "max_cu": args.max_cu,
+            "dry_run": args.dry_run,
+            "intake": intake,
+            "drafter_plan": plan,
+            "result": result,
+        }
+        report_file = out_dir / args.report if not args.report.is_absolute() else args.report
+        report_file.parent.mkdir(parents=True, exist_ok=True)
+        report_file.write_text(json.dumps(report_payload, indent=2) + "\n", encoding="utf-8")
+        return 0
 
     recipe_entry = args.recipe_dir.resolve() / "run_inference_opt_recipe.py"
     if not recipe_entry.is_file():
