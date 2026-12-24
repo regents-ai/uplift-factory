@@ -1170,7 +1170,16 @@ def commit_trial(state, saved, lane, spec=None):
     )
 
 
-def session(spec, state, reserve, resume, run_round, init_colab_baseline=None, run_promoted_engine=None):
+def session(
+    spec,
+    state,
+    reserve,
+    resume,
+    run_round,
+    init_colab_baseline=None,
+    run_promoted_engine=None,
+    run_adoption_gate_eval=None,
+):
     policy = spec["policy"]
     settled = sum(item["accounted_cents"] for item in state["sessions"])
     if resume:
@@ -1269,6 +1278,18 @@ def session(spec, state, reserve, resume, run_round, init_colab_baseline=None, r
             init_reason = init_colab_baseline(exec_remote, deadline)
             if init_reason:
                 reason = init_reason
+                pending["phase"] = reason
+            write(JOURNAL, state)
+        if (
+            not reason
+            and spec.get("lane", "skill") == "skill"
+            and callable(run_adoption_gate_eval)
+            and not state.get("adoption_gate_eval_done")
+        ):
+            gate_reason = run_adoption_gate_eval(exec_remote, deadline, start, settled)
+            state["adoption_gate_eval_done"] = True
+            if gate_reason:
+                reason = gate_reason
                 pending["phase"] = reason
             write(JOURNAL, state)
         # Stage 1 production promotion: when a frontier proposer key is available on a Skill job,
@@ -1428,6 +1449,124 @@ def run(spec, allowance):
             if attempts > 0 and solved >= attempts:
                 return "working_saturated"
             return None
+
+        def run_adoption_gate_eval(execute, deadline, session_start, settled_cents):
+            """Evaluate buyer-supplied PROPOSED_SKILL.md head-to-head on paired contrast cases."""
+            proposed_dir = spec.get("proposed_skill")
+            if not proposed_dir:
+                return None
+            proposed_path = Path(proposed_dir) / "SKILL.md"
+            if not proposed_path.is_file():
+                return None
+            proposed_md = proposed_path.read_text(encoding="utf-8")
+            if not proposed_md.strip() or proposed_md.strip() == original.strip():
+                return "plateau"
+
+            gate_req: dict = {}
+            req_path_raw = spec.get("adoption_gate_request")
+            if req_path_raw and Path(req_path_raw).is_file():
+                try:
+                    gate_req = json.loads(Path(req_path_raw).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    gate_req = {}
+
+            eval_mode = spec.get("eval_mode")
+
+            def _eval_arm(skill_text: str):
+                left(deadline)
+                if eval_mode == "frontier_api":
+                    from target_eval import measure_frontier_api_cases
+
+                    return measure_frontier_api_cases(
+                        profile=spec.get("target_profile") or {},
+                        skill_text=skill_text,
+                        cases=cases,
+                        repeats=int(spec["repeats"]),
+                        temperature_override=0.0,
+                    )
+                if eval_mode == "colab_local":
+                    return measure_colab_local(execute, spec, skill_text, cases, deadline)
+                return measure(spec, skill_text, cases, deadline)
+
+            started = now()
+            base_obs, _base_replies = _eval_arm(original)
+            cand_obs, cand_replies = _eval_arm(proposed_md)
+            base_solved = sum(item["score"] for item in base_obs)
+            cand_solved = sum(item["score"] for item in cand_obs)
+
+            def _per_case_scores(obs_list):
+                buckets: dict[str, list[float]] = defaultdict(list)
+                for row in obs_list:
+                    buckets[str(row.get("case_id") or row.get("id") or "case")].append(
+                        float(row.get("score") or 0.0)
+                    )
+                return [
+                    {"case_id": cid, "score": round(sum(vals) / len(vals), 6)}
+                    for cid, vals in sorted(buckets.items())
+                    if vals
+                ]
+
+            try:
+                skill_imp_dir = Path(__file__).resolve().parent.parent / "skill_improvement"
+                if str(skill_imp_dir) not in sys.path:
+                    sys.path.insert(0, str(skill_imp_dir))
+                from adoption_gate import evaluate_adoption_gate
+
+                target_model = (
+                    gate_req.get("target_model")
+                    or spec.get("preferred_model")
+                    or spec.get("eval_hf_model")
+                    or spec.get("model")
+                    or MODEL
+                )
+                target_harness = (
+                    gate_req.get("target_harness")
+                    or spec.get("target_harness")
+                    or "verifiers"
+                )
+                gate_payload = evaluate_adoption_gate(
+                    current_skill_md=original,
+                    proposed_skill_md=proposed_md,
+                    target_model=str(target_model),
+                    target_harness=str(target_harness),
+                    cases=cases,
+                    baseline_results=_per_case_scores(base_obs),
+                    candidate_results=_per_case_scores(cand_obs),
+                    include_canonical_defaults=False,
+                )
+                write(Path("adoption_gate_v1.json"), json.dumps(gate_payload, indent=2) + "\n")
+            except Exception as exc:  # noqa: BLE001
+                sys.stderr.write(f"[skills_loop] adoption_gate_v1 write warning: {exc}\n")
+                sys.stderr.flush()
+
+            ref = state_holder["ref"]
+            elapsed_sess = max(0.0, elapsed_time() - session_start) if session_start is not None else 0.0
+            prior_secs = sum(int(s.get("seconds") or 0) for s in ref.get("sessions") or [])
+            rate = int((spec.get("policy") or {}).get("max_cents_per_hour") or 100)
+            cum_cents = int(settled_cents) + (cents(elapsed_sess, rate) if elapsed_sess > 0 else 0)
+            ref["best"] = proposed_md
+            ref["best_score"] = cand_solved
+            ref["best_replies"] = cand_replies
+            ref["rounds"].append(
+                {
+                    "round": len(ref["rounds"]) + 1,
+                    "family": "adoption_gate_eval",
+                    "family_attempt": 1,
+                    "variant": "proposed_skill_md",
+                    "status": "measured",
+                    "score_before": base_solved,
+                    "observed_score": cand_solved,
+                    "solved": cand_solved,
+                    "attempts": len(cand_obs),
+                    "metric": "solved",
+                    "kept": True,
+                    "started_at": started,
+                    "finished_at": now(),
+                    "elapsed_seconds_cumulative": round(prior_secs + elapsed_sess, 2),
+                    "estimated_cents_cumulative": cum_cents,
+                }
+            )
+            return "plateau"
 
         def run_promoted_engine(execute, deadline, session_start, settled_cents):
             """Stage 1 production engine: GEPA Pareto (primary) + Microsoft SkillOpt (fallback)."""
@@ -1595,6 +1734,7 @@ def run(spec, allowance):
     else:
         init_colab_baseline = None
         run_promoted_engine = None
+        run_adoption_gate_eval = None
         if lane == "forecasting":
             import managed_forecasting as adapter
 
@@ -1714,6 +1854,7 @@ def run(spec, allowance):
             run_round,
             init_colab_baseline=init_colab_baseline,
             run_promoted_engine=run_promoted_engine,
+            run_adoption_gate_eval=run_adoption_gate_eval,
         )
     if not state.get("error"):
         if lane == "skill":

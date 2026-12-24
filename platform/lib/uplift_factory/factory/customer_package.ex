@@ -10,6 +10,7 @@ defmodule UpliftFactory.Factory.CustomerPackage do
   """
 
   alias UpliftFactory.Factory.{
+    AdoptionGate,
     EnvironmentBaseline,
     ForecastEval,
     Forecasting,
@@ -736,11 +737,22 @@ defmodule UpliftFactory.Factory.CustomerPackage do
     else
       sv_bytes = Jason.encode!(sv_doc, pretty: true) <> "\n"
 
+      gate_entries =
+        if job.project.kind == :skill do
+          gate_bytes =
+            job |> AdoptionGate.build_for_job() |> Jason.encode!(pretty: true) |> Kernel.<>("\n")
+
+          [{"rerun/adoption_gate_v1.json", gate_bytes}]
+        else
+          []
+        end
+
       {:ok,
-       [
-         {"rerun/sandbox_receipt.json", sandbox_bytes},
-         {"rerun/specialization_verification.json", sv_bytes}
-       ], "sha256:" <> sha256(sv_bytes)}
+       gate_entries ++
+         [
+           {"rerun/sandbox_receipt.json", sandbox_bytes},
+           {"rerun/specialization_verification.json", sv_bytes}
+         ], "sha256:" <> sha256(sv_bytes)}
     end
   end
 

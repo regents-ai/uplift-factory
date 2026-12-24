@@ -242,10 +242,12 @@ def _canonical_sha256(obj: Any) -> str:
 
 
 def _infer_polarity(case: dict[str, Any]) -> str:
-    explicit = str(case.get("polarity") or case.get("expected_action") or "").strip().lower()
+    explicit = str(
+        case.get("kind") or case.get("polarity") or case.get("expected_action") or ""
+    ).strip().lower()
     if explicit in {"intervene", "act", "trigger", "restart", "patch", "escalate"}:
         return "intervene"
-    if explicit in {"back_off", "backoff", "wait", "ignore", "no_op", "skip", "preserve"}:
+    if explicit in {"back_off", "backoff", "back-off", "wait", "ignore", "no_op", "skip", "preserve"}:
         return "back_off"
     answer_text = " ".join(
         str(case.get(k) or "")
@@ -404,11 +406,16 @@ def synthesize_contrast_pairs(
     pairs: list[dict[str, Any]] = []
     seen_pair_ids: set[str] = set()
 
-    # 1. Group pre-paired seed cases by pair_id
+    # 1. Group pre-paired seed cases by explicit pair_id or matched -intervene / -back-off stem
     by_pair: dict[str, dict[str, dict[str, Any]]] = {}
     unpaired: list[dict[str, Any]] = []
     for c in seed_cases:
         pid = c.get("pair_id")
+        if not pid:
+            cid = str(c.get("id") or c.get("case_id") or "")
+            m = re.match(r"\A(.+?)[_-](?:intervene|back[_-]?off)\Z", cid, re.IGNORECASE)
+            if m:
+                pid = m.group(1)
         if pid:
             pol = _infer_polarity(c)
             by_pair.setdefault(str(pid), {})[pol] = c

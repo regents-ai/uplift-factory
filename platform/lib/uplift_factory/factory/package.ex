@@ -550,6 +550,7 @@ defmodule UpliftFactory.Factory.Package do
     rerun/qualification.json
     rerun/sandbox_receipt.json
     rerun/specialization_verification.json
+    rerun/adoption_gate_v1.json
     rerun/adoption_gate.json
     red_team_receipt.json
     openenv/manifest.json
@@ -821,7 +822,7 @@ defmodule UpliftFactory.Factory.Package do
 
       {:ok,
        [
-         {"rerun/adoption_gate.json", gate_bytes},
+         {"rerun/adoption_gate_v1.json", gate_bytes},
          {"rerun/sandbox_receipt.json", sandbox_bytes},
          {"rerun/specialization_verification.json", sv_bytes}
        ]}

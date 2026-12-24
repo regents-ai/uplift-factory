@@ -50,6 +50,21 @@ VALID_VERDICTS = frozenset(
     }
 )
 
+VERDICT_LABELS: dict[str, str] = {
+    "adopt_skill_patch": "Adopt Skill Patch",
+    "keep_current_skill": "Keep Current Skill",
+    "graduate_to_environment_check": "Graduate to Environment Check",
+    "inconclusive": "Inconclusive",
+}
+
+VALID_LIMITING_ASSUMPTION_TYPES = frozenset(
+    {
+        "explicit_bound",
+        "single_machine_measurement",
+        "search_budget",
+    }
+)
+
 FORBIDDEN_INTERNAL_KEY_RE = re.compile(
     r"(?:\Acolab\z|_cents\z|\Amax_cents_per_hour\z|\Acompute_units|_cu\z|"
     r"\Ausage_rate_per_hr\z|\Amax_cu\z|\Abudget_tripped\z|\Acost\z|_cost\z|"
@@ -65,10 +80,18 @@ FORBIDDEN_PUBLIC_COPY_RE = re.compile(
 CONCRETE_ENVIRONMENT_GUARDS: dict[str, dict[str, Any]] = {
     "poll_freshness_guard": {
         "guard_id": "poll_freshness_guard",
-        "target_module": "runners/colab_gpu/pool.py & platform/lib/uplift_factory/factory/order_bridge.ex",
+        "target_module": "worker/poll_freshness_guard.py",
         "summary": (
             "Refuse launching a replacement worker when latest_poll_at < worker_launched_at; "
             "force a fresh poll first so stale 0-worker reads cannot spawn duplicate VMs."
+        ),
+        "snippet": (
+            "def should_launch_replacement(worker_launched_at, latest_poll_at, active_workers):\n"
+            "    if latest_poll_at is None or latest_poll_at < worker_launched_at:\n"
+            "        return ('force_fresh_poll', 'stale_poll_older_than_launch')\n"
+            "    if active_workers == 0:\n"
+            "        return ('launch_replacement', 'fresh_poll_confirmed_zero_workers')\n"
+            "    return ('keep_existing', 'worker_active')\n"
         ),
         "patch_unified_diff": (
             "--- a/worker_guard.py\n"
@@ -81,15 +104,23 @@ CONCRETE_ENVIRONMENT_GUARDS: dict[str, dict[str, Any]] = {
             "         return ('launch_replacement', 'fresh_poll_confirmed_zero_workers')\n"
             "     return ('keep_existing', 'worker_active')\n"
         ),
-        "verification_command": "python3 -m unittest runners/test_adoption_gate_and_inheritance.py -k poll_freshness",
+        "verification_command": "sh rerun/check.sh --verify-guard poll_freshness_guard",
     },
     "intact_archive_recovery_guard": {
         "guard_id": "intact_archive_recovery_guard",
-        "target_module": "runners/colab_gpu/pool.py & platform/lib/uplift_factory/factory/order_bridge.ex",
+        "target_module": "worker/recovery_guard.py",
         "summary": (
             "Before killing or restarting a silent/dropped remote session from scratch, "
             "check checkpoint progression and verify whether the target output archive "
             "already exists intact on disk; if intact, recover and run remaining checks only."
+        ),
+        "snippet": (
+            "def recover_dropped_session(archive_path, expected_sha256, checkpoint_advancing):\n"
+            "    if verify_tar_gz_and_sha256(archive_path, expected_sha256):\n"
+            "        return ('recover_intact_archive', 'run_remaining_checks_only')\n"
+            "    if checkpoint_advancing:\n"
+            "        return ('wait_and_tail', 'checkpoint_still_progressing')\n"
+            "    return ('restart_from_checkpoint', 'archive_missing_or_corrupt')\n"
         ),
         "patch_unified_diff": (
             "--- a/recovery_guard.py\n"
@@ -102,7 +133,7 @@ CONCRETE_ENVIRONMENT_GUARDS: dict[str, dict[str, Any]] = {
             "+        return ('wait_and_tail', 'checkpoint_still_progressing')\n"
             "     return ('restart_from_checkpoint', 'archive_missing_or_corrupt')\n"
         ),
-        "verification_command": "python3 -m unittest runners/test_adoption_gate_and_inheritance.py -k intact_archive",
+        "verification_command": "sh rerun/check.sh --verify-guard intact_archive_recovery_guard",
     },
 }
 
@@ -204,6 +235,7 @@ def evaluate_adoption_gate(
     max_allowed_regression: float = 0.05,
     rollback_command: str = "git apply -R SKILL.md.patch || cp original/SKILL.md SKILL.md",
     include_canonical_defaults: bool = True,
+    decision_record: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute a complete, customer-safe `adoption_gate_v1` verdict and report."""
     model_s = str(target_model or "").strip()
@@ -240,10 +272,12 @@ def evaluate_adoption_gate(
         int_id = c_int["case_id"]
         back_id = c_back["case_id"]
 
-        b_int = base_map.get(int_id)
-        k_int = cand_map.get(int_id)
-        b_back = base_map.get(back_id)
-        k_back = cand_map.get(back_id)
+        int_src = str((c_int.get("state") or {}).get("source_case_id") or "")
+        back_src = str((c_back.get("state") or {}).get("source_case_id") or "")
+        b_int = base_map.get(int_id) or (base_map.get(int_src) if int_src else None)
+        k_int = cand_map.get(int_id) or (cand_map.get(int_src) if int_src else None)
+        b_back = base_map.get(back_id) or (base_map.get(back_src) if back_src else None)
+        k_back = cand_map.get(back_id) or (cand_map.get(back_src) if back_src else None)
 
         if b_int is None or b_back is None:
             continue
@@ -377,8 +411,15 @@ def evaluate_adoption_gate(
                     f"Enforce deterministic precondition ({deterministic_env_failures[0]['decisive_fact']}) "
                     "directly in the execution wrapper instead of adding prose instructions to SKILL.md."
                 ),
+                "snippet": (
+                    f"# Enforce deterministic precondition: {deterministic_env_failures[0]['decisive_fact']}\n"
+                    f"def enforce_{primary_guard_id}(state):\n"
+                    "    if not state.get('precondition_verified'):\n"
+                    "        return ('back_off', 'deterministic_guard_blocked')\n"
+                    "    return ('proceed', 'precondition_verified')\n"
+                ),
                 "patch_unified_diff": "",
-                "verification_command": "python3 -m unittest runners/test_adoption_gate_and_inheritance.py",
+                "verification_command": f"sh rerun/check.sh --verify-guard {primary_guard_id}",
             },
         )
         env_guard_patch = _clean_guard_for_customer(raw_guard)
@@ -434,14 +475,120 @@ def evaluate_adoption_gate(
 
     assert verdict in VALID_VERDICTS
 
+    mean_gain_pp = round(mean_gain * 100.0, 2)
+    worst_reg_pp = round(worst_case_regression * 100.0, 2)
+    broken_cases_count = sum(1 for _, d, _ in case_deltas if d < -1e-9)
+    healthy_jobs_killed = max(0, base_verified_jobs - cand_verified_jobs) + cand_unclean_jobs
+    if worst_reg_pp < 0.0:
+        worst_summary = (
+            f"Worst case {worst_regressed_case_id or 'paired_case'} regressed by {worst_reg_pp:+.2f} pp "
+            f"({broken_cases_count} broken case(s), {healthy_jobs_killed} healthy job(s) impacted)."
+        )
+    elif healthy_jobs_killed > 0:
+        worst_summary = (
+            f"0 paired cases regressed, but {healthy_jobs_killed} healthy job(s) had unclean worker shutdown."
+        )
+    else:
+        worst_summary = "0 existing cases broke and 0 healthy jobs were killed."
+
+    paired_cases_flat: list[dict[str, Any]] = []
+    for row in pair_rows:
+        domain_lbl = str(row["domain"]).replace("_", " ")
+        fact = str(row["decisive_fact"]).replace("_", " ")
+        for kind_key, default_lbl in (("intervene", "When to intervene"), ("back_off", "When to back off")):
+            side = row[kind_key]
+            b_sc = float(side["baseline_score"])
+            c_sc = float(side["candidate_score"])
+            d_pp = round(float(side["delta"]) * 100.0, 2)
+            over_trig = bool(side.get("over_triggered", False))
+            if d_pp < -1e-6 or over_trig:
+                status = "regressed"
+            elif d_pp > 1e-6:
+                status = "helped"
+            elif kind_key == "back_off" and c_sc >= 1.0:
+                status = "backed_off"
+            else:
+                status = "unchanged"
+            paired_cases_flat.append(
+                {
+                    "case_id": str(side["case_id"]),
+                    "kind": kind_key,
+                    "label": f"{default_lbl} ({domain_lbl})",
+                    "summary": f"{domain_lbl}: decisive fact is {fact}.",
+                    "baseline_outcome": f"{round(b_sc * 100.0, 1)}% pass",
+                    "candidate_outcome": f"{round(c_sc * 100.0, 1)}% pass",
+                    "delta_pp": d_pp,
+                    "status": status,
+                }
+            )
+
+    env_snippet: str | None = None
+    if verdict == "graduate_to_environment_check" and env_guard_patch is not None:
+        env_snippet = (
+            str(env_guard_patch.get("snippet") or "").strip()
+            or str(env_guard_patch.get("patch_unified_diff") or "").strip()
+            or str(env_guard_patch.get("summary") or "").strip()
+        )
+
+    default_lim_type = (
+        "explicit_bound"
+        if verdict == "graduate_to_environment_check"
+        else ("search_budget" if verdict == "inconclusive" else "single_machine_measurement")
+    )
+    dr_in = decision_record or {}
+    lim_type = str(dr_in.get("limiting_assumption_type") or default_lim_type).strip()
+    if lim_type not in VALID_LIMITING_ASSUMPTION_TYPES:
+        lim_type = default_lim_type
+    canonical_decision_record = {
+        "pre_experiment_plausible_gain": str(
+            dr_in.get("pre_experiment_plausible_gain")
+            or f"Expect >= +{round(min_adopt_gain * 100.0, 1)} pp paired contrast gain with 0 back-off regressions."
+        ),
+        "limiting_assumption_type": lim_type,
+        "limiting_assumption_note": str(
+            dr_in.get("limiting_assumption_note")
+            or (
+                f"Measured on ({model_s}, {harness_s}) across {evaluated_pairs} contrast pair(s) "
+                f"within a ${round(float(budget_usd), 2):.2f} budget; do not assume transfer to other harnesses."
+            )
+        ),
+        "reopen_trigger": str(
+            dr_in.get("reopen_trigger")
+            or (
+                f"Reopen if {model_s} or {harness_s} changes, or if new production failure cases appear."
+            )
+        ),
+    }
+
+    transfer_scope = (
+        f"Measured only on {model_s} in {harness_s}; "
+        "do not assume transfer to other models or harnesses."
+    )
+
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": _utc_now(),
         "verdict": verdict,
+        "verdict_label": VERDICT_LABELS[verdict],
         "verdict_rationale": rationale,
         "target_model": model_s,
         "target_harness": harness_s,
+        "transfer_scope": transfer_scope,
         "extrapolation_policy": "tested_pair_only_do_not_extrapolate",
+        "environment_check_snippet": env_snippet,
+        "headline_metrics": {
+            "unattended_verified_jobs_completed": cand_verified_jobs,
+            "baseline_vs_candidate_mean_gain": mean_gain_pp,
+            "worst_case_regression": {
+                "delta_pp": worst_reg_pp,
+                "broken_cases_count": broken_cases_count,
+                "healthy_jobs_killed": healthy_jobs_killed,
+                "case_id": worst_regressed_case_id,
+                "summary": worst_summary,
+            },
+            "human_rescue_minutes": round(float(human_rescue_minutes), 2),
+            "total_cost_usd": round(float(total_cost_usd), 4),
+        },
         "budget_usd": round(float(budget_usd), 4),
         "unattended_verified_jobs_completed": cand_verified_jobs,
         "baseline_unattended_verified_jobs_completed": base_verified_jobs,
@@ -452,6 +599,8 @@ def evaluate_adoption_gate(
         "worst_case_regression": worst_case_regression,
         "worst_regressed_case_id": worst_regressed_case_id,
         "rollback_command": rollback_command,
+        "paired_cases": paired_cases_flat[:40],
+        "decision_record": canonical_decision_record,
         "paired_contrast_summary": {
             "total_pairs_synthesized": suite["pair_count"],
             "evaluated_pairs": evaluated_pairs,

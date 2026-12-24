@@ -117,6 +117,22 @@ class TestPairedContrastAndAdoptionGate(unittest.TestCase):
         )
         self.assertEqual(gate["schema_version"], ADOPTION_GATE_SCHEMA)
         self.assertEqual(gate["verdict"], "adopt_skill_patch")
+        self.assertEqual(gate["verdict_label"], "Adopt Skill Patch")
+        self.assertIn("gemini-4-neon", gate["transfer_scope"])
+        self.assertIsNone(gate["environment_check_snippet"])
+        self.assertEqual(gate["headline_metrics"]["unattended_verified_jobs_completed"], 2)
+        self.assertEqual(gate["headline_metrics"]["baseline_vs_candidate_mean_gain"], 50.0)
+        self.assertEqual(gate["headline_metrics"]["worst_case_regression"]["delta_pp"], 0.0)
+        self.assertEqual(gate["headline_metrics"]["worst_case_regression"]["broken_cases_count"], 0)
+        self.assertEqual(gate["headline_metrics"]["worst_case_regression"]["healthy_jobs_killed"], 1)
+        self.assertEqual(gate["headline_metrics"]["human_rescue_minutes"], 1.5)
+        self.assertEqual(gate["headline_metrics"]["total_cost_usd"], 2.45)
+        self.assertGreaterEqual(len(gate["paired_cases"]), 6)
+        self.assertIn(gate["decision_record"]["limiting_assumption_type"], {
+            "explicit_bound",
+            "single_machine_measurement",
+            "search_budget",
+        })
         self.assertEqual(gate["unattended_verified_jobs_completed"], 2)
         self.assertEqual(gate["baseline_unattended_verified_jobs_completed"], 1)
         self.assertEqual(gate["mean_gain"], 0.5)
@@ -214,9 +230,15 @@ class TestPairedContrastAndAdoptionGate(unittest.TestCase):
             candidate_results=cand_res,
         )
         self.assertEqual(gate_grad["verdict"], "graduate_to_environment_check")
+        self.assertEqual(gate_grad["verdict_label"], "Graduate to Environment Check")
+        self.assertIsNotNone(gate_grad["environment_check_snippet"])
+        self.assertIn("latest_poll_at < worker_launched_at", gate_grad["environment_check_snippet"])
         self.assertIsNotNone(gate_grad["environment_guard_patch"])
         self.assertEqual(gate_grad["environment_guard_patch"]["guard_id"], "poll_freshness_guard")
+        self.assertNotIn("test_adoption_gate_and_inheritance", gate_grad["environment_guard_patch"]["verification_command"])
+        self.assertIn("rerun/check.sh", gate_grad["environment_guard_patch"]["verification_command"])
         self.assertIn("latest_poll_at < worker_launched_at", gate_grad["environment_guard_patch"]["patch_unified_diff"])
+        self.assertEqual(gate_grad["decision_record"]["limiting_assumption_type"], "explicit_bound")
         assert_customer_safe_adoption_gate(gate_grad)
 
         # Too few pairs -> inconclusive

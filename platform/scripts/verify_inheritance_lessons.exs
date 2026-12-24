@@ -83,6 +83,25 @@ assert!.(ManagedOrder.pilot_offer?("skills-adoption-gate-v1"), "adoption-gate of
   })
 
 assert!.(adopt_payload["verdict"] == "adopt_skill_patch", "verdict adopt_skill_patch")
+assert!.(adopt_payload["verdict_label"] == "Adopt Skill Patch", "canonical verdict_label")
+
+assert!.(
+  get_in(adopt_payload, ["headline_metrics", "unattended_verified_jobs_completed"]) == 2,
+  "canonical headline_metrics.unattended_verified_jobs_completed"
+)
+
+assert!.(
+  get_in(adopt_payload, ["headline_metrics", "worst_case_regression", "delta_pp"]) == 0.0,
+  "canonical worst_case_regression.delta_pp"
+)
+
+assert!.(length(adopt_payload["paired_cases"]) == 6, "canonical flat paired_cases emitted")
+
+assert!.(
+  get_in(adopt_payload, ["decision_record", "limiting_assumption_type"]) ==
+    "single_machine_measurement",
+  "canonical decision_record emitted"
+)
 
 assert!.(
   adopt_payload["unattended_verified_jobs_completed"] == 2,
@@ -165,6 +184,53 @@ assert!.(
   get_in(grad_payload, ["environment_guard_patch", "guard_id"]) == "poll_freshness_guard",
   "concrete guard patch emitted"
 )
+
+assert!.(
+  is_binary(grad_payload["environment_check_snippet"]) and
+    String.contains?(
+      grad_payload["environment_check_snippet"],
+      "latest_poll_at < worker_launched_at"
+    ),
+  "canonical environment_check_snippet populated for graduation verdict"
+)
+
+assert!.(
+  not String.contains?(
+    get_in(grad_payload, ["environment_guard_patch", "verification_command"]),
+    "test_adoption_gate_and_inheritance"
+  ),
+  "no internal unittest path leaked into customer verification_command"
+)
+
+# Zero-case Adoption Gate check_pilot_material + materialize_contrast_cases! + CaseFiles kind support
+gate_tmp = Path.join(System.tmp_dir!(), "uf-gate-intake-#{System.unique_integer([:positive])}")
+File.mkdir_p!(gate_tmp)
+File.write!(Path.join(gate_tmp, "SKILL.md"), "---\nname: test\ndescription: d\n---\nBase\n")
+
+File.write!(
+  Path.join(gate_tmp, "PROPOSED_SKILL.md"),
+  "---\nname: test\ndescription: d\n---\nProp\n"
+)
+
+assert!.(
+  OrderBridge.check_pilot_material(
+    %{skills_pilot_success: "Gate check", env_mode: "adoption_gate"},
+    gate_tmp
+  ) == :ok,
+  "zero-case adoption_gate intake accepted when SKILL.md + PROPOSED_SKILL.md present"
+)
+
+gate_cases_dir = Path.join(gate_tmp, "pilot-cases")
+AdoptionGate.materialize_contrast_cases!(gate_cases_dir)
+gate_case_files = UpliftFactory.Factory.Job.CaseFiles.files(gate_cases_dir)
+assert!.(length(gate_case_files) == 6, "materialized 6 canonical paired contrast cases")
+
+assert!.(
+  Enum.all?(gate_case_files, &(UpliftFactory.Factory.Job.CaseFiles.read(&1) != nil)),
+  "all materialized contrast cases with kind field pass CaseFiles.read/1"
+)
+
+File.rm_rf!(gate_tmp)
 
 {:ok, inc_payload} =
   AdoptionGate.evaluate(%{

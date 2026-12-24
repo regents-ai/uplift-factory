@@ -39,7 +39,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Autopilot, ManagedOrder, Workspace}
+  alias UpliftFactory.Factory.{AdoptionGate, Autopilot, ManagedOrder, Workspace}
 
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
@@ -423,6 +423,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
              archive_path = Path.join(job.project.workspace, artifact.path),
              {:ok, bytes} <- File.read(archive_path),
              {:ok, trace} <- UpliftFactory.Factory.SkillTrace.for_stage(job),
+             _ = maybe_report_adoption_gate_progress(cfg, job, order_id),
              {:ok, %{status: status, body: ack}} when status in 200..299 <-
                request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
                  receive_timeout: @deliver_timeout_ms,
@@ -681,7 +682,16 @@ defmodule UpliftFactory.Factory.OrderBridge do
          {:ok, job} <-
            open_line(kind_atom, project.id, material_dir, order_id, runbook, actor) do
       File.rm_rf!(staging_root)
-      _ = report_progress(cfg, order_id, "claimed", "Job #{job.id} opened in Uplift Factory.")
+
+      _ =
+        report_progress(
+          cfg,
+          order_id,
+          "claimed",
+          "Job #{job.id} opened in Uplift Factory.",
+          claimed_progress_extra(runbook)
+        )
+
       :ok
     else
       {:error, reason} -> {:error, {order_id, reason}}
@@ -818,15 +828,18 @@ defmodule UpliftFactory.Factory.OrderBridge do
   @doc false
   # sobelow_skip ["Traversal.FileModule"]
   def check_pilot_material(%{skills_pilot_success: _} = runbook, dir) do
-    synthesized? =
-      Map.get(runbook, :synthesize_env) == true or
-        Map.get(runbook, :env_mode) == "synthesized_skill2env"
+    env_mode = Map.get(runbook, :env_mode)
+    has_proposed? = File.regular?(Path.join(dir, "PROPOSED_SKILL.md"))
 
     cond do
       not File.regular?(Path.join(dir, "SKILL.md")) ->
         {:error, :missing_skill_md}
 
-      synthesized? or File.dir?(Path.join(dir, "cases")) ->
+      ManagedOrder.adoption_gate_env_mode?(env_mode) and not has_proposed? ->
+        {:error, :missing_proposed_skill_md}
+
+      synthesized_pilot_material?(runbook, env_mode, has_proposed?) or
+          File.dir?(Path.join(dir, "cases")) ->
         :ok
 
       true ->
@@ -843,6 +856,56 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   def check_pilot_material(_, _), do: :ok
+
+  defp synthesized_pilot_material?(runbook, env_mode, has_proposed?) do
+    Map.get(runbook, :synthesize_env) == true or env_mode == "synthesized_skill2env" or
+      adoption_gate_pilot?(runbook, env_mode, has_proposed?)
+  end
+
+  defp adoption_gate_pilot?(runbook, env_mode, has_proposed?) do
+    offer = Map.get(runbook, :skills_pilot_offer) || Map.get(runbook, :managed_offer)
+
+    has_proposed? or ManagedOrder.adoption_gate_env_mode?(env_mode) or
+      ManagedOrder.adoption_gate_offer?(offer)
+  end
+
+  defp claimed_progress_extra(runbook) do
+    env_mode = Map.get(runbook, :env_mode)
+    offer = Map.get(runbook, :skills_pilot_offer) || Map.get(runbook, :managed_offer)
+
+    gate? =
+      ManagedOrder.adoption_gate_env_mode?(env_mode) or
+        ManagedOrder.adoption_gate_offer?(offer)
+
+    %{}
+    |> maybe_put_extra(:target_harness, Map.get(runbook, :target_harness))
+    |> maybe_put_extra(:env_mode, env_mode)
+    |> maybe_put_extra(:skill_mode, if(gate?, do: "adoption_gate", else: nil))
+  end
+
+  defp maybe_report_adoption_gate_progress(cfg, %{project: %{kind: :skill}} = job, order_id) do
+    gate = AdoptionGate.build_for_job(job)
+
+    report_progress(
+      cfg,
+      order_id,
+      "packaging",
+      "Adoption Gate verified: #{gate["verdict_label"]}.",
+      %{
+        adoption_gate_v1: gate,
+        target_harness: gate["target_harness"],
+        skill_mode: "adoption_gate"
+      }
+    )
+  rescue
+    _ -> :ok
+  end
+
+  defp maybe_report_adoption_gate_progress(_cfg, _job, _order_id), do: :ok
+
+  defp maybe_put_extra(map, _key, nil), do: map
+  defp maybe_put_extra(map, _key, ""), do: map
+  defp maybe_put_extra(map, key, val), do: Map.put(map, key, val)
 
   defp managed_material_error(offer) do
     cond do

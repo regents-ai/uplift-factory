@@ -29,6 +29,7 @@ defmodule UpliftFactory.Factory.Runbook do
     attribute :skills_pilot_offer, :string, public?: true
     attribute :skills_pilot_success, :string, public?: true
     attribute :preferred_model, :string, public?: true
+    attribute :target_harness, :string, public?: true
     attribute :target_effort, :string, public?: true
     attribute :api_provider, :string, public?: true
     attribute :api_model, :string, public?: true

@@ -32,6 +32,19 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defguard is_managed_skill_offer(offer)
            when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)
 
+  @doc "True when `offer` is the self-serve Paired-Contrast Skill Adoption Gate offer."
+  @spec adoption_gate_offer?(term()) :: boolean()
+  def adoption_gate_offer?(@skills_adoption_gate_offer), do: true
+  def adoption_gate_offer?(_offer), do: false
+
+  @doc "True when `env_mode` selects a Paired-Contrast Skill Adoption Gate tier."
+  @spec adoption_gate_env_mode?(term()) :: boolean()
+  def adoption_gate_env_mode?(mode)
+      when mode in ["adoption_gate", "adoption_gate_extended", "adoption_gate_deep"],
+      do: true
+
+  def adoption_gate_env_mode?(_mode), do: false
+
   @doc "True when `offer` is a managed or self-serve Environment uplift offer."
   @spec environment_offer?(term()) :: boolean()
   def environment_offer?(offer)
@@ -91,6 +104,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
         order_success: success,
         model_tier: order["model_tier"],
         preferred_model: order["preferred_model"],
+        target_harness: non_empty_string(order["target_harness"]),
         target_effort: non_empty_string(order["target_effort"]),
         api_provider: non_empty_string(order["api_provider"]),
         api_model: non_empty_string(order["api_model"]),
@@ -98,7 +112,9 @@ defmodule UpliftFactory.Factory.ManagedOrder do
         eval_hf_model: order["eval_hf_model"],
         recommended_gpu: order["recommended_gpu"],
         env_mode: env_mode,
-        synthesize_env: order["synthesize_env"] == true or env_mode == "synthesized_skill2env",
+        synthesize_env:
+          order["synthesize_env"] == true or env_mode == "synthesized_skill2env" or
+            adoption_gate_env_mode?(env_mode) or adoption_gate_offer?(offer),
         case_format: non_empty_string(order["case_format"]),
         repo_url: normalize_https_url(order["repo_url"]),
         payment_rail: non_empty_string(order["payment_rail"]),
