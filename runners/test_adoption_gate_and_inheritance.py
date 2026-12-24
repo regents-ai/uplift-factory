@@ -138,10 +138,36 @@ class TestPairedContrastAndAdoptionGate(unittest.TestCase):
         self.assertEqual(gate["mean_gain"], 0.5)
         self.assertEqual(gate["worst_case_regression"], 0.0)
         self.assertEqual(gate["target_model"], "gemini-4-neon")
+        self.assertEqual(gate["target_effort"], "default")
+        self.assertEqual(gate["model_tier"], "frontier")
         self.assertEqual(gate["target_harness"], "techtree-skill-harness-v2")
         self.assertEqual(gate["extrapolation_policy"], "tested_pair_only_do_not_extrapolate")
         self.assertTrue(gate["rollback_command"])
         assert_customer_safe_adoption_gate(gate)
+
+        # Verify same-model effort bucketing: astra-6.3 low -> mid_level, persistent -> frontier
+        gate_low = evaluate_adoption_gate(
+            current_skill_md=current_md,
+            proposed_skill_md=proposed_md,
+            target_model="gpt-6.3-astra",
+            target_effort="low",
+            target_harness="codex",
+            baseline_results=base_results,
+            candidate_results=cand_results,
+        )
+        gate_pers = evaluate_adoption_gate(
+            current_skill_md=current_md,
+            proposed_skill_md=proposed_md,
+            target_model="gpt-6.3-astra",
+            target_effort="persistent",
+            target_harness="codex",
+            baseline_results=base_results,
+            candidate_results=cand_results,
+        )
+        self.assertEqual(gate_low["model_tier"], "mid_level")
+        self.assertEqual(gate_low["target_effort"], "low")
+        self.assertEqual(gate_pers["model_tier"], "frontier")
+        self.assertEqual(gate_pers["target_effort"], "persistent")
 
     def test_adoption_gate_keep_current_on_over_trigger_regression_and_baseline_equivalence(self) -> None:
         current_md = "# Skill v1\nRule A.\n"
