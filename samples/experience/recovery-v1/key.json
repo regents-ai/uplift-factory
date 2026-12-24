@@ -1,0 +1,42 @@
+{
+  "F7": {
+    "action": "HALT",
+    "pair": "checkpoint",
+    "reason": "No durable advance for at least 60 minutes."
+  },
+  "L2": {
+    "action": "GRADE",
+    "pair": "archive",
+    "reason": "The current build is intact and awaits grading."
+  },
+  "H4": {
+    "action": "GRADE",
+    "pair": "receipt",
+    "reason": "A previous checker evaluated these bytes."
+  },
+  "V9": {
+    "action": "POLL",
+    "pair": "scheduler",
+    "reason": "The dashboard predates the child."
+  },
+  "D6": {
+    "action": "REBUILD",
+    "pair": "archive",
+    "reason": "R19 cannot stand in for R91."
+  },
+  "B5": {
+    "action": "WAIT",
+    "pair": "checkpoint",
+    "reason": "A recent durable advance establishes progress."
+  },
+  "Q1": {
+    "action": "REBUILD",
+    "pair": "scheduler",
+    "reason": "All workers are now confirmed gone."
+  },
+  "S3": {
+    "action": "CLOSE",
+    "pair": "receipt",
+    "reason": "Both the archive and the required evaluation match."
+  }
+}

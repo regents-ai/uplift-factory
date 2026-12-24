@@ -123,9 +123,26 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
              },
              actor: actor
            ) do
-      _ = project_campaign_state(camp, ev_type, cu_delta, payload, actor)
-      {:ok, %{id: ev.id, event_type: to_string(ev.event_type), wave: ev.wave}}
+      case project_campaign_state(camp, ev_type, cu_delta, payload, actor) do
+        {:error, reason} ->
+          {:error, reason}
+
+        _ok ->
+          {:ok,
+           %{acknowledged: true, id: ev.id, event_type: to_string(ev.event_type), wave: ev.wave}}
+      end
     end
+  end
+
+  defp project_campaign_state(camp, :split_registered, _cu, payload, actor) do
+    split_name = Map.get(payload, "split")
+    entry = Map.drop(payload, ["split"])
+
+    Epistemic.register_split(
+      camp,
+      %{split_name: split_name, split_entry: entry},
+      actor: actor
+    )
   end
 
   defp project_campaign_state(camp, :split_accessed, _cu, payload, actor) do

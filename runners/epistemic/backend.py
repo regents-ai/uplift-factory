@@ -459,6 +459,24 @@ class EpistemicBackend:
     def get_campaign(self, slug: str) -> dict[str, Any]:
         return self._load(slug)
 
+    def _retired_digests_path(self) -> Path:
+        return self.store_dir / "retired_split_digests.json"
+
+    def _load_retired_digests(self) -> set[str]:
+        p = self._retired_digests_path()
+        if not p.is_file():
+            return set()
+        return set(json.loads(p.read_text(encoding="utf-8")))
+
+    def _record_retired_digest(self, digest: str) -> None:
+        if not digest:
+            return
+        cur = self._load_retired_digests()
+        cur.add(digest)
+        self._retired_digests_path().write_text(
+            json.dumps(sorted(cur), indent=2) + "\n", encoding="utf-8"
+        )
+
     def register_split(
         self,
         slug: str,
@@ -475,6 +493,11 @@ class EpistemicBackend:
         state = self._load(slug)
         if split_name in state["splits"]:
             raise EpistemicError(f"Split {split_name!r} is immutable once registered")
+        if role == "confirmatory" and sha256 in self._load_retired_digests():
+            raise EpistemicError(
+                f"Confirmatory split digest {sha256!r} was previously retired after diagnostic/adaptive "
+                "exposure in this or another campaign; renamed copies cannot be reused (R09)."
+            )
         entry = {
             "role": role,
             "sha256": sha256,
@@ -483,11 +506,63 @@ class EpistemicBackend:
             "leakage_checked": bool(leakage_checked),
             "registered_at": _utc_now(),
         }
+        # Mirror to remote Elixir authority FIRST when sync_elixir=True so unacknowledged
+        # local writes cannot diverge from the managed Postgres authority (R10).
+        if self.sync_elixir:
+            ack = self._mirror_to_elixir(
+                "event",
+                {
+                    "slug": slug,
+                    "event_type": "split_registered",
+                    "actor_role": "firewall",
+                    "wave": state["current_wave"],
+                    "payload": {"split": split_name, **entry},
+                },
+            )
+            if not isinstance(ack, dict) or ack.get("acknowledged") is not True:
+                raise EpistemicError(
+                    f"Managed mirror did not acknowledge register_split({split_name!r}); holding without promotion (R10)."
+                )
+            entry["managed_mirror_acknowledged"] = True
         state["splits"][split_name] = entry
         state["updated_at"] = _utc_now()
         self._emit_event(state, "split_registered", payload={"split": split_name, **entry})
         self._save(state)
         return entry
+
+    def require_authorized_split_read(
+        self,
+        slug: str,
+        split_name: str,
+        *,
+        accessor_id: str,
+        allowed_roles: set[str],
+        purpose: str,
+    ) -> dict[str, Any]:
+        """Deny unauthorized split reads (e.g. working tool reading final), log attempt, and retire on leak (R08)."""
+        state = self._load(slug)
+        if split_name not in state["splits"]:
+            raise EpistemicError(f"Unknown split {split_name!r} in campaign {slug}")
+        role = state["splits"][split_name]["role"]
+        if role not in allowed_roles:
+            self.record_split_access(
+                slug,
+                split_name,
+                accessor_id=accessor_id,
+                purpose=purpose,
+                item_level_feedback_exposed=(role == "confirmatory"),
+            )
+            raise EpistemicError(
+                f"Unauthorized split access denied: accessor={accessor_id!r} attempted {purpose!r} on "
+                f"role={role!r} split={split_name!r} (allowed={sorted(allowed_roles)})."
+            )
+        return self.record_split_access(
+            slug,
+            split_name,
+            accessor_id=accessor_id,
+            purpose=purpose,
+            item_level_feedback_exposed=False,
+        )
 
     def record_split_access(
         self,
@@ -498,14 +573,17 @@ class EpistemicBackend:
         purpose: str,
         item_level_feedback_exposed: bool = False,
     ) -> dict[str, Any]:
-        """Log split access and auto-retire confirmatory splits on adaptive exposure."""
+        """Log split access and auto-retire confirmatory splits across campaigns on adaptive exposure."""
         if purpose not in {"search", "selection", "diagnostic", "autopsy", "confirmatory_eval"}:
             raise EpistemicError(f"Invalid split access purpose: {purpose!r}")
         state = self._load(slug)
         if split_name not in state["splits"]:
             raise EpistemicError(f"Unknown split {split_name!r} in campaign {slug}")
         split = state["splits"][split_name]
-        if purpose == "confirmatory_eval" and split_name in state["retired_splits"]:
+        retired_digests = self._load_retired_digests()
+        if purpose == "confirmatory_eval" and (
+            split_name in state["retired_splits"] or split.get("sha256") in retired_digests
+        ):
             raise EpistemicError(
                 f"Split {split_name!r} was retired due to prior adaptive/diagnostic access; "
                 "register a fresh confirmatory split instead."
@@ -522,6 +600,7 @@ class EpistemicBackend:
         if split["role"] == "confirmatory" and (
             purpose in {"search", "selection", "diagnostic", "autopsy"} or item_level_feedback_exposed
         ):
+            self._record_retired_digest(str(split.get("sha256") or ""))
             if split_name not in state["retired_splits"]:
                 state["retired_splits"].append(split_name)
                 retired_now = True
@@ -529,7 +608,12 @@ class EpistemicBackend:
                     state,
                     "split_retired",
                     actor_role="firewall",
-                    payload={"split": split_name, "reason": f"adaptive_exposure:{purpose}", "accessor_id": accessor_id},
+                    payload={
+                        "split": split_name,
+                        "sha256": split.get("sha256"),
+                        "reason": f"adaptive_exposure:{purpose}",
+                        "accessor_id": accessor_id,
+                    },
                 )
         self._emit_event(state, "split_accessed", actor_role="firewall", payload=rec)
         state["updated_at"] = _utc_now()

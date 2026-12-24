@@ -1,0 +1,101 @@
+{
+  "schema": "techtree.experience.design.v1-draft",
+  "study_id": "recovery-development-001",
+  "mode": "development_only",
+  "axis": "skill_md",
+  "epistemic_track": "techtree_meta",
+  "release_permission": false,
+  "family_count": 8,
+  "variants": [
+    "intervene",
+    "hold_back"
+  ],
+  "repeats": 1,
+  "order_seed": 20261224,
+  "arms": {
+    "F": "Frozen incumbent",
+    "S00": "Public practice, then public practice",
+    "A1": "Snapshot immediately after first A update",
+    "S10": "A, then public practice",
+    "S01": "Public practice, then B",
+    "S11": "A, then B. Pass only the selected release between rounds",
+    "RAW": "Frozen incumbent with capped retrieval over A and B",
+    "JOINT": "One pooled rewrite from A and B, matched total search allowance"
+  },
+  "metrics": {
+    "primary": "verified_unattended_completion",
+    "unit": "incident_family",
+    "minimum_practical_total_gain_pp": 5,
+    "retention_margin_pp": 3,
+    "critical_action_tolerance": 0
+  },
+  "trial_caps": {
+    "tree_input_tokens": 12000,
+    "tree_output_tokens": 2000,
+    "tree_tool_calls": 12,
+    "wall_seconds": 180,
+    "model_sessions": 1,
+    "paid_execution_enabled": false
+  },
+  "contrasts": {
+    "overall": {
+      "S11": 1,
+      "F": -1
+    },
+    "first_update": {
+      "A1": 1,
+      "F": -1
+    },
+    "second_update": {
+      "S11": 1,
+      "A1": -1
+    },
+    "vs_practice": {
+      "S11": 1,
+      "S00": -1
+    },
+    "earlier_retained": {
+      "S11": 1,
+      "S01": -1
+    },
+    "new_evidence": {
+      "S11": 1,
+      "S10": -1
+    },
+    "interaction": {
+      "S11": 1,
+      "S10": -1,
+      "S01": -1,
+      "S00": 1
+    },
+    "vs_retrieval": {
+      "S11": 1,
+      "RAW": -1
+    },
+    "vs_joint": {
+      "S11": 1,
+      "JOINT": -1
+    }
+  },
+  "axis_overrides": {
+    "RAW": {
+      "axis": "retrieval_policy",
+      "required_at_freeze": [
+        "index_digest",
+        "retriever_digest",
+        "context_limit"
+      ],
+      "eligible_for_skill_only": false
+    }
+  },
+  "slice_contrasts": {
+    "retention": {
+      "slice": "unseen_A_like",
+      "weights": {
+        "S11": 1,
+        "A1": -1
+      },
+      "requires_new_panel": true
+    }
+  }
+}

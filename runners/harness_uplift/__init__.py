@@ -19,7 +19,10 @@ from .distill_bridge import (
 from .optimizer import (
     HarnessCase,
     HarnessUpliftEngine,
+    component_digests,
+    propose_and_select,
     sample_harness_problem,
+    verify_skill_only_axis,
 )
 from .spec import (
     SCHEMA_VERSION,
@@ -37,9 +40,12 @@ __all__ = [
     "HarnessInvariantError",
     "HarnessUpliftEngine",
     "SCHEMA_VERSION",
+    "component_digests",
     "prepare_frontier_to_local_distillation",
+    "propose_and_select",
     "sample_harness_problem",
     "verify_bundled_scripts_safe",
     "verify_mcp_tool_schemas",
     "verify_protected_rules_preserved",
+    "verify_skill_only_axis",
 ]

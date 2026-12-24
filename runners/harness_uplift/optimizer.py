@@ -67,13 +67,64 @@ def _split_sha256(cases: list[HarnessCase]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _verify_disjoint_splits(
-    working: list[HarnessCase], selection: list[HarnessCase], final: list[HarnessCase]
+def component_digests(bundle: HarnessBundle) -> dict[str, str]:
+    """Return independent SHA-256 digests per harness layer regardless of version_tag."""
+    return {
+        "skill_md": hashlib.sha256(bundle.skill_md.encode("utf-8")).hexdigest(),
+        "protected_rules": hashlib.sha256(
+            json.dumps(list(bundle.protected_rules), sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest(),
+        "bundled_scripts": hashlib.sha256(
+            json.dumps(bundle.bundled_scripts, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest(),
+        "mcp_tools": hashlib.sha256(
+            json.dumps(list(bundle.mcp_tools), sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest(),
+        "guardrails": hashlib.sha256(
+            json.dumps(bundle.guardrails, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest(),
+    }
+
+
+def verify_skill_only_axis(parent: HarnessBundle, candidate: HarnessBundle) -> None:
+    """Reject any non-SKILL.md component change during a Skill-only comparison (R17)."""
+    parent_d = component_digests(parent)
+    cand_d = component_digests(candidate)
+    mutated_non_skill = [
+        layer
+        for layer in ("protected_rules", "bundled_scripts", "mcp_tools", "guardrails")
+        if parent_d[layer] != cand_d[layer]
+    ]
+    if mutated_non_skill:
+        raise HarnessInvariantError(
+            f"Skill-only axis violation: candidate {candidate.version_tag!r} mutated non-skill "
+            f"component(s) {mutated_non_skill} (tool/script/guardrail changes invalidate Skill-only verdicts)."
+        )
+
+
+def _verify_disjoint_working_selection(
+    working: list[HarnessCase], selection: list[HarnessCase]
 ) -> None:
     w_ids = {c.case_id for c in working}
     s_ids = {c.case_id for c in selection}
+    if w_ids & s_ids:
+        raise HarnessInvariantError("Working and selection case splits must be strictly disjoint.")
+    leak = eval_rigor.audit_split_leakage(
+        [{"id": c.case_id, "prompt": c.prompt, "answer": c.expected_answer} for c in working],
+        [{"id": c.case_id, "prompt": c.prompt, "answer": c.expected_answer} for c in selection],
+    )
+    if not leak["clean"]:
+        raise HarnessInvariantError(f"Split leakage detected between working and selection: {leak}")
+
+
+def _verify_disjoint_splits(
+    working: list[HarnessCase], selection: list[HarnessCase], final: list[HarnessCase]
+) -> None:
+    _verify_disjoint_working_selection(working, selection)
+    w_ids = {c.case_id for c in working}
+    s_ids = {c.case_id for c in selection}
     f_ids = {c.case_id for c in final}
-    if (w_ids & s_ids) or (w_ids & f_ids) or (s_ids & f_ids):
+    if (w_ids & f_ids) or (s_ids & f_ids):
         raise HarnessInvariantError("Working, selection, and frozen_final case splits must be strictly disjoint.")
     # Also check prompt-level leakage across splits using eval_rigor
     leak = eval_rigor.audit_split_leakage(
@@ -398,54 +449,70 @@ class HarnessUpliftEngine:
         candidates.append(full_4layer)
         return candidates
 
-    def run(
+    def propose_and_select(
         self,
-        original: HarnessBundle,
+        parent: HarnessBundle,
         working_cases: list[HarnessCase],
         selection_cases: list[HarnessCase],
-        frozen_final_cases: list[HarnessCase],
-        out_dir: str | Path,
         *,
+        policy: dict[str, Any] | None = None,
         extra_candidates: list[HarnessBundle] | None = None,
     ) -> dict[str, Any]:
-        """Run 4-layer co-optimization, blind final evaluation, and adoption package assembly."""
-        _verify_disjoint_splits(working_cases, selection_cases, frozen_final_cases)
-        validate_harness_candidate(original, original)
+        """Proposal and selection path that NEVER receives or sees `frozen_final_cases`.
 
-        final_sha_before = _split_sha256(frozen_final_cases)
-        out = Path(out_dir).resolve()
-        out.mkdir(parents=True, exist_ok=True)
+        Always retains `parent` as a recorded no-change candidate if nothing beats it
+        without selection regressions. When `policy={"skill_only": True}`, rejects any
+        candidate whose component digests differ outside `SKILL.md` (R17).
+        """
+        if not working_cases or not selection_cases:
+            raise HarnessInvariantError("working_cases and selection_cases must both be non-empty.")
+        _verify_disjoint_working_selection(working_cases, selection_cases)
+        validate_harness_candidate(parent, parent)
 
-        # 1. Measure original on working split to gather lever-tagged failure diagnostics
+        pol = dict(policy or {})
+        skill_only = bool(pol.get("skill_only", False))
+        max_candidates = pol.get("max_candidates")
+
+        # 1. Measure parent on working split to gather lever-tagged failure diagnostics
         work_failures: list[tuple[HarnessCase, dict[str, Any]]] = []
         work_orig_passed = 0
         for case in working_cases:
-            res = self.evaluator_fn(original, case)
+            res = self.evaluator_fn(parent, case)
             if res.get("passed"):
                 work_orig_passed += 1
             else:
                 work_failures.append((case, res))
 
-        # 2. Propose candidates + enforce fail-closed invariants (protected rules, AST safety, MCP schemas)
-        proposed = self._propose_layer_candidates(original, work_failures)
+        # 2. Propose candidates + enforce invariants (and Skill-only axis lock if requested)
+        proposed = self._propose_layer_candidates(parent, work_failures)
+        if skill_only:
+            proposed = [
+                c
+                for c in proposed
+                if c.metadata.get("layers_mutated") == ["skill_md"]
+            ]
         if extra_candidates:
             proposed.extend(extra_candidates)
+        if isinstance(max_candidates, int) and max_candidates >= 0:
+            proposed = proposed[:max_candidates]
 
-        valid_candidates: list[HarnessBundle] = [original]
+        valid_candidates: list[HarnessBundle] = [parent]
         rejected_invariants: list[dict[str, str]] = []
         for cand in proposed:
             try:
-                validate_harness_candidate(original, cand)
+                validate_harness_candidate(parent, cand)
+                if skill_only:
+                    verify_skill_only_axis(parent, cand)
                 valid_candidates.append(cand)
             except HarnessInvariantError as exc:
                 rejected_invariants.append({"version_tag": cand.version_tag, "reason": str(exc)})
 
-        # 3. Selection split evaluation (zero-regression gate vs original on selection split)
-        orig_sel = {c.case_id: bool(self.evaluator_fn(original, c).get("passed")) for c in selection_cases}
+        # 3. Selection split evaluation (zero-regression gate vs parent on selection split)
+        orig_sel = {c.case_id: bool(self.evaluator_fn(parent, c).get("passed")) for c in selection_cases}
         orig_sel_score = sum(1 for v in orig_sel.values() if v) / len(selection_cases)
 
         selection_leaderboard: list[dict[str, Any]] = []
-        best_bundle = original
+        best_bundle = parent
         best_sel_score = orig_sel_score
 
         for cand in valid_candidates:
@@ -464,13 +531,60 @@ class HarnessUpliftEngine:
                 best_sel_score = score
                 best_bundle = cand
 
-        # 4. Blind ONE-SHOT evaluation on untouched frozen_final_cases (P2 eval_rigor!)
+        receipt = {
+            "parent_version": parent.version_tag,
+            "parent_digest": parent.digest(),
+            "selected_version": best_bundle.version_tag,
+            "selected_digest": best_bundle.digest(),
+            "no_change_release": best_bundle.digest() == parent.digest(),
+            "skill_only": skill_only,
+            "parent_component_digests": component_digests(parent),
+            "selected_component_digests": component_digests(best_bundle),
+            "working_split_sha256": _split_sha256(working_cases),
+            "selection_split_sha256": _split_sha256(selection_cases),
+            "working_baseline_pass_rate": round(work_orig_passed / len(working_cases), 6),
+            "selection_leaderboard": selection_leaderboard,
+            "rejected_invariant_candidates": rejected_invariants,
+        }
+        receipt["receipt_sha256"] = hashlib.sha256(
+            json.dumps(receipt, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+
+        return {
+            "selected_bundle": best_bundle,
+            "selection_receipt": receipt,
+            "working_baseline_pass_rate": receipt["working_baseline_pass_rate"],
+            "selection_leaderboard": selection_leaderboard,
+            "rejected_invariant_candidates": rejected_invariants,
+        }
+
+    def evaluate_frozen_panel(
+        self,
+        original: HarnessBundle,
+        selected_bundle: HarnessBundle,
+        frozen_final_cases: list[HarnessCase],
+        out_dir: str | Path,
+        *,
+        selection_result: dict[str, Any] | None = None,
+        enforce_skill_only: bool = False,
+    ) -> dict[str, Any]:
+        """One-shot blind evaluation of a predeclared release against untouched `frozen_final_cases`."""
+        if not frozen_final_cases:
+            raise HarnessInvariantError("frozen_final_cases must be non-empty.")
+        validate_harness_candidate(original, selected_bundle)
+        if enforce_skill_only:
+            verify_skill_only_axis(original, selected_bundle)
+
+        final_sha_before = _split_sha256(frozen_final_cases)
+        out = Path(out_dir).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+
         orig_final_scores: list[float] = []
         cand_final_scores: list[float] = []
         final_trajectories: list[dict[str, Any]] = []
         for case in frozen_final_cases:
             r_orig = self.evaluator_fn(original, case)
-            r_cand = self.evaluator_fn(best_bundle, case)
+            r_cand = self.evaluator_fn(selected_bundle, case)
             o_val = 1.0 if r_orig.get("passed") else 0.0
             c_val = 1.0 if r_cand.get("passed") else 0.0
             orig_final_scores.append(o_val)
@@ -524,40 +638,44 @@ class HarnessUpliftEngine:
             else "not_improved"
         )
 
-        # 5. Materialize standalone 4-layer adoption package
+        # Materialize standalone 4-layer adoption package
         pkg_dir = out / "adoption_package"
         scripts_dir = pkg_dir / "scripts"
         scripts_dir.mkdir(parents=True, exist_ok=True)
-        (pkg_dir / "SKILL.md").write_text(best_bundle.skill_md, encoding="utf-8")
+        (pkg_dir / "SKILL.md").write_text(selected_bundle.skill_md, encoding="utf-8")
         patch = "".join(
             difflib.unified_diff(
                 original.skill_md.splitlines(keepends=True),
-                best_bundle.skill_md.splitlines(keepends=True),
+                selected_bundle.skill_md.splitlines(keepends=True),
                 fromfile="original/SKILL.md",
                 tofile="selected/SKILL.md",
             )
         )
         (pkg_dir / "SKILL.md.patch").write_text(patch, encoding="utf-8")
-        for s_name, s_src in sorted(best_bundle.bundled_scripts.items()):
+        for s_name, s_src in sorted(selected_bundle.bundled_scripts.items()):
             (scripts_dir / s_name).write_text(s_src, encoding="utf-8")
         (pkg_dir / "mcp_tools.json").write_text(
-            json.dumps(list(best_bundle.mcp_tools), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(list(selected_bundle.mcp_tools), indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         (pkg_dir / "guardrails.json").write_text(
-            json.dumps(best_bundle.guardrails, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(selected_bundle.guardrails, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
+        sel = selection_result or {}
         report: dict[str, Any] = {
             "schema": SCHEMA_VERSION,
             "harness_name": original.name,
-            "selected_version": best_bundle.version_tag,
-            "selected_digest": best_bundle.digest(),
+            "parent_digest": original.digest(),
+            "selected_version": selected_bundle.version_tag,
+            "selected_digest": selected_bundle.digest(),
+            "component_digests": component_digests(selected_bundle),
+            "skill_only_verified": enforce_skill_only,
             "verdict": verdict,
             "frozen_final_sha256": final_sha_after,
             "frozen_final_sha256_match": final_sha_before == final_sha_after,
-            "working_baseline_pass_rate": round(work_orig_passed / len(working_cases), 6),
-            "selection_leaderboard": selection_leaderboard,
-            "rejected_invariant_candidates": rejected_invariants,
+            "working_baseline_pass_rate": sel.get("working_baseline_pass_rate", 0.0),
+            "selection_leaderboard": sel.get("selection_leaderboard", []),
+            "rejected_invariant_candidates": sel.get("rejected_invariant_candidates", []),
             "final_evaluation": {
                 "independent_cases": n_final,
                 "original_solved": orig_solved,
@@ -573,10 +691,10 @@ class HarnessUpliftEngine:
                 "cluster_bootstrap_95_ci": boot_ci,
             },
             "layers_delivered": {
-                "skill_md_changed": best_bundle.skill_md != original.skill_md,
-                "bundled_scripts": sorted(best_bundle.bundled_scripts.keys()),
-                "mcp_tool_count": len(best_bundle.mcp_tools),
-                "guardrails_enabled": bool(best_bundle.guardrails.get("require_json_schema")),
+                "skill_md_changed": selected_bundle.skill_md != original.skill_md,
+                "bundled_scripts": sorted(selected_bundle.bundled_scripts.keys()),
+                "mcp_tool_count": len(selected_bundle.mcp_tools),
+                "guardrails_enabled": bool(selected_bundle.guardrails.get("require_json_schema")),
             },
             "trajectories": final_trajectories,
         }
@@ -586,11 +704,59 @@ class HarnessUpliftEngine:
         )
         (pkg_dir / "ADOPTION.md").write_text(
             f"# Techtree 4-Layer Harness Adoption Package: `{original.name}`\n\n"
-            f"- **Selected Version:** `{best_bundle.version_tag}` (`{verdict}`)\n"
+            f"- **Selected Version:** `{selected_bundle.version_tag}` (`{verdict}`)\n"
             f"- **Blind Final Cases ({n_final} independent):** `{orig_solved}/{n_final}` -> `{cand_solved}/{n_final}` "
             f"(exact McNemar `p = {mcnemar['p_value']:.4f}`, `0` regressions)\n"
-            f"- **Layers Included:** `SKILL.md`, `SKILL.md.patch`, `scripts/` ({len(best_bundle.bundled_scripts)} AST-audited scripts), "
+            f"- **Layers Included:** `SKILL.md`, `SKILL.md.patch`, `scripts/` ({len(selected_bundle.bundled_scripts)} AST-audited scripts), "
             f"`mcp_tools.json`, `guardrails.json`\n",
             encoding="utf-8",
         )
         return report
+
+    def run(
+        self,
+        original: HarnessBundle,
+        working_cases: list[HarnessCase],
+        selection_cases: list[HarnessCase],
+        frozen_final_cases: list[HarnessCase],
+        out_dir: str | Path,
+        *,
+        extra_candidates: list[HarnessBundle] | None = None,
+        policy: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Backwards-compatible wrapper separating `propose_and_select` from `evaluate_frozen_panel`."""
+        _verify_disjoint_splits(working_cases, selection_cases, frozen_final_cases)
+        sel = self.propose_and_select(
+            original,
+            working_cases,
+            selection_cases,
+            policy=policy,
+            extra_candidates=extra_candidates,
+        )
+        return self.evaluate_frozen_panel(
+            original,
+            sel["selected_bundle"],
+            frozen_final_cases,
+            out_dir,
+            selection_result=sel,
+            enforce_skill_only=bool((policy or {}).get("skill_only", False)),
+        )
+
+
+def propose_and_select(
+    parent: HarnessBundle,
+    working: list[HarnessCase],
+    selection: list[HarnessCase],
+    policy: dict[str, Any] | None,
+    evaluator_fn: EvaluatorFn,
+    *,
+    extra_candidates: list[HarnessBundle] | None = None,
+) -> dict[str, Any]:
+    """Top-level helper for proposal and selection that never accepts `frozen_final_cases`."""
+    return HarnessUpliftEngine(evaluator_fn).propose_and_select(
+        parent,
+        working,
+        selection,
+        policy=policy,
+        extra_candidates=extra_candidates,
+    )

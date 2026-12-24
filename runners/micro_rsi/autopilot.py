@@ -10,7 +10,7 @@ Executes a single budget-capped closed loop chaining:
   Engine 2 (Privacy-Preserving Trace Refinery)
     -> Engine 3 (4-Layer Harness Co-Optimizer + P2 eval_rigor + Protected-Rule Lock)
     -> Engine 1 (4-Stage Adversarial Red-Team Fortress + Epistemic SplitFirewall)
-    -> Anomaly-Jump Forensics & Signed PR/Adoption Proposal Package (NEVER silently
+    -> Anomaly-Jump Forensics & Digest-Verified PR/Adoption Proposal Package (NEVER silently
        mutates live production without passing every safety & statistical gate!).
 """
 
@@ -65,7 +65,9 @@ class MicroRSIContract:
     require_zero_regressions: bool = True
     require_protected_rules: bool = True
     anomaly_jump_threshold: float = 0.99  # Flag suspicious instant 0->1 jumps unless red-team re-verified
-    auto_deploy: bool = False  # Always emit signed proposal package; never mutate prod silently
+    auto_deploy: bool = False  # Always emit digest-verified proposal package; never mutate prod silently
+    study_mode: bool = False  # When True, refuses sample_harness_problem fallback and enforces strict split freeze
+    allow_sample_fallback: bool = False  # Explicit opt-in only for offline demos; forbidden in study_mode
 
     def validate(self) -> None:
         if not self.deployment_id or not self.deployment_id.replace("-", "").replace("_", "").isalnum():
@@ -75,7 +77,9 @@ class MicroRSIContract:
         if self.max_usd_per_cycle < 0 or self.total_usd_cap < 0:
             raise MicroRSIError("USD caps must be non-negative")
         if self.auto_deploy:
-            raise MicroRSIError("Fail-closed safety invariant: auto_deploy must remain False; emit signed PR proposal.")
+            raise MicroRSIError("Safety invariant: auto_deploy must remain False; emit digest-verified PR proposal.")
+        if self.study_mode and self.allow_sample_fallback:
+            raise MicroRSIError("Managed study_mode forbids allow_sample_fallback=True (R19).")
         assert_no_forbidden_keys(asdict(self), "micro_rsi_contract")
 
 
@@ -113,7 +117,7 @@ def _sha256_tree(root: Path) -> str:
 
 
 class MicroRSIAutopilot:
-    """Bounded continuous self-improvement orchestrator with private spend ledger & signed proposals."""
+    """Bounded continuous self-improvement orchestrator with private spend ledger & digest-verified proposals."""
 
     def __init__(self, contract: MicroRSIContract, work_dir: str | Path) -> None:
         contract.validate()
@@ -121,12 +125,26 @@ class MicroRSIAutopilot:
         self.work_dir = Path(work_dir).resolve()
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self._internal_spend_file = self.work_dir / "_internal_spend_ledger.json"
+        self._lineage_file = self.work_dir / "_selected_parent_lineage.json"
         self.cumulative_usd = 0.0
         self.completed_cycles = 0
+        self.current_parent_bundle: HarnessBundle | None = None
+        self.selected_parent_digest: str | None = None
+
+        # Restore durable spend & selected parent digest across process restarts
+        if self._internal_spend_file.is_file():
+            prior_ledger = json.loads(self._internal_spend_file.read_text(encoding="utf-8"))
+            if isinstance(prior_ledger, list) and prior_ledger:
+                self.cumulative_usd = float(prior_ledger[-1].get("cumulative_usd", 0.0))
+                self.completed_cycles = len(prior_ledger)
+        if self._lineage_file.is_file():
+            lineage = json.loads(self._lineage_file.read_text(encoding="utf-8"))
+            self.selected_parent_digest = lineage.get("selected_parent_digest")
 
         self.epistemic = EpistemicBackend(self.work_dir / "epistemic_store")
+        slug = f"mrsi_{contract.deployment_id}"
         ep_contract = EpistemicContract(
-            slug=f"mrsi_{contract.deployment_id}",
+            slug=slug,
             track="techtree_meta",
             goal=f"Continuous Micro-RSI for deployment {contract.deployment_id}",
             primary_metric="blind_final_pass_rate",
@@ -135,7 +153,8 @@ class MicroRSIAutopilot:
             shared_controls={"evaluator": "micro_rsi.refinery+harness_4layer+p2_stats"},
             cu_budget=0.0,
         )
-        self.epistemic.freeze_contract(ep_contract)
+        if not (self.work_dir / "epistemic_store" / "campaigns" / f"{slug}.json").is_file():
+            self.epistemic.freeze_contract(ep_contract)
 
     def _record_internal_spend(self, cycle_index: int, usd: float, status: str) -> None:
         self.cumulative_usd += usd
@@ -180,8 +199,10 @@ class MicroRSIAutopilot:
         signal: DriftSignal,
         *,
         harness_problem: tuple[HarnessBundle, list[HarnessCase], list[HarnessCase], list[HarnessCase], Any] | None = None,
+        allow_sample_fallback: bool | None = None,
+        skill_only: bool = False,
     ) -> dict[str, Any]:
-        """Run one bounded Micro-RSI cycle and emit a COGS-free signed proposal receipt."""
+        """Run one bounded Micro-RSI cycle and emit a COGS-free digest-verified proposal receipt."""
         go, reason = self.should_trigger(signal)
         cycle_dir = self.work_dir / f"cycle_{signal.cycle_index:03d}"
         cycle_dir.mkdir(parents=True, exist_ok=True)
@@ -208,6 +229,12 @@ class MicroRSIAutopilot:
             )
             return receipt
 
+        # Validate problem presence BEFORE any Refinery disk work or scoring (R19)
+        if harness_problem is None and (self.contract.study_mode or allow_sample_fallback is False):
+            raise MicroRSIError(
+                "Managed study requires an explicit harness_problem; sample_harness_problem fallback is forbidden (R19)."
+            )
+
         # Step 1: Engine 2 Privacy-Preserving Trace Refinery (when traces are present)
         refinery_summary: dict[str, Any] | None = None
         if signal.traces:
@@ -225,24 +252,91 @@ class MicroRSIAutopilot:
                 "harbor_tree_sha256": ref_manifest["harbor_tree_sha256"],
             }
 
-        # Step 2: Engine 3 Full-Stack 4-Layer Harness Co-Optimization
-        original, working, selection, final, evaluator = (
-            harness_problem if harness_problem is not None else sample_harness_problem()
-        )
-        engine = HarnessUpliftEngine(evaluator)
-        harness_report = engine.run(original, working, selection, final, cycle_dir / "harness_run")
+        # Step 2: Resolve explicit problem or explicit demo fallback
+        used_sample_fallback = False
+        if harness_problem is None:
+            original, working, selection, final, evaluator = sample_harness_problem()
+            used_sample_fallback = True
+        else:
+            original, working, selection, final, evaluator = harness_problem
 
-        # Register cycle's confirmatory holdout SHA-256 into Epistemic SplitFirewall
+        parent = self.current_parent_bundle if self.current_parent_bundle is not None else original
+        if self.selected_parent_digest is not None and parent.digest() != self.selected_parent_digest:
+            raise MicroRSIError(
+                f"Stale parent bundle rejected: expected selected parent digest {self.selected_parent_digest}, "
+                f"got {parent.digest()}."
+            )
+
+        # Freeze working, selection, and confirmatory splits BEFORE proposal/selection/scoring!
+        slug = f"mrsi_{self.contract.deployment_id}"
+        split_prefix = f"cycle_{signal.cycle_index:03d}"
+        work_sha = hashlib.sha256(
+            json.dumps([c.to_dict() for c in working], sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        sel_sha = hashlib.sha256(
+            json.dumps([c.to_dict() for c in selection], sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        final_sha = hashlib.sha256(
+            json.dumps([c.to_dict() for c in final], sort_keys=True).encode("utf-8")
+        ).hexdigest()
         self.epistemic.register_split(
-            f"mrsi_{self.contract.deployment_id}",
-            f"cycle_{signal.cycle_index:03d}_final",
-            role="confirmatory",
-            sha256=harness_report["frozen_final_sha256"],
-            item_count=harness_report["final_evaluation"]["independent_cases"],
-            independent_units=harness_report["final_evaluation"]["independent_cases"],
+            slug, f"{split_prefix}_working", role="working", sha256=work_sha,
+            item_count=len(working), independent_units=len(working),
+        )
+        self.epistemic.register_split(
+            slug, f"{split_prefix}_selection", role="selection", sha256=sel_sha,
+            item_count=len(selection), independent_units=len(selection),
+        )
+        self.epistemic.register_split(
+            slug, f"{split_prefix}_final", role="confirmatory", sha256=final_sha,
+            item_count=len(final), independent_units=len(final),
         )
 
-        # Step 3: Gate decision (never auto-deploy; hold if regressions or insufficient evidence)
+        # Step 3a: Proposal and selection NEVER receive `final` cases
+        engine = HarnessUpliftEngine(evaluator)
+        selection_res = engine.propose_and_select(
+            parent,
+            working,
+            selection,
+            policy={"skill_only": skill_only},
+        )
+        selected_bundle = selection_res["selected_bundle"]
+
+        # Step 3b: Record confirmatory access BEFORE evaluating `final` (blocks retired splits, R20)
+        self.epistemic.record_split_access(
+            slug,
+            f"{split_prefix}_final",
+            accessor_id=f"proving_evaluator:{split_prefix}",
+            purpose="confirmatory_eval",
+            item_level_feedback_exposed=False,
+        )
+        harness_report = engine.evaluate_frozen_panel(
+            parent,
+            selected_bundle,
+            final,
+            cycle_dir / "harness_run",
+            selection_result=selection_res,
+            enforce_skill_only=skill_only,
+        )
+
+        # Carry forward actual selected parent release
+        self.current_parent_bundle = selected_bundle
+        self.selected_parent_digest = selected_bundle.digest()
+        self._lineage_file.write_text(
+            json.dumps(
+                {
+                    "selected_parent_digest": self.selected_parent_digest,
+                    "selected_version": selected_bundle.version_tag,
+                    "cycle_index": signal.cycle_index,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        # Step 4: Gate decision (never auto-deploy; hold if regressions or insufficient evidence)
         fe = harness_report["final_evaluation"]
         delta = float(fe["candidate_pass_rate"]) - float(fe["original_pass_rate"])
         regressions = int(fe["regressed_cases"])
@@ -275,7 +369,11 @@ class MicroRSIAutopilot:
             "status": status,
             "proposal_ready": proposal_ready,
             "auto_deployed": False,
+            "used_sample_fallback": used_sample_fallback,
+            "cryptographically_signed": False,
+            "parent_digest": parent.digest(),
             "selected_harness_version": harness_report["selected_version"],
+            "selected_digest": selected_bundle.digest(),
             "harness_verdict": verdict,
             "original_pass_rate": fe["original_pass_rate"],
             "candidate_pass_rate": fe["candidate_pass_rate"],
@@ -286,7 +384,7 @@ class MicroRSIAutopilot:
             "refinery": refinery_summary,
             "layers_delivered": harness_report["layers_delivered"],
         }
-        # Deterministic integrity digest over customer-safe proposal receipt
+        # Deterministic integrity digest over customer-safe proposal receipt (not a cryptographic signature)
         proposal_receipt["proposal_sha256"] = hashlib.sha256(
             json.dumps(proposal_receipt, sort_keys=True).encode("utf-8")
         ).hexdigest()
