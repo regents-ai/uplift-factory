@@ -39,7 +39,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{AdoptionGate, Autopilot, ManagedOrder, Workspace}
+  alias UpliftFactory.Factory.{AdoptionGate, Autopilot, FencedRecovery, ManagedOrder, Workspace}
 
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
@@ -56,6 +56,98 @@ defmodule UpliftFactory.Factory.OrderBridge do
       %{site_url: url, token_env: var} when is_binary(url) and is_binary(var) -> true
       _other -> false
     end
+  end
+
+  @doc """
+  Active FencedRecovery rollout mode for live OrderBridge operations.
+
+  Defaults strictly to `:shadow` (audit & shadow recommendation only without
+  blocking existing flows). Opt in to `:canary` via application config
+  `:order_bridge_fenced_recovery_mode` or env `UPLIFT_ORDER_BRIDGE_FENCED_RECOVERY_MODE=canary`.
+  """
+  @spec fenced_recovery_mode() :: FencedRecovery.mode()
+  def fenced_recovery_mode do
+    case Application.get_env(:uplift_factory, :order_bridge_fenced_recovery_mode) do
+      :canary ->
+        :canary
+
+      :shadow ->
+        :shadow
+
+      _other ->
+        if System.get_env("UPLIFT_ORDER_BRIDGE_FENCED_RECOVERY_MODE") == "canary",
+          do: :canary,
+          else: :shadow
+    end
+  end
+
+  @doc """
+  Composes the Poll-Freshness Guard with `FencedRecovery.authorize_replacement/2`
+  using the active `fenced_recovery_mode/0` (or explicit `:mode` in `fenced_state`).
+
+  In `:shadow` mode, returns `{:shadow, %{poll_decision: ..., proposal: ...}, next_state}`
+  whenever poll freshness passes and logs shadow audit events without mutating
+  generation or reservation counters. In `:canary` mode, enforces full R26/R27
+  generation CAS, spend reservation, ambiguous-ACK freeze, and archive guards.
+  """
+  @spec evaluate_fenced_replacement(map(), map()) ::
+          {:ok, map(), map()} | {:shadow, map(), map()} | {:error, atom(), map()}
+  def evaluate_fenced_replacement(fenced_state, req)
+      when is_map(fenced_state) and is_map(req) do
+    launched = Map.get(req, :worker_launched_at)
+    polled = Map.get(req, :latest_poll_at)
+    active = Map.get(req, :active_workers, 0)
+    poll_opts = [active_workers: active, fresh_poll_fn: Map.get(req, :fresh_poll_fn)]
+
+    {poll_result, effective_req} = resolve_poll_and_req(launched, polled, poll_opts, req)
+
+    case {poll_result, FencedRecovery.authorize_replacement(fenced_state, effective_req)} do
+      {{:ok, :allow_replacement, poll_info}, {:shadow, proposal, next_state}} ->
+        {:shadow, %{poll: poll_info, proposal: proposal, mode: :shadow}, next_state}
+
+      {{:ok, :allow_replacement, poll_info}, {:ok, intent, next_state}} ->
+        {:ok, %{poll: poll_info, intent: intent, mode: :canary}, next_state}
+
+      {_poll, {:error, reason, next_state}} ->
+        {:error, reason, next_state}
+
+      {{:ok, :keep_running, _poll_info}, {_, _detail, next_state}} ->
+        {:error, :active_workers_or_pending_work, next_state}
+
+      {{:error, {:stale_poll_refused, _poll_info}}, {_, _detail, next_state}} ->
+        {:error, :stale_or_incomplete_worker_poll, next_state}
+    end
+  end
+
+  defp resolve_poll_and_req(launched, polled, poll_opts, req) do
+    poll_result = guard_replacement_launch(launched, polled, poll_opts)
+
+    info =
+      case poll_result do
+        {:ok, _status, poll_info} -> poll_info
+        {:error, {:stale_poll_refused, poll_info}} -> poll_info
+      end
+
+    updated_req =
+      req
+      |> Map.put(:worker_launched_us, timestamp_to_us(info.worker_launched_at))
+      |> Map.put(:latest_poll_us, timestamp_to_us(info.latest_poll_at))
+      |> Map.put(:active_workers, info.reported_active_workers)
+
+    {poll_result, updated_req}
+  end
+
+  defp timestamp_to_us(%DateTime{} = dt), do: DateTime.to_unix(dt, :microsecond)
+  defp timestamp_to_us(i) when is_integer(i), do: i
+  defp timestamp_to_us(_), do: nil
+
+  @doc """
+  Isolates a delivery upload failure to `:retry_delivery_only` via `FencedRecovery` (R30),
+  guaranteeing completed compute work is never rebuilt when upload fails.
+  """
+  @spec record_delivery_failure_fenced(map(), String.t()) :: {:retry_delivery_only, map()}
+  def record_delivery_failure_fenced(fenced_state, error) when is_map(fenced_state) do
+    FencedRecovery.record_delivery_failure(fenced_state, to_string(error))
   end
 
   @doc """
@@ -593,7 +685,8 @@ defmodule UpliftFactory.Factory.OrderBridge do
         cfg,
         job.external_order_id,
         "recovering_archive",
-        "Intact verified output archive found on disk for job #{job.id}; recovering without restart."
+        "Intact verified output archive found on disk for job #{job.id}; recovering without restart.",
+        %{fenced_recovery_mode: Atom.to_string(fenced_recovery_mode()), retry_delivery_only: true}
       )
 
     case enqueue_delivery(job.id, job.external_order_id) do

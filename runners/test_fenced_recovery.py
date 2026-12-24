@@ -173,6 +173,82 @@ class TestFencedRecoveryController(unittest.TestCase):
         ctrl.rollback_to_shadow()
         self.assertEqual(ctrl.mode, "shadow")
 
+    def test_colab_pool_wired_fenced_recovery_shadow_default_canary_and_rollback(self) -> None:
+        from pool import ColabPool
+
+        with tempfile.TemporaryDirectory() as td:
+            # Default ColabPool mode is strictly shadow: audits without mutating generation or blocking
+            pool_shadow = ColabPool(workers=1, backend="local", state_dir=Path(td) / "shadow")
+            self.assertEqual(pool_shadow.fenced_recovery.mode, "shadow")
+            self.assertEqual(pool_shadow.public_telemetry()["fenced_recovery_mode"], "shadow")
+
+            dec_shadow = pool_shadow.evaluate_replacement_guard(
+                "w1",
+                worker_launched_at=1000.0,
+                latest_poll_at=1010.0,
+                reported_active_workers=0,
+                job_id="job-pool-1",
+                dispatch_key="d-shadow-1",
+                reserve_cents=200,
+                spend_cap_cents=500,
+            )
+            self.assertTrue(dec_shadow["allow_replacement"])
+            self.assertEqual(dec_shadow["fenced_recovery"]["mode"], "shadow")
+            self.assertTrue(dec_shadow["fenced_recovery"]["shadow_would_authorize"])
+            self.assertEqual(pool_shadow.fenced_recovery.get_job("job-pool-1")["generation"], 1)
+            self.assertTrue((Path(td) / "shadow" / "fenced_recovery.json").is_file())
+
+            # Opt-in canary enforces generation CAS, ambiguous ACK freeze, and instant rollback
+            pool_canary = ColabPool(
+                workers=1,
+                backend="local",
+                state_dir=Path(td) / "canary",
+                fenced_recovery_mode="canary",
+            )
+            dec_ok = pool_canary.evaluate_replacement_guard(
+                "w1",
+                worker_launched_at=1000.0,
+                latest_poll_at=1010.0,
+                reported_active_workers=0,
+                job_id="job-pool-c",
+                dispatch_key="d-c1",
+                expected_generation=1,
+                reserve_cents=250,
+                spend_cap_cents=500,
+            )
+            self.assertTrue(dec_ok["allow_replacement"])
+            self.assertEqual(pool_canary.fenced_recovery.get_job("job-pool-c")["generation"], 2)
+
+            # Stale generation 1 racing launcher is blocked in canary mode
+            dec_stale = pool_canary.evaluate_replacement_guard(
+                "w1",
+                worker_launched_at=1000.0,
+                latest_poll_at=1020.0,
+                reported_active_workers=0,
+                job_id="job-pool-c",
+                dispatch_key="d-c2",
+                expected_generation=1,
+                reserve_cents=250,
+                spend_cap_cents=500,
+            )
+            self.assertFalse(dec_stale["allow_replacement"])
+            self.assertEqual(dec_stale["status"], "fenced_recovery_blocked")
+            self.assertEqual(dec_stale["fenced_recovery"]["reason"], "stale_generation_fenced")
+
+            # R27 ambiguous launch + R30 delivery-only retry + instant rollback via ColabPool
+            pool_canary.record_ambiguous_launch("job-pool-c", dispatch_key="d-c1", error="timeout")
+            rec_abs = pool_canary.reconcile_ambiguous_launch(
+                "job-pool-c", dispatch_key="d-c1", provider_status="absent"
+            )
+            self.assertEqual(rec_abs["action"], "allow_fresh_fenced_launch")
+            deliv = pool_canary.record_delivery_failure("job-pool-c", error="HTTP 503")
+            self.assertEqual(deliv["action"], "retry_delivery_only")
+            self.assertFalse(deliv["trigger_rebuild"])
+
+            rb = pool_canary.rollback_fenced_recovery_to_shadow()
+            self.assertEqual(rb["mode"], "shadow")
+            self.assertEqual(pool_canary.public_telemetry()["fenced_recovery_mode"], "shadow")
+
 
 if __name__ == "__main__":
     unittest.main()

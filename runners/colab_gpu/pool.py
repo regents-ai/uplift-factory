@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 try:
+    from .fenced_recovery import FencedRecoveryController
     from .session import (
         AUTO_GPU_ORDER,
         SCREENING_GPU_ORDER,
@@ -47,6 +48,7 @@ try:
     )
     from .warm_bootstrap import ensure_warm_environment
 except ImportError:
+    from fenced_recovery import FencedRecoveryController  # type: ignore[no-redef]
     from session import (  # type: ignore[no-redef]
         AUTO_GPU_ORDER,
         SCREENING_GPU_ORDER,
@@ -237,6 +239,7 @@ class ColabPool:
         assign_wait_seconds: float = 600.0,
         usage_reader: Callable[[], dict[str, float | int | None]] | None = None,
         session_factory: Callable[..., Any] | None = None,
+        fenced_recovery_mode: str | None = None,
     ) -> None:
         if workers < 1 or workers > MAX_POOL_WORKERS:
             raise ValueError(f"workers must be between 1 and {MAX_POOL_WORKERS}, got {workers!r}")
@@ -282,6 +285,17 @@ class ColabPool:
         self._warm_open = False
         self._warm_workers: dict[str, dict[str, Any]] = {}
         self._warm_wave_count = 0
+        raw_mode = (
+            fenced_recovery_mode
+            if fenced_recovery_mode is not None
+            else os.environ.get("UPLIFT_FENCED_RECOVERY_MODE", "shadow")
+        )
+        normalized_mode = str(raw_mode or "shadow").strip().lower()
+        self._fenced_recovery_mode = normalized_mode if normalized_mode in {"shadow", "canary"} else "shadow"
+        self.fenced_recovery = FencedRecoveryController(
+            self.state_dir / "fenced_recovery.json",
+            mode=self._fenced_recovery_mode,
+        )
 
     def open(self) -> ColabPool:
         """Boot and warm-bootstrap up to `self.workers` persistent VMs for multi-wave reuse.
@@ -679,6 +693,53 @@ class ColabPool:
             install_signal_handlers=False,
         )
 
+    def rollback_fenced_recovery_to_shadow(self) -> dict[str, Any]:
+        """Instant rollback switch reverting live ColabPool recovery fencing back to shadow mode."""
+        self._fenced_recovery_mode = "shadow"
+        return self.fenced_recovery.rollback_to_shadow()
+
+    def record_ambiguous_launch(
+        self, job_id: str, *, dispatch_key: str, error: str = "ack_timeout"
+    ) -> dict[str, Any]:
+        """Mark an ambiguous provider launch ACK so blind retries stay blocked until reconciled (R27)."""
+        return self.fenced_recovery.record_launch_ambiguous(job_id, dispatch_key=dispatch_key, error=error)
+
+    def reconcile_ambiguous_launch(
+        self,
+        job_id: str,
+        *,
+        dispatch_key: str,
+        provider_status: str,
+        remote_handle: str | None = None,
+    ) -> dict[str, Any]:
+        """Reconcile an ambiguous launch against authoritative provider state (R27)."""
+        return self.fenced_recovery.reconcile_dispatch(
+            job_id,
+            dispatch_key=dispatch_key,
+            provider_status=provider_status,
+            remote_handle=remote_handle,
+        )
+
+    def record_delivery_failure(self, job_id: str, *, error: str) -> dict[str, Any]:
+        """Isolate a failed delivery to delivery-only retry without triggering compute rebuild (R30)."""
+        return self.fenced_recovery.record_delivery_failure(job_id, error=error)
+
+    def attempt_job_close(
+        self,
+        job_id: str,
+        *,
+        active_workers: int,
+        pending_launches: int = 0,
+        pending_descendants: int = 0,
+    ) -> dict[str, Any]:
+        """Confirm full quiescence before closing a completed job (R29)."""
+        return self.fenced_recovery.attempt_close(
+            job_id,
+            active_workers=active_workers,
+            pending_launches=pending_launches,
+            pending_descendants=pending_descendants,
+        )
+
     def evaluate_replacement_guard(
         self,
         worker_id: str,
@@ -687,29 +748,70 @@ class ColabPool:
         reported_active_workers: int = 0,
         worker_launched_at: float | int | str | datetime.datetime | None = None,
         fresh_poll_fn: Callable[[], tuple[float | int | str | datetime.datetime, int]] | None = None,
+        job_id: str | None = None,
+        dispatch_key: str | None = None,
+        expected_generation: int | None = None,
+        reserve_cents: int = 0,
+        spend_cap_cents: int = 20_000,
+        covers_tree: bool = True,
+        pending_launches: int = 0,
+        pending_descendants: int = 0,
+        checkpoint_advancing: bool = False,
+        reusable_archive_intact: bool = False,
     ) -> dict[str, Any]:
-        """Enforce Poll-Freshness Guard before launching a replacement worker for `worker_id`."""
+        """Enforce Poll-Freshness Guard + FencedRecovery (shadow by default, opt-in canary)."""
         with self._lock:
             recorded_launch = (self._worker_meta.get(worker_id) or {}).get("launched_at")
         launch_ts = worker_launched_at if worker_launched_at is not None else recorded_launch
+        effective_launch = launch_ts if launch_ts is not None else time.time()
+        effective_poll = latest_poll_at
+        effective_active = reported_active_workers
         decision = check_poll_freshness(
-            launch_ts if launch_ts is not None else time.time(),
-            latest_poll_at,
-            reported_active_workers=reported_active_workers,
+            effective_launch,
+            effective_poll,
+            reported_active_workers=effective_active,
         )
         decision["worker_id"] = worker_id
         decision["forced_fresh_poll"] = False
 
         if decision["status"] == "stale_poll" and fresh_poll_fn is not None:
             fresh_ts, fresh_active = fresh_poll_fn()
-            rechecked = check_poll_freshness(
-                launch_ts if launch_ts is not None else time.time(),
+            effective_poll = fresh_ts
+            effective_active = fresh_active
+            decision = check_poll_freshness(
+                effective_launch,
                 fresh_ts,
                 reported_active_workers=fresh_active,
             )
-            rechecked["worker_id"] = worker_id
-            rechecked["forced_fresh_poll"] = True
-            return rechecked
+            decision["worker_id"] = worker_id
+            decision["forced_fresh_poll"] = True
+
+        # Wire FencedRecovery (shadow mode observes & audits without breaking existing callers;
+        # canary mode enforces generation CAS, spend cap, ambiguous-ACK freeze & archive guards).
+        fenced_job_id = job_id or f"{self.pool_id}:{worker_id}"
+        job_rec = self.fenced_recovery.register_job(fenced_job_id, spend_cap_cents=spend_cap_cents)
+        eff_gen = expected_generation if expected_generation is not None else int(job_rec["generation"])
+        eff_key = dispatch_key or f"{fenced_job_id}:gen-{eff_gen}:replace"
+        fenced_res = self.fenced_recovery.request_replacement(
+            fenced_job_id,
+            expected_generation=eff_gen,
+            dispatch_key=eff_key,
+            reserve_cents=reserve_cents,
+            worker_launched_at=effective_launch,
+            latest_poll_at=effective_poll,
+            covers_tree=covers_tree,
+            active_workers=effective_active,
+            pending_launches=pending_launches,
+            pending_descendants=pending_descendants,
+            checkpoint_advancing=checkpoint_advancing,
+            reusable_archive_intact=reusable_archive_intact,
+        )
+        decision["fenced_recovery"] = fenced_res
+        if self.fenced_recovery.mode == "canary" and not fenced_res.get("authorized", False):
+            decision["allow_replacement"] = False
+            decision["status"] = "fenced_recovery_blocked"
+            decision["action"] = "hold_replacement"
+            decision["reason"] = f"FencedRecovery canary blocked replacement ({fenced_res.get('reason')})."
         return decision
 
     @staticmethod
@@ -750,6 +852,7 @@ class ColabPool:
                 "tasks_total": self._tasks_total,
                 "tasks_completed": self._tasks_completed,
                 "tasks_failed": self._tasks_failed,
+                "fenced_recovery_mode": self.fenced_recovery.mode,
                 "workers": workers_pub,
             }
 
