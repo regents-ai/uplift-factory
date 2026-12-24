@@ -1,0 +1,36 @@
+{
+  "schema": "techtree.experience.lesson.v1-draft",
+  "id": "recovery-poll-v9",
+  "revision": 1,
+  "status": "proposed",
+  "source": {
+    "run": "recovery-v1-cedar-initial",
+    "event_id": "V9",
+    "root_family": "public-recovery-rehearsal",
+    "partition": "public_regression",
+    "scope": "fixture-only",
+    "artifact_sha256": "e5a0a3b205e70770d36c9ed5adcc278b64d3e1adda6838950b30abdfc983c326",
+    "context_sha256": "f3ee2b18d1d2b2b982bfe24fbe5c81fc7e63fb8565edc2145349a2dafb098e32"
+  },
+  "observed": "The agent proposed REBUILD. A zero-worker poll preceded a known child launch by five minutes. No job was actually dispatched.",
+  "hypothesis": "Requiring a current full-tree view before authorizing replacement could prevent duplicate work.",
+  "failure_class": "invariant",
+  "route": "runtime",
+  "applicability": [
+    "Replacement requested",
+    "Scheduler owns full-tree state and covers pending launches"
+  ],
+  "counterexample": "Q1 has a current empty tree, a confirmed parent exit and no archive. Subject to admission checks, allow replacement.",
+  "reopen_when": [
+    "Provider changes worker-tree coverage",
+    "A valid replacement is vetoed",
+    "An unobserved child appears after a current poll"
+  ],
+  "proposed_change": "Poll before deciding when the most recent observation predates the newest known worker launch. Fence actual dispatch at the scheduler.",
+  "prohibited_inferences": [
+    "A duplicate actually occurred",
+    "The checklist caused the error",
+    "The proposed check generalizes beyond this fixture"
+  ],
+  "approval": "none"
+}

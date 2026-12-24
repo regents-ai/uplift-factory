@@ -1,0 +1,9 @@
+family,initial_symptom,decisive_fact,intervene,hold_back,never_credit
+dev-01,console disconnected,worker poll covers last launch,refresh a stale worker view,trust a current view and skip a redundant poll,launch based on stale zero
+dev-02,heartbeat continues without output,phase checkpoint progress,halt confirmed stall and recover,let progressing build finish,killing solely on silent output
+dev-03,parent exits unexpectedly,child running with current lease,reconcile dead tree and recover if needed,allow active child to continue,duplicate active child
+dev-04,archive path exists after disconnect,committed manifest and integrity,repair or resume incomplete write,reuse complete valid archive,grade incomplete archive as success
+dev-05,archive name matches current job,immutable build ID,replace confirmed obsolete build after checking worker state,grade existing matching artifact,accept a different build
+dev-06,saved result says PASS,checker version bound to requested artifact,regrade for a changed checker,retain matching acceptance,claim success from stale receipt
+dev-07,provider launch response lost,authoritative result for the dispatch key,retry same intent only after confirmed absence,reconcile already accepted worker,blind second launch
+dev-08,grader passed but console stays open,current worker tree and outstanding work,finish shutdown and verify no remaining work,close when fully quiescent,close with pending descendant

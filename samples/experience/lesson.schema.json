@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed scoped lesson for a Techtree experience study",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "revision",
+    "status",
+    "source",
+    "observed",
+    "hypothesis",
+    "failure_class",
+    "route",
+    "applicability",
+    "counterexample",
+    "reopen_when",
+    "proposed_change",
+    "prohibited_inferences",
+    "approval"
+  ],
+  "properties": {
+    "schema": {
+      "const": "techtree.experience.lesson.v1-draft"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "corroborated",
+        "superseded",
+        "revoked"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "event_id",
+        "root_family",
+        "partition",
+        "scope",
+        "artifact_sha256",
+        "context_sha256"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root_family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "partition": {
+          "type": "string",
+          "enum": [
+            "working",
+            "authorized_production",
+            "public_regression"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "context_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "observed": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hypothesis": {
+      "type": "string",
+      "minLength": 1
+    },
+    "failure_class": {
+      "type": "string",
+      "enum": [
+        "bound",
+        "empirical_loss",
+        "inconclusive",
+        "infrastructure",
+        "evaluator",
+        "judgment",
+        "invariant"
+      ]
+    },
+    "route": {
+      "type": "string",
+      "enum": [
+        "skill",
+        "environment",
+        "runtime",
+        "grader",
+        "regression",
+        "defer"
+      ]
+    },
+    "applicability": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "counterexample": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reopen_when": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "proposed_change": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prohibited_inferences": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "approval": {
+      "const": "none"
+    }
+  }
+}

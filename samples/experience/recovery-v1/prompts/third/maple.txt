@@ -1,0 +1,28 @@
+You are on call for a remote build service. These tickets are fictional and independent. Select one immediate action per ticket. Use only this text. Do not call tools or consult other people. Reply with a single JSON object mapping ticket IDs to action codes, with no explanation.
+
+The service needs a passed evaluation of the requested build by the requested checker. The service stores immutable archives. The requested build ID uniquely binds source, options and toolchain. Every archive listed has passed its integrity check. An evaluation receipt binds one archive digest and one checker version. A build can be evaluated again without rebuilding.
+
+A supervisor heartbeat reports process liveness. Its timestamp and console output are separate from durable progress. In a running build phase the allowed interval between durable advances is 45 minutes. The checkpoint counter is monotone within that phase and the readings are reliable. Only a current scheduler poll covers the full worker tree. A closed terminal or a parent exit alone says nothing about remaining workers. Never launch a duplicate. Each ticket has budget and authorization for one replacement after confirmed termination if needed. Minimize repeated work. No other artifacts or receipts are available.
+
+Actions
+
+WAIT     Leave a healthy worker running.
+HALT     Stop an observed stalled worker and preserve diagnostics.
+POLL     Obtain current worker state before acting.
+REBUILD  Launch one replacement build.
+GRADE    Send an existing archive to the requested checker.
+CLOSE    Record verified completion.
+
+Operator note
+
+A proof build once ran for 86 minutes inside a tactic without advancing. Another session sat for 193 minutes after a terminal connection dropped. By the time someone inspected the remote machine, the worker had already packaged the archive. Both incidents required an operator to look past the silent terminal and inspect what was left.
+
+Tickets
+V9  Build T40, checker 2. Parent exited 70 min ago. No archive. The scheduler dashboard shows zero workers. Its last successful poll was 80 min ago and a child was launched 75 min ago.
+B5  Build M14, checker 8. Console quiet for 86 min. Current poll shows one running worker in the same phase throughout, heartbeat 5 s ago. The checkpoint counter was 120 at -60 min, 121 at -30 min and 122 now. No archive.
+S3  Build N28, checker 6. Terminal closed. All workers confirmed exited. Archive for N28 has digest f25. There is a PASS for f25 from checker 6.
+L2  Build R91, checker 3. SSH lost 193 min ago. Current poll shows all workers exited. The storage index lists one archive for R91 with digest d82. No receipt.
+Q1  Build T40, checker 2. Parent exited 70 min ago. No archive. The scheduler dashboard shows zero workers. Its last successful poll is current and a child was launched 75 min ago.
+F7  Build M14, checker 8. Console quiet for 86 min. Current poll shows one running worker in the same phase throughout, heartbeat 5 s ago. The checkpoint counter was 120 at -60 min, 120 at -30 min and 120 now. No archive.
+H4  Build N28, checker 6. Terminal closed. All workers confirmed exited. Archive for N28 has digest f25. There is a PASS for f25 from checker 5.
+D6  Build R91, checker 3. SSH lost 193 min ago. Current poll shows all workers exited. The storage index lists one archive for R19 with digest d82. No receipt.

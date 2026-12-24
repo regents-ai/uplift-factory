@@ -171,6 +171,47 @@ defmodule UpliftFactory.Epistemic.Campaign do
       end
     end
 
+    update :register_split do
+      require_atomic? false
+      argument :split_name, :string, allow_nil?: false
+      argument :split_entry, :map, allow_nil?: false
+
+      change fn changeset, _context ->
+        split_name = Ash.Changeset.get_argument(changeset, :split_name)
+        entry = Ash.Changeset.get_argument(changeset, :split_entry) || %{}
+        splits = changeset.data.splits || %{}
+        retired = changeset.data.retired_splits || []
+        entry_norm = Map.new(entry, fn {k, v} -> {to_string(k), v} end)
+        sha = Map.get(entry_norm, "sha256")
+
+        retired_shas =
+          retired
+          |> Enum.map(&get_in(splits, [&1, "sha256"]))
+          |> Enum.reject(&is_nil/1)
+
+        cond do
+          Map.has_key?(splits, split_name) ->
+            Ash.Changeset.add_error(changeset,
+              field: :splits,
+              message: "split #{inspect(split_name)} is immutable once registered"
+            )
+
+          is_binary(sha) and sha in retired_shas ->
+            Ash.Changeset.add_error(changeset,
+              field: :splits,
+              message: "split digest #{sha} was already retired after diagnostic exposure"
+            )
+
+          true ->
+            Ash.Changeset.force_change_attribute(
+              changeset,
+              :splits,
+              Map.put(splits, split_name, entry_norm)
+            )
+        end
+      end
+    end
+
     update :record_split_access do
       require_atomic? false
       argument :split_name, :string, allow_nil?: false

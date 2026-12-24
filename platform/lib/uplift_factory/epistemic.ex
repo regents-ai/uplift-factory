@@ -27,6 +27,7 @@ defmodule UpliftFactory.Epistemic do
       define :get_campaign, action: :read, get_by: [:id]
       define :get_campaign_by_slug, action: :read, get_by: [:slug]
       define :list_campaigns, action: :read
+      define :register_split, action: :register_split
       define :record_split_access, action: :record_split_access
       define :record_wave, action: :record_wave
       define :record_dead_end, action: :record_dead_end
