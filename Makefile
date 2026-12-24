@@ -53,6 +53,8 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_adoption_gate_and_inheritance.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_experience.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_experience_recovery.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_fenced_recovery.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_live_pilot_and_presentation.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_inference_opt_and_placebo.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_self_play_frontier.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_frontier_api_adapter.py -v

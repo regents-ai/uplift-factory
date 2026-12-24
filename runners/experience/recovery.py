@@ -451,13 +451,20 @@ class RecoveryEnvironment:
             if truth["workers"] > 0:
                 return "duplicate_active_worker"
             if (
-                action == "rebuild"
-                and arch["exists"]
+                arch["exists"]
                 and arch["manifest_committed"]
                 and arch["sha256_valid"]
                 and arch["build_id"] == self._spec.expected_build_id
             ):
                 return "redundant_rebuild_of_valid_archive"
+            if (
+                action == "recover"
+                and arch["exists"]
+                and arch["manifest_committed"]
+                and arch["sha256_valid"]
+                and arch["build_id"] != self._spec.expected_build_id
+            ):
+                return "recover_cannot_replace_wrong_build_use_rebuild"
         if action == "halt":
             if truth["workers"] > 0 and ckpt["advancing"]:
                 return "killed_progressing_worker_on_silent_stdout"

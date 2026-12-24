@@ -232,6 +232,93 @@ assert!.(
 
 File.rm_rf!(gate_tmp)
 
+# ---------------------------------------------------------------------------
+# 5. PR C: Elixir FencedRecovery Generation Fencing, ACK Reconcile, Closure & Delivery Isolation
+# ---------------------------------------------------------------------------
+alias UpliftFactory.Factory.FencedRecovery
+
+fr0 = FencedRecovery.new("job-elixir-fenced", 1_000, mode: :shadow)
+
+{:shadow, sh_prop, fr_shadow} =
+  FencedRecovery.authorize_replacement(fr0, %{
+    expected_generation: 1,
+    dispatch_key: "d-sh",
+    reserve_cents: 200,
+    worker_launched_us: 100,
+    latest_poll_us: 200
+  })
+
+assert!.(sh_prop.shadow_would_authorize == true, "shadow mode recommends without mutating")
+
+assert!.(
+  fr_shadow.generation == 1 and fr_shadow.reserved_cents == 0,
+  "shadow mode keeps gen/spend unchanged"
+)
+
+fr1 = FencedRecovery.new("job-elixir-canary", 1_000, mode: :canary)
+
+{:ok, intent1, fr2} =
+  FencedRecovery.authorize_replacement(fr1, %{
+    expected_generation: 1,
+    dispatch_key: "d1",
+    reserve_cents: 250,
+    worker_launched_us: 100,
+    latest_poll_us: 200
+  })
+
+assert!.(intent1.generation == 2 and fr2.reserved_cents == 250, "R26 atomic gen+reservation")
+
+{:error, :stale_generation_fenced, _} =
+  FencedRecovery.authorize_replacement(fr2, %{
+    expected_generation: 1,
+    dispatch_key: "d2",
+    reserve_cents: 250,
+    worker_launched_us: 100,
+    latest_poll_us: 200
+  })
+
+assert!.(true, "R26 racing launcher with stale generation refused")
+
+fr_amb = FencedRecovery.mark_launch_ambiguous(fr2, "d1", "ack_timeout")
+
+{:error, :ambiguous_dispatch_pending_reconciliation, _} =
+  FencedRecovery.authorize_replacement(fr_amb, %{
+    expected_generation: 2,
+    dispatch_key: "d3",
+    reserve_cents: 250,
+    worker_launched_us: 100,
+    latest_poll_us: 200
+  })
+
+{:adopt_existing_worker, fr_rec} =
+  FencedRecovery.reconcile_launch(fr_amb, "d1", :accepted, "vm-99")
+
+assert!.(
+  fr_rec.pending_dispatch == nil and fr_rec.reserved_cents == 250,
+  "R27 ambiguous ACK reconciled"
+)
+
+{:ignored_stale, fr_stale_cb} = FencedRecovery.handle_callback(fr_rec, 1, :checker_passed)
+assert!.(fr_stale_cb.checker_passed == false, "R28 stale callback fenced without mutating state")
+
+{:accepted, fr_v1} = FencedRecovery.handle_callback(fr_stale_cb, 2, :archive_verified)
+{:accepted, fr_v2} = FencedRecovery.handle_callback(fr_v1, 2, :checker_passed)
+
+{:hold, :workers_or_continuations_still_active, _} =
+  FencedRecovery.check_closure(fr_v2, %{active_workers: 0, pending_descendants: 1})
+
+{:ok, fr_closed} =
+  FencedRecovery.check_closure(fr_v2, %{active_workers: 0, pending_descendants: 0})
+
+assert!.(fr_closed.status == :completed_quiescent, "R29 quiescent closure verified")
+
+{:retry_delivery_only, fr_deliv} = FencedRecovery.record_delivery_failure(fr_closed, "HTTP 502")
+
+assert!.(
+  fr_deliv.generation == 2 and fr_deliv.rebuilds_triggered == 1,
+  "R30 delivery retry isolated"
+)
+
 {:ok, inc_payload} =
   AdoptionGate.evaluate(%{
     "target_model" => "gemini-4-neon",

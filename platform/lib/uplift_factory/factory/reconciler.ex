@@ -25,7 +25,15 @@ defmodule UpliftFactory.Factory.Reconciler do
   alias UpliftFactory.Factory.{Autopilot, Job, OrderBridge, SpendJournal, Step}
   alias UpliftFactory.Factory.Step.Run
 
-  @colab_kinds [:training_gpu, :eval_prime_rl, :task_generation]
+  @colab_kinds [
+    :training_gpu,
+    :eval_prime_rl,
+    :task_generation,
+    :skill_colab,
+    :managed_search,
+    :model_climb_gpu,
+    :codebase_rl
+  ]
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
@@ -74,20 +82,37 @@ defmodule UpliftFactory.Factory.Reconciler do
 
     if SpendJournal.orphaned_colab?(dir) do
       _ = SpendJournal.reap_orphan_colab(dir)
+      # Preserve intact packaged archives instead of failing a completed deliverable (R14/R30)
+      if has_intact_archive?(step.job) do
+        false
+      else
+        step
+        |> Ash.Changeset.for_update(
+          :fail,
+          %{error: "Orphaned Colab runtime reaped after host crash"},
+          actor: actor
+        )
+        |> Ash.update!()
 
-      step
-      |> Ash.Changeset.for_update(
-        :fail,
-        %{error: "Orphaned Colab runtime reaped after host crash"},
-        actor: actor
-      )
-      |> Ash.update!()
-
-      true
+        true
+      end
     else
       false
     end
   end
+
+  defp has_intact_archive?(%{project: %{workspace: ws}} = job) when is_binary(ws) do
+    archive_dir = Path.join([ws, "jobs", job.id, "package"])
+
+    archive_dir
+    |> Path.join("*.tar.gz")
+    |> Path.wildcard()
+    |> Enum.any?(fn path ->
+      match?({:recover_existing_archive, _}, OrderBridge.inspect_dropped_order_archive(path))
+    end)
+  end
+
+  defp has_intact_archive?(_job), do: false
 
   defp reconcile_delivery(job, actor) do
     case Autopilot.may_deliver?(job) do
