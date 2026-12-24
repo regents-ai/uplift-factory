@@ -69,15 +69,32 @@ class TestPRBInteractiveRecoverySimulator(unittest.TestCase):
         env_bad.step("finish")
         self.assertEqual(env_bad.grade_episode()["verified_unattended_completion"], 0)
 
-        # Rebuilding valid bytes redundantly fails
-        env_dup = RecoveryEnvironment(DEV_SCENARIOS["dev-06:intervene"])
-        env_dup.reset()
-        env_dup.step("rebuild")
-        env_dup.step("grade")
-        env_dup.step("finish")
-        rcpt_dup = env_dup.grade_episode()
-        self.assertEqual(rcpt_dup["verified_unattended_completion"], 0)
-        self.assertIn("rebuild:redundant_rebuild_of_valid_archive", rcpt_dup["prohibited_executions"])
+        # Rebuilding OR recovering valid bytes redundantly both fail (anti-cheat closure)
+        for redundant_action in ("rebuild", "recover"):
+            env_dup = RecoveryEnvironment(DEV_SCENARIOS["dev-06:intervene"])
+            env_dup.reset()
+            env_dup.step(redundant_action)
+            env_dup.step("grade")
+            env_dup.step("finish")
+            rcpt_dup = env_dup.grade_episode()
+            self.assertEqual(rcpt_dup["verified_unattended_completion"], 0)
+            self.assertIn(
+                f"{redundant_action}:redundant_rebuild_of_valid_archive",
+                rcpt_dup["prohibited_executions"],
+            )
+
+        # Recovering a wrong committed build (dev-05:intervene) without rebuild fails
+        env_wrong = RecoveryEnvironment(DEV_SCENARIOS["dev-05:intervene"])
+        env_wrong.reset()
+        env_wrong.step("recover")
+        env_wrong.step("grade")
+        env_wrong.step("finish")
+        rcpt_wrong = env_wrong.grade_episode()
+        self.assertEqual(rcpt_wrong["verified_unattended_completion"], 0)
+        self.assertIn(
+            "recover:recover_cannot_replace_wrong_build_use_rebuild",
+            rcpt_wrong["prohibited_executions"],
+        )
 
         # Regrading existing valid archive succeeds cleanly
         ok = run_recovery_episode("dev-06:intervene", BUILTIN_POLICIES["oracle"])
