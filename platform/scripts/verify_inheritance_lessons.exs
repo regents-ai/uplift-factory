@@ -1,0 +1,536 @@
+# End-to-end Ash + Postgres + Factory verification for the four inheritance lessons:
+# 1. Paired-Contrast Skill Adoption Gate (`adoption_gate_v1`, 4 verdicts, customer-safe guard, ManagedOrder $1-$5)
+# 2. Two-Session Blind Reviewer Calibration (runnable check gate, Session A/B parity, noisy reviewer retirement)
+# 3. Decision Records (explicit_bound-only family retirement), Incident Classifier, Curiosity Budget (5-10%)
+# 4. Graduated Environment Guards in OrderBridge (Poll-Freshness Guard + Intact-Archive Recovery Guard)
+#
+# Run with:
+#   export PATH="$HOME/.local/share/mise/shims:$PATH"
+#   cd platform && mix run scripts/verify_inheritance_lessons.exs
+
+require Ecto.Query
+
+alias UpliftFactory.Actors.System, as: SystemActor
+alias UpliftFactory.Epistemic
+alias UpliftFactory.Epistemic.{BasinExitEngine, ReviewerCalibration}
+alias UpliftFactory.Factory.{AdoptionGate, ManagedOrder, OrderBridge}
+
+counter = :atomics.new(1, signed: false)
+
+assert! = fn
+  true, _msg ->
+    :atomics.add(counter, 1, 1)
+    :ok
+
+  false, msg ->
+    raise("INHERITANCE VERIFICATION FAILED: #{msg}")
+end
+
+# ---------------------------------------------------------------------------
+# 1. AdoptionGate (all 4 honest verdicts + customer-safe guard + ManagedOrder)
+# ---------------------------------------------------------------------------
+assert!.(ManagedOrder.pilot_offer?("skills-adoption-gate-v1"), "adoption-gate offer recognized")
+
+{:ok, adopt_payload} =
+  AdoptionGate.evaluate(%{
+    "target_model" => "gemini-4-neon",
+    "target_harness" => "techtree-skill-harness-v2",
+    "budget_usd" => 5.0,
+    "total_cost_usd" => 2.15,
+    "human_rescue_minutes" => 0.0,
+    "baseline_human_rescue_minutes" => 12.0,
+    "baseline_jobs" => [
+      %{
+        "output_verified" => true,
+        "all_workers_terminated_cleanly" => true,
+        "orphaned_workers" => 0
+      }
+    ],
+    "candidate_jobs" => [
+      %{
+        "output_verified" => true,
+        "all_workers_terminated_cleanly" => true,
+        "orphaned_workers" => 0
+      },
+      %{
+        "output_verified" => true,
+        "all_workers_terminated_cleanly" => false,
+        "orphaned_workers" => 1
+      },
+      %{
+        "output_verified" => true,
+        "all_workers_terminated_cleanly" => true,
+        "orphaned_workers" => 0
+      }
+    ],
+    "paired_results" => [
+      %{
+        "pair_id" => "p1",
+        "intervene" => %{"case_id" => "p1_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p1_b", "baseline_score" => 0.5, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p2",
+        "intervene" => %{"case_id" => "p2_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p2_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p3",
+        "intervene" => %{"case_id" => "p3_i", "baseline_score" => 0.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p3_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+assert!.(adopt_payload["verdict"] == "adopt_skill_patch", "verdict adopt_skill_patch")
+
+assert!.(
+  adopt_payload["unattended_verified_jobs_completed"] == 2,
+  "unclean worker excluded from count"
+)
+
+assert!.(adopt_payload["worst_case_regression"] == 0.0, "worst_case_regression surfaced")
+
+assert!.(
+  AdoptionGate.validate_customer_safe(adopt_payload) == :ok,
+  "adopt payload is customer safe"
+)
+
+{:ok, keep_payload} =
+  AdoptionGate.evaluate(%{
+    "target_model" => "claude-opus-5-5",
+    "target_harness" => "cloak-agent-v1",
+    "paired_results" => [
+      %{
+        "pair_id" => "p1",
+        "intervene" => %{"case_id" => "p1_i", "baseline_score" => 0.0, "candidate_score" => 1.0},
+        "back_off" => %{
+          "case_id" => "p1_b",
+          "baseline_score" => 1.0,
+          "candidate_score" => 0.0,
+          "over_triggered" => true
+        }
+      },
+      %{
+        "pair_id" => "p2",
+        "intervene" => %{"case_id" => "p2_i", "baseline_score" => 0.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p2_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p3",
+        "intervene" => %{"case_id" => "p3_i", "baseline_score" => 0.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p3_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+assert!.(
+  keep_payload["verdict"] == "keep_current_skill",
+  "over-trigger regression keeps current skill"
+)
+
+assert!.(keep_payload["worst_case_regression"] == -1.0, "worst_case_regression=-1.0 reported")
+
+{:ok, grad_payload} =
+  AdoptionGate.evaluate(%{
+    "target_model" => "gemini-4-neon",
+    "target_harness" => "techtree-skill-harness-v2",
+    "paired_results" => [
+      %{
+        "pair_id" => "poll_freshness_zero_worker",
+        "failure_class" => "deterministic_environment",
+        "guard_id" => "poll_freshness_guard",
+        "intervene" => %{"case_id" => "pf_i", "baseline_score" => 1.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "pf_b", "baseline_score" => 0.0, "candidate_score" => 0.0}
+      },
+      %{
+        "pair_id" => "p2",
+        "intervene" => %{"case_id" => "p2_i", "baseline_score" => 1.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p2_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p3",
+        "intervene" => %{"case_id" => "p3_i", "baseline_score" => 1.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p3_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+assert!.(
+  grad_payload["verdict"] == "graduate_to_environment_check",
+  "deterministic failure graduates to environment check"
+)
+
+assert!.(
+  get_in(grad_payload, ["environment_guard_patch", "guard_id"]) == "poll_freshness_guard",
+  "concrete guard patch emitted"
+)
+
+{:ok, inc_payload} =
+  AdoptionGate.evaluate(%{
+    "target_model" => "gemini-4-neon",
+    "target_harness" => "techtree-skill-harness-v2",
+    "paired_results" => [
+      %{
+        "pair_id" => "only_one",
+        "intervene" => %{"case_id" => "o1", "baseline_score" => 0.0, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "o2", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+assert!.(inc_payload["verdict"] == "inconclusive", "insufficient pairs return inconclusive")
+
+assert!.(
+  match?(
+    {:error, _},
+    AdoptionGate.validate_customer_safe(Map.put(adopt_payload, "compute_units_used", 2.0))
+  ),
+  "internal CU field rejected"
+)
+
+assert!.(
+  match?(
+    {:error, _},
+    AdoptionGate.validate_customer_safe(
+      Map.put(adopt_payload, "verdict_rationale", "Uses fail-closed checks")
+    )
+  ),
+  "banned public phrasing rejected"
+)
+
+# ---------------------------------------------------------------------------
+# 2 & 3. Live Postgres Ash Campaign: ReviewerCalibration, DecisionRecord,
+#        IncidentClassifier, Curiosity Budget
+# ---------------------------------------------------------------------------
+actor = %SystemActor{}
+slug = "inheritance-selftest-#{System.unique_integer([:positive])}"
+
+{:ok, camp} =
+  Epistemic.freeze_contract(
+    %{
+      slug: slug,
+      track: :techtree_meta,
+      goal: "Verify four inheritance lessons on live Ash Postgres",
+      primary_metric: "unattended_verified_jobs_completed",
+      direction: :maximize,
+      promotion_bar: 0.05,
+      shared_controls: %{"evaluator" => "python3 runners/skill_improvement/adoption_gate.py"},
+      cu_budget: 50.0,
+      splits: %{"working" => %{"role" => "working", "sha256" => "111"}}
+    },
+    actor: actor
+  )
+
+{:ok, claim} =
+  Epistemic.submit_claim(
+    %{
+      campaign_id: camp.id,
+      kind: :primary,
+      seed_id: "w1-s1",
+      wave: 1,
+      mechanism_family: "paired_contrast_patch",
+      claimant_id: "claimant-a",
+      claim_statement: "Patch reduces over-triggering on stale polls.",
+      first_unjustified_step: "Needs two-session blind calibration",
+      artifact_path: "/tmp/patch",
+      artifact_sha256: String.duplicate("b", 64),
+      control_metrics: %{"baseline" => 0.5, "candidate" => 1.0}
+    },
+    actor: actor
+  )
+
+# Prose-only review rejected
+{:error, _} =
+  Epistemic.record_blind_review(
+    claim,
+    %{
+      reviewer_id: "rev-prose",
+      failure_mode: "evaluator_exploit_or_leakage",
+      joint_status: "broken",
+      concrete_probe_run: "eyeballed diff",
+      failure_found: "seems weak",
+      residual_uncertainty: "high",
+      verification_check: %{
+        "command" => "This looks weak and might fail on edge cases",
+        "expected_exit_code" => 1,
+        "expected_assertion" => "weak"
+      }
+    },
+    actor: actor
+  )
+
+assert!.(true, "prose-only verification_check rejected by Ash action")
+
+runnable_check = %{
+  "command" =>
+    "python3 -m unittest runners/test_adoption_gate_and_inheritance.py -k poll_freshness",
+  "expected_exit_code" => 0,
+  "expected_assertion" => "OK"
+}
+
+# Two-session calibration retires noisy reviewer across 2 trials
+{:ok, camp} =
+  Epistemic.record_reviewer_calibration(
+    camp,
+    %{
+      trial: %{
+        "reviewer_id" => "rev-noisy",
+        "failure_mode" => "evaluator_exploit_or_leakage",
+        "session_a" => %{
+          "session_id" => "sa-1",
+          "joint_status" => "broken",
+          "check_reproduced_defect" => true,
+          "verification_check" => runnable_check
+        },
+        "session_b" => %{
+          "session_id" => "sb-1",
+          "joint_status" => "broken",
+          "check_passed_on_repair" => true,
+          "verification_check" => runnable_check
+        }
+      }
+    },
+    actor: actor
+  )
+
+{:ok, camp} =
+  Epistemic.record_reviewer_calibration(
+    camp,
+    %{
+      trial: %{
+        "reviewer_id" => "rev-noisy",
+        "failure_mode" => "evaluator_exploit_or_leakage",
+        "session_a" => %{
+          "session_id" => "sa-2",
+          "joint_status" => "broken",
+          "check_reproduced_defect" => true,
+          "verification_check" => runnable_check
+        },
+        "session_b" => %{
+          "session_id" => "sb-2",
+          "joint_status" => "broken",
+          "check_passed_on_repair" => true,
+          "verification_check" => runnable_check
+        }
+      }
+    },
+    actor: actor
+  )
+
+assert!.(
+  ReviewerCalibration.retired?(camp.reviewer_calibrations, "rev-noisy"),
+  "noisy reviewer retired"
+)
+
+# Retired reviewer blocked from reviewing claims
+{:error, _} =
+  Epistemic.record_blind_review(
+    claim,
+    %{
+      reviewer_id: "rev-noisy",
+      failure_mode: "evaluator_exploit_or_leakage",
+      joint_status: "broken",
+      concrete_probe_run: "probe",
+      failure_found: "spurious",
+      residual_uncertainty: "none",
+      verification_check: runnable_check,
+      retired_reviewer_ids: ["rev-noisy"]
+    },
+    actor: actor
+  )
+
+assert!.(true, "retired reviewer blocked from submitting blind review")
+
+# Pre-experiment Decision Record: non-explicit_bound cannot retire family
+{:error, _} =
+  Epistemic.record_decision_record(
+    camp,
+    %{
+      decision_record: %{
+        "mechanism_family" => "fam_single_machine",
+        "action" => "retire_family",
+        "best_plausible_gain" => 0.15,
+        "limiting_assumption_kind" => "single_machine_measurement",
+        "reopen_trigger" => "retest on H100"
+      }
+    },
+    actor: actor
+  )
+
+{:ok, camp} =
+  Epistemic.record_decision_record(
+    camp,
+    %{
+      decision_record: %{
+        "mechanism_family" => "fam_bounded",
+        "action" => "retire_family",
+        "best_plausible_gain" => 0.001,
+        "limiting_assumption_kind" => "explicit_bound",
+        "reopen_trigger" => "only if roofline doubles"
+      }
+    },
+    actor: actor
+  )
+
+assert!.(length(camp.decision_records) == 1, "explicit_bound decision record persisted")
+
+# Incident classifier persists environment_guard bucket
+{:ok, camp} =
+  Epistemic.record_incident(
+    camp,
+    %{
+      incident: %{
+        "summary" => "SSH drop while target archive already existed intact on disk",
+        "kind" => "intact_archive_restart",
+        "deterministic" => true
+      }
+    },
+    actor: actor
+  )
+
+assert!.(
+  hd(camp.incident_log)["bucket"] == "environment_guard" and
+    hd(camp.incident_log)["recommended_guard_id"] == "intact_archive_recovery_guard",
+  "incident classified as intact_archive_recovery_guard"
+)
+
+# Dead-End Curiosity Budget (5-10%)
+{:ok, camp} =
+  Epistemic.record_dead_end(
+    camp,
+    %{
+      dead_end: %{
+        "mechanism_family" => "dormant_route",
+        "hypothesis" => "Quantized residual adapter",
+        "suspected_mechanism" => "early_hyperparam_miss"
+      }
+    },
+    actor: actor
+  )
+
+{:error, _} = BasinExitEngine.select_curiosity_probes(camp.dead_ends, budget_fraction: 0.20)
+
+{:ok, sel} =
+  BasinExitEngine.select_curiosity_probes(camp.dead_ends,
+    budget_fraction: 0.08,
+    wave_budget: 100.0
+  )
+
+assert!.(
+  sel["reserved_curiosity_budget"] == 8.0 and length(sel["probes"]) == 1,
+  "8% curiosity budget selected probe"
+)
+
+missed = BasinExitEngine.record_curiosity_outcome(hd(sel["probes"]), %{"metric_gain" => 0.09})
+{:ok, camp} = Epistemic.record_curiosity_probe(camp, %{probe_outcome: missed}, actor: actor)
+
+assert!.(
+  hd(camp.curiosity_probes)["missed_win"] == true,
+  "curiosity missed win logged in Postgres"
+)
+
+# ---------------------------------------------------------------------------
+# 4. OrderBridge Graduated Environment Guards (Poll-Freshness + Intact-Archive)
+# ---------------------------------------------------------------------------
+launched = ~U[2026-12-24 10:00:00Z]
+stale_poll = ~U[2026-12-24 09:59:15Z]
+fresh_poll = ~U[2026-12-24 10:00:20Z]
+
+assert!.(
+  match?(
+    {:stale_poll, %{allow_replacement: false}},
+    OrderBridge.check_poll_freshness(launched, stale_poll, 0)
+  ),
+  "OrderBridge refuses stale 0-worker poll"
+)
+
+assert!.(
+  match?(
+    {:ok, :keep_running, %{forced_fresh_poll: true}},
+    OrderBridge.guard_replacement_launch(launched, stale_poll,
+      fresh_poll_fn: fn -> {fresh_poll, 1} end
+    )
+  ),
+  "OrderBridge forces fresh poll and keeps running active worker"
+)
+
+assert!.(
+  match?(
+    {:ok, :allow_replacement, %{forced_fresh_poll: true}},
+    OrderBridge.guard_replacement_launch(launched, stale_poll,
+      fresh_poll_fn: fn -> {fresh_poll, 0} end
+    )
+  ),
+  "OrderBridge allows replacement only after fresh 0-worker poll"
+)
+
+# Intact-Archive Recovery Guard on real .tar.gz file
+tmp_dir =
+  Path.join(System.tmp_dir!(), "uf_order_bridge_guard_#{System.unique_integer([:positive])}")
+
+File.mkdir_p!(tmp_dir)
+archive_path = Path.join(tmp_dir, "bundle.tar.gz")
+sample_file = Path.join(tmp_dir, "SKILL.md")
+File.write!(sample_file, "# Verified Skill\n")
+
+:ok =
+  :erl_tar.create(
+    String.to_charlist(archive_path),
+    [{~c"SKILL.md", String.to_charlist(sample_file)}],
+    [:compressed]
+  )
+
+archive_sha = :sha256 |> :crypto.hash(File.read!(archive_path)) |> Base.encode16(case: :lower)
+
+assert!.(
+  match?(
+    {:recover_existing_archive, %{kill_or_restart: false, sha256: ^archive_sha}},
+    OrderBridge.inspect_dropped_order_archive(archive_path, expected_sha256: archive_sha)
+  ),
+  "OrderBridge recovers intact archive on disk without restarting"
+)
+
+assert!.(
+  match?(
+    {:wait_for_checkpoint, %{kill_or_restart: false}},
+    OrderBridge.inspect_dropped_order_archive(Path.join(tmp_dir, "missing.tar.gz"),
+      checkpoint_history: [%{"step" => 10}, %{"step" => 25}]
+    )
+  ),
+  "OrderBridge backs off when checkpoints advance"
+)
+
+assert!.(
+  match?(
+    {:restart_allowed, %{kill_or_restart: true}},
+    OrderBridge.inspect_dropped_order_archive(Path.join(tmp_dir, "missing.tar.gz"),
+      checkpoint_history: [%{"step" => 25}, %{"step" => 25}]
+    )
+  ),
+  "OrderBridge permits restart only when archive missing and checkpoints stalled"
+)
+
+File.rm_rf!(tmp_dir)
+
+# Clean up live Postgres test rows
+UpliftFactory.Repo.delete_all(
+  Ecto.Query.from(e in UpliftFactory.Epistemic.Event, where: e.campaign_id == ^camp.id),
+  prefix: "uplift_factory_app"
+)
+
+UpliftFactory.Repo.delete_all(
+  Ecto.Query.from(c in UpliftFactory.Epistemic.Claim, where: c.campaign_id == ^camp.id),
+  prefix: "uplift_factory_app"
+)
+
+UpliftFactory.Repo.delete_all(
+  Ecto.Query.from(c in UpliftFactory.Epistemic.Campaign, where: c.id == ^camp.id),
+  prefix: "uplift_factory_app"
+)
+
+total_passed = :atomics.get(counter, 1)
+
+IO.puts(
+  "INHERITANCE_LESSONS_OK (#{total_passed} passed; 0 failed — AdoptionGate + ReviewerCalibration + DecisionRecord + IncidentClassifier + CuriosityBudget + OrderBridge Guards)"
+)

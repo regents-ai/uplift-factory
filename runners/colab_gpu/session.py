@@ -83,6 +83,115 @@ def _utc_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _checkpoints_advancing(checkpoint_history: list[Any] | None) -> bool:
+    if not checkpoint_history or len(checkpoint_history) < 2:
+        return False
+    steps: list[float] = []
+    for item in checkpoint_history:
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            steps.append(float(item))
+        elif isinstance(item, dict):
+            for key in ("step", "progress", "completed"):
+                val = item.get(key)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    steps.append(float(val))
+                    break
+    return len(steps) >= 2 and steps[-1] > steps[-2]
+
+
+def _verify_archive_on_disk(archive_path: Path, expected_sha256: str | None = None) -> tuple[bool, dict[str, Any]]:
+    """Read-only verification of whether a target output archive exists intact on disk."""
+    if not archive_path.is_file():
+        return False, {"archive_status": "missing_archive"}
+    size = archive_path.stat().st_size
+    if size <= 0:
+        return False, {"archive_status": "empty_archive"}
+
+    h = hashlib.sha256()
+    with archive_path.open("rb") as fh:
+        while chunk := fh.read(65536):
+            h.update(chunk)
+    actual_sha = h.hexdigest()
+
+    if expected_sha256:
+        clean_expected = expected_sha256.strip().lower().removeprefix("sha256:")
+        if actual_sha != clean_expected:
+            return False, {"archive_status": "sha256_mismatch", "sha256": actual_sha, "size_bytes": size}
+
+    name_low = archive_path.name.lower()
+    if name_low.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")):
+        try:
+            with tarfile.open(archive_path, "r:*") as tf:
+                members = tf.getmembers()
+                if not members:
+                    return False, {"archive_status": "empty_tar_archive", "sha256": actual_sha, "size_bytes": size}
+                for m in members:
+                    rel = m.name.rstrip("/")
+                    if rel.startswith("/") or ".." in Path(rel).parts or m.issym() or m.islnk():
+                        return False, {"archive_status": "unsafe_tar_member", "sha256": actual_sha, "size_bytes": size}
+        except (tarfile.TarError, EOFError, OSError):
+            return False, {"archive_status": "corrupt_archive", "sha256": actual_sha, "size_bytes": size}
+
+    return True, {"archive_status": "intact", "sha256": actual_sha, "size_bytes": size}
+
+
+def inspect_dropped_session_recovery(
+    archive_path: str | Path | None,
+    *,
+    expected_sha256: str | None = None,
+    checkpoint_history: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Graduated Environment Guard 2 (Intact-Archive Recovery Guard — strictly read-only).
+
+    When a remote SSH/Colab session drops or goes silent, inspects checkpoint
+    progression and verifies whether the target output archive already exists
+    intact on disk before allowing a kill or restart from scratch.
+    """
+    advancing = _checkpoints_advancing(checkpoint_history)
+    path_obj = Path(archive_path) if archive_path else None
+    if path_obj is not None:
+        ok, info = _verify_archive_on_disk(path_obj, expected_sha256=expected_sha256)
+        if ok:
+            return {
+                "action": "recover_and_verify",
+                "intact_archive": True,
+                "checkpoints_advancing": advancing,
+                "kill_or_restart": False,
+                "archive_path": str(path_obj),
+                **info,
+                "reason": (
+                    "Intact verified output archive already exists on disk; "
+                    "recover and run remaining checks instead of killing or restarting from scratch."
+                ),
+            }
+    else:
+        info = {"archive_status": "no_archive_path"}
+
+    if advancing:
+        return {
+            "action": "back_off_and_monitor",
+            "intact_archive": False,
+            "checkpoints_advancing": True,
+            "kill_or_restart": False,
+            "archive_path": str(path_obj) if path_obj else None,
+            **info,
+            "reason": "Checkpoints are actively advancing; back off and monitor instead of restarting.",
+        }
+
+    return {
+        "action": "safe_to_restart",
+        "intact_archive": False,
+        "checkpoints_advancing": False,
+        "kill_or_restart": True,
+        "archive_path": str(path_obj) if path_obj else None,
+        **info,
+        "reason": (
+            f"No intact archive on disk ({info.get('archive_status')}) and checkpoints are not advancing; "
+            "clean restart permitted."
+        ),
+    }
+
+
 def reported_session_gpu(sess: Any) -> str:
     """Return the actual device assigned to a session, or 'unassigned' before start."""
     if not getattr(sess, "started", True):
@@ -712,10 +821,23 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
             sys.stdout.flush()
         return proc.stdout
 
-    def run_driver(self, script_path: Path, work_dir: str, *, poll_seconds: float = 10.0) -> None:
+    def run_driver(
+        self,
+        script_path: Path,
+        work_dir: str,
+        *,
+        poll_seconds: float = 10.0,
+        target_archive_path: Path | None = None,
+        expected_archive_sha256: str | None = None,
+        checkpoint_probe: Any | None = None,
+    ) -> dict[str, Any] | None:
         """Uploads `script_path` into `work_dir/driver.py`, runs it detached on the VM,
         and polls its log/status over resilient short `colab exec` calls so transient
-        WebSocket drops never interrupt long GPU jobs."""
+        WebSocket drops never interrupt long GPU jobs.
+
+        On repeated connection drops, runs the Intact-Archive Recovery Guard before
+        failing or allowing a restart from scratch.
+        """
         remote_script = f"{work_dir}/driver.py"
         remote_log = f"{work_dir}/driver.log"
         remote_rc = f"{work_dir}/driver.rc"
@@ -797,6 +919,23 @@ print("UF_POLL:" + json.dumps({{"offset": new_offset, "chunk": chunk, "rc": rc, 
             except ColabError:
                 poll_failures += 1
                 if poll_failures >= 5:
+                    checkpoints = checkpoint_probe() if callable(checkpoint_probe) else None
+                    if target_archive_path is not None or checkpoints:
+                        recovery = inspect_dropped_session_recovery(
+                            target_archive_path,
+                            expected_sha256=expected_archive_sha256,
+                            checkpoint_history=checkpoints,
+                        )
+                        if recovery["action"] == "recover_and_verify":
+                            sys.stderr.write(
+                                f"Intact archive recovered on disk ({recovery['archive_path']}); skipping restart.\n"
+                            )
+                            sys.stderr.flush()
+                            return recovery
+                        if recovery["action"] == "back_off_and_monitor":
+                            poll_failures = 3
+                            time.sleep(min(poll_seconds * 2.0, 30.0))
+                            continue
                     raise
                 time.sleep(min(poll_seconds * poll_failures, 30.0))
                 continue

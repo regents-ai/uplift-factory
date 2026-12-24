@@ -2,6 +2,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @moduledoc "The paid offers and the scope of their recorded founder start."
   @skills_card_offer "skills-pilot-card-v1"
   @skills_x402_offer "skills-pilot-x402-v1"
+  @skills_adoption_gate_offer "skills-adoption-gate-v1"
   @environments_uplift_offer "environments-uplift-v1"
   @agent_bench_offer "personal-agent-bench-v1"
   @trace_autofa_offer "trace-autofa-v1"
@@ -10,6 +11,7 @@ defmodule UpliftFactory.Factory.ManagedOrder do
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
     "skills-pilot-x402-v1" => {"skill", 14_900, 2_000},
+    "skills-adoption-gate-v1" => {"skill", 500, 1_000},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
     "personal-agent-bench-v1" => {"eval", 50, 500},
     "trace-autofa-v1" => {"eval", 100, 2_000},
@@ -20,7 +22,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   }
 
   defguard is_colab_skill_offer(offer)
-           when offer in ["skills-pilot-v3", @skills_card_offer, @skills_x402_offer]
+           when offer in [
+                  "skills-pilot-v3",
+                  @skills_card_offer,
+                  @skills_x402_offer,
+                  @skills_adoption_gate_offer
+                ]
 
   defguard is_managed_skill_offer(offer)
            when offer == "skills-pilot-v2" or is_colab_skill_offer(offer)
@@ -125,6 +132,12 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   # while keeping the internal Colab COGS ceiling bounded at 2_000 cents ($20).
   defp terms(@skills_x402_offer, nil, quote) when is_integer(quote) and quote in 1..14_900,
     do: {"skill", quote, 2_000}
+
+  # Paired-Contrast Skill Adoption Gate (`skills-adoption-gate-v1`): $1-$5 buyer
+  # pricing (100..500 cents) with bounded internal compute ceiling.
+  defp terms(@skills_adoption_gate_offer, nil, quote)
+       when is_integer(quote) and quote in 100..500,
+       do: {"skill", quote, 1_000}
 
   # Call-less 3-rail Environment Uplift orders (`environments-uplift-v1`): accept
   # dynamic buyer pricing ($0.01..$899.00, default $10 promo) with a $75 COGS cap.

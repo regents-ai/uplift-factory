@@ -19,6 +19,8 @@ defmodule UpliftFactory.Epistemic.Claim do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
+  alias UpliftFactory.Epistemic.ReviewerCalibration
+
   @states [
     :pending_blind_review,
     :blind_review_failed,
@@ -185,72 +187,39 @@ defmodule UpliftFactory.Epistemic.Claim do
       argument :concrete_probe_run, :string, allow_nil?: false
       argument :failure_found, :string, allow_nil?: false
       argument :residual_uncertainty, :string, allow_nil?: false
+      argument :verification_check, :map, allow_nil?: false
+      argument :retired_reviewer_ids, {:array, :string}, default: []
 
       change fn changeset, _context ->
         reviewer_id = Ash.Changeset.get_argument(changeset, :reviewer_id)
         mode = Ash.Changeset.get_argument(changeset, :failure_mode)
         joint_status = Ash.Changeset.get_argument(changeset, :joint_status)
+        raw_check = Ash.Changeset.get_argument(changeset, :verification_check)
+        retired_ids = Ash.Changeset.get_argument(changeset, :retired_reviewer_ids) || []
         claim = changeset.data
         reviews = claim.reviews || []
         existing_reviewers = Enum.map(reviews, &Map.get(&1, "reviewer_id"))
         existing_modes = Enum.map(reviews, &Map.get(&1, "failure_mode"))
 
-        cond do
-          claim.state not in [:pending_blind_review, :blind_review_failed] ->
-            Ash.Changeset.add_error(changeset,
-              field: :state,
-              message:
-                "claim is in state #{claim.state}, not pending_blind_review or blind_review_failed"
+        case ReviewerCalibration.validate_verification_check(raw_check) do
+          {:error, reason} ->
+            Ash.Changeset.add_error(changeset, field: :reviews, message: reason)
+
+          {:ok, validated_check} ->
+            apply_blind_review(
+              changeset,
+              %{
+                claim: claim,
+                reviews: reviews,
+                existing_reviewers: existing_reviewers,
+                existing_modes: existing_modes,
+                reviewer_id: reviewer_id,
+                mode: mode,
+                joint_status: joint_status,
+                retired_ids: retired_ids,
+                verification_check: validated_check
+              }
             )
-
-          joint_status not in ["cleared", "broken", "uncertain"] ->
-            Ash.Changeset.add_error(changeset,
-              field: :reviews,
-              message: "invalid joint_status #{inspect(joint_status)}"
-            )
-
-          reviewer_id == claim.claimant_id ->
-            Ash.Changeset.add_error(changeset,
-              field: :reviews,
-              message: "route around the claimant: claimant cannot review own claim"
-            )
-
-          reviewer_id in existing_reviewers ->
-            Ash.Changeset.add_error(changeset,
-              field: :reviews,
-              message: "blind reviewers must be independent agents"
-            )
-
-          mode not in (claim.required_failure_modes || []) ->
-            Ash.Changeset.add_error(changeset,
-              field: :reviews,
-              message: "failure_mode #{mode} not assigned to this claim"
-            )
-
-          mode in existing_modes ->
-            Ash.Changeset.add_error(changeset,
-              field: :reviews,
-              message: "failure_mode #{mode} was already reviewed"
-            )
-
-          true ->
-            review = %{
-              "reviewer_id" => reviewer_id,
-              "failure_mode" => mode,
-              "joint_status" => joint_status,
-              "concrete_probe_run" => Ash.Changeset.get_argument(changeset, :concrete_probe_run),
-              "failure_found" => Ash.Changeset.get_argument(changeset, :failure_found),
-              "residual_uncertainty" =>
-                Ash.Changeset.get_argument(changeset, :residual_uncertainty),
-              "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
-            }
-
-            next_reviews = reviews ++ [review]
-            next_state = compute_post_review_state(claim, next_reviews, joint_status)
-
-            changeset
-            |> Ash.Changeset.force_change_attribute(:reviews, next_reviews)
-            |> Ash.Changeset.force_change_attribute(:state, next_state)
         end
       end
     end
@@ -311,6 +280,83 @@ defmodule UpliftFactory.Epistemic.Claim do
             |> Ash.Changeset.force_change_attribute(:state, next_state)
         end
       end
+    end
+  end
+
+  defp apply_blind_review(changeset, ctx) do
+    case check_review_rules(ctx) do
+      {:error, field, message} ->
+        Ash.Changeset.add_error(changeset, field: field, message: message)
+
+      :ok ->
+        review = %{
+          "reviewer_id" => ctx.reviewer_id,
+          "failure_mode" => ctx.mode,
+          "joint_status" => ctx.joint_status,
+          "concrete_probe_run" => Ash.Changeset.get_argument(changeset, :concrete_probe_run),
+          "failure_found" => Ash.Changeset.get_argument(changeset, :failure_found),
+          "residual_uncertainty" => Ash.Changeset.get_argument(changeset, :residual_uncertainty),
+          "verification_check" => ctx.verification_check,
+          "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
+        }
+
+        next_reviews = ctx.reviews ++ [review]
+        next_state = compute_post_review_state(ctx.claim, next_reviews, ctx.joint_status)
+
+        changeset
+        |> Ash.Changeset.force_change_attribute(:reviews, next_reviews)
+        |> Ash.Changeset.force_change_attribute(:state, next_state)
+    end
+  end
+
+  defp check_review_rules(ctx) do
+    with :ok <- check_review_state(ctx),
+         :ok <- check_reviewer_eligibility(ctx) do
+      check_review_mode(ctx)
+    end
+  end
+
+  defp check_review_state(%{claim: claim, joint_status: joint_status}) do
+    cond do
+      claim.state not in [:pending_blind_review, :blind_review_failed] ->
+        {:error, :state,
+         "claim is in state #{claim.state}, not pending_blind_review or blind_review_failed"}
+
+      joint_status not in ["cleared", "broken", "uncertain"] ->
+        {:error, :reviews, "invalid joint_status #{inspect(joint_status)}"}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp check_reviewer_eligibility(%{claim: claim} = ctx) do
+    cond do
+      ctx.reviewer_id in ctx.retired_ids ->
+        {:error, :reviews,
+         "reviewer #{ctx.reviewer_id} is retired due to noisy over-objection calibration"}
+
+      ctx.reviewer_id == claim.claimant_id ->
+        {:error, :reviews, "route around the claimant: claimant cannot review own claim"}
+
+      ctx.reviewer_id in ctx.existing_reviewers ->
+        {:error, :reviews, "blind reviewers must be independent agents"}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp check_review_mode(%{claim: claim, mode: mode, existing_modes: existing_modes}) do
+    cond do
+      mode not in (claim.required_failure_modes || []) ->
+        {:error, :reviews, "failure_mode #{mode} not assigned to this claim"}
+
+      mode in existing_modes ->
+        {:error, :reviews, "failure_mode #{mode} was already reviewed"}
+
+      true ->
+        :ok
     end
   end
 

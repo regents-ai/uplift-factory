@@ -32,6 +32,10 @@ defmodule UpliftFactory.Epistemic do
       define :record_dead_end, action: :record_dead_end
       define :record_cu_spend, action: :record_cu_spend
       define :record_basin_exit, action: :record_basin_exit
+      define :record_decision_record, action: :record_decision_record
+      define :record_incident, action: :record_incident
+      define :record_reviewer_calibration, action: :record_reviewer_calibration
+      define :record_curiosity_probe, action: :record_curiosity_probe
       define :record_control_upgrade, action: :record_control_upgrade
       define :saturate_and_handover, action: :saturate_and_handover
       define :finalize_campaign, action: :finalize

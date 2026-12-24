@@ -28,6 +28,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import time
@@ -39,6 +41,154 @@ from typing import Any
 
 class EpistemicError(ValueError):
     """Raised when an epistemic invariant or contract boundary is violated."""
+
+
+_ALLOWED_EXECUTABLES = frozenset(
+    {
+        "python",
+        "python3",
+        "pytest",
+        "mix",
+        "elixir",
+        "bash",
+        "sh",
+        "zsh",
+        "cargo",
+        "node",
+        "npm",
+        "npx",
+        "uv",
+        "ruby",
+        "go",
+        "make",
+        "env",
+        "git",
+        "diff",
+        "sha256sum",
+        "shasum",
+        "tar",
+        "jq",
+        "rg",
+        "grep",
+        "awk",
+        "sed",
+        "test",
+        "true",
+        "false",
+    }
+)
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S+$")
+_EXEC_PATH_RE = re.compile(r"^(?:\./|/)\S+$")
+VALID_LIMITING_ASSUMPTION_KINDS = {
+    "explicit_bound",
+    "single_machine_measurement",
+    "search_budget",
+}
+VALID_DECISION_ACTIONS = {"pivot", "retire_family", "continue"}
+VALID_INCIDENT_BUCKETS = {"skill_edit", "environment_guard", "regression_case", "no_op"}
+_ENV_GUARD_INCIDENT_KINDS = {
+    "stale_poll_replacement",
+    "intact_archive_restart",
+    "orphaned_worker_leak",
+    "ssh_drop_archive_loss",
+    "timeout_race",
+    "parser_crash",
+    "schema_mismatch",
+}
+
+
+def check_digest(check: dict[str, Any]) -> str:
+    """Canonical SHA-256 digest binding Session A and Session B to the exact same check."""
+    canonical = json.dumps(
+        {
+            "command": str(check.get("command", "")).strip(),
+            "expected_assertion": str(check.get("expected_assertion", "")).strip(),
+            "expected_exit_code": check.get("expected_exit_code"),
+            "script": str(check.get("script", "")).strip(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def validate_verification_check(check: Any) -> dict[str, Any]:
+    """Validate that a blind reviewer supplied a runnable verification check, not prose."""
+    if not isinstance(check, dict):
+        raise EpistemicError(
+            "verification_check dict is required (prose-only blind reviewer objections are rejected)"
+        )
+    command = str(check.get("command", "")).strip()
+    assertion = str(check.get("expected_assertion", "")).strip()
+    exit_code = check.get("expected_exit_code")
+    script = str(check.get("script", "")).strip()
+
+    if not command:
+        raise EpistemicError(
+            "verification_check.command is required (prose-only objections are rejected)"
+        )
+    tokens = command.split()
+    first = next((tok for tok in tokens if not _ENV_ASSIGN_RE.match(tok)), None)
+    is_runnable = bool(
+        first is not None and (first in _ALLOWED_EXECUTABLES or _EXEC_PATH_RE.match(first))
+    )
+    if not is_runnable:
+        raise EpistemicError(
+            "verification_check.command must be an independently runnable command/script, not prose"
+        )
+    if not isinstance(exit_code, int) or isinstance(exit_code, bool):
+        raise EpistemicError("verification_check.expected_exit_code must be an integer")
+    if not assertion:
+        raise EpistemicError("verification_check.expected_assertion is required")
+
+    normalized: dict[str, Any] = {
+        "command": command,
+        "expected_exit_code": exit_code,
+        "expected_assertion": assertion,
+    }
+    if script:
+        normalized["script"] = script
+    normalized["check_sha256"] = check_digest(normalized)
+    return normalized
+
+
+def run_verification_check(
+    check: dict[str, Any],
+    *,
+    cwd: str | Path | None = None,
+    timeout: float = 30.0,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Execute a validated reviewer verification check and return structured pass/fail evidence."""
+    normalized = validate_verification_check(check)
+    cmd_str = normalized["command"]
+    uses_shell_ops = any(tok in cmd_str for tok in ("&&", "||", "|", ";", "$(", "`", ">", "<"))
+    args: list[str] = ["bash", "-lc", cmd_str] if uses_shell_ops else shlex.split(cmd_str)
+
+    proc = subprocess.run(
+        args,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    combined = f"{proc.stdout}\n{proc.stderr}".strip()
+    assertion = normalized["expected_assertion"]
+    exit_matches = proc.returncode == normalized["expected_exit_code"]
+    assertion_matches = (assertion == "exit_code_match") or (assertion in combined)
+    return {
+        "check_sha256": normalized["check_sha256"],
+        "command": cmd_str,
+        "expected_exit_code": normalized["expected_exit_code"],
+        "actual_exit_code": proc.returncode,
+        "expected_assertion": assertion,
+        "assertion_matched": assertion_matches,
+        "passed": bool(exit_matches and assertion_matches),
+        "stdout_tail": proc.stdout[-1000:],
+        "stderr_tail": proc.stderr[-1000:],
+    }
 
 
 VALID_TRACKS = {
@@ -269,6 +419,10 @@ class EpistemicBackend:
             "sideways_leads": {},
             "dead_ends": [],
             "basin_exits": [],
+            "decision_records": [],
+            "incident_log": [],
+            "reviewer_calibrations": {},
+            "curiosity_probes": [],
             "control_versions": [
                 {
                     "version": 1,
@@ -691,12 +845,19 @@ class EpistemicBackend:
         concrete_probe_run: str,
         failure_found: str,
         residual_uncertainty: str,
+        verification_check: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if joint_status not in {"cleared", "broken", "uncertain"}:
             raise EpistemicError(f"Invalid joint_status: {joint_status!r}")
+        validated_check = validate_verification_check(verification_check)
         state = self._load(slug)
         if claim_id not in state["claims"]:
             raise EpistemicError(f"Unknown claim_id {claim_id!r}")
+        calibrations = state.setdefault("reviewer_calibrations", {})
+        if calibrations.get(reviewer_id, {}).get("status") == "retired":
+            raise EpistemicError(
+                f"Reviewer {reviewer_id!r} is retired due to noisy over-objection calibration"
+            )
         claim = state["claims"][claim_id]
         if claim["state"] not in {"pending_blind_review", "blind_review_failed"}:
             raise EpistemicError(
@@ -720,6 +881,7 @@ class EpistemicBackend:
             "concrete_probe_run": concrete_probe_run,
             "failure_found": failure_found,
             "residual_uncertainty": residual_uncertainty,
+            "verification_check": validated_check,
             "timestamp": _utc_now(),
         }
         claim["reviews"].append(review)
@@ -861,3 +1023,301 @@ class EpistemicBackend:
             },
         )
         return state
+
+    # ------------------------------------------------------------------
+    # Phase 4: Two-Session Reviewer Calibration, Decision Records & Incidents
+    # ------------------------------------------------------------------
+    def record_reviewer_calibration(
+        self,
+        slug: str,
+        *,
+        reviewer_id: str,
+        session_a: dict[str, Any],
+        session_b: dict[str, Any],
+        failure_mode: str = "general",
+        max_false_positive_rate: float = 0.25,
+        min_true_positive_rate: float = 0.70,
+        min_trials_for_retirement: int = 2,
+    ) -> dict[str, Any]:
+        """Score a two-session blind calibration trial (defective A vs repaired B) and retire noisy reviewers."""
+        if not reviewer_id or not reviewer_id.strip():
+            raise EpistemicError("reviewer_id must be non-empty")
+        sid_a = str(session_a.get("session_id", "")).strip()
+        sid_b = str(session_b.get("session_id", "")).strip()
+        if not sid_a or not sid_b:
+            raise EpistemicError("both session_a.session_id and session_b.session_id are required")
+        if sid_a == sid_b:
+            raise EpistemicError(
+                "two-session calibration requires separate blind sessions (session_a != session_b)"
+            )
+
+        check_a = validate_verification_check(session_a.get("verification_check"))
+        if session_b.get("verification_check") is not None:
+            check_b = validate_verification_check(session_b.get("verification_check"))
+            if check_a["check_sha256"] != check_b["check_sha256"]:
+                raise EpistemicError(
+                    "session_b must execute the exact same verification_check emitted in session_a"
+                )
+
+        a_caught = (
+            session_a.get("joint_status") == "broken"
+            and bool(session_a.get("check_reproduced_defect")) is True
+        )
+        b_check_passed = bool(session_b.get("check_passed_on_repair")) is True
+        b_cleared = session_b.get("joint_status") == "cleared"
+
+        tp, fn_c = (1, 0) if a_caught else (0, 1)
+        tn, fp = (1, 0) if (b_check_passed and b_cleared) else (0, 1)
+        over_objected = bool(b_check_passed and not b_cleared)
+
+        state = self._load(slug)
+        calibrations = state.setdefault("reviewer_calibrations", {})
+        prev = calibrations.get(reviewer_id, {})
+        trials = int(prev.get("trials", 0)) + 1
+        tot_tp = int(prev.get("tp", 0)) + tp
+        tot_fn = int(prev.get("fn", 0)) + fn_c
+        tot_tn = int(prev.get("tn", 0)) + tn
+        tot_fp = int(prev.get("fp", 0)) + fp
+        over_obj = int(prev.get("over_objections", 0)) + (1 if over_objected else 0)
+        tpr = round(tot_tp / max(1, tot_tp + tot_fn), 4)
+        fpr = round(tot_fp / max(1, tot_fp + tot_tn), 4)
+
+        if trials >= min_trials_for_retirement and fpr > max_false_positive_rate:
+            status = "retired"
+            reason = f"retired_high_false_positive_rate (fpr={fpr} > {max_false_positive_rate}, over_objections={over_obj})"
+        elif trials >= min_trials_for_retirement and tpr < min_true_positive_rate:
+            status = "retired"
+            reason = f"retired_low_true_positive_rate (tpr={tpr} < {min_true_positive_rate})"
+        elif tot_fp > 0:
+            status = "flagged"
+            reason = f"flagged_over_objection (fp={tot_fp}, fpr={fpr})"
+        else:
+            status = "active"
+            reason = None
+
+        trial_rec = {
+            "trial_id": str(uuid.uuid4()),
+            "reviewer_id": reviewer_id,
+            "failure_mode": failure_mode,
+            "session_a_id": sid_a,
+            "session_b_id": sid_b,
+            "check_sha256": check_a["check_sha256"],
+            "session_a_reproduced_defect": a_caught,
+            "session_b_check_passed": b_check_passed,
+            "session_b_cleared_repair": b_cleared,
+            "over_objected": over_objected,
+            "tp": tp,
+            "fn": fn_c,
+            "tn": tn,
+            "fp": fp,
+            "recorded_at": _utc_now(),
+        }
+        history = (list(prev.get("recent_trials", [])) + [trial_rec])[-20:]
+        stats = {
+            "reviewer_id": reviewer_id,
+            "trials": trials,
+            "tp": tot_tp,
+            "fn": tot_fn,
+            "tn": tot_tn,
+            "fp": tot_fp,
+            "over_objections": over_obj,
+            "true_positive_rate": tpr,
+            "false_positive_rate": fpr,
+            "status": status,
+            "retired_reason": reason,
+            "recent_trials": history,
+            "updated_at": trial_rec["recorded_at"],
+        }
+        calibrations[reviewer_id] = stats
+        ev_type = "reviewer_retired" if status == "retired" else "reviewer_calibrated"
+        self._emit_event(
+            state,
+            ev_type,
+            actor_role="calibrator",
+            payload={"trial": trial_rec, "reviewer_stats": stats},
+        )
+        state["updated_at"] = _utc_now()
+        self._save(state)
+        self._mirror_to_elixir(
+            "calibrate-reviewer",
+            {
+                "slug": slug,
+                "trial": {
+                    "reviewer_id": reviewer_id,
+                    "failure_mode": failure_mode,
+                    "session_a": {**session_a, "verification_check": check_a},
+                    "session_b": {**session_b, "verification_check": check_a},
+                },
+                "max_false_positive_rate": max_false_positive_rate,
+                "min_true_positive_rate": min_true_positive_rate,
+                "min_trials_for_retirement": min_trials_for_retirement,
+            },
+        )
+        return {**trial_rec, "reviewer_stats": stats}
+
+    def record_decision_record(
+        self,
+        slug: str,
+        *,
+        mechanism_family: str,
+        action: str,
+        best_plausible_gain: float,
+        limiting_assumption_kind: str,
+        reopen_trigger: str,
+        limiting_assumption_detail: str = "",
+        rules_out_family: bool | None = None,
+    ) -> dict[str, Any]:
+        """Persist a pre-experiment Decision Record; only explicit_bound justifies retiring a family."""
+        fam = mechanism_family.strip()
+        act = action.strip()
+        kind = limiting_assumption_kind.strip()
+        trig = reopen_trigger.strip()
+        rules_out = (act == "retire_family") if rules_out_family is None else bool(rules_out_family)
+
+        if not fam:
+            raise EpistemicError("decision_record.mechanism_family is required")
+        if act not in VALID_DECISION_ACTIONS:
+            raise EpistemicError(f"decision_record.action must be one of {sorted(VALID_DECISION_ACTIONS)}")
+        if kind not in VALID_LIMITING_ASSUMPTION_KINDS:
+            raise EpistemicError(
+                f"decision_record.limiting_assumption_kind must be one of {sorted(VALID_LIMITING_ASSUMPTION_KINDS)}"
+            )
+        if not trig:
+            raise EpistemicError("decision_record.reopen_trigger is required")
+        if (act == "retire_family" or rules_out) and kind != "explicit_bound":
+            raise EpistemicError(
+                f"Only limiting_assumption_kind='explicit_bound' justifies ruling out search family {fam!r}; "
+                f"got {kind!r} — use action='pivot' with a reopen_trigger instead."
+            )
+
+        state = self._load(slug)
+        rec = {
+            "decision_id": str(uuid.uuid4()),
+            "mechanism_family": fam,
+            "action": act,
+            "best_plausible_gain": float(best_plausible_gain),
+            "limiting_assumption_kind": kind,
+            "limiting_assumption_detail": limiting_assumption_detail.strip(),
+            "reopen_trigger": trig,
+            "rules_out_family": rules_out,
+            "recorded_at": _utc_now(),
+        }
+        state.setdefault("decision_records", []).append(rec)
+        self._emit_event(
+            state,
+            "decision_record_logged",
+            actor_role="coordinator",
+            mechanism_family=fam,
+            payload=rec,
+        )
+        state["updated_at"] = _utc_now()
+        self._save(state)
+        self._mirror_to_elixir("decision", {"slug": slug, "decision_record": rec})
+        return rec
+
+    def classify_incident(
+        self,
+        slug: str,
+        *,
+        summary: str,
+        kind: str = "unspecified",
+        deterministic: bool = False,
+        recovered_cleanly: bool = False,
+        rule_already_in_skill: bool = False,
+        repeatable: bool = True,
+        bucket: str | None = None,
+    ) -> dict[str, Any]:
+        """Classify a run incident into {skill_edit, environment_guard, regression_case, no_op}."""
+        clean_summary = summary.strip()
+        if not clean_summary:
+            raise EpistemicError("incident.summary is required")
+        low = clean_summary.lower()
+        guard_signal = any(
+            tok in low
+            for tok in (
+                "stale poll",
+                "poll older than launch",
+                "intact archive",
+                "ssh drop",
+                "orphaned worker",
+                "zombie worker",
+            )
+        )
+
+        def _infer_guard() -> str:
+            if kind == "stale_poll_replacement" or "poll" in low:
+                return "poll_freshness_guard"
+            if kind in {"intact_archive_restart", "ssh_drop_archive_loss"} or "archive" in low or "ssh" in low:
+                return "intact_archive_recovery_guard"
+            return "runtime_invariant_guard"
+
+        if bucket is not None:
+            if bucket not in VALID_INCIDENT_BUCKETS:
+                raise EpistemicError(f"Invalid incident bucket {bucket!r}")
+            chosen = bucket
+            guard_id = _infer_guard() if chosen == "environment_guard" else None
+            shrink = chosen == "environment_guard"
+            rationale = f"Explicitly classified as {chosen}."
+        elif kind in _ENV_GUARD_INCIDENT_KINDS or deterministic or guard_signal:
+            chosen = "environment_guard"
+            guard_id = _infer_guard()
+            shrink = True
+            rationale = (
+                f"Deterministic runtime invariant ({guard_id}); graduate to code guard and remove redundant Skill prose."
+            )
+        elif recovered_cleanly and not repeatable:
+            chosen = "no_op"
+            guard_id = None
+            shrink = False
+            rationale = "Transient blip recovered cleanly with zero downstream impact; do not bloat Skill or tests."
+        elif rule_already_in_skill:
+            chosen = "regression_case"
+            guard_id = None
+            shrink = False
+            rationale = "Rule is already stated in SKILL.md; lock this incident in as a paired-contrast regression case."
+        else:
+            chosen = "skill_edit"
+            guard_id = None
+            shrink = False
+            rationale = "Repeatable judgment failure not covered by a deterministic wrapper invariant; propose a targeted Skill edit."
+
+        state = self._load(slug)
+        rec = {
+            "incident_id": str(uuid.uuid4()),
+            "bucket": chosen,
+            "summary": clean_summary,
+            "kind": kind,
+            "deterministic": bool(deterministic),
+            "recommended_guard_id": guard_id,
+            "shrink_skill_prose": shrink,
+            "rationale": rationale,
+            "recorded_at": _utc_now(),
+        }
+        state.setdefault("incident_log", []).append(rec)
+        self._emit_event(
+            state,
+            "incident_classified",
+            actor_role="incident_classifier",
+            payload=rec,
+        )
+        state["updated_at"] = _utc_now()
+        self._save(state)
+        self._mirror_to_elixir("classify-incident", {"slug": slug, "incident": rec})
+        return rec
+
+    def record_curiosity_probe(self, slug: str, probe_outcome: dict[str, Any]) -> dict[str, Any]:
+        """Persist a dead-end curiosity probe outcome and emit telemetry."""
+        state = self._load(slug)
+        entry = dict(probe_outcome)
+        entry.setdefault("recorded_at", _utc_now())
+        state.setdefault("curiosity_probes", []).append(entry)
+        self._emit_event(
+            state,
+            "curiosity_probe_triggered",
+            actor_role="basin_exit_engine",
+            mechanism_family=entry.get("mechanism_family"),
+            payload=entry,
+        )
+        state["updated_at"] = _utc_now()
+        self._save(state)
+        return entry

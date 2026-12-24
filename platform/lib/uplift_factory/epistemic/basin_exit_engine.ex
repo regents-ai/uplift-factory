@@ -21,6 +21,10 @@ defmodule UpliftFactory.Epistemic.BasinExitEngine do
     :worst_slice_refocus
   ]
 
+  @default_curiosity_fraction 0.08
+  @min_curiosity_fraction 0.05
+  @max_curiosity_fraction 0.10
+
   @doc "Validates that a proposed wave explores distinct mechanism families."
   @spec validate_distant_wave([map()], pos_integer()) ::
           {:ok, [String.t()]} | {:error, String.t()}
@@ -91,6 +95,101 @@ defmodule UpliftFactory.Epistemic.BasinExitEngine do
 
       maybe_resurface_entry(de, matched)
     end)
+  end
+
+  @doc """
+  Reserves a configurable 5–10% Dead-End Curiosity Budget to randomly re-probe
+  skipped dead-end routes so the Dead-End Ledger never ossifies.
+
+  Options:
+  - `:budget_fraction` — exploration fraction in `[0.05, 0.10]` (default `0.08`).
+  - `:wave_budget` — total exploration budget (e.g. CU or trial slots, default `100.0`).
+  - `:seed` — deterministic PRNG seed for reproducible selection.
+  - `:max_probes` — maximum dead ends to probe in one wave (default `2`).
+  """
+  @spec select_curiosity_probes([map()], keyword()) :: {:ok, map()} | {:error, String.t()}
+  def select_curiosity_probes(dead_ends, opts \\ []) when is_list(dead_ends) do
+    fraction = to_float(Keyword.get(opts, :budget_fraction, @default_curiosity_fraction))
+    wave_budget = to_float(Keyword.get(opts, :wave_budget, 100.0))
+    seed = Keyword.get(opts, :seed, 20_261_224)
+    max_probes = Keyword.get(opts, :max_probes, 2)
+
+    cond do
+      fraction < @min_curiosity_fraction or fraction > @max_curiosity_fraction ->
+        {:error,
+         "curiosity budget_fraction must be between #{@min_curiosity_fraction} and #{@max_curiosity_fraction}; got #{fraction}"}
+
+      wave_budget <= 0.0 ->
+        {:error, "wave_budget must be positive"}
+
+      true ->
+        reserved = Float.round(wave_budget * fraction, 4)
+        normalized = Enum.map(dead_ends, &stringify_keys/1)
+
+        selected =
+          case normalized do
+            [] ->
+              []
+
+            list ->
+              probe_count =
+                list
+                |> length()
+                |> min(max(1, min(max_probes, ceil(length(list) * fraction))))
+
+              seeded_sample(list, probe_count, seed)
+          end
+
+        {:ok,
+         %{
+           "budget_fraction" => fraction,
+           "wave_budget" => wave_budget,
+           "reserved_curiosity_budget" => reserved,
+           "dead_end_pool_size" => length(normalized),
+           "probes" =>
+             Enum.map(selected, fn de ->
+               %{
+                 "dead_end_id" => Map.get(de, "id"),
+                 "mechanism_family" => Map.get(de, "mechanism_family"),
+                 "hypothesis" => Map.get(de, "hypothesis"),
+                 "suspected_mechanism" => Map.get(de, "suspected_mechanism"),
+                 "selection_reason" => "curiosity_budget_reprobe"
+               }
+             end)
+         }}
+    end
+  end
+
+  @doc "Logs a dead-end curiosity re-probe result and flags missed wins when a dead end succeeds."
+  @spec record_curiosity_outcome(map(), map()) :: map()
+  def record_curiosity_outcome(probe, outcome) when is_map(probe) and is_map(outcome) do
+    p = stringify_keys(probe)
+    o = stringify_keys(outcome)
+    metric_gain = to_float(Map.get(o, "metric_gain", 0.0))
+    missed_win? = Map.get(o, "missed_win") == true or metric_gain > 0.0
+
+    %{
+      "dead_end_id" => Map.get(p, "dead_end_id"),
+      "mechanism_family" => Map.get(p, "mechanism_family"),
+      "hypothesis" => Map.get(p, "hypothesis"),
+      "missed_win" => missed_win?,
+      "metric_gain" => Float.round(metric_gain, 6),
+      "evidence" => Map.get(o, "evidence", %{}),
+      "action_recommended" =>
+        if(missed_win?, do: "reopen_mechanism_family", else: "keep_in_dead_end_ledger"),
+      "recorded_at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+    }
+  end
+
+  defp seeded_sample(items, count, seed) do
+    items
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {item, idx} ->
+      key = "#{seed}:#{Map.get(item, "id", idx)}:#{Map.get(item, "mechanism_family", "")}"
+      :crypto.hash(:sha256, key)
+    end)
+    |> Enum.take(count)
+    |> Enum.map(&elem(&1, 0))
   end
 
   defp evaluate_mature_basin(campaign, waves, claims, other_verified_claims, opts) do
