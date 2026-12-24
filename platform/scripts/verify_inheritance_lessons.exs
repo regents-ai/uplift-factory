@@ -115,6 +115,71 @@ assert!.(
   "adopt payload is customer safe"
 )
 
+# Billing tier follows model only (effort never downgrades frontier -> mid_level),
+# and multi-effort runs produce distinct per-(model, effort) deliverable variant_ids.
+{:ok, astra_low} =
+  AdoptionGate.evaluate(%{
+    "skill_name" => "media-use",
+    "target_model" => "gpt-6.3-astra",
+    "target_effort" => "low",
+    "target_harness" => "claude-code",
+    "paired_results" => [
+      %{
+        "pair_id" => "p1",
+        "intervene" => %{"case_id" => "p1_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p1_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p2",
+        "intervene" => %{"case_id" => "p2_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p2_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p3",
+        "intervene" => %{"case_id" => "p3_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p3_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+{:ok, astra_high} =
+  AdoptionGate.evaluate(%{
+    "skill_name" => "media-use",
+    "target_model" => "gpt-6.3-astra",
+    "target_effort" => "high",
+    "target_harness" => "claude-code",
+    "paired_results" => [
+      %{
+        "pair_id" => "p1",
+        "intervene" => %{"case_id" => "p1_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p1_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p2",
+        "intervene" => %{"case_id" => "p2_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p2_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      },
+      %{
+        "pair_id" => "p3",
+        "intervene" => %{"case_id" => "p3_i", "baseline_score" => 0.5, "candidate_score" => 1.0},
+        "back_off" => %{"case_id" => "p3_b", "baseline_score" => 1.0, "candidate_score" => 1.0}
+      }
+    ]
+  })
+
+assert!.(astra_low["model_tier"] == "frontier", "gpt-6.3-astra @ low stays in frontier tier")
+assert!.(astra_high["model_tier"] == "frontier", "gpt-6.3-astra @ high stays in frontier tier")
+
+assert!.(
+  astra_low["variant_id"] == "media-use_Astra_6_3_low",
+  "variant_id media-use_Astra_6_3_low generated"
+)
+
+assert!.(
+  astra_high["variant_id"] == "media-use_Astra_6_3_high",
+  "variant_id media-use_Astra_6_3_high generated"
+)
+
 {:ok, keep_payload} =
   AdoptionGate.evaluate(%{
     "target_model" => "claude-opus-5-5",

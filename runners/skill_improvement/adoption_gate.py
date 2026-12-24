@@ -218,21 +218,68 @@ def _score_val(rec: dict[str, Any] | None) -> float:
 VALID_EFFORT_LEVELS = ("none", "default", "low", "medium", "high", "xhigh", "persistent")
 VALID_MODEL_TIERS = ("frontier", "mid_level", "small_model")
 
+MODEL_VARIANT_TAGS: dict[str, str] = {
+    "gpt-6.3-astra": "Astra_6_3",
+    "gpt-6.2-astra": "Astra_6_2",
+    "gpt-6.2-sol": "Sol_6_2",
+    "gemini-4-neon": "Gemini_4_Neon",
+    "claude-opus-5-5": "Opus_5_5",
+    "claude-fable-5-2": "Fable_5_2",
+    "qwen4-35b-a3b": "Qwen4_35B",
+    "inkling-2-mini": "Inkling_2_Mini",
+    "nemotron-3-nano-4b": "Nemotron_3_Nano_4B",
+    "muse-glimmer": "Muse_Glimmer",
+    "claude-opus-4": "Opus_4",
+    "claude-sonnet-4": "Sonnet_4",
+    "gpt-5": "GPT_5",
+    "gpt-4o": "GPT_4o",
+    "gemini-3-pro": "Gemini_3_Pro",
+    "gemini-2.5-pro": "Gemini_2_5_Pro",
+}
 
-def infer_model_tier(target_model: str, target_effort: str = "default") -> str:
+
+def infer_model_tier(target_model: str, _target_effort: str = "default") -> str:
+    """Resolve billing tier strictly from the model itself (effort never downgrades a frontier model)."""
     lower = str(target_model or "").strip().lower()
-    eff = str(target_effort or "default").strip().lower()
     if any(tok in lower for tok in ("6.3", "6.2", "neon", "opus", "fable", "gpt-5", "gemini-3", "gemini-2.5")):
-        return "mid_level" if eff in {"low", "none"} else "frontier"
+        return "frontier"
     if any(tok in lower for tok in ("4b", "nano", "glimmer", "qwen3-8b")):
         return "small_model"
     return "mid_level"
+
+
+def _extract_skill_slug(skill_md: str | None, skill_name: str | None = None) -> str:
+    raw = (skill_name or "").strip()
+    if not raw and skill_md:
+        m = re.search(r"^\s*name:\s*[\"']?([A-Za-z0-9._-]+)[\"']?", skill_md, re.MULTILINE)
+        if m:
+            raw = m.group(1)
+    slug = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")[:48]
+    return slug or "skill"
+
+
+def skill_variant_id(
+    skill_name: str | None,
+    target_model: str,
+    target_effort: str = "default",
+    *,
+    skill_md: str | None = None,
+) -> str:
+    """Build a canonical per-(skill, model, effort) deliverable ID, e.g. media-use_Astra_6_3_high."""
+    slug = _extract_skill_slug(skill_md, skill_name)
+    model_norm = str(target_model or "").strip().lower()
+    tag = MODEL_VARIANT_TAGS.get(model_norm) or (
+        re.sub(r"[^A-Za-z0-9]+", "_", str(target_model or "").strip()).strip("_")[:32] or "Model"
+    )
+    eff = str(target_effort or "default").strip().lower() or "default"
+    return f"{slug}_{tag}_{eff}"
 
 
 def evaluate_adoption_gate(
     *,
     current_skill_md: str,
     proposed_skill_md: str | None = None,
+    skill_name: str | None = None,
     target_model: str,
     target_harness: str,
     target_effort: str = "default",
@@ -261,7 +308,10 @@ def evaluate_adoption_gate(
         raise ValueError(f"Unsupported target_effort {target_effort!r}; expected one of {VALID_EFFORT_LEVELS}")
     tier_s = str(model_tier or "").strip().lower()
     if not tier_s or tier_s not in VALID_MODEL_TIERS:
-        tier_s = infer_model_tier(model_s, effort_s)
+        tier_s = infer_model_tier(model_s)
+    variant_id = skill_variant_id(
+        skill_name, model_s, effort_s, skill_md=proposed_skill_md or current_skill_md
+    )
     if not model_s or not harness_s:
         raise ValueError("Both target_model and target_harness must be explicitly recorded.")
     if not math.isfinite(total_cost_usd) or total_cost_usd < 0.0:
@@ -596,6 +646,7 @@ def evaluate_adoption_gate(
         "target_model": model_s,
         "target_effort": effort_s,
         "model_tier": tier_s,
+        "variant_id": variant_id,
         "target_harness": harness_s,
         "transfer_scope": transfer_scope,
         "extrapolation_policy": "tested_pair_only_do_not_extrapolate",
