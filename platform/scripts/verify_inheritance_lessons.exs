@@ -664,6 +664,66 @@ assert!.(
   "OrderBridge permits restart only when archive missing and checkpoints stalled"
 )
 
+# OrderBridge live FencedRecovery wiring (shadow default, canary enforcement, R30 delivery-only)
+assert!.(
+  OrderBridge.fenced_recovery_mode() == :shadow,
+  "OrderBridge FencedRecovery defaults strictly to :shadow mode"
+)
+
+ob_shadow_state = FencedRecovery.new("ob-job-1", 1000, mode: OrderBridge.fenced_recovery_mode())
+
+{:shadow, ob_shadow_res, ob_shadow_after} =
+  OrderBridge.evaluate_fenced_replacement(ob_shadow_state, %{
+    worker_launched_at: ~U[2026-12-24 10:00:00Z],
+    latest_poll_at: ~U[2026-12-24 10:05:00Z],
+    active_workers: 0,
+    expected_generation: 1,
+    dispatch_key: "ob-d1",
+    reserve_cents: 250
+  })
+
+assert!.(
+  ob_shadow_res.mode == :shadow and ob_shadow_after.generation == 1,
+  "OrderBridge shadow mode audits without mutating generation"
+)
+
+ob_canary_state = FencedRecovery.new("ob-job-2", 1000, mode: :canary)
+
+{:ok, ob_canary_res, ob_canary_gen2} =
+  OrderBridge.evaluate_fenced_replacement(ob_canary_state, %{
+    worker_launched_at: ~U[2026-12-24 10:00:00Z],
+    latest_poll_at: ~U[2026-12-24 10:05:00Z],
+    active_workers: 0,
+    expected_generation: 1,
+    dispatch_key: "ob-c1",
+    reserve_cents: 250
+  })
+
+assert!.(
+  ob_canary_res.mode == :canary and ob_canary_gen2.generation == 2,
+  "OrderBridge canary mode commits generation 2"
+)
+
+{:error, :stale_generation_fenced, _} =
+  OrderBridge.evaluate_fenced_replacement(ob_canary_gen2, %{
+    worker_launched_at: ~U[2026-12-24 10:00:00Z],
+    latest_poll_at: ~U[2026-12-24 10:06:00Z],
+    active_workers: 0,
+    expected_generation: 1,
+    dispatch_key: "ob-c2",
+    reserve_cents: 250
+  })
+
+assert!.(true, "OrderBridge canary fences stale generation 1 launcher")
+
+{:retry_delivery_only, ob_deliv} =
+  OrderBridge.record_delivery_failure_fenced(ob_canary_gen2, "HTTP 502")
+
+assert!.(
+  ob_deliv.generation == 2 and ob_deliv.rebuilds_triggered == 1,
+  "OrderBridge delivery failure retries delivery only without rebuilding"
+)
+
 File.rm_rf!(tmp_dir)
 
 # Clean up live Postgres test rows
