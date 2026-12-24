@@ -227,6 +227,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "target_model" => model,
       "target_effort" => effort,
       "model_tier" => tier,
+      "variant_id" => skill_variant_id(Map.get(job, :title), model, effort),
       "target_harness" => harness,
       "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",
@@ -288,6 +289,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "target_model" => model,
       "target_effort" => effort,
       "model_tier" => tier,
+      "variant_id" => skill_variant_id(Map.get(job, :title), model, effort),
       "target_harness" => harness,
       "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",
@@ -362,8 +364,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
     tier =
       normalize_tier(
         first_present([summary["model_tier"], req["model_tier"]]),
-        model,
-        effort
+        model
       )
 
     harness =
@@ -384,14 +385,14 @@ defmodule UpliftFactory.Factory.AdoptionGate do
 
   defp normalize_effort(_), do: "default"
 
-  defp normalize_tier(raw, model, effort) when is_binary(raw) do
+  defp normalize_tier(raw, model) when is_binary(raw) do
     clean = raw |> String.trim() |> String.downcase()
-    if clean in ~w(frontier mid_level small_model), do: clean, else: infer_tier(model, effort)
+    if clean in ~w(frontier mid_level small_model), do: clean, else: infer_tier(model)
   end
 
-  defp normalize_tier(_, model, effort), do: infer_tier(model, effort)
+  defp normalize_tier(_, model), do: infer_tier(model)
 
-  defp infer_tier(model, effort) do
+  defp infer_tier(model) do
     lower = model |> to_string() |> String.downcase()
 
     cond do
@@ -405,7 +406,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
         "gemini-3",
         "gemini-2.5"
       ]) ->
-        if(effort in ["low", "none"], do: "mid_level", else: "frontier")
+        "frontier"
 
       String.contains?(lower, ["4b", "nano", "glimmer", "qwen3-8b"]) ->
         "small_model"
@@ -413,6 +414,56 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       true ->
         "mid_level"
     end
+  end
+
+  @model_variant_tags %{
+    "gpt-6.3-astra" => "Astra_6_3",
+    "gpt-6.2-astra" => "Astra_6_2",
+    "gpt-6.2-sol" => "Sol_6_2",
+    "gemini-4-neon" => "Gemini_4_Neon",
+    "claude-opus-5-5" => "Opus_5_5",
+    "claude-fable-5-2" => "Fable_5_2",
+    "qwen4-35b-a3b" => "Qwen4_35B",
+    "inkling-2-mini" => "Inkling_2_Mini",
+    "nemotron-3-nano-4b" => "Nemotron_3_Nano_4B",
+    "muse-glimmer" => "Muse_Glimmer",
+    "claude-opus-4" => "Opus_4",
+    "claude-sonnet-4" => "Sonnet_4",
+    "gpt-5" => "GPT_5",
+    "gpt-4o" => "GPT_4o",
+    "gemini-3-pro" => "Gemini_3_Pro",
+    "gemini-2.5-pro" => "Gemini_2_5_Pro"
+  }
+
+  @doc "Builds a canonical per-(skill, model, effort) deliverable ID, e.g. `media-use_Astra_6_3_high`."
+  @spec skill_variant_id(String.t() | nil, String.t(), String.t()) :: String.t()
+  def skill_variant_id(skill_name, model, effort) do
+    slug = sanitize_variant_slug(skill_name)
+    norm = model |> to_string() |> String.trim() |> String.downcase()
+    tag = Map.get(@model_variant_tags, norm) || sanitize_model_tag(model)
+    "#{slug}_#{tag}_#{normalize_effort(effort)}"
+  end
+
+  defp sanitize_variant_slug(raw) do
+    clean =
+      (raw || "skill")
+      |> to_string()
+      |> String.trim()
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9-]+/, "-")
+      |> String.trim("-")
+
+    if clean == "", do: "skill", else: String.slice(clean, 0, 48)
+  end
+
+  defp sanitize_model_tag(model) do
+    clean =
+      model
+      |> to_string()
+      |> String.replace(~r/[^A-Za-z0-9]+/, "_")
+      |> String.trim("_")
+
+    if clean == "", do: "Model", else: String.slice(clean, 0, 32)
   end
 
   defp normalize_engine_harness(nil), do: nil
@@ -552,7 +603,8 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       })
 
     effort = normalize_effort(p["target_effort"])
-    tier = normalize_tier(p["model_tier"], model, effort)
+    tier = normalize_tier(p["model_tier"], model)
+    variant_id = p["variant_id"] || skill_variant_id(p["skill_name"], model, effort)
 
     payload = %{
       "schema_version" => @schema_version,
@@ -563,6 +615,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "target_model" => model,
       "target_effort" => effort,
       "model_tier" => tier,
+      "variant_id" => variant_id,
       "target_harness" => harness,
       "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",

@@ -149,25 +149,29 @@ class TestPairedContrastAndAdoptionGate(unittest.TestCase):
         gate_low = evaluate_adoption_gate(
             current_skill_md=current_md,
             proposed_skill_md=proposed_md,
+            skill_name="media-use",
             target_model="gpt-6.3-astra",
             target_effort="low",
             target_harness="codex",
             baseline_results=base_results,
             candidate_results=cand_results,
         )
-        gate_pers = evaluate_adoption_gate(
+        gate_high = evaluate_adoption_gate(
             current_skill_md=current_md,
             proposed_skill_md=proposed_md,
+            skill_name="media-use",
             target_model="gpt-6.3-astra",
-            target_effort="persistent",
+            target_effort="high",
             target_harness="codex",
             baseline_results=base_results,
             candidate_results=cand_results,
         )
-        self.assertEqual(gate_low["model_tier"], "mid_level")
+        self.assertEqual(gate_low["model_tier"], "frontier")
         self.assertEqual(gate_low["target_effort"], "low")
-        self.assertEqual(gate_pers["model_tier"], "frontier")
-        self.assertEqual(gate_pers["target_effort"], "persistent")
+        self.assertEqual(gate_low["variant_id"], "media-use_Astra_6_3_low")
+        self.assertEqual(gate_high["model_tier"], "frontier")
+        self.assertEqual(gate_high["target_effort"], "high")
+        self.assertEqual(gate_high["variant_id"], "media-use_Astra_6_3_high")
 
     def test_adoption_gate_keep_current_on_over_trigger_regression_and_baseline_equivalence(self) -> None:
         current_md = "# Skill v1\nRule A.\n"
