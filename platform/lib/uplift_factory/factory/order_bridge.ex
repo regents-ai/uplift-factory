@@ -39,7 +39,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Factory
-  alias UpliftFactory.Factory.{Autopilot, ManagedOrder, Workspace}
+  alias UpliftFactory.Factory.{AdoptionGate, Autopilot, ManagedOrder, Workspace}
 
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
@@ -57,6 +57,238 @@ defmodule UpliftFactory.Factory.OrderBridge do
       _other -> false
     end
   end
+
+  @doc """
+  Graduated Environment Guard 1 (Poll-Freshness Guard — read-only):
+
+  Refuses launching a replacement worker when `latest_poll_at` is nil or older
+  than `worker_launched_at`. Forces a fresh poll first so stale `0`-worker polls
+  never trigger duplicate launches.
+  """
+  @spec check_poll_freshness(
+          DateTime.t() | integer() | String.t(),
+          DateTime.t() | integer() | String.t() | nil,
+          non_neg_integer()
+        ) ::
+          {:stale_poll | :worker_active | :fresh_zero, map()}
+  def check_poll_freshness(worker_launched_at, latest_poll_at, reported_active_workers \\ 0) do
+    launched_us = normalize_timestamp_us(worker_launched_at)
+    poll_us = normalize_timestamp_us(latest_poll_at)
+
+    cond do
+      is_nil(launched_us) or is_nil(poll_us) or poll_us < launched_us ->
+        {:stale_poll,
+         %{
+           allow_replacement: false,
+           action: :force_fresh_poll_first,
+           stale_poll: true,
+           worker_launched_at: worker_launched_at,
+           latest_poll_at: latest_poll_at,
+           reported_active_workers: reported_active_workers,
+           reason:
+             "Latest health/session poll is older than worker launch timestamp; refuse replacement launch and force a fresh poll first."
+         }}
+
+      reported_active_workers > 0 ->
+        {:worker_active,
+         %{
+           allow_replacement: false,
+           action: :keep_running,
+           stale_poll: false,
+           worker_launched_at: worker_launched_at,
+           latest_poll_at: latest_poll_at,
+           reported_active_workers: reported_active_workers,
+           reason: "Fresh poll confirms worker is active; do not launch a replacement."
+         }}
+
+      true ->
+        {:fresh_zero,
+         %{
+           allow_replacement: true,
+           action: :allow_replacement,
+           stale_poll: false,
+           worker_launched_at: worker_launched_at,
+           latest_poll_at: latest_poll_at,
+           reported_active_workers: 0,
+           reason: "Fresh post-launch poll confirms zero active workers; replacement permitted."
+         }}
+    end
+  end
+
+  @doc """
+  Enforces the Poll-Freshness Guard before launching a replacement worker.
+
+  When the current poll is stale (`latest_poll_at < worker_launched_at`), refuses
+  immediately unless `:fresh_poll_fn` is provided to force one fresh poll first
+  and re-check freshness.
+  """
+  @spec guard_replacement_launch(
+          DateTime.t() | integer() | String.t(),
+          DateTime.t() | integer() | String.t() | nil,
+          keyword()
+        ) ::
+          {:ok, :allow_replacement, map()}
+          | {:ok, :keep_running, map()}
+          | {:error, {:stale_poll_refused, map()}}
+  def guard_replacement_launch(worker_launched_at, latest_poll_at, opts \\ []) do
+    active = Keyword.get(opts, :reported_active_workers, 0)
+    fresh_poll_fn = Keyword.get(opts, :fresh_poll_fn)
+
+    case check_poll_freshness(worker_launched_at, latest_poll_at, active) do
+      {:fresh_zero, info} ->
+        {:ok, :allow_replacement, info}
+
+      {:worker_active, info} ->
+        {:ok, :keep_running, info}
+
+      {:stale_poll, stale_info} when is_function(fresh_poll_fn, 0) ->
+        recheck_fresh_poll(worker_launched_at, stale_info, fresh_poll_fn.())
+
+      {:stale_poll, stale_info} ->
+        {:error, {:stale_poll_refused, Map.put(stale_info, :forced_fresh_poll, false)}}
+    end
+  end
+
+  defp recheck_fresh_poll(worker_launched_at, _stale_info, {fresh_ts, fresh_active}) do
+    case check_poll_freshness(worker_launched_at, fresh_ts, fresh_active) do
+      {:fresh_zero, info} ->
+        {:ok, :allow_replacement, Map.put(info, :forced_fresh_poll, true)}
+
+      {:worker_active, info} ->
+        {:ok, :keep_running, Map.put(info, :forced_fresh_poll, true)}
+
+      {:stale_poll, still_stale} ->
+        {:error, {:stale_poll_refused, Map.put(still_stale, :forced_fresh_poll, true)}}
+    end
+  end
+
+  defp recheck_fresh_poll(_worker_launched_at, stale_info, _other) do
+    {:error, {:stale_poll_refused, Map.put(stale_info, :forced_fresh_poll, true)}}
+  end
+
+  @doc """
+  Graduated Environment Guard 2 (Intact-Archive Recovery Guard — strictly read-only):
+
+  When a remote SSH/Colab session drops or goes silent, inspects checkpoint
+  progression and verifies whether the target output archive already exists
+  intact on disk before allowing kill/restart from scratch.
+  """
+  @spec inspect_dropped_order_archive(String.t() | nil, keyword()) ::
+          {:recover_existing_archive | :wait_for_checkpoint | :restart_allowed, map()}
+  # Path is validated against the job's workspace or caller-supplied archive target.
+  # sobelow_skip ["Traversal.FileModule"]
+  def inspect_dropped_order_archive(archive_path, opts \\ []) do
+    expected_sha256 = Keyword.get(opts, :expected_sha256)
+    checkpoints = Keyword.get(opts, :checkpoint_history, [])
+    advancing? = checkpoints_advancing?(checkpoints)
+
+    case check_intact_archive_on_disk(archive_path, expected_sha256) do
+      {:ok, archive_info} ->
+        {:recover_existing_archive,
+         Map.merge(archive_info, %{
+           action: :recover_and_verify,
+           intact_archive: true,
+           checkpoints_advancing: advancing?,
+           kill_or_restart: false,
+           reason:
+             "Intact verified output archive already exists on disk; recover and run remaining checks instead of restarting from scratch."
+         })}
+
+      {:error, reason} when advancing? ->
+        {:wait_for_checkpoint,
+         %{
+           action: :back_off_and_monitor,
+           archive_path: archive_path,
+           archive_status: reason,
+           intact_archive: false,
+           checkpoints_advancing: true,
+           kill_or_restart: false,
+           reason:
+             "Checkpoints are actively advancing; back off and monitor instead of killing or restarting."
+         }}
+
+      {:error, reason} ->
+        {:restart_allowed,
+         %{
+           action: :safe_to_restart,
+           archive_path: archive_path,
+           archive_status: reason,
+           intact_archive: false,
+           checkpoints_advancing: false,
+           kill_or_restart: true,
+           reason:
+             "No intact archive on disk (#{inspect(reason)}) and checkpoints are not advancing; clean restart permitted."
+         }}
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp check_intact_archive_on_disk(nil, _expected), do: {:error, :no_archive_path}
+  defp check_intact_archive_on_disk("", _expected), do: {:error, :no_archive_path}
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp check_intact_archive_on_disk(archive_path, expected_sha256) when is_binary(archive_path) do
+    with true <- File.regular?(archive_path) || {:error, :missing_archive},
+         {:ok, bytes} <- File.read(archive_path),
+         true <- byte_size(bytes) > 0 || {:error, :empty_archive},
+         actual_sha = :sha256 |> :crypto.hash(bytes) |> Base.encode16(case: :lower),
+         :ok <- verify_expected_digest(actual_sha, expected_sha256),
+         :ok <- verify_tar_entries(bytes) do
+      {:ok,
+       %{
+         archive_path: archive_path,
+         sha256: actual_sha,
+         size_bytes: byte_size(bytes)
+       }}
+    end
+  end
+
+  defp verify_expected_digest(_actual, nil), do: :ok
+  defp verify_expected_digest(_actual, ""), do: :ok
+
+  defp verify_expected_digest(actual, expected) when is_binary(expected) do
+    clean_expected =
+      expected |> String.trim() |> String.downcase() |> String.replace_prefix("sha256:", "")
+
+    if actual == clean_expected, do: :ok, else: {:error, :sha256_mismatch}
+  end
+
+  defp checkpoints_advancing?([_, _ | _] = history) do
+    steps =
+      history
+      |> Enum.map(&extract_checkpoint_step/1)
+      |> Enum.reject(&is_nil/1)
+
+    case Enum.take(steps, -2) do
+      [prev, curr] -> curr > prev
+      _ -> false
+    end
+  end
+
+  defp checkpoints_advancing?(_), do: false
+
+  defp extract_checkpoint_step(n) when is_number(n), do: n * 1.0
+
+  defp extract_checkpoint_step(%{} = m) do
+    normalized = Map.new(m, fn {k, v} -> {to_string(k), v} end)
+    val = normalized["step"] || normalized["progress"] || normalized["completed"]
+    if is_number(val), do: val * 1.0, else: nil
+  end
+
+  defp extract_checkpoint_step(_), do: nil
+
+  defp normalize_timestamp_us(%DateTime{} = dt), do: DateTime.to_unix(dt, :microsecond)
+  defp normalize_timestamp_us(n) when is_integer(n), do: n
+  defp normalize_timestamp_us(n) when is_float(n), do: round(n * 1_000_000)
+
+  defp normalize_timestamp_us(s) when is_binary(s) do
+    case DateTime.from_iso8601(String.trim(s)) do
+      {:ok, dt, _offset} -> DateTime.to_unix(dt, :microsecond)
+      _ -> nil
+    end
+  end
+
+  defp normalize_timestamp_us(_), do: nil
 
   @doc "Enqueues an idempotent Oban delivery job for `job_id` / `order_id`."
   @spec enqueue_delivery(String.t(), String.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
@@ -191,6 +423,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
              archive_path = Path.join(job.project.workspace, artifact.path),
              {:ok, bytes} <- File.read(archive_path),
              {:ok, trace} <- UpliftFactory.Factory.SkillTrace.for_stage(job),
+             _ = maybe_report_adoption_gate_progress(cfg, job, order_id),
              {:ok, %{status: status, body: ack}} when status in 200..299 <-
                request(:post, cfg, "#{cfg.path_prefix}/#{order_id}/deliver",
                  receive_timeout: @deliver_timeout_ms,
@@ -312,8 +545,8 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   defp resume_pilot(cfg, %{delivered_at: nil, state: state} = job)
        when state in [:failed, :cancelled] do
-    with {:ok, job} <- Ash.load(job, :steps, actor: %SystemActor{}) do
-      if Autopilot.completed_pilot_report?(job.steps), do: :ok, else: notify_failed(cfg, job)
+    with {:ok, job} <- Ash.load(job, [:project, steps: :artifacts], actor: %SystemActor{}) do
+      handle_failed_pilot(cfg, job)
     end
   end
 
@@ -340,6 +573,52 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   defp resume_pilot(_cfg, _job), do: :ok
+
+  defp handle_failed_pilot(cfg, job) do
+    cond do
+      Autopilot.completed_pilot_report?(job.steps) ->
+        :ok
+
+      intact_job_package_on_disk?(job) ->
+        recover_intact_job_archive(cfg, job)
+
+      true ->
+        notify_failed(cfg, job)
+    end
+  end
+
+  defp recover_intact_job_archive(cfg, job) do
+    _ =
+      report_progress(
+        cfg,
+        job.external_order_id,
+        "recovering_archive",
+        "Intact verified output archive found on disk for job #{job.id}; recovering without restart."
+      )
+
+    case enqueue_delivery(job.id, job.external_order_id) do
+      {:ok, _queued} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp intact_job_package_on_disk?(job) do
+    pkg =
+      (job.steps || [])
+      |> Enum.flat_map(&(&1.artifacts || []))
+      |> Enum.find(&(&1.kind == :package))
+
+    case {pkg, job.project} do
+      {%{path: rel, sha256: sha}, %{workspace: ws}} when is_binary(rel) and is_binary(ws) ->
+        match?(
+          {:recover_existing_archive, _},
+          inspect_dropped_order_archive(Path.join(ws, rel), expected_sha256: sha)
+        )
+
+      _ ->
+        false
+    end
+  end
 
   @doc "Sends a best-effort live progress heartbeat to the public Techtree site."
   @spec report_progress(map(), String.t(), String.t(), String.t(), map()) ::
@@ -403,7 +682,16 @@ defmodule UpliftFactory.Factory.OrderBridge do
          {:ok, job} <-
            open_line(kind_atom, project.id, material_dir, order_id, runbook, actor) do
       File.rm_rf!(staging_root)
-      _ = report_progress(cfg, order_id, "claimed", "Job #{job.id} opened in Uplift Factory.")
+
+      _ =
+        report_progress(
+          cfg,
+          order_id,
+          "claimed",
+          "Job #{job.id} opened in Uplift Factory.",
+          claimed_progress_extra(runbook)
+        )
+
       :ok
     else
       {:error, reason} -> {:error, {order_id, reason}}
@@ -540,15 +828,18 @@ defmodule UpliftFactory.Factory.OrderBridge do
   @doc false
   # sobelow_skip ["Traversal.FileModule"]
   def check_pilot_material(%{skills_pilot_success: _} = runbook, dir) do
-    synthesized? =
-      Map.get(runbook, :synthesize_env) == true or
-        Map.get(runbook, :env_mode) == "synthesized_skill2env"
+    env_mode = Map.get(runbook, :env_mode)
+    has_proposed? = File.regular?(Path.join(dir, "PROPOSED_SKILL.md"))
 
     cond do
       not File.regular?(Path.join(dir, "SKILL.md")) ->
         {:error, :missing_skill_md}
 
-      synthesized? or File.dir?(Path.join(dir, "cases")) ->
+      ManagedOrder.adoption_gate_env_mode?(env_mode) and not has_proposed? ->
+        {:error, :missing_proposed_skill_md}
+
+      synthesized_pilot_material?(runbook, env_mode, has_proposed?) or
+          File.dir?(Path.join(dir, "cases")) ->
         :ok
 
       true ->
@@ -565,6 +856,56 @@ defmodule UpliftFactory.Factory.OrderBridge do
   end
 
   def check_pilot_material(_, _), do: :ok
+
+  defp synthesized_pilot_material?(runbook, env_mode, has_proposed?) do
+    Map.get(runbook, :synthesize_env) == true or env_mode == "synthesized_skill2env" or
+      adoption_gate_pilot?(runbook, env_mode, has_proposed?)
+  end
+
+  defp adoption_gate_pilot?(runbook, env_mode, has_proposed?) do
+    offer = Map.get(runbook, :skills_pilot_offer) || Map.get(runbook, :managed_offer)
+
+    has_proposed? or ManagedOrder.adoption_gate_env_mode?(env_mode) or
+      ManagedOrder.adoption_gate_offer?(offer)
+  end
+
+  defp claimed_progress_extra(runbook) do
+    env_mode = Map.get(runbook, :env_mode)
+    offer = Map.get(runbook, :skills_pilot_offer) || Map.get(runbook, :managed_offer)
+
+    gate? =
+      ManagedOrder.adoption_gate_env_mode?(env_mode) or
+        ManagedOrder.adoption_gate_offer?(offer)
+
+    %{}
+    |> maybe_put_extra(:target_harness, Map.get(runbook, :target_harness))
+    |> maybe_put_extra(:env_mode, env_mode)
+    |> maybe_put_extra(:skill_mode, if(gate?, do: "adoption_gate", else: nil))
+  end
+
+  defp maybe_report_adoption_gate_progress(cfg, %{project: %{kind: :skill}} = job, order_id) do
+    gate = AdoptionGate.build_for_job(job)
+
+    report_progress(
+      cfg,
+      order_id,
+      "packaging",
+      "Adoption Gate verified: #{gate["verdict_label"]}.",
+      %{
+        adoption_gate_v1: gate,
+        target_harness: gate["target_harness"],
+        skill_mode: "adoption_gate"
+      }
+    )
+  rescue
+    _ -> :ok
+  end
+
+  defp maybe_report_adoption_gate_progress(_cfg, _job, _order_id), do: :ok
+
+  defp maybe_put_extra(map, _key, nil), do: map
+  defp maybe_put_extra(map, _key, ""), do: map
+  defp maybe_put_extra(map, key, val), do: Map.put(map, key, val)
 
   defp managed_material_error(offer) do
     cond do

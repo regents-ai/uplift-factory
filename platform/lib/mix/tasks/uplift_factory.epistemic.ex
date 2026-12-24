@@ -34,7 +34,7 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
 
   def run([]) do
     Mix.raise(
-      "Usage: mix uplift_factory.epistemic <freeze|event|claim|review|reproduce|allocate|basin-check|resurface|status> [--json '{...}']"
+      "Usage: mix uplift_factory.epistemic <freeze|event|claim|review|reproduce|calibrate-reviewer|decision|classify-incident|curiosity-probe|allocate|basin-check|resurface|status> [--json '{...}']"
     )
   end
 
@@ -52,6 +52,10 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
   defp dispatch("claim", input, actor), do: handle_claim(input, actor)
   defp dispatch("review", input, actor), do: handle_review(input, actor)
   defp dispatch("reproduce", input, actor), do: handle_reproduce(input, actor)
+  defp dispatch("calibrate-reviewer", input, actor), do: handle_calibrate_reviewer(input, actor)
+  defp dispatch("decision", input, actor), do: handle_decision(input, actor)
+  defp dispatch("classify-incident", input, actor), do: handle_classify_incident(input, actor)
+  defp dispatch("curiosity-probe", input, actor), do: handle_curiosity_probe(input, actor)
   defp dispatch("allocate", input, actor), do: handle_allocate(input, actor)
   defp dispatch("basin-check", input, actor), do: handle_basin_check(input, actor)
   defp dispatch("resurface", input, actor), do: handle_resurface(input, actor)
@@ -205,6 +209,8 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
     r = Map.get(input, "review") || input
 
     with {:ok, claim} <- Epistemic.get_claim(claim_id, actor: actor),
+         {:ok, camp} <- Epistemic.get_campaign(claim.campaign_id, actor: actor),
+         retired_ids = retired_reviewer_ids(camp),
          {:ok, updated} <-
            Epistemic.record_blind_review(
              claim,
@@ -214,12 +220,146 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
                joint_status: Map.fetch!(r, "joint_status"),
                concrete_probe_run: Map.fetch!(r, "concrete_probe_run"),
                failure_found: Map.fetch!(r, "failure_found"),
-               residual_uncertainty: Map.fetch!(r, "residual_uncertainty")
+               residual_uncertainty: Map.fetch!(r, "residual_uncertainty"),
+               verification_check: Map.get(r, "verification_check"),
+               retired_reviewer_ids: retired_ids
              },
              actor: actor
            ) do
       {:ok, serialize_claim(updated)}
     end
+  end
+
+  defp handle_calibrate_reviewer(input, actor) do
+    slug = Map.fetch!(input, "slug")
+    trial = Map.get(input, "trial") || input
+
+    with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor),
+         {:ok, updated} <-
+           Epistemic.record_reviewer_calibration(
+             camp,
+             %{
+               trial: trial,
+               max_false_positive_rate: to_float(Map.get(input, "max_false_positive_rate", 0.25)),
+               min_true_positive_rate: to_float(Map.get(input, "min_true_positive_rate", 0.70)),
+               min_trials_for_retirement: Map.get(input, "min_trials_for_retirement", 2)
+             },
+             actor: actor
+           ) do
+      reviewer_id = to_string(Map.get(trial, "reviewer_id", ""))
+      stats = Map.get(updated.reviewer_calibrations || %{}, reviewer_id, %{})
+
+      ev_type =
+        if Map.get(stats, "status") == "retired",
+          do: :reviewer_retired,
+          else: :reviewer_calibrated
+
+      _ =
+        Epistemic.append_event(
+          %{
+            campaign_id: updated.id,
+            event_type: ev_type,
+            actor_role: "calibrator",
+            wave: updated.current_wave,
+            payload: stats
+          },
+          actor: actor
+        )
+
+      {:ok, %{campaign: serialize_campaign(updated), reviewer_stats: stats}}
+    end
+  end
+
+  defp handle_decision(input, actor) do
+    slug = Map.fetch!(input, "slug")
+    record = Map.get(input, "decision_record") || input
+
+    with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor),
+         {:ok, updated} <-
+           Epistemic.record_decision_record(camp, %{decision_record: record}, actor: actor) do
+      latest = List.last(updated.decision_records || [])
+
+      _ =
+        Epistemic.append_event(
+          %{
+            campaign_id: updated.id,
+            event_type: :decision_record_logged,
+            actor_role: "coordinator",
+            wave: updated.current_wave,
+            mechanism_family: Map.get(latest || %{}, "mechanism_family"),
+            payload: latest || %{}
+          },
+          actor: actor
+        )
+
+      {:ok, %{campaign: serialize_campaign(updated), decision_record: latest}}
+    end
+  end
+
+  defp handle_classify_incident(input, actor) do
+    slug = Map.fetch!(input, "slug")
+    incident = Map.get(input, "incident") || input
+
+    with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor),
+         {:ok, updated} <-
+           Epistemic.record_incident(camp, %{incident: incident}, actor: actor) do
+      latest = List.last(updated.incident_log || [])
+
+      _ =
+        Epistemic.append_event(
+          %{
+            campaign_id: updated.id,
+            event_type: :incident_classified,
+            actor_role: "incident_classifier",
+            wave: updated.current_wave,
+            payload: latest || %{}
+          },
+          actor: actor
+        )
+
+      {:ok, %{campaign: serialize_campaign(updated), incident: latest}}
+    end
+  end
+
+  defp handle_curiosity_probe(input, actor) do
+    slug = Map.fetch!(input, "slug")
+
+    with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor) do
+      dispatch_curiosity_probe(camp, input, actor)
+    end
+  end
+
+  defp dispatch_curiosity_probe(camp, %{"outcome" => %{} = outcome} = input, actor) do
+    probe = Map.get(input, "probe") || %{}
+    recorded = BasinExitEngine.record_curiosity_outcome(probe, outcome)
+
+    with {:ok, updated} <-
+           Epistemic.record_curiosity_probe(camp, %{probe_outcome: recorded}, actor: actor) do
+      _ =
+        Epistemic.append_event(
+          %{
+            campaign_id: updated.id,
+            event_type: :curiosity_probe_triggered,
+            actor_role: "basin_exit_engine",
+            wave: updated.current_wave,
+            mechanism_family: Map.get(recorded, "mechanism_family"),
+            payload: recorded
+          },
+          actor: actor
+        )
+
+      {:ok, %{campaign: serialize_campaign(updated), curiosity_outcome: recorded}}
+    end
+  end
+
+  defp dispatch_curiosity_probe(camp, input, _actor) do
+    BasinExitEngine.select_curiosity_probes(
+      camp.dead_ends || [],
+      budget_fraction: to_float(Map.get(input, "budget_fraction", 0.08)),
+      wave_budget: to_float(Map.get(input, "wave_budget", 100.0)),
+      seed: Map.get(input, "seed", 20_261_224),
+      max_probes: Map.get(input, "max_probes", 2)
+    )
   end
 
   defp handle_reproduce(input, actor) do
@@ -307,8 +447,19 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
       zero_ig_waves: c.zero_ig_waves,
       retired_splits: c.retired_splits,
       dead_ends_count: length(c.dead_ends || []),
-      basin_exits_count: length(c.basin_exits || [])
+      basin_exits_count: length(c.basin_exits || []),
+      decision_records_count: length(c.decision_records || []),
+      incident_log_count: length(c.incident_log || []),
+      curiosity_probes_count: length(c.curiosity_probes || []),
+      retired_reviewers: retired_reviewer_ids(c)
     }
+  end
+
+  defp retired_reviewer_ids(camp) do
+    (camp.reviewer_calibrations || %{})
+    |> Enum.filter(fn {_id, stats} -> is_map(stats) and Map.get(stats, "status") == "retired" end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
   end
 
   defp serialize_claim(%Claim{} = c) do

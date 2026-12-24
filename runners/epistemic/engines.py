@@ -13,12 +13,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-from .backend import EpistemicBackend, EpistemicError
+from .backend import EpistemicBackend, EpistemicError, run_verification_check, validate_verification_check
 
 COLAB_CU_PER_HOUR: dict[str, float] = {
     "CPU": 0.08,
@@ -175,6 +177,77 @@ class BasinExitEngine:
                     }
                 )
         return matches
+
+    def select_curiosity_probes(
+        self,
+        slug: str,
+        *,
+        budget_fraction: float = 0.08,
+        wave_budget: float = 100.0,
+        seed: int = 20261224,
+        max_probes: int = 2,
+    ) -> dict[str, Any]:
+        """Reserve a 5–10% Dead-End Curiosity Budget to randomly re-probe skipped dead-end routes."""
+        if budget_fraction < 0.05 or budget_fraction > 0.10:
+            raise EpistemicError(
+                f"curiosity budget_fraction must be between 0.05 and 0.10; got {budget_fraction}"
+            )
+        if wave_budget <= 0:
+            raise EpistemicError("wave_budget must be positive")
+
+        state = self.backend.get_campaign(slug)
+        dead_ends = list(state.get("dead_ends", []))
+        reserved = round(float(wave_budget) * float(budget_fraction), 4)
+        if not dead_ends:
+            selected: list[dict[str, Any]] = []
+        else:
+            probe_count = min(len(dead_ends), max(1, min(int(max_probes), math.ceil(len(dead_ends) * budget_fraction))))
+            indexed = list(enumerate(dead_ends))
+            indexed.sort(
+                key=lambda item: hashlib.sha256(
+                    f"{seed}:{item[1].get('id', item[0])}:{item[1].get('mechanism_family', '')}".encode("utf-8")
+                ).digest()
+            )
+            selected = [de for _, de in indexed[:probe_count]]
+
+        return {
+            "budget_fraction": float(budget_fraction),
+            "wave_budget": float(wave_budget),
+            "reserved_curiosity_budget": reserved,
+            "dead_end_pool_size": len(dead_ends),
+            "probes": [
+                {
+                    "dead_end_id": de.get("id"),
+                    "mechanism_family": de.get("mechanism_family"),
+                    "hypothesis": de.get("hypothesis"),
+                    "suspected_mechanism": de.get("suspected_mechanism"),
+                    "selection_reason": "curiosity_budget_reprobe",
+                }
+                for de in selected
+            ],
+        }
+
+    def record_curiosity_probe_outcome(
+        self,
+        slug: str,
+        probe: dict[str, Any],
+        *,
+        metric_gain: float = 0.0,
+        missed_win: bool | None = None,
+        evidence: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Log a dead-end curiosity re-probe result and flag missed wins when a dead end succeeds."""
+        is_missed_win = bool(metric_gain > 0.0) if missed_win is None else bool(missed_win or metric_gain > 0.0)
+        outcome = {
+            "dead_end_id": probe.get("dead_end_id"),
+            "mechanism_family": probe.get("mechanism_family"),
+            "hypothesis": probe.get("hypothesis"),
+            "missed_win": is_missed_win,
+            "metric_gain": round(float(metric_gain), 6),
+            "evidence": dict(evidence or {}),
+            "action_recommended": "reopen_mechanism_family" if is_missed_win else "keep_in_dead_end_ledger",
+        }
+        return self.backend.record_curiosity_probe(slug, outcome)
 
 
 class SaturationMonitor:
@@ -426,10 +499,81 @@ class BlindReviewRouter:
                 f"ARTIFACT PATH: {packet['artifact_path']} (sha256={packet['artifact_sha256']})\n"
                 f"CONTROL METRICS: {packet['control_metrics']}\n"
                 f"SHARED CONTROLS: {packet['shared_controls']}\n"
-                "RETURN JSON: {joint_status: 'cleared'|'broken'|'uncertain', concrete_probe_run, failure_found, residual_uncertainty}"
+                "RUNNABLE CHECK REQUIREMENT: Prose-only objections are rejected. You MUST return an "
+                "independently runnable verification_check object with {command, expected_exit_code, expected_assertion}.\n"
+                "RETURN JSON: {joint_status: 'cleared'|'broken'|'uncertain', concrete_probe_run, failure_found, "
+                "residual_uncertainty, verification_check: {command, expected_exit_code, expected_assertion}}"
             )
             prompts.append({"failure_mode": mode, "packet": packet, "prompt": prompt})
         return prompts
+
+
+class TwoSessionReviewerCalibrator:
+    """Calibrates blind failure-mode reviewers across two strictly separate blind sessions.
+
+    Session A (defective candidate): reviewer must identify the defect and emit
+    an independently runnable verification_check that reproduces it.
+    Session B (repaired candidate): the exact same check (matching SHA-256) must
+    pass AND the reviewer must clear the repair.
+    Tracks per-reviewer TPR/FPR and flags/retires noisy over-objecting reviewers.
+    """
+
+    def __init__(self, backend: EpistemicBackend) -> None:
+        self.backend = backend
+
+    def calibrate_live_pair(
+        self,
+        slug: str,
+        *,
+        reviewer_id: str,
+        failure_mode: str,
+        session_a_id: str,
+        session_a_joint_status: str,
+        verification_check: dict[str, Any],
+        defective_cwd: str | Path,
+        session_b_id: str,
+        session_b_joint_status: str,
+        repaired_cwd: str | Path,
+        max_false_positive_rate: float = 0.25,
+        min_true_positive_rate: float = 0.70,
+        min_trials_for_retirement: int = 2,
+    ) -> dict[str, Any]:
+        """Run the reviewer's exact verification_check against defective (A) and repaired (B) workdirs."""
+        validated = validate_verification_check(verification_check)
+        run_a = run_verification_check(validated, cwd=defective_cwd)
+        # On the defective candidate, the check reproduces the defect if it matches the reviewer's expected failure check.
+        # On the repaired candidate, the exact same check must flip (repaired passes when check exits 0 or stops failing).
+        run_b = run_verification_check(validated, cwd=repaired_cwd)
+        repaired_check_passed = (run_b["actual_exit_code"] == 0) if validated["expected_exit_code"] != 0 else (not run_b["passed"])
+
+        result = self.backend.record_reviewer_calibration(
+            slug,
+            reviewer_id=reviewer_id,
+            failure_mode=failure_mode,
+            session_a={
+                "session_id": session_a_id,
+                "joint_status": session_a_joint_status,
+                "verification_check": validated,
+                "check_reproduced_defect": run_a["passed"],
+            },
+            session_b={
+                "session_id": session_b_id,
+                "joint_status": session_b_joint_status,
+                "verification_check": validated,
+                "check_passed_on_repair": repaired_check_passed,
+            },
+            max_false_positive_rate=max_false_positive_rate,
+            min_true_positive_rate=min_true_positive_rate,
+            min_trials_for_retirement=min_trials_for_retirement,
+        )
+        result["session_a_execution"] = run_a
+        result["session_b_execution"] = run_b
+        return result
+
+    def retired_reviewers(self, slug: str) -> list[str]:
+        state = self.backend.get_campaign(slug)
+        cals = state.get("reviewer_calibrations", {})
+        return sorted(rid for rid, stats in cals.items() if isinstance(stats, dict) and stats.get("status") == "retired")
 
     def build_reproducer_prompt(self, slug: str, claim_id: str) -> dict[str, Any]:
         packet = self.backend.get_reproducer_packet(slug, claim_id)

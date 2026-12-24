@@ -20,7 +20,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from paired_contrast import synthesize_contrast_pairs
+
 REPORT_NAME = "skillevaluator-quality.json"
+CONTRAST_REPORT_NAME = "paired_contrast_suite.json"
 
 
 def _skillevaluator_bin() -> str:
@@ -152,6 +155,24 @@ def run_checks(skill_path: Path, *, min_score: int = 70, output_dir: Path) -> di
 
     out_path = output_dir / REPORT_NAME
     out_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+
+    # Automatically synthesize matched intervene/back_off paired contrast cases
+    # alongside offline SkillEvaluator checks so over-triggering regressions are caught.
+    skill_md_path = skill_path / "SKILL.md"
+    if skill_md_path.is_file():
+        contrast_suite = synthesize_contrast_pairs(skill_md_path.read_text(encoding="utf-8"))
+        (output_dir / CONTRAST_REPORT_NAME).write_text(
+            json.dumps(contrast_suite, indent=2) + "\n", encoding="utf-8"
+        )
+        merged["paired_contrast"] = {
+            "schema_version": contrast_suite["schema_version"],
+            "pair_count": contrast_suite["pair_count"],
+            "case_count": contrast_suite["case_count"],
+            "suite_sha256": contrast_suite["suite_sha256"],
+            "report_file": CONTRAST_REPORT_NAME,
+        }
+        out_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+
     return merged
 
 

@@ -68,8 +68,11 @@ defmodule UpliftFactory.Factory.SkillColab do
     |> maybe_put_input("proposer_provider", proposer_provider)
     |> maybe_put_input("proposer_key_env", proposer_key_env)
     |> maybe_put_input("preferred_model", job.runbook.preferred_model)
+    |> maybe_put_input("target_harness", job.runbook.target_harness)
     |> maybe_put_input("target_effort", job.runbook.target_effort)
     |> maybe_put_input("env_mode", job.runbook.env_mode)
+    |> maybe_put_input("proposed_skill", proposed_skill_rel(job))
+    |> maybe_put_input("adoption_gate_request", gate_request_rel(job))
     |> maybe_put_input("repo_url", job.runbook.repo_url)
     |> maybe_put_input("case_format", job.runbook.case_format)
     |> maybe_put_input("eval_hf_model", eval_hf_model)
@@ -155,13 +158,46 @@ defmodule UpliftFactory.Factory.SkillColab do
 
   defp resolve_target_gpu(_rec, _eval_hf_model, _profile), do: "T4"
 
+  # sobelow_skip ["Traversal.FileModule"]
+  defp proposed_skill_rel(job) do
+    rel = Workspace.intake(job.id, "proposed-skill")
+
+    if (job.project && is_binary(job.project.workspace)) and
+         File.regular?(Path.join([job.project.workspace, rel, "SKILL.md"])) do
+      rel
+    else
+      nil
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp gate_request_rel(job) do
+    rel = Path.join(["jobs", job.id, "intake", "adoption_gate_request.json"])
+
+    if (job.project && is_binary(job.project.workspace)) and
+         File.regular?(Path.join(job.project.workspace, rel)) do
+      rel
+    else
+      nil
+    end
+  end
+
   defp maybe_put_input(map, _key, nil), do: map
   defp maybe_put_input(map, _key, ""), do: map
   defp maybe_put_input(map, _key, []), do: map
   defp maybe_put_input(map, key, val), do: Map.put(map, key, val)
 
   @impl true
-  def reads(inputs), do: [inputs["skill"], inputs["tasks"]]
+  def reads(inputs) do
+    base = [inputs["skill"], inputs["tasks"]]
+
+    base
+    |> maybe_prepend_read(inputs["proposed_skill"])
+    |> maybe_prepend_read(inputs["adoption_gate_request"])
+  end
+
+  defp maybe_prepend_read(list, val) when is_binary(val) and val != "", do: list ++ [val]
+  defp maybe_prepend_read(list, _val), do: list
 
   def estimate(inputs), do: Decimal.new(inputs["cap_cents"])
   def minimum(_inputs), do: Decimal.new(0)
@@ -196,10 +232,19 @@ defmodule UpliftFactory.Factory.SkillColab do
       |> AttemptNotes.bind_order()
       |> Map.update!("skill", &Path.join(workspace, &1))
       |> Map.update!("tasks", &Path.join(workspace, &1))
+      |> maybe_join_workspace("proposed_skill", workspace)
+      |> maybe_join_workspace("adoption_gate_request", workspace)
 
     path = Path.join(dir, ".spec.json")
     File.write!(path, Jason.encode!(spec))
     [Path.join(Uv.environment(tool()), "skills_loop.py"), "--spec", path]
+  end
+
+  defp maybe_join_workspace(map, key, workspace) do
+    case Map.get(map, key) do
+      rel when is_binary(rel) and rel != "" -> Map.put(map, key, Path.join(workspace, rel))
+      _ -> map
+    end
   end
 
   @impl true

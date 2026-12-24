@@ -47,6 +47,7 @@ defmodule UpliftFactory.Factory.Package do
   alias UpliftFactory.Actors.System
 
   alias UpliftFactory.Factory.{
+    AdoptionGate,
     Attempt,
     CustomerPackage,
     FinalTest,
@@ -549,6 +550,8 @@ defmodule UpliftFactory.Factory.Package do
     rerun/qualification.json
     rerun/sandbox_receipt.json
     rerun/specialization_verification.json
+    rerun/adoption_gate_v1.json
+    rerun/adoption_gate.json
     red_team_receipt.json
     openenv/manifest.json
     verifiers/manifest.json
@@ -814,8 +817,12 @@ defmodule UpliftFactory.Factory.Package do
     else
       sv_bytes = Jason.encode!(sv_doc, pretty: true) <> "\n"
 
+      gate_bytes =
+        job |> AdoptionGate.build_for_job() |> Jason.encode!(pretty: true) |> Kernel.<>("\n")
+
       {:ok,
        [
+         {"rerun/adoption_gate_v1.json", gate_bytes},
          {"rerun/sandbox_receipt.json", sandbox_bytes},
          {"rerun/specialization_verification.json", sv_bytes}
        ]}

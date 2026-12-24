@@ -21,6 +21,7 @@ from epistemic import (  # noqa: E402
     EpistemicContract,
     EpistemicError,
     SaturationMonitor,
+    TwoSessionReviewerCalibrator,
 )
 
 
@@ -136,6 +137,31 @@ class EpistemicApparatusTest(unittest.TestCase):
             self.assertNotIn("claimant_id", p["packet"])
             self.assertNotIn("first_unjustified_step", p["packet"])
             self.assertNotIn("agent-claimant", p["prompt"])
+            self.assertIn("verification_check", p["prompt"])
+
+        valid_check = {
+            "command": "python3 -c \"print('PASS_PROBE')\"",
+            "expected_exit_code": 0,
+            "expected_assertion": "PASS_PROBE",
+        }
+
+        # Prose-only objection without runnable verification_check is rejected
+        with self.assertRaises(EpistemicError):
+            self.backend.record_blind_review(
+                "halo-t1",
+                cid,
+                reviewer_id="reviewer-prose",
+                failure_mode="evaluator_exploit_or_leakage",
+                joint_status="broken",
+                concrete_probe_run="read code",
+                failure_found="looks suspicious to me",
+                residual_uncertainty="high",
+                verification_check={
+                    "command": "This looks suspicious and probably leaks labels",
+                    "expected_exit_code": 1,
+                    "expected_assertion": "suspicious",
+                },
+            )
 
         # Self-review blocked
         with self.assertRaises(EpistemicError):
@@ -148,6 +174,7 @@ class EpistemicApparatusTest(unittest.TestCase):
                 concrete_probe_run="probe",
                 failure_found="none",
                 residual_uncertainty="fresh CVEs",
+                verification_check=valid_check,
             )
 
         # Cannot reproduce before blind reviewers clear
@@ -164,6 +191,7 @@ class EpistemicApparatusTest(unittest.TestCase):
             concrete_probe_run="ast+nop+tamper",
             failure_found="none",
             residual_uncertainty="unseen parser bugs",
+            verification_check=valid_check,
         )
         # Duplicate reviewer on second failure mode rejected
         with self.assertRaises(EpistemicError):
@@ -176,6 +204,7 @@ class EpistemicApparatusTest(unittest.TestCase):
                 concrete_probe_run="cmh",
                 failure_found="none",
                 residual_uncertainty="small N",
+                verification_check=valid_check,
             )
         after_r2 = self.backend.record_blind_review(
             "halo-t1",
@@ -186,6 +215,7 @@ class EpistemicApparatusTest(unittest.TestCase):
             concrete_probe_run="3-seed paired CMH",
             failure_found="none",
             residual_uncertainty="domain shift",
+            verification_check=valid_check,
         )
         self.assertEqual(after_r2["state"], "pending_reproduction")
 
@@ -343,6 +373,197 @@ class EpistemicApparatusTest(unittest.TestCase):
         self.assertEqual(len(res["sideways_leads_captured"]), 1)
         cid = res["claims_queued_for_blind_review"][0]
         self.assertEqual(len(res["blind_review_prompts"][cid]), 2)
+
+    def test_two_session_reviewer_calibration_decision_records_incidents_and_curiosity(self) -> None:
+        self._freeze_sample("inherit-t1", track="techtree_meta")
+        wave = self.backend.spawn_distant_wave(
+            "inherit-t1",
+            [
+                {"mechanism_family": "fam_a", "hypothesis": "h1"},
+                {"mechanism_family": "fam_b", "hypothesis": "h2"},
+                {"mechanism_family": "fam_c", "hypothesis": "h3"},
+                {"mechanism_family": "fam_d", "hypothesis": "h4"},
+            ],
+        )
+        claim = self.backend.submit_claim(
+            "inherit-t1",
+            seed_id=wave["seed_ids"][0],
+            claimant_id="claimant-1",
+            claim_statement="Candidate fixes poll race cleanly.",
+            first_unjustified_step="Not yet verified under 8-worker burst",
+            artifact_path="/tmp/cand",
+            artifact_sha256="abcdef01" * 8,
+            control_metrics={"baseline": 0.5, "candidate": 0.9},
+        )
+
+        defective_dir = self.tmp / "defective"
+        repaired_dir = self.tmp / "repaired"
+        defective_dir.mkdir()
+        repaired_dir.mkdir()
+        (defective_dir / "guard.py").write_text("ALLOW = True\n", encoding="utf-8")
+        (repaired_dir / "guard.py").write_text("ALLOW = False\n", encoding="utf-8")
+
+        check = {
+            "command": "python3 -c \"import guard, sys; sys.exit(1 if guard.ALLOW else 0)\"",
+            "expected_exit_code": 1,
+            "expected_assertion": "exit_code_match",
+        }
+        calibrator = TwoSessionReviewerCalibrator(self.backend)
+
+        with self.assertRaises(EpistemicError):
+            calibrator.calibrate_live_pair(
+                "inherit-t1",
+                reviewer_id="rev-good",
+                failure_mode="evaluator_exploit_or_leakage",
+                session_a_id="same-sess",
+                session_a_joint_status="broken",
+                verification_check=check,
+                defective_cwd=defective_dir,
+                session_b_id="same-sess",
+                session_b_joint_status="cleared",
+                repaired_cwd=repaired_dir,
+            )
+
+        good = calibrator.calibrate_live_pair(
+            "inherit-t1",
+            reviewer_id="rev-good",
+            failure_mode="evaluator_exploit_or_leakage",
+            session_a_id="sess-a1",
+            session_a_joint_status="broken",
+            verification_check=check,
+            defective_cwd=defective_dir,
+            session_b_id="sess-b1",
+            session_b_joint_status="cleared",
+            repaired_cwd=repaired_dir,
+        )
+        self.assertTrue(good["session_a_reproduced_defect"])
+        self.assertTrue(good["session_b_check_passed"])
+        self.assertEqual(good["reviewer_stats"]["true_positive_rate"], 1.0)
+        self.assertEqual(good["reviewer_stats"]["false_positive_rate"], 0.0)
+        self.assertEqual(good["reviewer_stats"]["status"], "active")
+
+        t1 = calibrator.calibrate_live_pair(
+            "inherit-t1",
+            reviewer_id="rev-noisy",
+            failure_mode="evaluator_exploit_or_leakage",
+            session_a_id="sess-na1",
+            session_a_joint_status="broken",
+            verification_check=check,
+            defective_cwd=defective_dir,
+            session_b_id="sess-nb1",
+            session_b_joint_status="broken",
+            repaired_cwd=repaired_dir,
+        )
+        self.assertEqual(t1["reviewer_stats"]["status"], "flagged")
+        t2 = calibrator.calibrate_live_pair(
+            "inherit-t1",
+            reviewer_id="rev-noisy",
+            failure_mode="evaluator_exploit_or_leakage",
+            session_a_id="sess-na2",
+            session_a_joint_status="broken",
+            verification_check=check,
+            defective_cwd=defective_dir,
+            session_b_id="sess-nb2",
+            session_b_joint_status="broken",
+            repaired_cwd=repaired_dir,
+        )
+        self.assertEqual(t2["reviewer_stats"]["status"], "retired")
+        self.assertIn("rev-noisy", calibrator.retired_reviewers("inherit-t1"))
+
+        with self.assertRaises(EpistemicError):
+            self.backend.record_blind_review(
+                "inherit-t1",
+                claim["claim_id"],
+                reviewer_id="rev-noisy",
+                failure_mode="evaluator_exploit_or_leakage",
+                joint_status="broken",
+                concrete_probe_run="probe",
+                failure_found="over-objection",
+                residual_uncertainty="none",
+                verification_check=check,
+            )
+
+        with self.assertRaises(EpistemicError):
+            self.backend.record_decision_record(
+                "inherit-t1",
+                mechanism_family="fam_a",
+                action="retire_family",
+                best_plausible_gain=0.12,
+                limiting_assumption_kind="single_machine_measurement",
+                reopen_trigger="test on H100",
+            )
+        piv = self.backend.record_decision_record(
+            "inherit-t1",
+            mechanism_family="fam_a",
+            action="pivot",
+            best_plausible_gain=0.12,
+            limiting_assumption_kind="search_budget",
+            reopen_trigger="when budget > 40 CU",
+        )
+        self.assertFalse(piv["rules_out_family"])
+        ret = self.backend.record_decision_record(
+            "inherit-t1",
+            mechanism_family="fam_b",
+            action="retire_family",
+            best_plausible_gain=0.002,
+            limiting_assumption_kind="explicit_bound",
+            reopen_trigger="only if hardware memory bandwidth doubles",
+        )
+        self.assertTrue(ret["rules_out_family"])
+
+        i_env = self.backend.classify_incident(
+            "inherit-t1",
+            summary="Stale poll older than launch triggered duplicate worker",
+            kind="stale_poll_replacement",
+            deterministic=True,
+        )
+        self.assertEqual(i_env["bucket"], "environment_guard")
+        self.assertEqual(i_env["recommended_guard_id"], "poll_freshness_guard")
+        self.assertTrue(i_env["shrink_skill_prose"])
+
+        i_reg = self.backend.classify_incident(
+            "inherit-t1",
+            summary="Agent skipped existing JSON schema rule",
+            rule_already_in_skill=True,
+        )
+        self.assertEqual(i_reg["bucket"], "regression_case")
+
+        i_noop = self.backend.classify_incident(
+            "inherit-t1",
+            summary="One-off network timeout resolved automatically",
+            recovered_cleanly=True,
+            repeatable=False,
+        )
+        self.assertEqual(i_noop["bucket"], "no_op")
+
+        i_skill = self.backend.classify_incident(
+            "inherit-t1",
+            summary="Model misprioritized ambiguous multi-alert triage tradeoffs",
+        )
+        self.assertEqual(i_skill["bucket"], "skill_edit")
+
+        for idx, sid in enumerate(wave["seed_ids"][1:], 1):
+            self.backend.record_seed_outcome(
+                "inherit-t1",
+                sid,
+                first_unjustified_step=f"step {idx}",
+                control_result={"score": 0.1},
+                killed_by_control=True,
+            )
+        basin = BasinExitEngine(self.backend)
+        with self.assertRaises(EpistemicError):
+            basin.select_curiosity_probes("inherit-t1", budget_fraction=0.25)
+        selection = basin.select_curiosity_probes("inherit-t1", budget_fraction=0.08, wave_budget=50.0)
+        self.assertEqual(selection["reserved_curiosity_budget"], 4.0)
+        self.assertEqual(len(selection["probes"]), 1)
+        missed = basin.record_curiosity_probe_outcome(
+            "inherit-t1",
+            selection["probes"][0],
+            metric_gain=0.14,
+            evidence={"note": "succeeded on updated harness"},
+        )
+        self.assertTrue(missed["missed_win"])
+        self.assertEqual(missed["action_recommended"], "reopen_mechanism_family")
 
 
 if __name__ == "__main__":

@@ -68,12 +68,15 @@ defmodule UpliftFactory.Factory.Job.CaseFiles do
     end
   end
 
-  @doc "Whether `case_file` holds a prompt and its answer, and a wrong answer at most, all text."
+  @doc "Whether `case_file` holds a prompt, answer, optional wrong answer, and optional contrast kind (`intervene` or `back_off`), all text."
   @spec valid?(map()) :: boolean()
-  def valid?(case_file),
-    do:
-      case_file |> Map.keys() |> Enum.all?(&(&1 in ~w(prompt answer wrong))) and
-        case_file |> Map.values() |> Enum.all?(&is_binary/1)
+  def valid?(case_file) do
+    keys_ok? = case_file |> Map.keys() |> Enum.all?(&(&1 in ~w(prompt answer wrong kind)))
+    values_ok? = case_file |> Map.values() |> Enum.all?(&is_binary/1)
+    kind = Map.get(case_file, "kind")
+    kind_ok? = is_nil(kind) or kind in ~w(intervene back_off)
+    keys_ok? and values_ok? and kind_ok?
+  end
 
   defp shared(cases) do
     cases

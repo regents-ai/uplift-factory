@@ -41,6 +41,7 @@ try:
         ColabError,
         ColabSession,
         _atomic_write_json,
+        inspect_dropped_session_recovery,
         read_usage,
         reported_session_gpu,
     )
@@ -54,6 +55,7 @@ except ImportError:
         ColabError,
         ColabSession,
         _atomic_write_json,
+        inspect_dropped_session_recovery,
         read_usage,
         reported_session_gpu,
     )
@@ -70,6 +72,76 @@ class PoolBudgetExceeded(ColabBudgetExceeded):
 
 def _utc_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _normalize_ts(ts: float | int | str | datetime.datetime | None) -> float | None:
+    if ts is None or isinstance(ts, bool):
+        return None
+    if isinstance(ts, (int, float)):
+        return float(ts)
+    if isinstance(ts, datetime.datetime):
+        return ts.timestamp()
+    if isinstance(ts, str):
+        raw = ts.strip()
+        if not raw:
+            return None
+        try:
+            return datetime.datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def check_poll_freshness(
+    worker_launched_at: float | int | str | datetime.datetime,
+    latest_poll_at: float | int | str | datetime.datetime | None,
+    reported_active_workers: int = 0,
+) -> dict[str, Any]:
+    """Graduated Environment Guard 1 (Poll-Freshness Guard — strictly read-only).
+
+    Refuses replacement worker launch when `latest_poll_at` is missing or older
+    than `worker_launched_at` — forces a fresh poll first.
+    """
+    launched = _normalize_ts(worker_launched_at)
+    polled = _normalize_ts(latest_poll_at)
+
+    if launched is None or polled is None or polled < launched:
+        return {
+            "status": "stale_poll",
+            "allow_replacement": False,
+            "action": "force_fresh_poll_first",
+            "stale_poll": True,
+            "worker_launched_at": worker_launched_at,
+            "latest_poll_at": latest_poll_at,
+            "reported_active_workers": int(reported_active_workers),
+            "reason": (
+                "Latest health/session poll is older than worker launch timestamp; "
+                "refuse replacement launch and force a fresh poll first."
+            ),
+        }
+
+    if int(reported_active_workers) > 0:
+        return {
+            "status": "worker_active",
+            "allow_replacement": False,
+            "action": "keep_running",
+            "stale_poll": False,
+            "worker_launched_at": worker_launched_at,
+            "latest_poll_at": latest_poll_at,
+            "reported_active_workers": int(reported_active_workers),
+            "reason": "Fresh post-launch poll confirms active workers; do not launch a replacement.",
+        }
+
+    return {
+        "status": "fresh_zero",
+        "allow_replacement": True,
+        "action": "allow_replacement",
+        "stale_poll": False,
+        "worker_launched_at": worker_launched_at,
+        "latest_poll_at": latest_poll_at,
+        "reported_active_workers": 0,
+        "reason": "Fresh post-launch poll confirms zero active workers; replacement permitted.",
+    }
 
 
 @dataclass(frozen=True)
@@ -244,6 +316,8 @@ class ColabPool:
                     "config_path": str(getattr(sess, "config_path", "")),
                     "gpu": "unassigned",
                     "status": "starting",
+                    "launched_at": time.time(),
+                    "launched_at_iso": _utc_iso(),
                     "tasks_handled": 0,
                     "bootstrap_cache_hit": False,
                     "bootstrap_seconds": 0.0,
@@ -605,6 +679,53 @@ class ColabPool:
             install_signal_handlers=False,
         )
 
+    def evaluate_replacement_guard(
+        self,
+        worker_id: str,
+        *,
+        latest_poll_at: float | int | str | datetime.datetime | None,
+        reported_active_workers: int = 0,
+        worker_launched_at: float | int | str | datetime.datetime | None = None,
+        fresh_poll_fn: Callable[[], tuple[float | int | str | datetime.datetime, int]] | None = None,
+    ) -> dict[str, Any]:
+        """Enforce Poll-Freshness Guard before launching a replacement worker for `worker_id`."""
+        with self._lock:
+            recorded_launch = (self._worker_meta.get(worker_id) or {}).get("launched_at")
+        launch_ts = worker_launched_at if worker_launched_at is not None else recorded_launch
+        decision = check_poll_freshness(
+            launch_ts if launch_ts is not None else time.time(),
+            latest_poll_at,
+            reported_active_workers=reported_active_workers,
+        )
+        decision["worker_id"] = worker_id
+        decision["forced_fresh_poll"] = False
+
+        if decision["status"] == "stale_poll" and fresh_poll_fn is not None:
+            fresh_ts, fresh_active = fresh_poll_fn()
+            rechecked = check_poll_freshness(
+                launch_ts if launch_ts is not None else time.time(),
+                fresh_ts,
+                reported_active_workers=fresh_active,
+            )
+            rechecked["worker_id"] = worker_id
+            rechecked["forced_fresh_poll"] = True
+            return rechecked
+        return decision
+
+    @staticmethod
+    def inspect_dropped_session_recovery(
+        archive_path: str | Path | None,
+        *,
+        expected_sha256: str | None = None,
+        checkpoint_history: list[Any] | None = None,
+    ) -> dict[str, Any]:
+        """Graduated Intact-Archive Recovery Guard exposed directly on ColabPool."""
+        return inspect_dropped_session_recovery(
+            archive_path,
+            expected_sha256=expected_sha256,
+            checkpoint_history=checkpoint_history,
+        )
+
     def public_telemetry(self) -> dict[str, Any]:
         """Return strictly cost-scrubbed pool telemetry safe for external/customer reports."""
         with self._lock:
@@ -704,6 +825,8 @@ class ColabPool:
                     "config_path": str(getattr(sess, "config_path", "")),
                     "gpu": "unassigned",
                     "status": "starting",
+                    "launched_at": time.time(),
+                    "launched_at_iso": _utc_iso(),
                     "tasks_handled": 0,
                     "bootstrap_cache_hit": False,
                     "bootstrap_seconds": 0.0,

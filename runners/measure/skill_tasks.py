@@ -50,7 +50,9 @@ class SkillTasksConfig(vf.TasksetConfig):
 
 class SkillTasks(vf.Taskset[SkillTask, SkillTasksConfig]):
     def load(self) -> list[SkillTask]:
-        return [
-            SkillTask(SkillTaskData(id=path.stem, **json.loads(path.read_text())), self.config.task)
-            for path in sorted(self.config.tasks.glob("*.json"))
-        ]
+        tasks: list[SkillTask] = []
+        for path in sorted(self.config.tasks.glob("*.json")):
+            raw = json.loads(path.read_text())
+            fields = {k: v for k, v in raw.items() if k in {"prompt", "answer", "wrong"}}
+            tasks.append(SkillTask(SkillTaskData(id=path.stem, **fields), self.config.task))
+        return tasks

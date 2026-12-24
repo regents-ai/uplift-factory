@@ -119,6 +119,12 @@ assert!.(
   "blind packet strips claimant narrative"
 )
 
+valid_check = %{
+  "command" => "python3 -c \"print('PROBE_OK')\"",
+  "expected_exit_code" => 0,
+  "expected_assertion" => "PROBE_OK"
+}
+
 # Claimant self-review blocked
 {:error, _} =
   Epistemic.record_blind_review(
@@ -129,7 +135,8 @@ assert!.(
       joint_status: "cleared",
       concrete_probe_run: "probe",
       failure_found: "none",
-      residual_uncertainty: "fresh items"
+      residual_uncertainty: "fresh items",
+      verification_check: valid_check
     },
     actor: actor
   )
@@ -147,7 +154,8 @@ assert!.(
       joint_status: "cleared",
       concrete_probe_run: "ast+tamper+nop",
       failure_found: "none",
-      residual_uncertainty: "unseen exploit classes"
+      residual_uncertainty: "unseen exploit classes",
+      verification_check: valid_check
     },
     actor: actor
   )
@@ -162,7 +170,8 @@ assert!.(
       joint_status: "cleared",
       concrete_probe_run: "cmh",
       failure_found: "none",
-      residual_uncertainty: "none"
+      residual_uncertainty: "none",
+      verification_check: valid_check
     },
     actor: actor
   )
@@ -176,7 +185,8 @@ assert!.(
       joint_status: "cleared",
       concrete_probe_run: "3-seed paired bootstrap",
       failure_found: "none",
-      residual_uncertainty: "OOD repos"
+      residual_uncertainty: "OOD repos",
+      verification_check: valid_check
     },
     actor: actor
   )
