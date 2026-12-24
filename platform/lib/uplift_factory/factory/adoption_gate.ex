@@ -207,7 +207,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
     results = List.wrap(summary["results"] || [])
     selected = summary["selected"] || "original"
     repeats = job_repeats(job)
-    {model, harness} = job_model_and_harness(job, final, summary)
+    {model, effort, tier, harness} = job_profile(job, final, summary)
     kinds = load_case_kinds(job, :final)
 
     case_rows = build_job_case_rows(results, selected, repeats, kinds)
@@ -225,8 +225,10 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "verdict_rationale" =>
         rationale_for_job_verdict(verdict, model, harness, mean_gain, worst_reg),
       "target_model" => model,
+      "target_effort" => effort,
+      "model_tier" => tier,
       "target_harness" => harness,
-      "transfer_scope" => transfer_scope_text(model, harness),
+      "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",
       "environment_check_snippet" => nil,
       "headline_metrics" =>
@@ -272,7 +274,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
   defp build_from_saturated_baseline(job, baseline) do
     summary = baseline.summary || %{}
     receipt = summary["qualification"] || %{}
-    {model, harness} = job_model_and_harness(job, baseline, summary)
+    {model, effort, tier, harness} = job_profile(job, baseline, summary)
     solved = receipt["solved"] || 0
     attempts = receipt["attempts"] || 0
 
@@ -282,10 +284,12 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "verdict" => "keep_current_skill",
       "verdict_label" => Map.fetch!(@verdict_labels, "keep_current_skill"),
       "verdict_rationale" =>
-        "Baseline already solved #{solved} of #{attempts} attempts on (#{model}, #{harness}); keep the current Skill to avoid prompt bloat.",
+        "Baseline already solved #{solved} of #{attempts} attempts on (#{model}, #{effort} effort, #{tier}, #{harness}); keep the current Skill to avoid prompt bloat.",
       "target_model" => model,
+      "target_effort" => effort,
+      "model_tier" => tier,
       "target_harness" => harness,
-      "transfer_scope" => transfer_scope_text(model, harness),
+      "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",
       "environment_check_snippet" => nil,
       "headline_metrics" => build_headline_metrics(1, 0.0, 0.0, nil, 0, 0, 0.0, 0.0),
@@ -332,7 +336,7 @@ defmodule UpliftFactory.Factory.AdoptionGate do
     end
   end
 
-  defp job_model_and_harness(job, step, summary) do
+  defp job_profile(job, step, summary) do
     runbook = Map.get(job, :runbook) || %{}
     plan = (step && step.plan) || %{}
     req = read_gate_request(job)
@@ -345,6 +349,23 @@ defmodule UpliftFactory.Factory.AdoptionGate do
         "unknown"
       ])
 
+    effort =
+      normalize_effort(
+        first_present([
+          summary["target_effort"],
+          req["target_effort"],
+          Map.get(runbook, :target_effort),
+          Map.get(plan, "target_effort")
+        ])
+      )
+
+    tier =
+      normalize_tier(
+        first_present([summary["model_tier"], req["model_tier"]]),
+        model,
+        effort
+      )
+
     harness =
       first_present([
         req["target_harness"],
@@ -353,7 +374,45 @@ defmodule UpliftFactory.Factory.AdoptionGate do
         "verifiers"
       ])
 
-    {model, harness}
+    {model, effort, tier, harness}
+  end
+
+  defp normalize_effort(raw) when is_binary(raw) do
+    clean = raw |> String.trim() |> String.downcase()
+    if clean in ~w(none default low medium high xhigh persistent), do: clean, else: "default"
+  end
+
+  defp normalize_effort(_), do: "default"
+
+  defp normalize_tier(raw, model, effort) when is_binary(raw) do
+    clean = raw |> String.trim() |> String.downcase()
+    if clean in ~w(frontier mid_level small_model), do: clean, else: infer_tier(model, effort)
+  end
+
+  defp normalize_tier(_, model, effort), do: infer_tier(model, effort)
+
+  defp infer_tier(model, effort) do
+    lower = model |> to_string() |> String.downcase()
+
+    cond do
+      String.contains?(lower, [
+        "6.3",
+        "6.2",
+        "neon",
+        "opus",
+        "fable",
+        "gpt-5",
+        "gemini-3",
+        "gemini-2.5"
+      ]) ->
+        if(effort in ["low", "none"], do: "mid_level", else: "frontier")
+
+      String.contains?(lower, ["4b", "nano", "glimmer", "qwen3-8b"]) ->
+        "small_model"
+
+      true ->
+        "mid_level"
+    end
   end
 
   defp normalize_engine_harness(nil), do: nil
@@ -492,6 +551,9 @@ defmodule UpliftFactory.Factory.AdoptionGate do
         harness: harness
       })
 
+    effort = normalize_effort(p["target_effort"])
+    tier = normalize_tier(p["model_tier"], model, effort)
+
     payload = %{
       "schema_version" => @schema_version,
       "generated_at" => utc_now(),
@@ -499,8 +561,10 @@ defmodule UpliftFactory.Factory.AdoptionGate do
       "verdict_label" => Map.fetch!(@verdict_labels, verdict),
       "verdict_rationale" => rationale,
       "target_model" => model,
+      "target_effort" => effort,
+      "model_tier" => tier,
       "target_harness" => harness,
-      "transfer_scope" => transfer_scope_text(model, harness),
+      "transfer_scope" => transfer_scope_text(model, effort, tier, harness),
       "extrapolation_policy" => "tested_pair_only_do_not_extrapolate",
       "environment_check_snippet" => extract_env_snippet(verdict, guard_patch),
       "headline_metrics" =>
@@ -865,8 +929,8 @@ defmodule UpliftFactory.Factory.AdoptionGate do
     "Result on (#{model}, #{harness}) is inconclusive (mean_gain=#{mean_gain}, worst_case_regression=#{worst_reg})."
   end
 
-  defp transfer_scope_text(model, harness) do
-    "Measured only on #{model} in #{harness}; do not assume transfer to other models or harnesses."
+  defp transfer_scope_text(model, effort, tier, harness) do
+    "Measured only on #{model} (#{effort} effort · #{tier}) in #{harness}; do not assume transfer to other models, effort levels, or harnesses."
   end
 
   defp rate_for(row, arm, repeats) do

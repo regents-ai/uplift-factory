@@ -215,12 +215,28 @@ def _score_val(rec: dict[str, Any] | None) -> float:
     return 1.0 if rec.get("passed") else 0.0
 
 
+VALID_EFFORT_LEVELS = ("none", "default", "low", "medium", "high", "xhigh", "persistent")
+VALID_MODEL_TIERS = ("frontier", "mid_level", "small_model")
+
+
+def infer_model_tier(target_model: str, target_effort: str = "default") -> str:
+    lower = str(target_model or "").strip().lower()
+    eff = str(target_effort or "default").strip().lower()
+    if any(tok in lower for tok in ("6.3", "6.2", "neon", "opus", "fable", "gpt-5", "gemini-3", "gemini-2.5")):
+        return "mid_level" if eff in {"low", "none"} else "frontier"
+    if any(tok in lower for tok in ("4b", "nano", "glimmer", "qwen3-8b")):
+        return "small_model"
+    return "mid_level"
+
+
 def evaluate_adoption_gate(
     *,
     current_skill_md: str,
     proposed_skill_md: str | None = None,
     target_model: str,
     target_harness: str,
+    target_effort: str = "default",
+    model_tier: str | None = None,
     cases: list[dict[str, Any]] | None = None,
     baseline_results: list[dict[str, Any]] | None = None,
     candidate_results: list[dict[str, Any]] | None = None,
@@ -240,6 +256,12 @@ def evaluate_adoption_gate(
     """Compute a complete, customer-safe `adoption_gate_v1` verdict and report."""
     model_s = str(target_model or "").strip()
     harness_s = str(target_harness or "").strip()
+    effort_s = str(target_effort or "default").strip().lower() or "default"
+    if effort_s not in VALID_EFFORT_LEVELS:
+        raise ValueError(f"Unsupported target_effort {target_effort!r}; expected one of {VALID_EFFORT_LEVELS}")
+    tier_s = str(model_tier or "").strip().lower()
+    if not tier_s or tier_s not in VALID_MODEL_TIERS:
+        tier_s = infer_model_tier(model_s, effort_s)
     if not model_s or not harness_s:
         raise ValueError("Both target_model and target_harness must be explicitly recorded.")
     if not math.isfinite(total_cost_usd) or total_cost_usd < 0.0:
@@ -561,8 +583,8 @@ def evaluate_adoption_gate(
     }
 
     transfer_scope = (
-        f"Measured only on {model_s} in {harness_s}; "
-        "do not assume transfer to other models or harnesses."
+        f"Measured only on {model_s} ({effort_s} effort · {tier_s}) in {harness_s}; "
+        "do not assume transfer to other models, effort levels, or harnesses."
     )
 
     payload: dict[str, Any] = {
@@ -572,6 +594,8 @@ def evaluate_adoption_gate(
         "verdict_label": VERDICT_LABELS[verdict],
         "verdict_rationale": rationale,
         "target_model": model_s,
+        "target_effort": effort_s,
+        "model_tier": tier_s,
         "target_harness": harness_s,
         "transfer_scope": transfer_scope,
         "extrapolation_policy": "tested_pair_only_do_not_extrapolate",
