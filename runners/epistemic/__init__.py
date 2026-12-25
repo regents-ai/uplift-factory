@@ -16,6 +16,13 @@ from .engines import (
     SaturationMonitor,
     TwoSessionReviewerCalibrator,
 )
+from .reviewer_gauntlet import (
+    GauntletFixture,
+    build_default_gauntlet_fixtures,
+    compute_reviewer_utility,
+    run_calibration_gauntlet,
+    select_best_reviewers,
+)
 from .traces_loop import (
     VERIFIERS_TRACE_SCHEMA,
     TraceStore,
@@ -33,13 +40,18 @@ __all__ = [
     "EpistemicColabOrchestrator",
     "EpistemicContract",
     "EpistemicError",
+    "GauntletFixture",
     "SaturationMonitor",
     "TraceStore",
     "TwoSessionReviewerCalibrator",
     "VERIFIERS_TRACE_SCHEMA",
     "VerifiersV1Trace",
+    "build_default_gauntlet_fixtures",
+    "compute_reviewer_utility",
     "feed_failures_to_epistemic_campaign",
     "mine_failure_clusters",
+    "run_calibration_gauntlet",
     "run_verification_check",
+    "select_best_reviewers",
     "validate_verification_check",
 ]

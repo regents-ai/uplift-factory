@@ -1,0 +1,15 @@
+[project]
+name = "uplift-drafter-synth"
+version = "0.1.0"
+description = "Architecture-aware lossless speculative drafter synthesis, distillation, and paired benchmarking for Techtree + Uplift Factory."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.6.0",
+    "transformers>=5.25.0",
+    "safetensors>=0.4.5",
+    "accelerate>=1.0.0",
+    "huggingface-hub>=1.0.0",
+]

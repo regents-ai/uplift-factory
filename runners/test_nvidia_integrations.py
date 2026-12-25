@@ -218,7 +218,12 @@ class TestNvidiaIntegrations(unittest.TestCase):
     def test_agentskills_bundle_hybrid_pq_sign_verify_and_tamper_rejection(self) -> None:
         with tempfile.TemporaryDirectory(prefix="uf-pq-skill-") as tmp:
             root = Path(tmp)
-            keys = agentskills_bundle.generate_hybrid_keypair(root / "keys", pq_alg="SLH-DSA-SHA2-128f")
+            try:
+                keys = agentskills_bundle.generate_hybrid_keypair(root / "keys", pq_alg="SLH-DSA-SHA2-128f")
+            except RuntimeError as exc:
+                if "unsupported" in str(exc).lower() or "Error initializing SLH-DSA" in str(exc):
+                    self.skipTest(f"OpenSSL on host lacks SLH-DSA-SHA2-128f (requires OpenSSL 3.5+): {exc}")
+                raise
             out_dir = root / "bundle"
             agentskills_bundle.build_agentskills_bundle(
                 skill_dir=ROOT / "samples" / "skills" / "release-slug",

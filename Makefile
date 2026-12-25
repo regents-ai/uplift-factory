@@ -51,6 +51,7 @@ check-plugins:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_colab_pool_and_tournament.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_epistemic_search.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_adoption_gate_and_inheritance.py -v
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_four_pillar_uplift.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_experience.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_experience_recovery.py -v
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest runners/test_fenced_recovery.py -v
