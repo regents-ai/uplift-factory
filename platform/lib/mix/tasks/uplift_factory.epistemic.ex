@@ -15,7 +15,14 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
 
   alias UpliftFactory.Actors.System, as: SystemActor
   alias UpliftFactory.Epistemic
-  alias UpliftFactory.Epistemic.{BasinExitEngine, Claim, ColabBurnAllocator, SaturationMonitor}
+
+  alias UpliftFactory.Epistemic.{
+    BasinExitEngine,
+    Claim,
+    ColabBurnAllocator,
+    ReviewerGauntlet,
+    SaturationMonitor
+  }
 
   @impl Mix.Task
   def run([command | rest]) do
@@ -53,6 +60,7 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
   defp dispatch("review", input, actor), do: handle_review(input, actor)
   defp dispatch("reproduce", input, actor), do: handle_reproduce(input, actor)
   defp dispatch("calibrate-reviewer", input, actor), do: handle_calibrate_reviewer(input, actor)
+  defp dispatch("route-reviewers", input, actor), do: handle_route_reviewers(input, actor)
   defp dispatch("decision", input, actor), do: handle_decision(input, actor)
   defp dispatch("classify-incident", input, actor), do: handle_classify_incident(input, actor)
   defp dispatch("curiosity-probe", input, actor), do: handle_curiosity_probe(input, actor)
@@ -284,6 +292,30 @@ defmodule Mix.Tasks.UpliftFactory.Epistemic do
         )
 
       {:ok, %{campaign: serialize_campaign(updated), reviewer_stats: stats}}
+    end
+  end
+
+  defp handle_route_reviewers(input, actor) do
+    slug = Map.fetch!(input, "slug")
+    count = Map.get(input, "count", 2)
+    exclude = List.wrap(Map.get(input, "exclude_ids", []))
+    costs = Map.get(input, "cost_map_usd", %{})
+
+    with {:ok, camp} <- Epistemic.get_campaign_by_slug(slug, actor: actor) do
+      recommended =
+        ReviewerGauntlet.select_best_reviewers(
+          camp.reviewer_calibrations || %{},
+          count: count,
+          exclude_ids: exclude,
+          cost_map_usd: costs
+        )
+
+      {:ok,
+       %{
+         campaign_slug: camp.slug,
+         recommended_routing: recommended,
+         retired_reviewers: retired_reviewer_ids(camp)
+       }}
     end
   end
 

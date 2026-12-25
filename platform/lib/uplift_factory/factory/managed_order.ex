@@ -3,21 +3,25 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @skills_card_offer "skills-pilot-card-v1"
   @skills_x402_offer "skills-pilot-x402-v1"
   @skills_adoption_gate_offer "skills-adoption-gate-v1"
+  @skill_diet_offer "skill-diet-v1"
   @environments_uplift_offer "environments-uplift-v1"
   @agent_bench_offer "personal-agent-bench-v1"
   @trace_autofa_offer "trace-autofa-v1"
   @codebase_rl_offer "codebase-rl-v1"
+  @cloak_model_pack_offer "cloak-model-pack-v1"
   @offers %{
     "skills-pilot-v2" => {"skill", 14_900, 1_000},
     "skills-pilot-v3" => {"skill", 14_900, 1_000},
     "skills-pilot-x402-v1" => {"skill", 14_900, 2_000},
     "skills-adoption-gate-v1" => {"skill", 500, 1_000},
+    "skill-diet-v1" => {"skill", 300, 1_500},
     "evals-pilot-v3" => {"eval", 39_900, 3_000},
     "personal-agent-bench-v1" => {"eval", 50, 500},
     "trace-autofa-v1" => {"eval", 100, 2_000},
     "environments-pilot-v3" => {"environment", 89_900, 7_500},
     "environments-uplift-v1" => {"environment", 89_900, 7_500},
     "codebase-rl-v1" => {"model", 9_900, 10_000},
+    "cloak-model-pack-v1" => {"model", 9_900, 10_000},
     "forecasting-pilot-v3" => {"forecasting", 179_000, 5_000}
   }
 
@@ -26,7 +30,8 @@ defmodule UpliftFactory.Factory.ManagedOrder do
                   "skills-pilot-v3",
                   @skills_card_offer,
                   @skills_x402_offer,
-                  @skills_adoption_gate_offer
+                  @skills_adoption_gate_offer,
+                  @skill_diet_offer
                 ]
 
   defguard is_managed_skill_offer(offer)
@@ -67,6 +72,16 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   @spec codebase_rl_offer?(term()) :: boolean()
   def codebase_rl_offer?(@codebase_rl_offer), do: true
   def codebase_rl_offer?(_offer), do: false
+
+  @doc "True when `offer` is the self-serve Skill Diet & Code-Graduation offer."
+  @spec skill_diet_offer?(term()) :: boolean()
+  def skill_diet_offer?(@skill_diet_offer), do: true
+  def skill_diet_offer?(_offer), do: false
+
+  @doc "True when `offer` is the unified Cloak/Mobile Speed + Domain Local Model Pack offer."
+  @spec cloak_model_pack_offer?(term()) :: boolean()
+  def cloak_model_pack_offer?(@cloak_model_pack_offer), do: true
+  def cloak_model_pack_offer?(_offer), do: false
 
   @doc "True when `offer` is a known managed or self-serve Techtree offer ID."
   @spec pilot_offer?(term()) :: boolean()
@@ -154,6 +169,23 @@ defmodule UpliftFactory.Factory.ManagedOrder do
   defp terms(@skills_adoption_gate_offer, nil, quote)
        when is_integer(quote) and quote in 100..500,
        do: {"skill", quote, 1_000}
+
+  # Skill Diet & Code-Graduation (`skill-diet-v1`): $1-$15 buyer pricing
+  # (100..1,500 cents) with bounded $15 internal compute ceiling.
+  defp terms(@skill_diet_offer, nil, quote)
+       when is_integer(quote) and quote in 100..1_500,
+       do: {"skill", quote, 1_500}
+
+  # Unified Cloak/Mobile Speed + Domain Model Pack (`cloak-model-pack-v1`):
+  # standard ($99..$1,490) or MoE ($199..$2,990) with bounded internal compute cap.
+  defp terms(@cloak_model_pack_offer, tier, quote)
+       when tier in [nil, "standard", "mid_level", "small_model"] and is_integer(quote) and
+              quote in 100..149_000,
+       do: {"model", quote, 10_000}
+
+  defp terms(@cloak_model_pack_offer, tier, quote)
+       when tier in ["moe", "frontier"] and is_integer(quote) and quote in 100..299_000,
+       do: {"model", quote, 10_000}
 
   # Call-less 3-rail Environment Uplift orders (`environments-uplift-v1`): accept
   # dynamic buyer pricing ($0.01..$899.00, default $10 promo) with a $75 COGS cap.

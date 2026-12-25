@@ -217,7 +217,9 @@ config :uplift_factory, Oban,
       # Poll external Techtree paid orders (completely inert until UPLIFT_FACTORY_SITE_URL is set).
       {"*/2 * * * *", UpliftFactory.Factory.OrderBridge, queue: :outside_calls},
       # Reap orphaned Colab VMs from write-ahead spend.json journals and retry undelivered orders.
-      {"*/5 * * * *", UpliftFactory.Factory.Reconciler, queue: :outside_calls}
+      {"*/5 * * * *", UpliftFactory.Factory.Reconciler, queue: :outside_calls},
+      # Nightly blind-reviewer calibration gauntlet & cost-aware routing audit.
+      {"15 5 * * *", UpliftFactory.Epistemic.ReviewerGauntletWorker, queue: :default}
     ]
   ],
   pruner: [max_age: {7, :days}]

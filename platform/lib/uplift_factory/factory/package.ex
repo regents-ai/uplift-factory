@@ -553,6 +553,9 @@ defmodule UpliftFactory.Factory.Package do
     rerun/specialization_verification.json
     rerun/adoption_gate_v1.json
     rerun/adoption_gate.json
+    rerun/skill_diet.json
+    cloak_model_pack.json
+    cloak_install.json
     red_team_receipt.json
     openenv/manifest.json
     verifiers/manifest.json
