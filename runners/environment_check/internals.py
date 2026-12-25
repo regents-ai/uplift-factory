@@ -32,7 +32,8 @@ from no_network_docker import HARBOR, NoNetworkDockerEnvironment
 REPLACED = [
     "_requires_egress_control",
     "_docker_compose_paths",
-    "_compose_env_vars",
+    "_compose_process_env",
+    "_compose_env_file_args",
     "validate_network_policy_support",
     "_validate_definition",
 ]

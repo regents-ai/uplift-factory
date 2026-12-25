@@ -17,7 +17,7 @@ sys.path.insert(0, str(HERE.parent / "runners" / "measure"))
 
 import everystate_conform  # noqa: E402
 
-VERSION = "0.4.4"
+VERSION = "0.4.14"
 MODULE = "FactorySpendLease"
 PLANTED_BUGS = [
     ("FactorySpendLeaseUnsafeSpend", "NoOverBudget"),

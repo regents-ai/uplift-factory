@@ -55,8 +55,7 @@ defmodule UpliftFactoryWeb.FrostedGlassLive do
       <header class="motion-lab__head">
         <p class="motion-lab__kicker">
           <a href={~p"/"}>Uplift Factory</a>
-          / <a href={~p"/animations"}>Motion lab</a>
-          / Frosted Glass
+          / <a href={~p"/animations"}>Motion lab</a> / Frosted Glass
         </p>
         <h1>Frosted Glass</h1>
         <p class="motion-lab__lede">{lede(@look)}</p>

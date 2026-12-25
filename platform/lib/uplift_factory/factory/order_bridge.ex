@@ -44,6 +44,7 @@ defmodule UpliftFactory.Factory.OrderBridge do
   @default_path_prefix "/api/v1/techtree/factory/orders"
   @max_archive_bytes 5 * 1024 * 1024
   @max_unpacked_bytes 25 * 1024 * 1024
+  @max_tar_entries 2_000
   @deliver_timeout_ms 180_000
   @claimed_marker ".claimed"
   @material_subdir "material"
@@ -1054,14 +1055,20 @@ defmodule UpliftFactory.Factory.OrderBridge do
     Path.join([Workspace.root(), "_orders", "order-#{slug}"])
   end
 
-  # Staging dir uses a validated order slug under the configured factory workspace root.
-  # sobelow_skip ["Traversal.FileModule"]
+  # Staging dir uses a validated order slug under the configured factory workspace root;
+  # archive extraction enforces entry-count + path/link preflight and OTP 29 :max_size bound.
+  # sobelow_skip ["Traversal.FileModule", "DOS.Tar"]
   defp unpack_safely(staging_root, material_dir, gz_bytes) do
     File.rm_rf!(staging_root)
     File.mkdir_p!(material_dir)
 
     with :ok <- verify_tar_entries(gz_bytes),
-         {:ok, entries} <- :erl_tar.extract({:binary, gz_bytes}, [:compressed, :memory]),
+         {:ok, entries} <-
+           :erl_tar.extract({:binary, gz_bytes}, [
+             :compressed,
+             :memory,
+             {:max_size, @max_unpacked_bytes + 1_048_576}
+           ]),
          {:ok, _bytes} <- write_entries(entries, material_dir) do
       {:ok, material_dir}
     else
@@ -1073,6 +1080,9 @@ defmodule UpliftFactory.Factory.OrderBridge do
 
   defp verify_tar_entries(gz_bytes) do
     case :erl_tar.table({:binary, gz_bytes}, [:compressed, :verbose]) do
+      {:ok, entries} when length(entries) > @max_tar_entries ->
+        {:error, :too_many_archive_entries}
+
       {:ok, entries} ->
         Enum.reduce_while(entries, {:ok, 0}, &check_tar_entry/2)
         |> case do

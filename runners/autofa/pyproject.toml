@@ -7,7 +7,7 @@ name = "techtree-autofa"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-  "autofa @ git+https://github.com/NVIDIA/AutoFA@70980d4e42882adb6a7b264117b4305f4369a1cc",
+  "autofa @ git+https://github.com/NVIDIA/AutoFA@d16baf19fcf0bb718f5292efa8093160bb89ba6a",
 ]
 
 [tool.uv]
