@@ -7,9 +7,9 @@ dependencies = []
 
 [project.optional-dependencies]
 gpu = [
-    "torch>=2.6.0",
-    "transformers>=5.25.0",
-    "safetensors>=0.4.5",
-    "accelerate>=1.0.0",
-    "huggingface-hub>=1.0.0",
+    "torch==2.16.0",
+    "transformers==5.27.1",
+    "safetensors==0.8.0",
+    "accelerate==1.16.0",
+    "huggingface-hub==2.8.0",
 ]

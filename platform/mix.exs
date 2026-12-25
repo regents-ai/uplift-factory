@@ -4,9 +4,9 @@ defmodule UpliftFactory.MixProject do
   # Shared Regent libraries, each pinned to one published commit. To move a pin,
   # change its ref and run `mix deps.update <name>`.
   @elixir_utils "https://github.com/regents-ai/elixir-utils.git"
-  @elixir_utils_ref "a5afa2b96ac2535c6414cc37081f69264b3c9956"
+  @elixir_utils_ref "d06bbc9f12919126386667dd74f3af7b63795e0d"
   @design_system "https://github.com/regents-ai/design-system.git"
-  @design_system_ref "e52a31536bda35ccb2a0a8be9f24885c698089f8"
+  @design_system_ref "e5f2bb483a47e39d269bdbdeab9302162468005f"
 
   def project do
     [
@@ -36,16 +36,21 @@ defmodule UpliftFactory.MixProject do
       # by sibling paths; these pins replace them.
       {:regent_oauth,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "oauth", override: true},
-      {:boruta, "== 2.3.9", override: true},
+      # Boruta 2.3.9 with the token ownership fix from upstream PR 87 (EEF-CVE-2026-49758).
+      {:boruta,
+       git: "https://github.com/regents-ai/regents.git",
+       ref: "ac8a06b866b8dd85cf0d199d3d25ae34ff84d2d8",
+       depth: 1,
+       override: true},
       # The Claude connector's identity tools at /mcp (UpliftFactory.Agents.Connection).
       {:regent_mcp_agents, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "mcp_agents"},
-      {:lumis, "~> 0.1"},
-      {:req_llm, "~> 1.18"},
+      {:lumis, "~> 0.10"},
+      {:req_llm, "~> 1.33"},
       {:castore, "~> 1.0"},
-      {:phoenix, "~> 1.8.9"},
-      {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_view, "~> 1.2.6", override: true},
-      {:ash, "~> 3.37"},
+      {:phoenix, "~> 1.8.19"},
+      {:phoenix_live_reload, "~> 1.7", only: :dev},
+      {:phoenix_live_view, "~> 1.2.18", override: true},
+      {:ash, "~> 3.42"},
       # ash_postgres at its v2.16.0 tag, which carries #910: upserts use the
       # repo's prefix, which picks each site's schema on the shared database. It
       # stands in for the Hex release that ash_money and ash_double_entry ask for.
@@ -53,20 +58,21 @@ defmodule UpliftFactory.MixProject do
        git: "https://github.com/ash-project/ash_postgres.git",
        ref: "e36aa20a9f000f3f3bd89b0816fa9460156cb13c",
        override: true},
-      {:ash_phoenix, "~> 2.3.26"},
+      {:ash_phoenix, "~> 2.3.27"},
       {:oban, "~> 2.24"},
-      {:nebulex, "~> 3.0"},
-      {:nebulex_local, "~> 3.0"},
+      {:nebulex, "~> 3.1"},
+      {:nebulex_local, "~> 3.1"},
       {:ash_oban, "~> 0.10.3"},
       # The factory's chain of steps for each job (UpliftFactory.Factory.Job).
       {:ash_state_machine, "~> 0.3.1"},
       # Runs each factory tool as an OS process that dies with the job running it
       # (UpliftFactory.Runner.Uv).
-      {:muontrap, "~> 2.0"},
+      {:muontrap, "~> 2.1"},
       {:ash_ai, "~> 1.5"},
-      {:igniter, "== 0.8.5", only: :dev, runtime: false},
+      {:igniter, "== 0.9.0", only: :dev, runtime: false},
       {:usage_rules, "~> 1.3", only: :dev, runtime: false},
-      {:mdex, "== 0.15.0"},
+      {:mdex, "== 0.16.0"},
+      {:mdex_native, "== 0.5.0"},
       # regent_identity pins its own elixir-utils commit; this pin replaces it.
       {:regent_privy,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "privy", override: true},
@@ -86,6 +92,10 @@ defmodule UpliftFactory.MixProject do
       {:regent_points, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "points"},
       {:regent_payments,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "ash_components/payments"},
+      # ethers 0.8.0 is retired for security (GHSA-638g-r4mp-5grm, GHSA-g6rh-m2c7-cxjq);
+      # x402 0.9.6 matches regents.sh's latest verified release.
+      {:ethers, "== 1.0.2", override: true},
+      {:x402, "== 0.9.6", override: true},
       {:ens_elixir, git: @elixir_utils, ref: @elixir_utils_ref, sparse: "ens"},
       # ethers and jsv still ask for idna 7; ens_elixir needs 8 (EEF-CVE-2026-117678).
       {:idna, "~> 8.0", override: true},
@@ -115,12 +125,12 @@ defmodule UpliftFactory.MixProject do
       {:decimal, "== 3.2.1"},
       {:jason, "~> 1.2"},
       {:req, "== 0.7.5"},
-      {:bandit, "~> 1.14"},
+      {:bandit, "~> 1.16"},
       {:credo, "~> 1.7", only: :dev, runtime: false},
       {:ex_slop, "~> 0.4", only: :dev, runtime: false},
       {:credo_ash,
        git: @elixir_utils, ref: @elixir_utils_ref, sparse: "credo_ash", only: :dev, runtime: false},
-      {:sobelow, "~> 0.18", only: :dev, runtime: false}
+      {:sobelow, "~> 0.20", only: :dev, runtime: false}
     ]
     |> local_shared_dependencies()
   end

@@ -1,9 +1,17 @@
 // Manifest-listed WebMCP operations. A signed tool takes only its input; the agent's
 // browser host signs the exact request (window.regentsSign), so no key, signature or
 // receipt passes through the page.
-import manifest from "../../priv/tool_manifest.json" with {type: "json"}
+import rawManifest from "../../priv/tool_manifest.json" with {type: "json"}
 import {Refused, signedTools, type SignedOperation} from "../vendor/regent_agent_access/signed_tools"
 import {report, visitId} from "./visit_log"
+
+type ToolManifest = {
+  audience: string
+  proof_headers: readonly string[]
+  tools: Entry[]
+}
+
+const manifest = rawManifest as ToolManifest
 
 function signedTransport() { return signedTools({
   origin: window.location.origin,

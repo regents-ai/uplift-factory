@@ -1,4 +1,4 @@
-"""Offline unified SkillEvaluator 1.3.1 intake check for Uplift Factory (`SkillCheck`).
+"""Offline unified SkillEvaluator 1.5.0 intake check for Uplift Factory (`SkillCheck`).
 
 Runs offline under `network: :none`:
   1. `skillevaluator quality-check`

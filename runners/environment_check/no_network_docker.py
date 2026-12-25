@@ -4,7 +4,7 @@ pulled or built.
 The factory's soundness check and baseline (`soundness.py`, `baseline.py`) run each task
 with Harbor's own trial runner, agents and checks, in this environment, which Harbor's
 trial configuration names by its import path (`no_network_docker:NoNetworkDockerEnvironment`).
-It is Harbor 0.28.0's `DockerEnvironment` with these internals replaced:
+It is Harbor 0.31.0's `DockerEnvironment` with these internals replaced:
 
 - `_requires_egress_control`: always false, so Harbor never starts its network-control
   helper container, nor the container it runs first to probe Docker's kernel for it;
@@ -15,7 +15,9 @@ It is Harbor 0.28.0's `DockerEnvironment` with these internals replaced:
 - `validate_network_policy_support`: every network policy but Harbor's `no-network` is
   refused, so a task whose environment, agent or check asks for another network mode is
   refused, never run with less than it asked for;
-- `_compose_env_vars`: disable Compose's automatic loading of project environment files;
+- `_compose_process_env`: disable Compose's automatic loading of project environment files;
+- `_compose_env_file_args`: pass no `--env-file` flags to Compose (preventing Harbor
+  0.31.0 from passing a task's `environment/.env` file);
 - `_validate_definition`: the task's container must come from an image already on this
   machine, named by digest alone (`docker_image = "name@sha256:..."` in the task's
   `[environment]`, with no tag), with no `environment/Dockerfile` to build and no
@@ -49,7 +51,7 @@ from harbor.environments.docker.docker import DockerEnvironment
 from harbor.models.task.config import NetworkMode, NetworkPolicy
 
 # The Harbor version whose internals this file was last checked against.
-HARBOR = "0.28.0"
+HARBOR = "0.31.0"
 
 IMPORT_PATH = "no_network_docker:NoNetworkDockerEnvironment"
 
@@ -103,11 +105,14 @@ class NoNetworkDockerEnvironment(DockerEnvironment):
         if mode != NetworkMode.NO_NETWORK:
             raise Refused(f'the task asks for network mode "{mode.value}"; every task runs with "no-network"')
 
-    def _compose_env_vars(self, include_os_env: bool = True) -> dict[str, str]:
-        env = super()._compose_env_vars(include_os_env=include_os_env)
+    def _compose_process_env(self, include_os_env: bool = True) -> dict[str, str]:
+        env = super()._compose_process_env(include_os_env=include_os_env)
         env.pop("COMPOSE_ENV_FILES", None)
         env["COMPOSE_DISABLE_ENV_FILE"] = "1"
         return env
+
+    def _compose_env_file_args(self) -> list[str]:
+        return []
 
     def _validate_definition(self):
         if self.task_env_config.env:
