@@ -55,6 +55,7 @@ defmodule UpliftFactory.Factory.Package do
     Measurement,
     SkillTerms,
     SpecializationVerification,
+    VariantBundle,
     Workspace
   }
 
@@ -816,16 +817,42 @@ defmodule UpliftFactory.Factory.Package do
        "Independent auditor hard veto blocked packaging: #{sv_doc["auditor"]["veto_reason"]}"}
     else
       sv_bytes = Jason.encode!(sv_doc, pretty: true) <> "\n"
-
-      gate_bytes =
-        job |> AdoptionGate.build_for_job() |> Jason.encode!(pretty: true) |> Kernel.<>("\n")
+      gate_doc = AdoptionGate.build_for_job(job)
+      gate_bytes = Jason.encode!(gate_doc, pretty: true) <> "\n"
+      variant_files = job_variant_bundle_files(job, gate_doc)
 
       {:ok,
        [
          {"rerun/adoption_gate_v1.json", gate_bytes},
          {"rerun/sandbox_receipt.json", sandbox_bytes},
          {"rerun/specialization_verification.json", sv_bytes}
-       ]}
+       ] ++ variant_files}
+    end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp job_variant_bundle_files(job, gate_doc) do
+    sel_step = step(job, :selection)
+    sel_dir = sel_step && sel_step.summary["skill"]
+    skill_path = sel_dir && Path.join([job.project.workspace, sel_dir, "SKILL.md"])
+
+    with true <- is_binary(skill_path) and File.regular?(skill_path),
+         {:ok, skill_md} <- File.read(skill_path),
+         {:ok, _manifest, files} <-
+           VariantBundle.build_files(job.project.name, [
+             %{
+               "target_model" => gate_doc["target_model"],
+               "target_effort" => gate_doc["target_effort"],
+               "model_tier" => gate_doc["model_tier"],
+               "target_harness" => gate_doc["target_harness"],
+               "variant_id" => gate_doc["variant_id"],
+               "skill_md" => skill_md,
+               "adoption_gate" => gate_doc
+             }
+           ]) do
+      files
+    else
+      _ -> []
     end
   end
 

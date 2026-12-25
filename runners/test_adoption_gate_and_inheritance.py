@@ -559,5 +559,89 @@ class TestCleanSnapshotHoldoutBenchmarks(unittest.TestCase):
             )
 
 
+class TestMultiVariantSkillBundle(unittest.TestCase):
+    def test_multi_variant_bundle_builds_and_routes_by_model_and_effort(self) -> None:
+        import shutil
+        import subprocess
+        from variant_bundle import select_variant, write_variant_bundle
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = write_variant_bundle(
+                root,
+                skill_name="media-use",
+                variants=[
+                    {
+                        "target_model": "gpt-6.3-astra",
+                        "target_effort": "high",
+                        "target_harness": "claude-code",
+                        "skill_md": "# media-use (Astra 6.3 high)\nConcise guardrails.\n",
+                        "verdict": "adopt_skill_patch",
+                        "mean_gain": 0.125,
+                        "worst_case_regression": 0.0,
+                    },
+                    {
+                        "target_model": "gpt-6.3-astra",
+                        "target_effort": "low",
+                        "target_harness": "claude-code",
+                        "skill_md": "# media-use (Astra 6.3 low)\nExplicit checklist.\n",
+                        "verdict": "adopt_skill_patch",
+                        "mean_gain": 0.25,
+                        "worst_case_regression": 0.0,
+                    },
+                    {
+                        "target_model": "nemotron-3-nano-4b",
+                        "target_effort": "low",
+                        "target_harness": "cloak",
+                        "skill_md": "# media-use (Nemotron 4B low)\nCompact top-loaded rules.\n",
+                        "verdict": "adopt_skill_patch",
+                        "mean_gain": 0.25,
+                        "worst_case_regression": 0.0,
+                    },
+                ],
+            )
+            self.assertEqual(manifest["variant_count"], 3)
+            ids = [v["variant_id"] for v in manifest["variants"]]
+            self.assertEqual(
+                ids,
+                [
+                    "media-use_Astra_6_3_high",
+                    "media-use_Astra_6_3_low",
+                    "media-use_Nemotron_3_Nano_4B_low",
+                ],
+            )
+            # Both Astra variants stay in frontier billing tier
+            self.assertEqual(manifest["variants"][0]["model_tier"], "frontier")
+            self.assertEqual(manifest["variants"][1]["model_tier"], "frontier")
+            self.assertEqual(manifest["variants"][2]["model_tier"], "small_model")
+
+            sel_low = select_variant(manifest, model="gpt-6.3-astra", effort="low", harness="claude-code")
+            sel_high = select_variant(manifest, model="gpt-6.3-astra", effort="high", harness="claude-code")
+            self.assertEqual(sel_low["variant"]["variant_id"], "media-use_Astra_6_3_low")
+            self.assertEqual(sel_high["variant"]["variant_id"], "media-use_Astra_6_3_high")
+            self.assertEqual(sel_low["matched_by"], "exact_model_effort_harness")
+
+            # Verify zero-dependency Node ESM router script works identically
+            if shutil.which("node"):
+                proc = subprocess.run(
+                    [
+                        "node",
+                        str(root / "variants" / "select-skill.mjs"),
+                        "--model",
+                        "gpt-6.3-astra",
+                        "--effort",
+                        "low",
+                        "--harness",
+                        "claude-code",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                out = json.loads(proc.stdout)
+                self.assertEqual(out["variant"]["variant_id"], "media-use_Astra_6_3_low")
+                self.assertTrue(Path(out["resolved_path"]).is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

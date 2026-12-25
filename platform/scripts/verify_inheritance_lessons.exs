@@ -180,6 +180,68 @@ assert!.(
   "variant_id media-use_Astra_6_3_high generated"
 )
 
+# Portable Multi-Variant Skill Bundle (variants/manifest.json + select-skill.mjs)
+alias UpliftFactory.Factory.VariantBundle
+
+{:ok, bundle_manifest, bundle_files} =
+  VariantBundle.build_files("media-use", [
+    %{
+      "target_model" => "gpt-6.3-astra",
+      "target_effort" => "high",
+      "model_tier" => "frontier",
+      "target_harness" => "claude-code",
+      "skill_md" => "# media-use high\n",
+      "adoption_gate" => astra_high
+    },
+    %{
+      "target_model" => "gpt-6.3-astra",
+      "target_effort" => "low",
+      "model_tier" => "frontier",
+      "target_harness" => "claude-code",
+      "skill_md" => "# media-use low\n",
+      "adoption_gate" => astra_low
+    }
+  ])
+
+assert!.(bundle_manifest["variant_count"] == 2, "multi-variant bundle holds 2 variants")
+bundle_paths = Enum.map(bundle_files, &elem(&1, 0))
+assert!.("variants/manifest.json" in bundle_paths, "variants/manifest.json emitted")
+assert!.("variants/select-skill.mjs" in bundle_paths, "variants/select-skill.mjs emitted")
+
+assert!.(
+  "variants/media-use_Astra_6_3_high/SKILL.md" in bundle_paths,
+  "high variant SKILL.md emitted"
+)
+
+assert!.(
+  "variants/media-use_Astra_6_3_low/SKILL.md" in bundle_paths,
+  "low variant SKILL.md emitted"
+)
+
+{:ok, picked_low, "exact_model_effort_harness"} =
+  VariantBundle.select_variant(bundle_manifest, %{
+    model: "gpt-6.3-astra",
+    effort: "low",
+    harness: "claude-code"
+  })
+
+assert!.(
+  picked_low["variant_id"] == "media-use_Astra_6_3_low",
+  "VariantBundle routes low effort to media-use_Astra_6_3_low"
+)
+
+{:ok, picked_high, "exact_model_effort_harness"} =
+  VariantBundle.select_variant(bundle_manifest, %{
+    model: "gpt-6.3-astra",
+    effort: "high",
+    harness: "claude-code"
+  })
+
+assert!.(
+  picked_high["variant_id"] == "media-use_Astra_6_3_high",
+  "VariantBundle routes high effort to media-use_Astra_6_3_high"
+)
+
 {:ok, keep_payload} =
   AdoptionGate.evaluate(%{
     "target_model" => "claude-opus-5-5",
