@@ -32,14 +32,21 @@ from typing import Any, Callable
 SCHEMA_VERSION = "skill_diet_v1"
 
 _FORBIDDEN_INTERNAL_KEY_RE = re.compile(
-    r"(?:\Acolab\z|_cents\z|\Amax_cents_per_hour\z|\Acompute_units|_cu\z|"
-    r"\Ausage_rate_per_hr\z|\Amax_cu\z|\Abudget_tripped\z|\Acost\z|_cost\z|"
+    r"(?:\Acolab\Z|_cents\Z|\Amax_cents_per_hour\Z|\Acompute_units|_cu\Z|"
+    r"\Ausage_rate_per_hr\Z|\Amax_cu\Z|\Abudget_tripped\Z|\Acost\Z|_cost\Z|"
     r"\Acost_(?!per_1k_usd)|cogs|margin)",
     re.IGNORECASE,
 )
 _FORBIDDEN_PUBLIC_COPY_RE = re.compile(
-    r"(?:fail[- ]?closed|failing\s+closed|uplift[-_ ]?factory)",
+    r"(?:fail[- ]?closed|failing\s+closed)",
     re.IGNORECASE,
+)
+_FORBIDDEN_INTERNAL_SERVICE_RE = re.compile(
+    r"uplift[-_ ]?factory",
+    re.IGNORECASE,
+)
+_USER_ECHO_PATH_RE = re.compile(
+    r"\Aroot\.(?:pruned_skill_md|skill_patch_unified_diff|skill_name|rule_decisions\[\d+\]\.heading)\Z"
 )
 
 # Deterministic code-graduation patterns: rules that are much more reliable as
@@ -191,6 +198,12 @@ def assert_customer_safe_diet(payload: Any, path: str = "root") -> None:
         m = _FORBIDDEN_PUBLIC_COPY_RE.search(payload)
         if m:
             raise ValueError(f"Customer-safe diet guard rejected banned phrasing {m.group(0)!r} at {path}")
+        if not _USER_ECHO_PATH_RE.match(path):
+            m_svc = _FORBIDDEN_INTERNAL_SERVICE_RE.search(payload)
+            if m_svc:
+                raise ValueError(
+                    f"Customer-safe diet guard rejected internal service name {m_svc.group(0)!r} at {path}"
+                )
 
 
 def extract_atomic_rules(skill_md: str) -> tuple[str, list[dict[str, Any]]]:
