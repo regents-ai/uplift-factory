@@ -66,8 +66,8 @@ VALID_LIMITING_ASSUMPTION_TYPES = frozenset(
 )
 
 FORBIDDEN_INTERNAL_KEY_RE = re.compile(
-    r"(?:\Acolab\z|_cents\z|\Amax_cents_per_hour\z|\Acompute_units|_cu\z|"
-    r"\Ausage_rate_per_hr\z|\Amax_cu\z|\Abudget_tripped\z|\Acost\z|_cost\z|"
+    r"(?:\Acolab\Z|_cents\Z|\Amax_cents_per_hour\Z|\Acompute_units|_cu\Z|"
+    r"\Ausage_rate_per_hr\Z|\Amax_cu\Z|\Abudget_tripped\Z|\Acost\Z|_cost\Z|"
     r"\Acost_(?!per_1k_usd)|cogs|margin)",
     re.IGNORECASE,
 )

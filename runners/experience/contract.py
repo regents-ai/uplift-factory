@@ -35,9 +35,9 @@ VALID_ROUTES = frozenset({"skill", "environment", "runtime", "grader", "regressi
 
 _SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
 _FORBIDDEN_INTERNAL_KEY_RE = re.compile(
-    r"(?:\Acolab\z|_cents\z|\Amax_cents_per_hour\z|\Acompute_units|_cu\z|"
-    r"\Ausage_rate_per_hr\z|\Amax_cu\z|\Abudget_tripped\z|\Acost\z|_cost\z|"
-    r"\Acost_(?!per_1k_usd)|cogs|\Amargin\z|_margin\z|\Amargin_(?:usd|cents|pct)\z)",
+    r"(?:\Acolab\Z|_cents\Z|\Amax_cents_per_hour\Z|\Acompute_units|_cu\Z|"
+    r"\Ausage_rate_per_hr\Z|\Amax_cu\Z|\Abudget_tripped\Z|\Acost\Z|_cost\Z|"
+    r"\Acost_(?!per_1k_usd)|cogs|\Amargin\Z|_margin\Z|\Amargin_(?:usd|cents|pct)\Z)",
     re.IGNORECASE,
 )
 
