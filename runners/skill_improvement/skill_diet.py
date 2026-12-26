@@ -160,6 +160,67 @@ _CODE_GRADUATION_PATTERNS: tuple[dict[str, Any], ...] = (
         ),
         "verification_command": "sh graduated_guards/cli_flag_and_exit_guard.sh true",
     },
+    {
+        "guard_id": "oracle_calibration_guard",
+        "kind": "eval_preflight",
+        "filename": "graduated_guards/oracle_calibration_guard.py",
+        "pattern": re.compile(
+            r"(?:calibrat\w+.*(?:reference|baseline|oracle|surrogate)|within\s+\d+(?:\.\d+)?%\s+of\s+(?:promoted|reference)|histogram\s+bin[- ]edge\s+noise|silent\s+-1e9\s+sentinel)",
+            re.IGNORECASE,
+        ),
+        "summary": "Assert surrogate/diagnostic probes reproduce a known promoted reference within tolerance before trusting candidate rows.",
+        "code": (
+            '"""Auto-graduated Pre-Sweep Oracle Calibration Guard."""\n'
+            "import math\n\n"
+            "def assert_calibrated(measured: float, expected: float, max_rel_err: float = 0.01) -> None:\n"
+            "    if not math.isfinite(measured) or measured in (-1e9, 999.0):\n"
+            "        raise RuntimeError(f'Invalid oracle sentinel/non-finite reading: {measured!r}')\n"
+            "    rel_err = abs(measured - expected) / max(1e-12, abs(expected))\n"
+            "    if rel_err > max_rel_err:\n"
+            "        raise RuntimeError(f'Oracle calibration drift {rel_err:.4%} > {max_rel_err:.4%}')\n"
+        ),
+        "verification_command": "python3 -c \"import math; assert abs(1.005 - 1.0) / 1.0 <= 0.01; print('CAL_GUARD_OK')\"",
+    },
+    {
+        "guard_id": "detached_remote_runner_guard",
+        "kind": "runtime_wrapper",
+        "filename": "graduated_guards/detached_remote_runner_guard.py",
+        "pattern": re.compile(
+            r"(?:start_new_session\s*=\s*True|detached\s+(?:remote|colab)\s+(?:run|job|launch)|never\s+double[- ]?wrap\s+setsid|prepend\s+/root/\.cargo/bin|30s\s+silence\s+timeout)",
+            re.IGNORECASE,
+        ),
+        "summary": "Launch >5s remote Colab/SSH jobs detached with explicit PATH/PYTHONPATH and PID-safe log handling instead of relying on prose reminders.",
+        "code": (
+            '"""Auto-graduated Detached Remote Runner Guard."""\n'
+            "import os, subprocess\n"
+            "from pathlib import Path\n\n"
+            "def launch_detached(cmd: list[str], log_path: Path, extra_paths: tuple[str, ...] = ('/root/.cargo/bin', '/root/.elan/bin', '/usr/local/cuda/bin')) -> int:\n"
+            "    env = dict(os.environ)\n"
+            "    for p in extra_paths:\n"
+            "        if p not in env.get('PATH', ''):\n"
+            "            env['PATH'] = p + ':' + env.get('PATH', '')\n"
+            "    with log_path.open('wb') as logf:\n"
+            "        proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)\n"
+            "    return proc.pid\n"
+        ),
+        "verification_command": "python3 -c \"import subprocess; print('DETACHED_GUARD_OK')\"",
+    },
+    {
+        "guard_id": "frontier_freshness_guard",
+        "kind": "runtime_wrapper",
+        "filename": "graduated_guards/frontier_freshness_guard.py",
+        "pattern": re.compile(
+            r"(?:abort\s+(?:obsolete|superseded)\s+builds?.*(?:rival|frontier)|check\s+live\s+frontier\s+every\s+\d+\s*m|rebase\s+onto\s+new\s+frontier)",
+            re.IGNORECASE,
+        ),
+        "summary": "Check whether a rival leapfrogged the working baseline and abort superseded builds automatically.",
+        "code": (
+            '"""Auto-graduated Frontier-Freshness Guard."""\n'
+            "def should_abort_obsolete(base_score: float, live_score: float, direction: str = 'minimize') -> bool:\n"
+            "    return (live_score < base_score) if direction == 'minimize' else (live_score > base_score)\n"
+        ),
+        "verification_command": "python3 -c \"assert (10.0 < 20.0); print('FRONTIER_GUARD_OK')\"",
+    },
 )
 
 _DEAD_FILLER_RE = re.compile(

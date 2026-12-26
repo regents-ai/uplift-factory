@@ -24,6 +24,10 @@ defmodule UpliftFactory.Epistemic.IncidentClassifier do
     timeout_race
     parser_crash
     schema_mismatch
+    uncalibrated_oracle
+    detached_runner_env_drift
+    stale_frontier_build
+    shared_vm_cpu_contention
   )
 
   @doc "Classifies an observed run incident into `{skill_edit, environment_guard, regression_case, no_op}`."
@@ -100,12 +104,22 @@ defmodule UpliftFactory.Epistemic.IncidentClassifier do
       String.contains?(text, "intact archive") or
       String.contains?(text, "ssh drop") or
       String.contains?(text, "orphaned worker") or
-      String.contains?(text, "zombie worker")
+      String.contains?(text, "zombie worker") or
+      String.contains?(text, "uncalibrated oracle") or
+      String.contains?(text, "histogram bin") or
+      String.contains?(text, "command not found") or
+      String.contains?(text, "silence timeout") or
+      String.contains?(text, "stale frontier") or
+      String.contains?(text, "obsolete build")
   end
 
   defp infer_guard("stale_poll_replacement", _text), do: "poll_freshness_guard"
   defp infer_guard("intact_archive_restart", _text), do: "intact_archive_recovery_guard"
   defp infer_guard("ssh_drop_archive_loss", _text), do: "intact_archive_recovery_guard"
+  defp infer_guard("uncalibrated_oracle", _text), do: "oracle_calibration_guard"
+  defp infer_guard("detached_runner_env_drift", _text), do: "detached_remote_runner_guard"
+  defp infer_guard("stale_frontier_build", _text), do: "frontier_freshness_guard"
+  defp infer_guard("shared_vm_cpu_contention", _text), do: "vm_cpu_concurrency_guard"
 
   defp infer_guard(_kind, text) do
     cond do
@@ -114,6 +128,17 @@ defmodule UpliftFactory.Epistemic.IncidentClassifier do
 
       String.contains?(text, "archive") or String.contains?(text, "ssh") ->
         "intact_archive_recovery_guard"
+
+      String.contains?(text, "oracle") or String.contains?(text, "histogram") or
+          String.contains?(text, "calibrat") ->
+        "oracle_calibration_guard"
+
+      String.contains?(text, "command not found") or String.contains?(text, "silence timeout") or
+          String.contains?(text, "setsid") ->
+        "detached_remote_runner_guard"
+
+      String.contains?(text, "frontier") or String.contains?(text, "obsolete build") ->
+        "frontier_freshness_guard"
 
       true ->
         "runtime_invariant_guard"

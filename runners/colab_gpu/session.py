@@ -821,6 +821,54 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
             sys.stdout.flush()
         return proc.stdout
 
+    def check_vm_cpu_headroom(
+        self,
+        *,
+        max_cpu_jobs: int = 2,
+        process_pattern: str = r"python3|cargo|rustc|lake|rocq|probe_|verify_",
+    ) -> dict[str, Any]:
+        """Read-only shared-VM CPU contention guard before launching another background probe."""
+        probe_code = f"""
+import json, re, subprocess
+ps = subprocess.run(
+    ["ps", "-eo", "pid,pcpu,etime,args"],
+    text=True,
+    capture_output=True,
+    check=False,
+)
+pat = re.compile({process_pattern!r})
+active = []
+for line in ps.stdout.splitlines()[1:]:
+    parts = line.strip().split(None, 3)
+    if len(parts) < 4:
+        continue
+    pid_s, pcpu_s, etime, args = parts
+    if "jupyter" in args or "colab" in args or "ps -eo" in args:
+        continue
+    try:
+        pcpu = float(pcpu_s)
+    except ValueError:
+        pcpu = 0.0
+    if pcpu >= 15.0 and pat.search(args):
+        active.append({{"pid": int(pid_s), "pcpu": pcpu, "etime": etime, "cmd": args[:140]}})
+print("UF_CPU_HEADROOM:" + json.dumps({{"active_cpu_jobs": len(active), "jobs": active}}))
+"""
+        out = self.exec_python(probe_code, echo=False, retries=2, exec_timeout=20, subprocess_timeout=30.0)
+        parsed: dict[str, Any] = {"active_cpu_jobs": 0, "jobs": []}
+        for line in reversed(out.splitlines()):
+            if line.startswith("UF_CPU_HEADROOM:"):
+                parsed = json.loads(line[len("UF_CPU_HEADROOM:") :])
+                break
+        count = int(parsed.get("active_cpu_jobs", 0))
+        allow = count < int(max_cpu_jobs)
+        return {
+            "allow_launch": allow,
+            "action": "launch_permitted" if allow else "defer_cpu_contention",
+            "active_cpu_jobs": count,
+            "max_cpu_jobs": int(max_cpu_jobs),
+            "jobs": parsed.get("jobs", []),
+        }
+
     def run_driver(
         self,
         script_path: Path,
@@ -830,10 +878,18 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
         target_archive_path: Path | None = None,
         expected_archive_sha256: str | None = None,
         checkpoint_probe: Any | None = None,
+        extra_env: dict[str, str] | None = None,
+        pythonpath: list[str] | None = None,
+        reap_previous_pid: bool = True,
     ) -> dict[str, Any] | None:
         """Uploads `script_path` into `work_dir/driver.py`, runs it detached on the VM,
         and polls its log/status over resilient short `colab exec` calls so transient
         WebSocket drops never interrupt long GPU jobs.
+
+        Automatically injects standard toolchain PATH entries (`~/.cargo/bin`,
+        `~/.elan/bin`, `/usr/local/cuda/bin`) and `PYTHONPATH` (`work_dir`, `/tmp`,
+        `/content`), and optionally reaps any previous `driver.pid` process group
+        before truncating `driver.log` so stale processes cannot corrupt fresh logs.
 
         On repeated connection drops, runs the Intact-Archive Recovery Guard before
         failing or allowing a restart from scratch.
@@ -842,6 +898,11 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
         remote_log = f"{work_dir}/driver.log"
         remote_rc = f"{work_dir}/driver.rc"
         remote_pid = f"{work_dir}/driver.pid"
+        merged_pythonpath = list(pythonpath or [])
+        for default_pp in (work_dir, "/tmp", "/content"):
+            if default_pp not in merged_pythonpath:
+                merged_pythonpath.append(default_pp)
+        env_overrides = dict(extra_env or {})
 
         self.exec_python(
             f"from pathlib import Path; Path({work_dir!r}).mkdir(parents=True, exist_ok=True)",
@@ -849,12 +910,28 @@ print("UF_UPLOAD_VERIFIED", meta["entry_name"], meta["tar_size"])
         )
         self.upload(script_path, remote_script)
         launch_code = f"""
-import os, subprocess, sys
+import os, signal, subprocess, sys
 from pathlib import Path
 work = Path({work_dir!r})
 work.mkdir(parents=True, exist_ok=True)
-for f in (Path({remote_log!r}), Path({remote_rc!r}), Path({remote_pid!r})):
+pid_file = Path({remote_pid!r})
+if {bool(reap_previous_pid)!r} and pid_file.exists():
+    try:
+        old_pid = int(pid_file.read_text().strip())
+        if old_pid > 1 and old_pid != os.getpid():
+            os.killpg(old_pid, signal.SIGTERM)
+    except (ValueError, ProcessLookupError, PermissionError, OSError):
+        pass
+for f in (Path({remote_log!r}), Path({remote_rc!r}), pid_file):
     f.unlink(missing_ok=True)
+env = dict(os.environ)
+for extra_bin in (os.path.expanduser("~/.cargo/bin"), os.path.expanduser("~/.elan/bin"), "/usr/local/cuda/bin"):
+    if extra_bin not in env.get("PATH", ""):
+        env["PATH"] = extra_bin + ":" + env.get("PATH", "")
+extra_pp = {merged_pythonpath!r}
+existing_pp = [p for p in env.get("PYTHONPATH", "").split(":") if p]
+env["PYTHONPATH"] = ":".join(extra_pp + [p for p in existing_pp if p not in extra_pp])
+env.update({env_overrides!r})
 wrapper = work / "_launch.py"
 wrapper.write_text(
     "import subprocess, sys\\n"
@@ -865,12 +942,13 @@ wrapper.write_text(
 )
 p = subprocess.Popen(
     [sys.executable, str(wrapper)],
+    env=env,
     stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,
     stderr=subprocess.DEVNULL,
     start_new_session=True,
 )
-Path({remote_pid!r}).write_text(str(p.pid))
+pid_file.write_text(str(p.pid))
 print("LAUNCHED_PID", p.pid)
 """
         self.exec_python(launch_code)
