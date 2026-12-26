@@ -19,14 +19,27 @@ if str(COLAB_DIR) not in sys.path:
 from colab_gpu.pool import ColabPool, PoolBudgetExceeded
 from colab_gpu.session import ColabError, ColabSession
 from colab_gpu.warm_bootstrap import PROFILES, bootstrap_fingerprint, build_bootstrap_script
-from epistemic import ColabBurnAllocator, EpistemicBackend, EpistemicColabOrchestrator, EpistemicContract
+from epistemic import (
+    ColabBurnAllocator,
+    EpistemicBackend,
+    EpistemicColabOrchestrator,
+    EpistemicContract,
+    EpistemicError,
+    SaturationMonitor,
+    validate_zero_overlap_ownership,
+)
 from yukon_colab import (
     TRACK_REGISTRY,
+    CalibrationSpec,
     YukonColabRunner,
     YukonTrackSpec,
+    audit_phase0_readiness,
     build_distant_seeds,
+    check_frontier_freshness,
+    evaluate_ship_first_gate,
     export_yukon_submission,
     validate_editable_overrides,
+    verify_oracle_calibration,
 )
 
 
@@ -254,6 +267,262 @@ class YukonColabEngineTest(unittest.TestCase):
         self.assertEqual(loss_out["policy_loss_mode"], "reinforce_k")
         self.assertEqual(loss_out["ipo_masked_fraction"], 0.0)
         self.assertGreater(loss_out["rollout_kl_loss"], 0.0)
+
+    def test_f3_detached_remote_runner_and_cpu_contention_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sess = ColabSession(gpu="L4", state_dir=Path(tmp), install_signal_handlers=False)
+            captured_code: list[str] = []
+
+            def _fake_exec(code: str, **_kwargs):
+                captured_code.append(code)
+                return 'UF_DETACHED:{"pid": 4242, "log": "/content/work/build.log", "rc": "/content/work/build.rc", "pid_file": "/content/work/build.pid"}\n'
+
+            with (
+                mock.patch.object(
+                    sess,
+                    "check_vm_cpu_headroom",
+                    return_value={"allow_launch": True, "active_cpu_jobs": 1, "max_cpu_jobs": 2},
+                ),
+                mock.patch.object(sess, "exec_python", side_effect=_fake_exec),
+            ):
+                res = sess.run_detached_command(
+                    "cargo build --release",
+                    "/content/work",
+                    job_name="build",
+                    max_cpu_jobs=2,
+                )
+            self.assertEqual(res["pid"], 4242)
+            self.assertEqual(res["log"], "/content/work/build.log")
+            self.assertIn("start_new_session=True", captured_code[0])
+            self.assertIn(".cargo/bin", captured_code[0])
+            self.assertIn(".elan/bin", captured_code[0])
+            self.assertIn("/usr/local/cuda/bin", captured_code[0])
+            self.assertNotIn("setsid", captured_code[0])
+
+            # run_shell(detached=True) delegates cleanly to run_detached_command
+            with mock.patch.object(sess, "run_detached_command", return_value={"pid": 99}) as m_det:
+                out = sess.run_shell("echo hi", detached=True, work_dir="/tmp/w", job_name="j1", max_cpu_jobs=2)
+            self.assertEqual(out["pid"], 99)
+            m_det.assert_called_once()
+
+            # Contention block when active_cpu_jobs >= max_cpu_jobs
+            with mock.patch.object(
+                sess,
+                "check_vm_cpu_headroom",
+                return_value={"allow_launch": False, "active_cpu_jobs": 3, "max_cpu_jobs": 2},
+            ):
+                with self.assertRaises(ColabError):
+                    sess.run_detached_command("cargo test", "/content/work", job_name="blocked", max_cpu_jobs=2)
+
+    def test_f1_f2_f4_f5_f6_wired_guards_in_runner_and_orchestrator(self) -> None:
+        # F5: Phase 0 readiness blocks missing checks & duplicate nulled ablations
+        incomplete = audit_phase0_readiness(harness_source_audited=False, prior_art_checked=True)
+        self.assertFalse(incomplete["ready"])
+        self.assertIn("harness_source_audited", incomplete["missing_checks"])
+
+        dup = audit_phase0_readiness(
+            harness_source_audited=True,
+            prior_art_checked=True,
+            candidate_mechanism="Enable TPOW_USE_SAT=1 for clock boost",
+            known_nulled_ablations=["TPOW_USE_SAT=1"],
+        )
+        self.assertFalse(dup["ready"])
+        self.assertEqual(dup["action"], "reject_duplicate_nulled_ablation")
+
+        ready = audit_phase0_readiness(
+            harness_source_audited=True,
+            prior_art_checked=True,
+            candidate_mechanism="Fresh 4-register pipeline interleave",
+            known_nulled_ablations=["TPOW_USE_SAT=1"],
+        )
+        self.assertTrue(ready["ready"])
+
+        # F6: Zero-overlap ownership guard catches prefix overlap & shared log collision
+        bad_own = validate_zero_overlap_ownership(
+            [
+                {"worker_id": "w1", "owned_paths": ["src/point_add"], "log_paths": ["/tmp/shared.log"]},
+                {"worker_id": "w2", "owned_paths": ["src/point_add/mod.rs"], "log_paths": ["/tmp/shared.log"]},
+            ]
+        )
+        self.assertFalse(bad_own["valid"])
+        kinds = {c["kind"] for c in bad_own["conflicts"]}
+        self.assertEqual(kinds, {"owned_path_overlap", "log_path_collision"})
+
+        good_own = validate_zero_overlap_ownership(
+            [
+                {"worker_id": "w1", "owned_paths": ["src/SignVm.lean"], "log_paths": ["/tmp/w1.log"]},
+                {"worker_id": "w2", "owned_paths": ["src/TrackP.lean"], "log_paths": ["/tmp/w2.log"]},
+            ]
+        )
+        self.assertTrue(good_own["valid"])
+
+        # F1 + F2 + F4 direct helpers
+        cal_spec = CalibrationSpec(reference_id="ref-1", expected_value=0.96, max_rel_err=0.01)
+        cal_bad = verify_oracle_calibration(13.70, cal_spec)
+        self.assertFalse(cal_bad["calibrated"])
+        cal_ok = verify_oracle_calibration(0.962, cal_spec)
+        self.assertTrue(cal_ok["calibrated"])
+
+        fresh_bad = check_frontier_freshness(1000.0, 950.0, direction="minimize")
+        self.assertFalse(fresh_bad["fresh"])
+        ship = evaluate_ship_first_gate(920.0, 1000.0, direction="minimize", equivalence_passed=True, validating_rivals=0)
+        self.assertEqual(ship["action"], "freeze_and_submit_wave1")
+
+        # End-to-end orchestrator + YukonColabRunner + SaturationMonitor wiring
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "toy_wired"
+            (repo / "src").mkdir(parents=True)
+            (repo / "src" / "cfg.json").write_text(json.dumps({"score": 900}), encoding="utf-8")
+
+            backend = EpistemicBackend(root / "store")
+            backend.freeze_contract(
+                EpistemicContract(
+                    slug="wired-f1-f6",
+                    track="yukon_ecdsafail",
+                    goal="Minimize score with F1-F6 guards",
+                    primary_metric="score",
+                    direction="minimize",
+                    promotion_bar=5.0,
+                    shared_controls={"evaluator": "local"},
+                    cu_budget=25.0,
+                )
+            )
+            allocator = ColabBurnAllocator(backend, global_cu_cap=500.0, max_concurrent_vms=3)
+            plan = allocator.plan_quota_safe_fanout(
+                requested_agents=10, remaining_quota_turns=40, expected_turns_per_agent=12
+            )
+            self.assertTrue(plan["throttled"])
+            self.assertEqual(plan["approved_agents"], 2)
+            exhausted = allocator.plan_quota_safe_fanout(requested_agents=4, remaining_quota_turns=5)
+            self.assertEqual(exhausted["approved_agents"], 0)
+            self.assertEqual(exhausted["reason"], "quota_exhausted_defer_wave")
+
+            orch = EpistemicColabOrchestrator(backend, global_cu_cap=500.0, max_concurrent_vms=3)
+            # Orchestrator F5 block before boot
+            with self.assertRaises(EpistemicError):
+                orch.run_distant_wave(
+                    "wired-f1-f6",
+                    [{"seed_id": "s1", "mechanism_family": "fam_a"}],
+                    lambda _s, _seed: {},
+                    phase0_readiness=dup,
+                )
+
+            # Orchestrator F6 block on overlapping seeds before boot
+            with self.assertRaises(EpistemicError):
+                orch.run_distant_wave(
+                    "wired-f1-f6",
+                    [
+                        {"seed_id": "s1", "mechanism_family": "fam_a", "owned_paths": ["src/a.rs"]},
+                        {"seed_id": "s2", "mechanism_family": "fam_b", "owned_paths": ["src/a.rs"]},
+                    ],
+                    lambda _s, _seed: {},
+                )
+
+            # Orchestrator F4 abort at 0 CU when live frontier leapfrogged base
+            aborted = orch.run_distant_wave(
+                "wired-f1-f6",
+                [{"seed_id": "s1", "mechanism_family": "fam_a"}],
+                lambda _s, _seed: {},
+                frontier_probe=lambda: {"fresh": False, "action": "abort_and_rebase"},
+            )
+            self.assertTrue(aborted["aborted_stale_frontier"])
+            self.assertEqual(aborted["cu_used"], 0.0)
+            self.assertEqual(aborted["seeds_run"], 0)
+
+            # Runner F1 calibration abort, F4 stale frontier abort, and F2 ship_first emission
+            spec = YukonTrackSpec(
+                track_key="toy_wired",
+                benchmark_ref="toy/bench",
+                track_name=None,
+                editable_paths=("src",),
+                metric_name="score",
+                direction="minimize",
+                bootstrap_profile="rust_native",
+                equivalence_cmd="python3 -c 'import sys; sys.exit(0)'",
+                benchmark_cmd=(
+                    "python3 -c 'import json; d=json.load(open(\"src/cfg.json\")); "
+                    "open(\"score.json\",\"w\").write(json.dumps({\"score\": d[\"score\"]}))'"
+                ),
+                score_json_path="score.json",
+                score_field="score",
+            )
+            cal_runner = YukonColabRunner(
+                spec,
+                repo,
+                baseline_score=1000.0,
+                calibration_spec=cal_spec,
+                calibration_probe=lambda: (13.7, None),
+            )
+            cal_fn = cal_runner.make_seed_runner(lambda _s: {"src/cfg.json": json.dumps({"score": 900})})
+            cal_out = cal_fn(None, {"seed_id": "s_cal", "mechanism_family": "fam_cal"}, {})
+            self.assertTrue(cal_out["killed_by_control"])
+            self.assertEqual(cal_out["suspected_mechanism"], "uncalibrated_oracle")
+
+            stale_runner = YukonColabRunner(
+                spec,
+                repo,
+                baseline_score=1000.0,
+                frontier_probe=lambda: (950.0, "rival-sha"),
+            )
+            stale_fn = stale_runner.make_seed_runner(lambda _s: {"src/cfg.json": json.dumps({"score": 900})})
+            stale_out = stale_fn(None, {"seed_id": "s_stale", "mechanism_family": "fam_stale"}, {})
+            self.assertTrue(stale_out["killed_by_control"])
+            self.assertEqual(stale_out["suspected_mechanism"], "stale_frontier_aborted")
+
+            win_runner = YukonColabRunner(
+                spec,
+                repo,
+                baseline_score=1000.0,
+                min_delta=5.0,
+                calibration_spec=cal_spec,
+                calibration_probe=lambda: (0.961, None),
+                frontier_probe=lambda: (1000.0, None),
+                validating_rivals_probe=lambda: 0,
+            )
+            disjoint_seeds = [
+                {
+                    "seed_id": f"s_win_{i}",
+                    "mechanism_family": f"fam_{i}",
+                    "hypothesis": f"Mechanism fam_{i} lowers score without breaking equivalence",
+                    "first_unjustified_step": f"Assumes fam_{i} reduces score",
+                    "owned_paths": [f"src/mod_{i}.json"],
+                    "log_paths": [f"/tmp/w_{i}.log"],
+                }
+                for i in range(1, 5)
+            ]
+            scores_by_fam = {"fam_1": 900, "fam_2": 1020, "fam_3": 1030, "fam_4": 1040}
+            with ColabPool(
+                workers=1,
+                high_mem=True,
+                max_cu=10.0,
+                state_dir=root / "pool_win",
+                bootstrap_profile="rust_native",
+                backend="local",
+            ) as pool:
+                win_wave = orch.run_distant_wave(
+                    "wired-f1-f6",
+                    disjoint_seeds,
+                    win_runner.make_seed_runner(
+                        lambda s: {"src/cfg.json": json.dumps({"score": scores_by_fam[s["mechanism_family"]]})}
+                    ),
+                    workers=1,
+                    pool_backend="local",
+                    warm_pool=pool,
+                    phase0_readiness=ready,
+                )
+            self.assertEqual(len(win_wave["claims_queued_for_blind_review"]), 1)
+            claim_id = win_wave["claims_queued_for_blind_review"][0]
+            st = backend._load("wired-f1-f6")
+            claim = st["claims"][claim_id]
+            self.assertEqual(claim["control_metrics"]["ship_first"]["action"], "freeze_and_submit_wave1")
+
+            # Mark claim verified_promoted and confirm SaturationMonitor signals ship_first_ready
+            claim["state"] = "verified_promoted"
+            backend._save(st)
+            sat = SaturationMonitor(backend).evaluate_wave("wired-f1-f6", validating_rivals=0)
+            self.assertTrue(sat["ship_first_ready"])
+            self.assertEqual(sat["recommended_action"], "freeze_and_submit_wave1")
 
 
 if __name__ == "__main__":

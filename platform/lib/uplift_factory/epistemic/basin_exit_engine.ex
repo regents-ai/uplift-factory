@@ -156,6 +156,138 @@ defmodule UpliftFactory.Epistemic.BasinExitEngine do
     end
   end
 
+  @doc """
+  Graduated F5 Phase 0 Harness-Telemetry & Pre-Code Prior-Art Readiness Gate.
+  Blocks coding or submission when scorer source, recent prior-art ablations,
+  or oracle calibration are missing, or when `candidate_mechanism` overlaps an
+  already-nulled peer ablation.
+  """
+  @spec audit_phase0_readiness(map()) :: map()
+  def audit_phase0_readiness(params) when is_map(params) do
+    p = stringify_keys(params)
+    harness_ok? = Map.get(p, "harness_source_audited") == true
+    prior_ok? = Map.get(p, "prior_art_checked") == true
+    cal_ok? = Map.get(p, "oracle_calibrated", true) == true
+    mech = normalize_token(Map.get(p, "candidate_mechanism", ""))
+    nulled = Map.get(p, "known_nulled_ablations") || []
+
+    missing =
+      []
+      |> maybe_add(not harness_ok?, "harness_source_audited")
+      |> maybe_add(not prior_ok?, "prior_art_checked")
+      |> maybe_add(not cal_ok?, "oracle_calibrated")
+      |> Enum.reverse()
+
+    matched_nulled =
+      if mech == "" do
+        []
+      else
+        Enum.filter(nulled, fn item ->
+          norm = normalize_token(item)
+          norm != "" and (String.contains?(mech, norm) or String.contains?(norm, mech))
+        end)
+      end
+
+    cond do
+      matched_nulled != [] ->
+        %{
+          ready: false,
+          action: "reject_duplicate_nulled_ablation",
+          missing_checks: missing,
+          matched_nulled_ablations: matched_nulled,
+          reason:
+            "Candidate overlaps already-nulled prior-art ablation(s); pivot to a fresh axis."
+        }
+
+      missing != [] ->
+        %{
+          ready: false,
+          action: "block_incomplete_phase0",
+          missing_checks: missing,
+          matched_nulled_ablations: [],
+          reason:
+            "Phase 0 readiness incomplete; audit scorer source, prior art, and oracle calibration first."
+        }
+
+      true ->
+        %{
+          ready: true,
+          action: "allow_coding_and_submission",
+          missing_checks: [],
+          matched_nulled_ablations: [],
+          reason: "Phase 0 harness-telemetry, prior-art, and oracle calibration checks passed."
+        }
+    end
+  end
+
+  @doc """
+  Graduated F6 Zero-Overlap Multi-Agent Ownership Guard.
+  Rejects parallel worker plans with overlapping `owned_paths` prefixes or
+  colliding `log_paths`.
+  """
+  @spec validate_zero_overlap_ownership([map()]) :: {:ok, map()} | {:error, map()}
+  def validate_zero_overlap_ownership(assignments) when is_list(assignments) do
+    {conflicts, _files, _logs} =
+      assignments
+      |> Enum.with_index(1)
+      |> Enum.reduce({[], [], %{}}, fn {raw, idx}, {confs, seen_files, seen_logs} ->
+        item = stringify_keys(raw)
+        wid = to_string(Map.get(item, "worker_id") || Map.get(item, "seed_id") || "worker_#{idx}")
+
+        owned =
+          item
+          |> Map.get("owned_paths", [])
+          |> Enum.map(&normalize_rel_path/1)
+          |> Enum.reject(&(&1 == ""))
+
+        logs =
+          item
+          |> Map.get("log_paths", [])
+          |> Enum.map(&normalize_rel_path/1)
+          |> Enum.reject(&(&1 == ""))
+
+        {confs1, seen_logs1} =
+          Enum.reduce(logs, {confs, seen_logs}, fn lp, {c_acc, l_acc} ->
+            case Map.get(l_acc, lp) do
+              nil ->
+                {c_acc, Map.put(l_acc, lp, wid)}
+
+              ^wid ->
+                {c_acc, l_acc}
+
+              prev ->
+                {[%{kind: "log_path_collision", path: lp, workers: [prev, wid]} | c_acc], l_acc}
+            end
+          end)
+
+        {confs2, seen_files2} =
+          Enum.reduce(owned, {confs1, seen_files}, fn op, {c_acc, f_acc} ->
+            overlaps =
+              Enum.flat_map(f_acc, fn {pw, pp} ->
+                if pw != wid and paths_overlap?(op, pp) do
+                  [%{kind: "owned_path_overlap", paths: [pp, op], workers: [pw, wid]}]
+                else
+                  []
+                end
+              end)
+
+            {overlaps ++ c_acc, [{wid, op} | f_acc]}
+          end)
+
+        {confs2, seen_files2, seen_logs1}
+      end)
+
+    result = %{
+      valid: conflicts == [],
+      action:
+        if(conflicts == [], do: "allow_parallel_wave", else: "reject_overlapping_ownership"),
+      workers_checked: length(assignments),
+      conflicts: Enum.reverse(conflicts)
+    }
+
+    if conflicts == [], do: {:ok, result}, else: {:error, result}
+  end
+
   @doc "Returns conditional dead ends whose retest_triggers overlap with `active_triggers`."
   @spec resurface_dead_ends([map()], [String.t()]) :: [map()]
   def resurface_dead_ends(dead_ends, active_triggers)
@@ -420,4 +552,30 @@ defmodule UpliftFactory.Epistemic.BasinExitEngine do
   defp to_float(v) when is_float(v), do: v
   defp to_float(v) when is_integer(v), do: v * 1.0
   defp to_float(_), do: 0.0
+
+  defp maybe_add(list, true, val), do: [val | list]
+  defp maybe_add(list, false, _val), do: list
+
+  defp normalize_token(raw) do
+    raw
+    |> to_string()
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/, " ")
+    |> String.trim()
+  end
+
+  defp normalize_rel_path(raw) do
+    raw
+    |> to_string()
+    |> String.replace("\\", "/")
+    |> String.trim()
+    |> String.trim("/")
+    |> String.split("/")
+    |> Enum.reject(&(&1 in ["", "."]))
+    |> Enum.join("/")
+  end
+
+  defp paths_overlap?(a, b) do
+    a == b or String.starts_with?(a, b <> "/") or String.starts_with?(b, a <> "/")
+  end
 end

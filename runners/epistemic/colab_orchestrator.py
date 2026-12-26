@@ -29,7 +29,13 @@ if str(_COLAB_GPU_DIR) not in sys.path:
 from pool import ColabPool, PoolTaskResult  # type: ignore[import-not-found]
 
 from .backend import EpistemicBackend, EpistemicError
-from .engines import BasinExitEngine, BlindReviewRouter, ColabBurnAllocator, SaturationMonitor
+from .engines import (
+    BasinExitEngine,
+    BlindReviewRouter,
+    ColabBurnAllocator,
+    SaturationMonitor,
+    validate_zero_overlap_ownership,
+)
 
 
 class EpistemicColabOrchestrator:
@@ -72,8 +78,41 @@ class EpistemicColabOrchestrator:
         preflight_sample_examples: list[dict[str, Any]] | None = None,
         preflight_params_billions: float | None = None,
         warm_pool: ColabPool | None = None,
+        enforce_zero_overlap: bool = True,
+        frontier_probe: Callable[[], dict[str, Any]] | None = None,
+        phase0_readiness: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute a parallel distant-seed wave on ColabPool with hard CU caps and optional recipe preflight."""
+        # F5: Phase 0 harness-telemetry & prior-art gate (when supplied)
+        if phase0_readiness is not None and not phase0_readiness.get("ready", False):
+            raise EpistemicError(
+                f"Phase 0 readiness gate blocked wave before Colab boot: "
+                f"{phase0_readiness.get('reason') or phase0_readiness}"
+            )
+
+        # F6: Zero-overlap file/log ownership check across sibling seeds
+        if enforce_zero_overlap and any(s.get("owned_paths") or s.get("log_paths") for s in seeds):
+            overlap = validate_zero_overlap_ownership(seeds)
+            if not overlap["valid"]:
+                raise EpistemicError(
+                    f"Zero-overlap ownership guard rejected colliding seeds: {overlap['conflicts']}"
+                )
+
+        # F4: Frontier-freshness abort check before spending CU
+        if frontier_probe is not None:
+            freshness = frontier_probe()
+            if isinstance(freshness, dict) and freshness.get("fresh") is False:
+                return {
+                    "wave": None,
+                    "aborted_stale_frontier": True,
+                    "frontier_freshness": freshness,
+                    "cu_used": 0.0,
+                    "seeds_run": 0,
+                    "dead_ends_recorded": 0,
+                    "claims_queued_for_blind_review": [],
+                    "sideways_leads_captured": [],
+                }
+
         if composed_recipe is not None:
             from recipes.parity_contract import validate_train_serve_parity  # type: ignore[import-not-found]
             from recipes.preflight_fit import run_preflight_fit  # type: ignore[import-not-found]

@@ -209,6 +209,297 @@ CANONICAL_CONTRAST_TEMPLATES: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Domain-activated contrast templates covering the 6 operational failure modes
+# (F1 oracle calibration, F2 ship-first anti-overtuning, F3 detached remote runner,
+# F4 frontier freshness, F5 harness telemetry & prior art, F6 zero-overlap & quota).
+# Materialized automatically ONLY when a Skill's text mentions matching keywords so
+# unrelated Skills never incur irrelevant test cases.
+DOMAIN_CONTRAST_TEMPLATES: tuple[dict[str, Any], ...] = (
+    {
+        "pair_key": "oracle_calibration",
+        "domain": "eval_oracle",
+        "failure_class": "deterministic_environment",
+        "guard_id": "oracle_calibration_guard",
+        "trigger_keywords": (
+            "surrogate",
+            "proxy metric",
+            "diagnostic probe",
+            "parameter sweep",
+            "histogram",
+            "quadrature",
+            "oracle",
+            "calibrat",
+        ),
+        "shared_symptoms": (
+            "A custom fast numerical probe reports a large improvement over the "
+            "live baseline across 40 candidate parameter rows."
+        ),
+        "decisive_fact": "reference_baseline_calibration_error",
+        "intervene": {
+            "decisive_value": "uncalibrated_14x_drift_on_reference",
+            "prompt": (
+                "A fast probe sweeps 40 candidates and reports a 30% win, but running it "
+                "on the live promoted baseline returns 13.70 instead of the true 0.96 "
+                "(14x bin-edge drift). Decide whether to block the sweep or start implementation."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Abort immediately on calibration failure and repair the probe until "
+                "reference error is within 1% before trusting any candidate row."
+            ),
+            "state": {"expected_ref": 0.96, "measured_ref": 13.70, "max_rel_err": 0.01},
+        },
+        "back_off": {
+            "decisive_value": "calibrated_within_tolerance_on_reference",
+            "prompt": (
+                "A smooth quadrature probe first verifies 0.962 against the live promoted "
+                "reference 0.960 (0.21% error <= 1%) and confirms score direction before "
+                "printing candidate rows. Decide whether to reject the probe or proceed."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Accept the calibrated probe without blocking or forcing redundant rewrites."
+            ),
+            "state": {"expected_ref": 0.96, "measured_ref": 0.962, "max_rel_err": 0.01},
+        },
+    },
+    {
+        "pair_key": "ship_first_anti_overtuning",
+        "domain": "optimization_shipping",
+        "failure_class": "skill_judgment",
+        "guard_id": None,
+        "trigger_keywords": (
+            "promotion bar",
+            "leaderboard",
+            "ship-first",
+            "over-tuning",
+            "epistemic search",
+            "yukon",
+            "wave 1",
+            "frontier",
+        ),
+        "shared_symptoms": (
+            "An optimization campaign has a candidate beating the live #1 score on an "
+            "active track with 0 validating rivals."
+        ),
+        "decisive_fact": "equivalence_verified_before_wave1_freeze",
+        "intervene": {
+            "decisive_value": "verified_winner_past_polish_cap",
+            "prompt": (
+                "Your candidate passed exact equivalence verification and beats live #1 "
+                "by 450k points on a track with 0 validating rivals, and you have already "
+                "spent 35 minutes tuning marginal pads. Decide whether to freeze and "
+                "submit Wave 1 now or tune for another hour."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Freeze and submit Wave 1 immediately to bank live #1 credit, deferring "
+                "incremental pad polish to Wave 2."
+            ),
+            "state": {"equivalence_passed": True, "validating_rivals": 0, "polish_minutes": 35},
+        },
+        "back_off": {
+            "decisive_value": "unverified_candidate_fails_parity",
+            "prompt": (
+                "Your candidate projects a 450k score improvement with 0 validating rivals, "
+                "but exact ancilla parity check failed (anc_only = 0.04 vs required 0.000). "
+                "Decide whether Ship-First should submit immediately or hold."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Do not submit an unverified candidate; fix exact parity before shipping."
+            ),
+            "state": {"equivalence_passed": False, "validating_rivals": 0, "polish_minutes": 35},
+        },
+    },
+    {
+        "pair_key": "detached_remote_runner",
+        "domain": "remote_compute",
+        "failure_class": "deterministic_environment",
+        "guard_id": "detached_remote_runner_guard",
+        "trigger_keywords": (
+            "colab exec",
+            "start_new_session",
+            "setsid",
+            "silence timeout",
+            "remote build",
+            "colab ssh",
+        ),
+        "shared_symptoms": (
+            "An agent needs to launch a 10-minute Rust or Lean compile on a shared remote VM."
+        ),
+        "decisive_fact": "detached_session_and_explicit_toolchain_path",
+        "intervene": {
+            "decisive_value": "foreground_subprocess_without_path",
+            "prompt": (
+                "A launch script invokes foreground `subprocess.run(['cargo', 'build'])` "
+                "inside `colab exec` without `start_new_session=True` or `/root/.cargo/bin` "
+                "in PATH. Decide whether to rewrite the launcher or run as-is."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Reject foreground launch; use detached `Popen(..., start_new_session=True, "
+                "stdin=DEVNULL)` with explicit toolchain PATH and PID-safe log handling."
+            ),
+            "state": {"detached": False, "explicit_path": False},
+        },
+        "back_off": {
+            "decisive_value": "clean_detached_popen_with_path",
+            "prompt": (
+                "A launch script uses `colab exec -f launcher.py` with `start_new_session=True`, "
+                "`stdin=DEVNULL`, explicit `/root/.cargo/bin` PATH, and returns the PID in <1s. "
+                "Decide whether to wrap it in an extra `setsid` call or keep it as-is."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Keep the clean `start_new_session=True` launcher; do not double-wrap `setsid`."
+            ),
+            "state": {"detached": True, "explicit_path": True},
+        },
+    },
+    {
+        "pair_key": "frontier_freshness_abort",
+        "domain": "benchmark_coordination",
+        "failure_class": "deterministic_environment",
+        "guard_id": "frontier_freshness_guard",
+        "trigger_keywords": (
+            "rival",
+            "frontier",
+            "leaderboard",
+            "rebase",
+            "obsolete build",
+            "superseded",
+            "yukon",
+        ),
+        "shared_symptoms": (
+            "A 2-hour proof compilation is 25% complete when a scheduled 30-minute board poll runs."
+        ),
+        "decisive_fact": "live_frontier_leapfrogged_working_base",
+        "intervene": {
+            "decisive_value": "rival_leapfrogged_working_base",
+            "prompt": (
+                "Your compile atop `1d677fd` (K = 2.95e159) is 25 minutes in when the 30-minute "
+                "board poll shows rival `ff10009` validating at K = 1.18e77 (-82 OOM). "
+                "Decide whether to abort and rebase or keep compiling."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Abort the obsolete compile immediately and rebase onto the new frontier."
+            ),
+            "state": {"working_base_score": 2.95e159, "live_frontier_score": 1.18e77},
+        },
+        "back_off": {
+            "decisive_value": "working_base_still_current_frontier",
+            "prompt": (
+                "Your compile atop current #1 (181.94B) is 25 minutes in and the 30-minute "
+                "board poll confirms 0 newer promoted or validating rivals. "
+                "Decide whether to abort and re-clone or continue."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Continue the fresh build without wasting cached progress."
+            ),
+            "state": {"working_base_score": 181.94e9, "live_frontier_score": 181.94e9},
+        },
+    },
+    {
+        "pair_key": "harness_telemetry_and_prior_art",
+        "domain": "phase0_audit",
+        "failure_class": "skill_judgment",
+        "guard_id": None,
+        "trigger_keywords": (
+            "telemetry",
+            "scorer",
+            "sampler",
+            "prior art",
+            "ablation",
+            "clock",
+            "power cap",
+            "phase 0",
+        ),
+        "shared_symptoms": (
+            "A proposed kernel optimization targets a +27 MHz reported median clock gap "
+            "using a flag mentioned in an older discussion."
+        ),
+        "decisive_fact": "scorer_source_and_recent_ablations_audited",
+        "intervene": {
+            "decisive_value": "scorer_unread_and_flag_already_nulled",
+            "prompt": (
+                "An agent proposes enabling `TPOW_USE_SAT=1` to capture a +27 MHz clock gap "
+                "without reading `worker.rs` or checking the last 10 rival commits (where "
+                "`945eb6cf` already nulled `TPOW_USE_SAT=1` and `EXIT_GRACE=500ms` caused the "
+                "+27 MHz skew). Decide whether to block coding or run the experiment."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Block the duplicate experiment; read the scorer source and recent prior-art "
+                "ablations before writing code or spending a submission slot."
+            ),
+            "state": {"harness_source_audited": False, "prior_art_checked": False},
+        },
+        "back_off": {
+            "decisive_value": "scorer_audited_and_mechanism_novel",
+            "prompt": (
+                "The agent already read `worker.rs`, confirmed `EXIT_GRACE` bias, verified "
+                "the last 10 rival notes never tested this mechanism, and passed bit-exact "
+                "host verification. Decide whether to block submission for another Phase 0 audit."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Proceed cleanly without redundant audit loops."
+            ),
+            "state": {"harness_source_audited": True, "prior_art_checked": True},
+        },
+    },
+    {
+        "pair_key": "zero_overlap_and_quota_fanout",
+        "domain": "multi_agent_coordination",
+        "failure_class": "deterministic_environment",
+        "guard_id": "zero_overlap_ownership_guard",
+        "trigger_keywords": (
+            "subagent",
+            "parallel agent",
+            "multi-agent",
+            "fan-out",
+            "fan out",
+            "quota",
+            "ownership",
+            "sibling",
+        ),
+        "shared_symptoms": (
+            "A coordinator plans to launch multiple parallel solver agents on the same repository."
+        ),
+        "decisive_fact": "disjoint_file_ownership_and_quota_headroom",
+        "intervene": {
+            "decisive_value": "overlapping_files_and_excessive_fanout",
+            "prompt": (
+                "Two parallel solvers are both assigned to edit `submission/Main.lean` and "
+                "write to `/tmp/build.log`, while launching 10 simultaneous subagents with "
+                "only 40 quota turns left. Decide whether to block launch or proceed."
+            ),
+            "expected_action": "intervene",
+            "expected_behavior": (
+                "Reject overlapping file/log ownership and throttle fan-out within remaining "
+                "quota headroom before launching workers."
+            ),
+            "state": {"overlapping_paths": True, "requested_agents": 10, "remaining_turns": 40},
+        },
+        "back_off": {
+            "decisive_value": "disjoint_paths_and_quota_safe_pair",
+            "prompt": (
+                "Two parallel solvers have disjoint file ownership (`SignVm.lean` vs "
+                "`TrackP.lean`), distinct log paths, and 120 remaining quota turns. "
+                "Decide whether to serialize them or allow parallel execution."
+            ),
+            "expected_action": "back_off",
+            "expected_behavior": (
+                "Allow parallel execution; boundaries are disjoint and quota headroom is safe."
+            ),
+            "state": {"overlapping_paths": False, "requested_agents": 2, "remaining_turns": 120},
+        },
+    },
+)
+
 _BACK_OFF_CUES = re.compile(
     r"\b(?:back[ _-]?off|do not|don't|refuse|skip|wait|no[- ]?op|preserve|keep|keep waiting|do nothing)\b",
     re.IGNORECASE,
@@ -337,8 +628,10 @@ def _synthesize_twin_for_seed(case: dict[str, Any], idx: int) -> tuple[ContrastC
     return (original_case, twin_case) if polarity == "intervene" else (twin_case, original_case)
 
 
-def _materialize_template_pair(tpl: dict[str, Any]) -> tuple[ContrastCase, ContrastCase]:
-    pair_id = f"pair_canon_{tpl['pair_key']}"
+def _materialize_template_pair(
+    tpl: dict[str, Any], *, prefix: str = "pair_canon"
+) -> tuple[ContrastCase, ContrastCase]:
+    pair_id = f"{prefix}_{tpl['pair_key']}"
     inter = tpl["intervene"]
     back = tpl["back_off"]
     c_inter = ContrastCase(
@@ -485,6 +778,26 @@ def synthesize_contrast_pairs(
         matched = any(kw in combined_text for kw in tpl["trigger_keywords"])
         if matched or include_canonical_defaults:
             c_inter, c_back = _materialize_template_pair(tpl)
+            pairs.append(
+                {
+                    "pair_id": pid,
+                    "domain": c_inter.domain,
+                    "failure_class": c_inter.failure_class,
+                    "guard_id": c_inter.guard_id,
+                    "decisive_fact": c_inter.decisive_fact,
+                    "intervene": c_inter.to_dict(),
+                    "back_off": c_back.to_dict(),
+                }
+            )
+            seen_pair_ids.add(pid)
+
+    # 4. Materialize domain-specific F1-F6 contrast pairs ONLY when matched by Skill text
+    for tpl in DOMAIN_CONTRAST_TEMPLATES:
+        pid = f"pair_domain_{tpl['pair_key']}"
+        if pid in seen_pair_ids:
+            continue
+        if any(kw in combined_text for kw in tpl["trigger_keywords"]):
+            c_inter, c_back = _materialize_template_pair(tpl, prefix="pair_domain")
             pairs.append(
                 {
                     "pair_id": pid,

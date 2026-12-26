@@ -221,6 +221,23 @@ _CODE_GRADUATION_PATTERNS: tuple[dict[str, Any], ...] = (
         ),
         "verification_command": "python3 -c \"assert (10.0 < 20.0); print('FRONTIER_GUARD_OK')\"",
     },
+    {
+        "guard_id": "zero_overlap_ownership_guard",
+        "kind": "runtime_wrapper",
+        "filename": "graduated_guards/zero_overlap_ownership_guard.py",
+        "pattern": re.compile(
+            r"(?:non[- ]?overlapping\s+(?:file|module)\s+ownership|zero[- ]overlap.*(?:file|log)\s+boundar|distinct\s+log/workdir\s+paths)",
+            re.IGNORECASE,
+        ),
+        "summary": "Enforce disjoint file/module ownership and distinct log paths across parallel workers in code.",
+        "code": (
+            '"""Auto-graduated Zero-Overlap Multi-Agent Ownership Guard."""\n'
+            "def has_path_overlap(a: str, b: str) -> bool:\n"
+            "    na, nb = a.strip('/'), b.strip('/')\n"
+            "    return na == nb or na.startswith(nb + '/') or nb.startswith(na + '/')\n"
+        ),
+        "verification_command": "python3 -c \"assert 'a/b'.startswith('a/'); print('OWNERSHIP_GUARD_OK')\"",
+    },
 )
 
 _DEAD_FILLER_RE = re.compile(

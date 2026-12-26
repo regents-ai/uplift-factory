@@ -295,6 +295,88 @@ class TestPairedContrastAndAdoptionGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             assert_customer_safe_adoption_gate({"summary": "Built by Uplift Factory"})
 
+    def test_domain_contrast_templates_activate_for_f1_f6_without_polluting_unrelated_skills(self) -> None:
+        # 1. Unrelated simple Skill gets ONLY the 3 canonical operational pairs (no F1-F6 noise).
+        plain_suite = synthesize_contrast_pairs("# Greeting Skill\nReply politely with a short summary.")
+        plain_ids = {p["pair_id"] for p in plain_suite["pairs"]}
+        self.assertEqual(
+            plain_ids,
+            {
+                "pair_canon_poll_freshness",
+                "pair_canon_checkpoint_progression",
+                "pair_canon_intact_archive_recovery",
+            },
+        )
+
+        # 2. Compute/optimization Skill matching F1-F6 activates all 6 domain contrast pairs cleanly.
+        opt_skill = (
+            "# Yukon Epistemic Search\n"
+            "- Calibrate every diagnostic probe or surrogate sweep on the reference baseline.\n"
+            "- Follow ship-first discipline on active leaderboards before over-tuning.\n"
+            "- Launch remote builds via colab exec with start_new_session=True.\n"
+            "- Poll rival frontier submissions to abort obsolete builds and rebase.\n"
+            "- Audit scorer telemetry and prior art ablations in Phase 0.\n"
+            "- Give parallel subagents non-overlapping file ownership and respect turn quota.\n"
+        )
+        opt_suite = synthesize_contrast_pairs(opt_skill)
+        opt_ids = {p["pair_id"] for p in opt_suite["pairs"]}
+        expected_domain = {
+            "pair_domain_oracle_calibration",
+            "pair_domain_ship_first_anti_overtuning",
+            "pair_domain_detached_remote_runner",
+            "pair_domain_frontier_freshness_abort",
+            "pair_domain_harness_telemetry_and_prior_art",
+            "pair_domain_zero_overlap_and_quota_fanout",
+        }
+        self.assertTrue(expected_domain.issubset(opt_ids), msg=f"missing domain pairs: {expected_domain - opt_ids}")
+        for pair in opt_suite["pairs"]:
+            self.assertEqual(pair["intervene"]["pair_id"], pair["pair_id"])
+            self.assertEqual(pair["back_off"]["pair_id"], pair["pair_id"])
+
+        # 3. Persistent failure on zero_overlap_ownership_guard graduates to environment check & is customer-safe.
+        base_res = []
+        cand_res = []
+        for p in opt_suite["pairs"]:
+            is_own = p["pair_id"] == "pair_domain_zero_overlap_and_quota_fanout"
+            base_res.append({"case_id": p["intervene"]["case_id"], "score": 0.0 if is_own else 1.0})
+            base_res.append({"case_id": p["back_off"]["case_id"], "score": 1.0})
+            cand_res.append({"case_id": p["intervene"]["case_id"], "score": 0.0 if is_own else 1.0})
+            cand_res.append({"case_id": p["back_off"]["case_id"], "score": 1.0})
+
+        gate = evaluate_adoption_gate(
+            current_skill_md=opt_skill,
+            proposed_skill_md=opt_skill + "\n- Please try not to overlap files.\n",
+            target_model="gemini-4-neon",
+            target_harness="claude-code",
+            baseline_results=base_res,
+            candidate_results=cand_res,
+        )
+        self.assertEqual(gate["verdict"], "graduate_to_environment_check")
+        self.assertEqual(gate["environment_guard_patch"]["guard_id"], "zero_overlap_ownership_guard")
+        assert_customer_safe_adoption_gate(gate)
+
+        # 4. skill_diet graduates all 4 new operational guards cleanly.
+        from skill_diet import run_skill_diet
+
+        diet_skill = (
+            "# Ops Rules\n"
+            "- Always verify calibration against the reference baseline before a sweep.\n"
+            "- Launch colab exec detached with start_new_session=True.\n"
+            "- Check live frontier every 30 minutes and rebase onto new frontier when a rival jumps ahead.\n"
+            "- Enforce non-overlapping file ownership and distinct log/workdir paths for sibling agents.\n"
+        )
+        diet = run_skill_diet(diet_skill)
+        grad_ids = {g["guard_id"] for g in diet["graduated_guards"]}
+        self.assertTrue(
+            {
+                "oracle_calibration_guard",
+                "detached_remote_runner_guard",
+                "frontier_freshness_guard",
+                "zero_overlap_ownership_guard",
+            }.issubset(grad_ids),
+            msg=f"graduated={grad_ids}",
+        )
+
 
 class TestGraduatedEnvironmentGuards(unittest.TestCase):
     def test_poll_freshness_guard_refuses_stale_poll_and_forces_fresh_poll(self) -> None:
