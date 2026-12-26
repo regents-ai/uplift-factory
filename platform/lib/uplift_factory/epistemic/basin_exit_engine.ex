@@ -80,6 +80,82 @@ defmodule UpliftFactory.Epistemic.BasinExitEngine do
     end
   end
 
+  @doc """
+  Enforces the Ship-First-Valid-#1 Two-Stage Shipping Gate so campaigns do not
+  burn hours polishing marginal parameters once a verified candidate clears the
+  live promotion bar on an uncontested track or past `max_polish_minutes`.
+  """
+  @spec evaluate_ship_first(map(), keyword()) :: map()
+  def evaluate_ship_first(candidate, opts \\ []) when is_map(candidate) do
+    cand = stringify_keys(candidate)
+    direction = Map.get(cand, "direction", Keyword.get(opts, :direction, "minimize"))
+    eq_passed? = Map.get(cand, "equivalence_passed") == true
+    cand_score = to_float(Map.get(cand, "candidate_score"))
+    live_score = to_float(Map.get(cand, "live_frontier_score"))
+    min_delta = to_float(Keyword.get(opts, :min_delta, 0.0))
+
+    validating_rivals =
+      Map.get(cand, "validating_rivals", Keyword.get(opts, :validating_rivals, 0))
+
+    polish_minutes =
+      to_float(
+        Map.get(cand, "polish_minutes_elapsed", Keyword.get(opts, :polish_minutes_elapsed, 0.0))
+      )
+
+    max_polish = to_float(Keyword.get(opts, :max_polish_minutes, 20.0))
+
+    delta = Float.round(cand_score - live_score, 6)
+
+    improved? =
+      case direction do
+        "maximize" -> cand_score - live_score > min_delta
+        _minimize -> live_score - cand_score > min_delta
+      end
+
+    cond do
+      not eq_passed? ->
+        %{
+          should_ship_now: false,
+          action: "block_unverified_candidate",
+          improved: false,
+          delta: delta,
+          reason: "Candidate has not passed exact equivalence/parity verification."
+        }
+
+      not improved? ->
+        %{
+          should_ship_now: false,
+          action: "keep_searching",
+          improved: false,
+          delta: delta,
+          reason: "Candidate does not yet clear the live promotion bar."
+        }
+
+      validating_rivals == 0 or polish_minutes >= max_polish ->
+        trigger = if(validating_rivals == 0, do: "uncontested_track", else: "polish_cap_reached")
+
+        %{
+          should_ship_now: true,
+          action: "freeze_and_submit_wave1",
+          improved: true,
+          trigger: trigger,
+          delta: delta,
+          reason:
+            "Verified #1 clears live frontier (trigger=#{trigger}); freeze and submit Wave 1 now and stack polish into Wave 2."
+        }
+
+      true ->
+        %{
+          should_ship_now: false,
+          action: "brief_bounded_polish",
+          improved: true,
+          delta: delta,
+          remaining_polish_minutes: Float.round(max(0.0, max_polish - polish_minutes), 2),
+          reason: "Verified #1 under active rival contention within bounded polish window."
+        }
+    end
+  end
+
   @doc "Returns conditional dead ends whose retest_triggers overlap with `active_triggers`."
   @spec resurface_dead_ends([map()], [String.t()]) :: [map()]
   def resurface_dead_ends(dead_ends, active_triggers)

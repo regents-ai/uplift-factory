@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -180,6 +181,231 @@ class EquivalenceGateResult:
     elapsed_seconds: float
     returncode: int
     diagnostic: str = ""
+
+
+@dataclass(frozen=True)
+class CalibrationSpec:
+    """Reference baseline specification for pre-sweep diagnostic/surrogate calibration."""
+
+    reference_id: str
+    expected_value: float
+    max_rel_err: float = 0.01
+    direction: str = "minimize"  # "minimize" | "maximize"
+    sentinel_values: tuple[float, ...] = (-1e9, 999.0)
+
+
+def verify_oracle_calibration(
+    measured_reference: float,
+    spec: CalibrationSpec,
+    *,
+    known_better_probe: float | None = None,
+) -> dict[str, Any]:
+    """Graduated Environment Guard 3 (Pre-Sweep Oracle Calibration Gate — read-only).
+
+    Blocks any diagnostic sweep or surrogate search until the probe reproduces a
+    known promoted reference artifact within `spec.max_rel_err` (default 1%),
+    rejects non-finite or sentinel fallback values, and passes direction sanity.
+    """
+    if (
+        isinstance(measured_reference, bool)
+        or not isinstance(measured_reference, (int, float))
+        or not math.isfinite(float(measured_reference))
+    ):
+        return {
+            "calibrated": False,
+            "action": "abort_uncalibrated_oracle",
+            "reference_id": spec.reference_id,
+            "measured_reference": measured_reference,
+            "expected_reference": spec.expected_value,
+            "rel_err": None,
+            "reason": "Measured reference value is non-finite or non-numeric.",
+        }
+
+    measured = float(measured_reference)
+    expected = float(spec.expected_value)
+    for sent in spec.sentinel_values:
+        if math.isclose(measured, float(sent), rel_tol=1e-9, abs_tol=1e-9):
+            return {
+                "calibrated": False,
+                "action": "abort_uncalibrated_oracle",
+                "reference_id": spec.reference_id,
+                "measured_reference": measured,
+                "expected_reference": expected,
+                "rel_err": None,
+                "reason": f"Measured reference hit silent fallback sentinel {sent!r}.",
+            }
+
+    denom = max(1e-12, abs(expected))
+    rel_err = abs(measured - expected) / denom
+    if rel_err > float(spec.max_rel_err):
+        return {
+            "calibrated": False,
+            "action": "abort_uncalibrated_oracle",
+            "reference_id": spec.reference_id,
+            "measured_reference": measured,
+            "expected_reference": expected,
+            "rel_err": round(rel_err, 6),
+            "max_rel_err": float(spec.max_rel_err),
+            "reason": (
+                f"Oracle reference drift {rel_err * 100.0:.3f}% exceeds tolerance "
+                f"{spec.max_rel_err * 100.0:.3f}% on {spec.reference_id}; "
+                "fix binning/scaling/ray coverage before trusting sweep rows."
+            ),
+        }
+
+    if known_better_probe is not None:
+        probe = float(known_better_probe)
+        if not math.isfinite(probe):
+            return {
+                "calibrated": False,
+                "action": "abort_uncalibrated_oracle",
+                "reference_id": spec.reference_id,
+                "measured_reference": measured,
+                "expected_reference": expected,
+                "rel_err": round(rel_err, 6),
+                "reason": "Direction sanity probe value is non-finite.",
+            }
+        direction_ok = (probe < measured) if spec.direction == "minimize" else (probe > measured)
+        if not direction_ok:
+            return {
+                "calibrated": False,
+                "action": "abort_uncalibrated_oracle",
+                "reference_id": spec.reference_id,
+                "measured_reference": measured,
+                "expected_reference": expected,
+                "rel_err": round(rel_err, 6),
+                "reason": (
+                    f"Oracle direction inversion detected for direction={spec.direction!r}: "
+                    f"known-better probe {probe} did not beat reference {measured}."
+                ),
+            }
+
+    return {
+        "calibrated": True,
+        "action": "allow_sweep",
+        "reference_id": spec.reference_id,
+        "measured_reference": measured,
+        "expected_reference": expected,
+        "rel_err": round(rel_err, 6),
+        "max_rel_err": float(spec.max_rel_err),
+        "reason": f"Oracle calibrated cleanly against {spec.reference_id} (rel_err={rel_err * 100.0:.4f}%).",
+    }
+
+
+def check_frontier_freshness(
+    working_base_score: float,
+    live_frontier_score: float,
+    *,
+    direction: str,
+    working_base_id: str | None = None,
+    live_frontier_id: str | None = None,
+) -> dict[str, Any]:
+    """Graduated Environment Guard 4 (Frontier-Freshness & Obsolete-Build Abort Guard).
+
+    Detects when a rival leapfrogged our working base mid-build so obsolete
+    multi-hour compiles or hunts abort and rebase immediately.
+    """
+    base = float(working_base_score)
+    live = float(live_frontier_score)
+    if direction == "minimize":
+        leapfrogged = live < base
+        delta = live - base
+    elif direction == "maximize":
+        leapfrogged = live > base
+        delta = live - base
+    else:
+        raise ValueError(f"Unknown direction {direction!r}")
+
+    if leapfrogged:
+        return {
+            "fresh": False,
+            "action": "abort_and_rebase",
+            "working_base_id": working_base_id,
+            "live_frontier_id": live_frontier_id,
+            "working_base_score": base,
+            "live_frontier_score": live,
+            "delta": round(delta, 6),
+            "reason": (
+                f"Live frontier ({live_frontier_id or live}) beat working base "
+                f"({working_base_id or base}); abort superseded build and rebase."
+            ),
+        }
+
+    return {
+        "fresh": True,
+        "action": "continue_build",
+        "working_base_id": working_base_id,
+        "live_frontier_id": live_frontier_id,
+        "working_base_score": base,
+        "live_frontier_score": live,
+        "delta": round(delta, 6),
+        "reason": "Working base matches or leads current live frontier; continue cleanly.",
+    }
+
+
+def evaluate_ship_first_gate(
+    candidate_score: float,
+    live_frontier_score: float,
+    *,
+    direction: str,
+    equivalence_passed: bool,
+    validating_rivals: int = 0,
+    polish_minutes_elapsed: float = 0.0,
+    max_polish_minutes: float = 20.0,
+    min_delta: float = 0.0,
+) -> dict[str, Any]:
+    """Graduated Environment Guard 5 (Ship-First-Valid-#1 Two-Stage Shipping Gate).
+
+    Prevents hours of marginal parameter polishing on an already-verified #1
+    winner: freezes and ships Wave 1 immediately while stacking polish into Wave 2.
+    """
+    if not equivalence_passed:
+        return {
+            "should_ship_now": False,
+            "action": "block_unverified_candidate",
+            "improved": False,
+            "reason": "Candidate has not passed exact equivalence/parity verification.",
+        }
+
+    improved, delta, rel_pct = _is_improvement(
+        float(candidate_score), float(live_frontier_score), direction, min_delta=min_delta
+    )
+    if not improved:
+        return {
+            "should_ship_now": False,
+            "action": "keep_searching",
+            "improved": False,
+            "delta": delta,
+            "rel_delta_pct": rel_pct,
+            "reason": "Candidate does not yet clear the live promotion bar.",
+        }
+
+    uncontested = int(validating_rivals) == 0
+    polish_cap_hit = float(polish_minutes_elapsed) >= float(max_polish_minutes)
+    if uncontested or polish_cap_hit:
+        trigger = "uncontested_track" if uncontested else "polish_cap_reached"
+        return {
+            "should_ship_now": True,
+            "action": "freeze_and_submit_wave1",
+            "improved": True,
+            "trigger": trigger,
+            "delta": delta,
+            "rel_delta_pct": rel_pct,
+            "reason": (
+                f"Verified #1 clears live frontier (delta={delta}, trigger={trigger}); "
+                "freeze and submit Wave 1 immediately and defer parameter polish to Wave 2."
+            ),
+        }
+
+    return {
+        "should_ship_now": False,
+        "action": "brief_bounded_polish",
+        "improved": True,
+        "delta": delta,
+        "rel_delta_pct": rel_pct,
+        "remaining_polish_minutes": round(max(0.0, float(max_polish_minutes) - float(polish_minutes_elapsed)), 2),
+        "reason": "Verified #1 under active rival contention within bounded polish window.",
+    }
 
 
 @dataclass

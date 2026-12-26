@@ -144,6 +144,83 @@ CONCRETE_ENVIRONMENT_GUARDS: dict[str, dict[str, Any]] = {
         ),
         "verification_command": "sh rerun/check.sh --verify-guard intact_archive_recovery_guard",
     },
+    "oracle_calibration_guard": {
+        "guard_id": "oracle_calibration_guard",
+        "target_module": "worker/oracle_calibration_guard.py",
+        "summary": (
+            "Assert that any diagnostic surrogate or fast proxy reproduces a live promoted "
+            "reference artifact within tolerance (default 1%), rejects sentinel values, and "
+            "confirms score direction before printing or trusting candidate sweep rows."
+        ),
+        "snippet": (
+            "def assert_oracle_calibrated(measured_ref, expected_ref, max_rel_err=0.01):\n"
+            "    if not math.isfinite(measured_ref) or measured_ref in (-1e9, 999.0):\n"
+            "        raise RuntimeError('oracle returned invalid sentinel/non-finite value')\n"
+            "    if abs(measured_ref - expected_ref) / max(1e-12, abs(expected_ref)) > max_rel_err:\n"
+            "        raise RuntimeError('oracle drift exceeds calibration tolerance')\n"
+        ),
+        "patch_unified_diff": (
+            "--- a/probe.py\n"
+            "+++ b/probe.py\n"
+            "@@ -1,3 +1,8 @@\n"
+            "+def assert_oracle_calibrated(measured_ref, expected_ref, max_rel_err=0.01):\n"
+            "+    if not math.isfinite(measured_ref) or measured_ref in (-1e9, 999.0):\n"
+            "+        raise RuntimeError('oracle returned invalid sentinel/non-finite value')\n"
+            "+    if abs(measured_ref - expected_ref) / max(1e-12, abs(expected_ref)) > max_rel_err:\n"
+            "+        raise RuntimeError('oracle drift exceeds calibration tolerance')\n"
+        ),
+        "verification_command": "sh rerun/check.sh --verify-guard oracle_calibration_guard",
+    },
+    "detached_remote_runner_guard": {
+        "guard_id": "detached_remote_runner_guard",
+        "target_module": "worker/detached_runner.py",
+        "summary": (
+            "Launch long remote jobs detached (`start_new_session=True`, `stdin=DEVNULL`), "
+            "inject explicit toolchain PATH/PYTHONPATH, and reap stale PIDs before reusing logs."
+        ),
+        "snippet": (
+            "def launch_detached(cmd, log_path, env_extra=None):\n"
+            "    env = dict(os.environ)\n"
+            "    env['PATH'] = '/root/.cargo/bin:/root/.elan/bin:/usr/local/cuda/bin:' + env.get('PATH', '')\n"
+            "    env.update(env_extra or {})\n"
+            "    with open(log_path, 'wb') as logf:\n"
+            "        return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True).pid\n"
+        ),
+        "patch_unified_diff": (
+            "--- a/remote_runner.py\n"
+            "+++ b/remote_runner.py\n"
+            "@@ -1,3 +1,8 @@\n"
+            "+def launch_detached(cmd, log_path, env_extra=None):\n"
+            "+    env = dict(os.environ)\n"
+            "+    env['PATH'] = '/root/.cargo/bin:/root/.elan/bin:/usr/local/cuda/bin:' + env.get('PATH', '')\n"
+            "+    env.update(env_extra or {})\n"
+            "+    with open(log_path, 'wb') as logf:\n"
+            "+        return subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True).pid\n"
+        ),
+        "verification_command": "sh rerun/check.sh --verify-guard detached_remote_runner_guard",
+    },
+    "frontier_freshness_guard": {
+        "guard_id": "frontier_freshness_guard",
+        "target_module": "worker/frontier_guard.py",
+        "summary": (
+            "Abort superseded builds automatically whenever a live leaderboard poll shows "
+            "a rival has leapfrogged the working baseline."
+        ),
+        "snippet": (
+            "def check_frontier_freshness(base_score, live_score, direction='minimize'):\n"
+            "    leapfrogged = (live_score < base_score) if direction == 'minimize' else (live_score > base_score)\n"
+            "    return 'abort_and_rebase' if leapfrogged else 'continue_build'\n"
+        ),
+        "patch_unified_diff": (
+            "--- a/frontier_guard.py\n"
+            "+++ b/frontier_guard.py\n"
+            "@@ -1,2 +1,5 @@\n"
+            "+def check_frontier_freshness(base_score, live_score, direction='minimize'):\n"
+            "+    leapfrogged = (live_score < base_score) if direction == 'minimize' else (live_score > base_score)\n"
+            "+    return 'abort_and_rebase' if leapfrogged else 'continue_build'\n"
+        ),
+        "verification_command": "sh rerun/check.sh --verify-guard frontier_freshness_guard",
+    },
 }
 
 
