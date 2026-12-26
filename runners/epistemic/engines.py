@@ -39,6 +39,56 @@ ESCAPE_OPERATORS = [
 ]
 
 
+def _normalize_rel_path(path: str) -> str:
+    return "/".join(p for p in str(path or "").replace("\\", "/").strip().strip("/").split("/") if p not in ("", "."))
+
+
+def validate_zero_overlap_ownership(assignments: list[dict[str, Any]]) -> dict[str, Any]:
+    """Graduated F6 Zero-Overlap Multi-Agent File & Log Boundary Guard.
+
+    Verifies that concurrent sibling workers do not overlap on owned file/module
+    prefixes or shared log paths before parallel execution starts.
+    """
+    conflicts: list[dict[str, Any]] = []
+    seen_files: list[tuple[str, str]] = []
+    seen_logs: dict[str, str] = {}
+
+    for idx, item in enumerate(assignments):
+        worker_id = str(item.get("worker_id") or item.get("seed_id") or f"worker_{idx + 1}")
+        owned = [_normalize_rel_path(p) for p in (item.get("owned_paths") or []) if _normalize_rel_path(p)]
+        logs = [_normalize_rel_path(p) for p in (item.get("log_paths") or []) if _normalize_rel_path(p)]
+
+        for lp in logs:
+            prev = seen_logs.get(lp)
+            if prev is not None and prev != worker_id:
+                conflicts.append(
+                    {"kind": "log_path_collision", "path": lp, "workers": [prev, worker_id]}
+                )
+            else:
+                seen_logs[lp] = worker_id
+
+        for op in owned:
+            for prev_worker, prev_path in seen_files:
+                if prev_worker == worker_id:
+                    continue
+                if op == prev_path or op.startswith(prev_path + "/") or prev_path.startswith(op + "/"):
+                    conflicts.append(
+                        {
+                            "kind": "owned_path_overlap",
+                            "paths": [prev_path, op],
+                            "workers": [prev_worker, worker_id],
+                        }
+                    )
+            seen_files.append((worker_id, op))
+
+    return {
+        "valid": len(conflicts) == 0,
+        "action": "allow_parallel_wave" if not conflicts else "reject_overlapping_ownership",
+        "workers_checked": len(assignments),
+        "conflicts": conflicts,
+    }
+
+
 class BasinExitEngine:
     """Detects local idea-basin trapping and triggers orthogonal escape waves."""
 
@@ -263,6 +313,7 @@ class SaturationMonitor:
         wave: int | None = None,
         external_oracle_required: bool = False,
         residual_uncertainty: str = "",
+        validating_rivals: int | None = None,
     ) -> dict[str, Any]:
         state = self.backend.get_campaign(slug)
         w = state["current_wave"] if wave is None else wave
@@ -291,6 +342,7 @@ class SaturationMonitor:
             and state["cu_spent"] >= float(state["contract"]["cu_budget"])
         )
         saturated = (state["zero_ig_waves"] >= limit) or external_oracle_required or budget_hit
+        ship_first_ready = bool(new_verified_gains > 0 and validating_rivals == 0)
 
         summary = {
             "wave": w,
@@ -299,6 +351,8 @@ class SaturationMonitor:
             "new_falsified_families": new_falsified_families,
             "new_cleared_sideways": new_cleared_sideways,
             "zero_ig_waves": state["zero_ig_waves"],
+            "ship_first_ready": ship_first_ready,
+            "recommended_action": "freeze_and_submit_wave1" if ship_first_ready else None,
             "saturated": saturated,
             "saturation_reason": (
                 "budget_exhausted"
@@ -383,6 +437,44 @@ class ColabBurnAllocator:
             "global_cu_remaining": remaining,
             "max_concurrent_vms": self.max_concurrent_vms,
             "active_campaigns": [c["slug"] for c in campaigns if c["status"] == "active"],
+        }
+
+    def plan_quota_safe_fanout(
+        self,
+        *,
+        requested_agents: int,
+        remaining_quota_turns: int,
+        expected_turns_per_agent: int = 12,
+        reserve_fraction: float = 0.20,
+        max_agents_per_vm: int = 2,
+    ) -> dict[str, Any]:
+        """Graduated F6 Multi-Agent Quota & VM Fan-Out Cap.
+
+        Prevents launching 10+ simultaneous subagents into a synchronized 429
+        quota cliff while keeping a reserve for submission/recovery turns.
+        """
+        req = max(1, int(requested_agents))
+        rem = max(0, int(remaining_quota_turns))
+        per_agent = max(1, int(expected_turns_per_agent))
+        res_frac = min(0.50, max(0.0, float(reserve_fraction)))
+        usable_turns = int(rem * (1.0 - res_frac))
+        quota_cap = usable_turns // per_agent
+        vm_cap = max(1, self.max_concurrent_vms * max(1, int(max_agents_per_vm)))
+        approved = min(req, quota_cap, vm_cap)
+        throttled = approved < req
+        reason = (
+            "quota_exhausted_defer_wave"
+            if approved == 0
+            else ("throttled_for_quota_and_vm_safety" if throttled else "within_quota_and_vm_budget")
+        )
+        return {
+            "requested_agents": req,
+            "approved_agents": approved,
+            "throttled": throttled,
+            "usable_turns": usable_turns,
+            "quota_cap": quota_cap,
+            "vm_cap": vm_cap,
+            "reason": reason,
         }
 
     def allocate_slots(self, *, preferred_tiers: dict[str, str] | None = None, now_utc: datetime | None = None) -> dict[str, Any]:

@@ -221,6 +221,36 @@ CONCRETE_ENVIRONMENT_GUARDS: dict[str, dict[str, Any]] = {
         ),
         "verification_command": "sh rerun/check.sh --verify-guard frontier_freshness_guard",
     },
+    "zero_overlap_ownership_guard": {
+        "guard_id": "zero_overlap_ownership_guard",
+        "target_module": "worker/ownership_guard.py",
+        "summary": (
+            "Verify parallel workers declare disjoint owned file prefixes and distinct "
+            "log paths before launching a multi-agent wave."
+        ),
+        "snippet": (
+            "def validate_disjoint_ownership(assignments):\n"
+            "    seen_logs, seen_paths = {}, []\n"
+            "    for a in assignments:\n"
+            "        for lp in a.get('log_paths', []):\n"
+            "            if lp in seen_logs and seen_logs[lp] != a['worker_id']:\n"
+            "                raise ValueError(f'log collision on {lp}')\n"
+            "            seen_logs[lp] = a['worker_id']\n"
+        ),
+        "patch_unified_diff": (
+            "--- a/ownership_guard.py\n"
+            "+++ b/ownership_guard.py\n"
+            "@@ -1,2 +1,7 @@\n"
+            "+def validate_disjoint_ownership(assignments):\n"
+            "+    seen_logs = {}\n"
+            "+    for a in assignments:\n"
+            "+        for lp in a.get('log_paths', []):\n"
+            "+            if lp in seen_logs and seen_logs[lp] != a['worker_id']:\n"
+            "+                raise ValueError(f'log collision on {lp}')\n"
+            "+            seen_logs[lp] = a['worker_id']\n"
+        ),
+        "verification_command": "sh rerun/check.sh --verify-guard zero_overlap_ownership_guard",
+    },
 }
 
 

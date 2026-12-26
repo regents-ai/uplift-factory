@@ -15,6 +15,7 @@ from .engines import (
     ControlEvolutionProbe,
     SaturationMonitor,
     TwoSessionReviewerCalibrator,
+    validate_zero_overlap_ownership,
 )
 from .reviewer_gauntlet import (
     GauntletFixture,
@@ -54,4 +55,5 @@ __all__ = [
     "run_verification_check",
     "select_best_reviewers",
     "validate_verification_check",
+    "validate_zero_overlap_ownership",
 ]

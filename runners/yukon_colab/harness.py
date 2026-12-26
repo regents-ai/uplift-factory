@@ -507,6 +507,68 @@ def _stage_clean_repo_archive(repo_dir: Path, stage_dir: Path) -> Path:
     return tar_path
 
 
+def audit_phase0_readiness(
+    *,
+    harness_source_audited: bool,
+    prior_art_checked: bool,
+    oracle_calibrated: bool = True,
+    candidate_mechanism: str = "",
+    known_nulled_ablations: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Graduated F5 Phase 0 Harness-Telemetry & Pre-Code Prior-Art Audit Gate.
+
+    Prevents wasting submissions on telemetry mirages (e.g. scorer EXIT_GRACE
+    clock inflation) or repeating already-nulled peer ablations.
+    """
+    missing: list[str] = []
+    if not harness_source_audited:
+        missing.append("harness_source_audited")
+    if not prior_art_checked:
+        missing.append("prior_art_checked")
+    if not oracle_calibrated:
+        missing.append("oracle_calibrated")
+
+    mech_norm = re.sub(r"[^a-z0-9]+", " ", str(candidate_mechanism or "").lower()).strip()
+    matched_nulled: list[str] = []
+    if mech_norm and known_nulled_ablations:
+        for nulled in known_nulled_ablations:
+            nulled_norm = re.sub(r"[^a-z0-9]+", " ", str(nulled or "").lower()).strip()
+            if nulled_norm and (nulled_norm in mech_norm or mech_norm in nulled_norm):
+                matched_nulled.append(str(nulled))
+
+    if matched_nulled:
+        return {
+            "ready": False,
+            "action": "reject_duplicate_nulled_ablation",
+            "missing_checks": missing,
+            "matched_nulled_ablations": matched_nulled,
+            "reason": (
+                f"Candidate mechanism {candidate_mechanism!r} overlaps already-nulled "
+                f"prior-art ablation(s) {matched_nulled}; pivot to a fresh axis."
+            ),
+        }
+
+    if missing:
+        return {
+            "ready": False,
+            "action": "block_incomplete_phase0",
+            "missing_checks": missing,
+            "matched_nulled_ablations": [],
+            "reason": (
+                f"Phase 0 readiness incomplete (missing: {', '.join(missing)}); "
+                "read scorer source, check recent peer ablations, and calibrate oracle first."
+            ),
+        }
+
+    return {
+        "ready": True,
+        "action": "allow_coding_and_submission",
+        "missing_checks": [],
+        "matched_nulled_ablations": [],
+        "reason": "Phase 0 harness-telemetry, prior-art, and oracle calibration checks passed.",
+    }
+
+
 class YukonColabRunner:
     """Equivalence-verified runner plugging Yukon benchmarks into `ColabPool` & `EpistemicColabOrchestrator`."""
 
@@ -520,6 +582,10 @@ class YukonColabRunner:
         remote_root: str = "/content/yukon_work",
         eval_timeout_seconds: int = 900,
         score_parser: Callable[[dict[str, Any], str], tuple[float, dict[str, Any]]] | None = None,
+        calibration_spec: CalibrationSpec | None = None,
+        calibration_probe: Callable[[], tuple[float, float | None]] | None = None,
+        frontier_probe: Callable[[], tuple[float, str | None]] | None = None,
+        validating_rivals_probe: Callable[[], int] | None = None,
     ) -> None:
         self.spec = spec
         self.repo_dir = Path(repo_dir).resolve()
@@ -528,6 +594,10 @@ class YukonColabRunner:
         self.remote_root = remote_root.rstrip("/")
         self.eval_timeout_seconds = int(eval_timeout_seconds)
         self.score_parser = score_parser
+        self.calibration_spec = calibration_spec
+        self.calibration_probe = calibration_probe
+        self.frontier_probe = frontier_probe
+        self.validating_rivals_probe = validating_rivals_probe
         self._synced_sessions: set[str] = set()
 
     def _ensure_remote_synced(self, session: Any, worker_dir: Path) -> str:
@@ -850,6 +920,40 @@ finally:
                 seed_spec.get("first_unjustified_step")
                 or f"Assumes {fam} lowers {self.spec.metric_name} without breaking equivalence"
             )
+            # F1: Pre-sweep Oracle Calibration Gate (when configured)
+            if self.calibration_spec is not None and self.calibration_probe is not None:
+                measured_ref, better_probe = self.calibration_probe()
+                cal = verify_oracle_calibration(
+                    measured_ref, self.calibration_spec, known_better_probe=better_probe
+                )
+                if not cal["calibrated"]:
+                    return {
+                        "killed_by_control": True,
+                        "first_unjustified_step": first_step,
+                        "control_result": {"equivalence_passed": False, "calibration": cal},
+                        "suspected_mechanism": "uncalibrated_oracle",
+                        "retest_triggers": ["oracle_recalibrated"],
+                    }
+
+            # F4: Frontier-Freshness Gate (abort before burning build/eval time if rival leapfrogged base)
+            if self.frontier_probe is not None and self.baseline_score is not None:
+                live_score, live_id = self.frontier_probe()
+                freshness = check_frontier_freshness(
+                    self.baseline_score,
+                    live_score,
+                    direction=self.spec.direction,
+                    working_base_id=self.spec.predecessor_id,
+                    live_frontier_id=live_id,
+                )
+                if not freshness["fresh"]:
+                    return {
+                        "killed_by_control": True,
+                        "first_unjustified_step": first_step,
+                        "control_result": {"equivalence_passed": False, "frontier_freshness": freshness},
+                        "suspected_mechanism": "stale_frontier_aborted",
+                        "retest_triggers": ["new_baseline_frontier"],
+                    }
+
             overrides = patch_builder(seed_spec)
             res = self.evaluate_candidate(
                 session,
@@ -891,6 +995,17 @@ finally:
                 }
 
             killed = not res.improved
+            ship_decision = None
+            if not killed and self.baseline_score is not None:
+                rivals = int(self.validating_rivals_probe()) if self.validating_rivals_probe is not None else 0
+                ship_decision = evaluate_ship_first_gate(
+                    res.score,
+                    self.baseline_score,
+                    direction=self.spec.direction,
+                    equivalence_passed=True,
+                    validating_rivals=rivals,
+                    min_delta=self.min_delta,
+                )
             outcome: dict[str, Any] = {
                 "killed_by_control": killed,
                 "first_unjustified_step": first_step,
@@ -904,6 +1019,7 @@ finally:
                     "elapsed_seconds": res.elapsed_seconds,
                     "telemetry": res.telemetry,
                     "raw_metrics": res.raw_metrics,
+                    **({"ship_first": ship_decision} if ship_decision is not None else {}),
                 },
                 "suspected_mechanism": "" if not killed else "insufficient_metric_gain",
                 "retest_triggers": ["schedule_rebalanced", "new_baseline_frontier"] if killed else [],

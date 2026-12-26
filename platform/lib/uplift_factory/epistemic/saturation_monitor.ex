@@ -16,12 +16,14 @@ defmodule UpliftFactory.Epistemic.SaturationMonitor do
     wave = Keyword.get(opts, :wave, Map.get(campaign, :current_wave, 0))
     external_oracle = Keyword.get(opts, :external_oracle_required, false)
     residual = Keyword.get(opts, :residual_uncertainty, "")
+    validating_rivals = Keyword.get(opts, :validating_rivals, nil)
 
     counts = wave_ig_counts(campaign, claims, wave)
     ig = counts.verified + counts.falsified + counts.sideways
     next_zero_streak = if ig == 0, do: Map.get(campaign, :zero_ig_waves, 0) + 1, else: 0
     reason = saturation_reason(campaign, next_zero_streak, external_oracle)
     saturated = not is_nil(reason)
+    ship_first_ready = counts.verified > 0 and validating_rivals == 0
 
     handover =
       if saturated do
@@ -37,6 +39,8 @@ defmodule UpliftFactory.Epistemic.SaturationMonitor do
       new_falsified_families: counts.falsified,
       new_cleared_sideways: counts.sideways,
       next_zero_ig_waves: next_zero_streak,
+      ship_first_ready: ship_first_ready,
+      recommended_action: if(ship_first_ready, do: "freeze_and_submit_wave1", else: nil),
       saturated: saturated,
       saturation_reason: reason,
       handover_packet: handover

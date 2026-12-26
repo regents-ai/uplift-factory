@@ -35,6 +35,44 @@ defmodule UpliftFactory.Epistemic.ColabBurnAllocator do
     custom: "L4"
   }
 
+  @doc """
+  Graduated F6 Multi-Agent Quota & VM Fan-Out Cap.
+  Caps simultaneous worker launches against remaining turn quota (holding back a
+  reserve for submission/recovery turns) and active VM concurrency limits.
+  """
+  @spec plan_quota_safe_fanout(keyword()) :: map()
+  def plan_quota_safe_fanout(opts \\ []) do
+    req = max(1, Keyword.get(opts, :requested_agents, 1))
+    rem_turns = max(0, Keyword.get(opts, :remaining_quota_turns, 0))
+    per_agent = max(1, Keyword.get(opts, :expected_turns_per_agent, 12))
+    reserve = opts |> Keyword.get(:reserve_fraction, 0.20) |> to_float() |> min(0.50) |> max(0.0)
+    max_vms = max(1, Keyword.get(opts, :max_vms, @default_max_vms))
+    max_per_vm = max(1, Keyword.get(opts, :max_agents_per_vm, 2))
+
+    usable_turns = trunc(rem_turns * (1.0 - reserve))
+    quota_cap = div(usable_turns, per_agent)
+    vm_cap = max_vms * max_per_vm
+    approved = min(req, min(quota_cap, vm_cap))
+    throttled = approved < req
+
+    reason =
+      cond do
+        approved == 0 -> "quota_exhausted_defer_wave"
+        throttled -> "throttled_for_quota_and_vm_safety"
+        true -> "within_quota_and_vm_budget"
+      end
+
+    %{
+      requested_agents: req,
+      approved_agents: approved,
+      throttled: throttled,
+      usable_turns: usable_turns,
+      quota_cap: quota_cap,
+      vm_cap: vm_cap,
+      reason: reason
+    }
+  end
+
   @doc "Computes portfolio CU consumption and schedules up to `max_vms` concurrent Colab slots."
   @spec allocate([map()], keyword()) :: map()
   def allocate(campaigns, opts \\ []) when is_list(campaigns) do

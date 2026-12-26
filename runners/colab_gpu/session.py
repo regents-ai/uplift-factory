@@ -504,6 +504,95 @@ class ColabSession:
         if last_err is not None:
             raise last_err
 
+    def run_detached_command(
+        self,
+        command: str,
+        work_dir: str,
+        *,
+        job_name: str = "job",
+        cwd: str = "/content",
+        env_extra: dict[str, str] | None = None,
+        pythonpath: list[str] | None = None,
+        reap_previous_pid: bool = True,
+        max_cpu_jobs: int | None = None,
+    ) -> dict[str, Any]:
+        """Launch a shell command detached (`start_new_session=True`, `<1s` kernel hold).
+
+        Graduated F3 Detached Remote Runner Guard: avoids the 30s `colab exec`
+        silence timeout, never double-wraps `setsid`, injects standard toolchain
+        `PATH` (`~/.cargo/bin`, `~/.elan/bin`, `/usr/local/cuda/bin`) and
+        `PYTHONPATH`, reaps any previous PID group for `job_name`, and optionally
+        enforces shared-VM CPU headroom (`max_cpu_jobs`).
+        """
+        if max_cpu_jobs is not None:
+            headroom = self.check_vm_cpu_headroom(max_cpu_jobs=max_cpu_jobs)
+            if not headroom["allow_launch"]:
+                raise ColabError(
+                    f"Shared-VM CPU contention guard blocked {job_name!r}: "
+                    f"{headroom['active_cpu_jobs']} >= {headroom['max_cpu_jobs']} active CPU jobs."
+                )
+
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(job_name or "job")).strip("_") or "job"
+        remote_log = f"{work_dir.rstrip('/')}/{safe_name}.log"
+        remote_rc = f"{work_dir.rstrip('/')}/{safe_name}.rc"
+        remote_pid = f"{work_dir.rstrip('/')}/{safe_name}.pid"
+        remote_script = f"{work_dir.rstrip('/')}/{safe_name}.sh"
+        merged_pp = list(pythonpath or [])
+        for dpp in (work_dir, "/tmp", "/content"):
+            if dpp not in merged_pp:
+                merged_pp.append(dpp)
+        env_overrides = dict(env_extra or {})
+
+        launch_code = f"""
+import json, os, signal, subprocess, sys
+from pathlib import Path
+work = Path({work_dir!r})
+work.mkdir(parents=True, exist_ok=True)
+pid_file = Path({remote_pid!r})
+if {bool(reap_previous_pid)!r} and pid_file.exists():
+    try:
+        old_pid = int(pid_file.read_text().strip())
+        if old_pid > 1 and old_pid != os.getpid():
+            os.killpg(old_pid, signal.SIGTERM)
+    except (ValueError, ProcessLookupError, PermissionError, OSError):
+        pass
+for p in (Path({remote_log!r}), Path({remote_rc!r}), pid_file):
+    p.unlink(missing_ok=True)
+Path({remote_script!r}).write_text({command!r} + "\\n", encoding="utf-8")
+env = dict(os.environ)
+for extra_bin in (os.path.expanduser("~/.cargo/bin"), os.path.expanduser("~/.elan/bin"), "/usr/local/cuda/bin"):
+    if extra_bin not in env.get("PATH", ""):
+        env["PATH"] = extra_bin + ":" + env.get("PATH", "")
+extra_pp = {merged_pp!r}
+existing_pp = [p for p in env.get("PYTHONPATH", "").split(":") if p]
+env["PYTHONPATH"] = ":".join(extra_pp + [p for p in existing_pp if p not in extra_pp])
+env.update({env_overrides!r})
+wrapper = work / f"_{safe_name}_launch.py"
+wrapper.write_text(
+    "import subprocess\\n"
+    "from pathlib import Path\\n"
+    "with open({remote_log!r}, 'wb') as log:\\n"
+    "    proc = subprocess.run(['bash', {remote_script!r}], cwd={cwd!r}, stdout=log, stderr=subprocess.STDOUT)\\n"
+    "Path({remote_rc!r}).write_text(str(proc.returncode))\\n",
+    encoding="utf-8",
+)
+proc = subprocess.Popen(
+    [sys.executable, str(wrapper)],
+    env=env,
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    start_new_session=True,
+)
+pid_file.write_text(str(proc.pid))
+print("UF_DETACHED:" + json.dumps({{"pid": proc.pid, "log": {remote_log!r}, "rc": {remote_rc!r}, "pid_file": {remote_pid!r}}}))
+"""
+        out = self.exec_python(launch_code, echo=False, retries=3, exec_timeout=30, subprocess_timeout=45.0)
+        for line in reversed(out.splitlines()):
+            if line.startswith("UF_DETACHED:"):
+                return json.loads(line[len("UF_DETACHED:") :])
+        raise ColabError(f"Detached launch for {job_name!r} did not emit UF_DETACHED; tail: {out[-300:]!r}")
+
     def run_shell(
         self,
         command: str,
@@ -513,8 +602,25 @@ class ColabSession:
         timeout: int = 600,
         check: bool = True,
         echo: bool = False,
+        detached: bool = False,
+        work_dir: str = "/tmp/uf_detached",
+        job_name: str = "shell_job",
+        max_cpu_jobs: int | None = None,
     ) -> dict[str, Any]:
-        """Run a shell command on the Colab VM via Python subprocess (safe against magic interpolation)."""
+        """Run a shell command on the Colab VM via Python subprocess (safe against magic interpolation).
+
+        When `detached=True`, delegates to `run_detached_command()` so long
+        quiet builds never hit the 30s `colab exec` silence timeout.
+        """
+        if detached:
+            return self.run_detached_command(
+                command,
+                work_dir,
+                job_name=job_name,
+                cwd=cwd,
+                env_extra=env_extra,
+                max_cpu_jobs=max_cpu_jobs,
+            )
         payload_code = f"""
 import json, os, subprocess, time
 t0 = time.monotonic()
